@@ -14,9 +14,15 @@
  *   blocked. `Ledger` is one Durable Object for the whole relay: today's
  *   totals, against the global daily spending limit.
  *
+ * Subscriptions are bought in the app (StoreKit 2) with the account's
+ * appAccountToken; the phone sends the signed transaction, and App Store
+ * Server Notifications keep renewals, expiries and refunds current
+ * (appstore.ts checks Apple's signatures).
+ *
  * The relay learns an account id (a hash of Apple's user id, never the email
  * or name) and usage counts; still no content.
  */
+import { appAccountToken, verifyAppleJws, type AppleTransaction } from './appstore.ts'
 
 /** The Workers types used here, declared so the repository's type check needs no Workers package. */
 export interface DurableObjectStorage {
@@ -36,6 +42,10 @@ export interface AccountEnv {
   APPLE_JWKS?: string
   /** The one-time free allowance, in bytes. */
   TRIAL_BYTES?: string
+  /** Comma-separated App Store product ids that subscribe to the relay. */
+  SUBSCRIPTION_PRODUCTS?: string
+  /** Tests only: the root certificate App Store JWS must chain to, instead of Apple's. */
+  APPSTORE_TEST_ROOT?: string
   /** The global daily limit on frames phones send (what Durable Objects bill), past which new sessions are refused. */
   DAILY_FRAME_LIMIT?: string
 }
@@ -112,6 +122,8 @@ export async function accountIdFor(appleSub: string): Promise<string> {
 
 export interface AccountStatus {
   id: string
+  /** What the app passes to StoreKit when buying, so the purchase names this account. */
+  appAccountToken: string
   /** Bytes relayed so far, against the free allowance. */
   used: number
   allowance: number
@@ -122,15 +134,24 @@ export interface AccountStatus {
   reason?: 'allowance' | 'blocked'
 }
 
-interface AccountRecord { id: string; createdAt: number; used: number; subscribedUntil?: number; blocked?: boolean }
+interface AccountRecord {
+  id: string
+  createdAt: number
+  used: number
+  subscribedUntil?: number
+  /** The App Store subscription, and when Apple signed what set `subscribedUntil`: older news is ignored. */
+  originalTransactionId?: string
+  subscriptionSignedAt?: number
+  blocked?: boolean
+}
 
 const trialBytes = (env: AccountEnv) => Number(env.TRIAL_BYTES) || DEFAULT_TRIAL_BYTES
 
-function statusOf(record: AccountRecord, env: AccountEnv, now = Date.now()): AccountStatus {
+async function statusOf(record: AccountRecord, env: AccountEnv, now = Date.now()): Promise<AccountStatus> {
   const subscribed = (record.subscribedUntil ?? 0) > now
   const allowance = trialBytes(env)
   const reason = record.blocked ? 'blocked' as const : !subscribed && record.used >= allowance ? 'allowance' as const : undefined
-  return { id: record.id, used: record.used, allowance, subscribed, ...(record.subscribedUntil ? { subscribedUntil: record.subscribedUntil } : {}), allowed: !reason, ...(reason ? { reason } : {}) }
+  return { id: record.id, appAccountToken: await appAccountToken(record.id), used: record.used, allowance, subscribed, ...(record.subscribedUntil ? { subscribedUntil: record.subscribedUntil } : {}), allowed: !reason, ...(reason ? { reason } : {}) }
 }
 
 /** One account: what it has used and whether it may use more. Internal requests only (from the worker and host objects). */
@@ -148,25 +169,35 @@ export class Account {
     let record = await this.storage.get<AccountRecord>('account')
     if (url.pathname === '/create') {
       if (!record) { record = { id, createdAt: Date.now(), used: 0 }; await this.storage.put('account', record) }
-      return json(statusOf(record, this.env))
+      return json(await statusOf(record, this.env))
+    }
+    // An alias (a purchase's appAccountToken or original transaction) names the account it belongs to.
+    if (url.pathname === '/alias') {
+      if (request.method === 'POST') { await this.storage.put('alias', (await request.json() as { account: string }).account); return json({ ok: true }) }
+      const account = await this.storage.get<string>('alias')
+      return account ? json({ account }) : json({ error: 'Unknown' }, 404)
     }
     if (!record) return json({ error: 'No such account' }, 404)
-    if (url.pathname === '/status') return json(statusOf(record, this.env))
+    if (url.pathname === '/status') return json(await statusOf(record, this.env))
     if (url.pathname === '/charge' && request.method === 'POST') {
       const { bytes } = await request.json() as { bytes?: unknown }
       if (typeof bytes === 'number' && bytes > 0 && Number.isFinite(bytes)) { record = { ...record, used: record.used + Math.round(bytes) }; await this.storage.put('account', record) }
-      return json(statusOf(record, this.env))
+      return json(await statusOf(record, this.env))
     }
     if (url.pathname === '/subscription' && request.method === 'POST') {
-      const { until } = await request.json() as { until?: unknown }
-      if (typeof until === 'number') { record = { ...record, subscribedUntil: until }; await this.storage.put('account', record) }
-      return json(statusOf(record, this.env))
+      const { until, originalTransactionId, signedAt } = await request.json() as { until?: unknown; originalTransactionId?: unknown; signedAt?: unknown }
+      const newer = typeof signedAt !== 'number' || signedAt >= (record.subscriptionSignedAt ?? 0)
+      if (typeof until === 'number' && newer) {
+        record = { ...record, subscribedUntil: until, ...(typeof originalTransactionId === 'string' ? { originalTransactionId } : {}), ...(typeof signedAt === 'number' ? { subscriptionSignedAt: signedAt } : {}) }
+        await this.storage.put('account', record)
+      }
+      return json(await statusOf(record, this.env))
     }
     if (url.pathname === '/block' && request.method === 'POST') {
       const { blocked } = await request.json() as { blocked?: unknown }
       record = { ...record, blocked: blocked === true }
       await this.storage.put('account', record)
-      return json(statusOf(record, this.env))
+      return json(await statusOf(record, this.env))
     }
     return json({ error: 'Not found' }, 404)
   }
@@ -202,9 +233,10 @@ export class Ledger {
 
 const num = (value: unknown) => (typeof value === 'number' && value > 0 && Number.isFinite(value) ? Math.round(value) : 0)
 
-/** The worker's account routes: sign in with Apple, read the account, refresh the token. */
+/** The worker's account routes: sign in with Apple, read the account, refresh the token, record a subscription. */
 export async function accountRoute(request: Request, env: AccountEnv, path: string): Promise<Response> {
   if (!env.ACCOUNT_SECRET) return json({ error: 'Accounts are not set up on this relay' }, 503)
+  if (path === '/v1/appstore/notifications' && request.method === 'POST') return appStoreNotification(request, env)
   if (path === '/v1/account/apple' && request.method === 'POST') {
     let body: { identityToken?: unknown }
     try { body = await request.json() } catch { return json({ error: 'Send the identity token as JSON' }, 400) }
@@ -217,6 +249,16 @@ export async function accountRoute(request: Request, env: AccountEnv, path: stri
   const id = await readAccountToken(env.ACCOUNT_SECRET, bearer(request))
   if (!id) return json({ error: 'Sign in again' }, 401)
   if (path === '/v1/account' && request.method === 'GET') return accountStub(env, id).fetch(`https://account/status?id=${id}`)
+  if (path === '/v1/account/subscription' && request.method === 'POST') {
+    let body: { transaction?: unknown }
+    try { body = await request.json() } catch { return json({ error: 'Send the signed transaction as JSON' }, 400) }
+    if (typeof body.transaction !== 'string') return json({ error: 'Send the signed transaction' }, 400)
+    const checked = await checkedTransaction(env, body.transaction)
+    if ('error' in checked) return json({ error: checked.error }, 400)
+    const transaction = checked.transaction
+    if (transaction.appAccountToken !== await appAccountToken(id)) return json({ error: 'This purchase belongs to another account' }, 403)
+    return recordSubscription(env, id, transaction)
+  }
   if (path === '/v1/account/refresh' && request.method === 'POST') {
     const account = await (await accountStub(env, id).fetch(`https://account/status?id=${id}`)).json()
     return json({ token: await issueAccountToken(env.ACCOUNT_SECRET, id), account })
@@ -228,3 +270,53 @@ export const accountStub = (env: AccountEnv, id: string) => env.ACCOUNTS.get(env
 export const ledgerStub = (env: AccountEnv) => env.LEDGER.get(env.LEDGER.idFromName('global'))
 
 const bearer = (request: Request) => /^Bearer (\S+)$/.exec(request.headers.get('Authorization') ?? '')?.[1]
+
+/** A signed transaction Apple made for this app's relay subscription. */
+async function checkedTransaction(env: AccountEnv, jws: string): Promise<{ transaction: AppleTransaction & { signedDate?: number } } | { error: string }> {
+  let transaction: AppleTransaction & { signedDate?: number }
+  try { transaction = await verifyAppleJws(jws, env.APPSTORE_TEST_ROOT ? { root: env.APPSTORE_TEST_ROOT } : {}) } catch { return { error: 'This purchase could not be checked with Apple' } }
+  const bundles = (env.APPLE_AUDIENCES ?? '').split(',').map(value => value.trim())
+  const products = (env.SUBSCRIPTION_PRODUCTS ?? '').split(',').map(value => value.trim()).filter(Boolean)
+  if (!bundles.includes(transaction.bundleId) || !products.includes(transaction.productId)) return { error: 'This purchase is not the relay subscription' }
+  if (typeof transaction.originalTransactionId !== 'string') return { error: 'This purchase is incomplete' }
+  return { transaction }
+}
+
+/** Sets an account's subscription from a checked transaction, and remembers which account the purchase is. */
+async function recordSubscription(env: AccountEnv, id: string, transaction: AppleTransaction & { signedDate?: number }): Promise<Response> {
+  // A refunded or revoked purchase ends at its revocation; otherwise at its expiry.
+  const until = transaction.revocationDate ?? transaction.expiresDate ?? 0
+  await Promise.all([
+    transaction.appAccountToken ? accountStub(env, `purchase:${transaction.appAccountToken}`).fetch('https://account/alias', { method: 'POST', body: JSON.stringify({ account: id }) }) : undefined,
+    accountStub(env, `original:${transaction.originalTransactionId}`).fetch('https://account/alias', { method: 'POST', body: JSON.stringify({ account: id }) }),
+  ])
+  return accountStub(env, id).fetch(`https://account/subscription?id=${encodeURIComponent(id)}`, {
+    method: 'POST', body: JSON.stringify({ until, originalTransactionId: transaction.originalTransactionId, ...(typeof transaction.signedDate === 'number' ? { signedAt: transaction.signedDate } : {}) }),
+  })
+}
+
+/**
+ * App Store Server Notifications V2: renewals, expiries, refunds. Set this
+ * URL as the notification URL in App Store Connect. Apple retries until it
+ * gets a 200, so anything already recorded or not ours is acknowledged.
+ */
+async function appStoreNotification(request: Request, env: AccountEnv): Promise<Response> {
+  let signedPayload: unknown
+  try { signedPayload = (await request.json() as { signedPayload?: unknown }).signedPayload } catch { return json({ error: 'Malformed' }, 400) }
+  if (typeof signedPayload !== 'string') return json({ error: 'Malformed' }, 400)
+  let notification: { notificationType?: string; data?: { bundleId?: string; signedTransactionInfo?: string } }
+  try { notification = await verifyAppleJws(signedPayload, env.APPSTORE_TEST_ROOT ? { root: env.APPSTORE_TEST_ROOT } : {}) } catch { return json({ error: 'Not signed by Apple' }, 400) }
+  const signedTransaction = notification.data?.signedTransactionInfo
+  if (!signedTransaction) return json({ ok: true })
+  const checked = await checkedTransaction(env, signedTransaction)
+  if ('error' in checked) return json({ ok: true })
+  const transaction = checked.transaction
+  const alias = async (name: string) => {
+    const response = await accountStub(env, name).fetch('https://account/alias')
+    return response.ok ? (await response.json() as { account: string }).account : undefined
+  }
+  const id = (transaction.appAccountToken ? await alias(`purchase:${transaction.appAccountToken}`) : undefined) ?? await alias(`original:${transaction.originalTransactionId}`)
+  if (!id) return json({ ok: true })
+  await recordSubscription(env, id, transaction)
+  return json({ ok: true })
+}

@@ -750,7 +750,15 @@ checks the token and passes the account to the host object, which asks the
 allowance, a subscription) before opening the session. Usage rides on each
 socket's attachment, which survives hibernation, and is written every five
 minutes and on close; an account past its allowance loses its sessions then.
-Refusals close with codes the client turns into `account-required`,
+Subscriptions (`appstore.ts`): the phone buys with StoreKit 2 (`expo-iap`),
+passing the account's `appAccountToken` (a UUID derived from the account id),
+and posts the signed transaction to `/v1/account/subscription`; App Store
+Server Notifications V2 arrive at `/v1/appstore/notifications`. The relay
+checks each JWS's chain up to the pinned Apple Root CA G3, Apple's marker
+extensions and the signature, then the bundle id, product and account, and
+keeps the expiry (or revocation) with the date Apple signed it, so older news
+never overrides newer. Alias objects map a purchase back to its account for
+notifications. Refusals close with codes the client turns into `account-required`,
 `allowance-used` and `relay-busy`. Workers rate limiting caps connections per
 address. `relay/` has its own
 `package.json` (wrangler); `npm run test:cloudflare` there runs a gateway and a

@@ -30,6 +30,8 @@
   "vars": {
     "REQUIRE_ACCOUNT": "1",
     "APPLE_AUDIENCES": "com.maxwmeadow.ambio,com.maxwmeadow.ambio.preview,com.maxwmeadow.ambio.dev",
+    // The App Store subscription product (App Store Connect, an auto-renewable subscription).
+    "SUBSCRIPTION_PRODUCTS": "com.maxwmeadow.ambio.relay.monthly",
     // The one-time free allowance: 500 MiB of relayed data, until the pilot sets it.
     "TRIAL_BYTES": "524288000",
     // About $0.15 of Durable Object messages a day at Cloudflare's price; past it, new sessions are refused until tomorrow.

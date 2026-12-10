@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native'
+import { Alert, Linking, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { formatBytes } from '@shared/remote/attachments.ts'
 import { useComputers } from '../remote/connection'
-import { relayAccountStatus, relayOrigin, signInWithApple, signOutOfRelay, useRelayAccounts, type RelayAccountStatus } from '../remote/relayAccounts'
+import { relayAccountStatus, relayOrigin, relayProductPrice, restoreRelayPurchases, signInWithApple, signOutOfRelay, subscribeToRelay, useRelayAccounts, type RelayAccountStatus } from '../remote/relayAccounts'
 import { Button } from '../ui/Button'
 import { type, usePalette } from '../ui/theme'
 
@@ -54,6 +54,27 @@ function RelayAccount({ origin, names, signedIn, onSignedIn }: { origin: string;
   const [status, setStatus] = useState<RelayAccountStatus>()
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
+  const [price, setPrice] = useState<string>()
+
+  useEffect(() => {
+    if (!signedIn || status?.subscribed) return
+    let current = true
+    relayProductPrice().then(next => { if (current) setPrice(next) }, () => {})
+    return () => { current = false }
+  }, [signedIn, status?.subscribed])
+
+  const run = async (work: () => Promise<RelayAccountStatus | undefined>) => {
+    setBusy(true)
+    setProblem('')
+    try {
+      const next = await work()
+      if (next) { setStatus(next); if (next.allowed) onSignedIn() }
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!signedIn) { setStatus(undefined); return }
@@ -99,10 +120,23 @@ function RelayAccount({ origin, names, signedIn, onSignedIn }: { origin: string;
               <View style={[styles.fill, { width: `${Math.round(share * 100)}%`, backgroundColor: status.allowed ? palette.accent : palette.danger }]} />
             </View>
           )}
-          {!status.allowed && status.reason === 'allowance' && (
-            <Text style={[type.small, { color: palette.muted }]}>Subscriptions are coming. Until then, Tailscale still works without an account.</Text>
+          {status.subscribed && status.subscribedUntil && (
+            <Text style={[type.small, { color: palette.muted }]}>Renews or ends {new Date(status.subscribedUntil).toLocaleDateString()}.</Text>
           )}
         </View>
+      )}
+      {signedIn && status && !status.subscribed && status.reason !== 'blocked' && (
+        <View style={styles.usage}>
+          <Button label={price ? `Subscribe, ${price} a month` : 'Subscribe'} disabled={busy} onPress={() => void run(() => subscribeToRelay(origin, status.appAccountToken))} />
+          <Text style={[type.small, { color: palette.muted }]}>
+            Unlimited use of this relay. Renews monthly until you cancel, at least a day before it renews, in Settings, your
+            name, Subscriptions. Tailscale and your own relay stay free.
+          </Text>
+          <Button label="Restore purchases" kind="secondary" disabled={busy} onPress={() => void run(() => restoreRelayPurchases(origin))} />
+        </View>
+      )}
+      {signedIn && status?.subscribed && (
+        <Button label="Manage subscription" kind="secondary" onPress={() => void Linking.openURL('https://apps.apple.com/account/subscriptions')} />
       )}
       {!!problem && <Text style={[type.small, { color: palette.danger }]}>{problem}</Text>}
       {signedIn && (

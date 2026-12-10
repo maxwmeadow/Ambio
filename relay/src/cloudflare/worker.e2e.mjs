@@ -202,3 +202,41 @@ test('past the daily spending limit, new sessions are refused until tomorrow', {
   client.connect()
   await waitFor(() => client.connection.kind === 'offline' && client.connection.error?.code === 'relay-busy', 'refused at the limit', 30_000)
 })
+
+test('a subscription bought in the app lifts the allowance, renews and ends by Apple’s word only', { timeout: 120_000, skip: !!process.env.RELAY_URL }, async t => {
+  const { createPrivateKey } = await import('node:crypto')
+  const chain = JSON.parse(fs.readFileSync(path.join(here, 'testdata', 'appstore-test-chain.json'), 'utf8'))
+  const product = 'com.maxwmeadow.ambio.relay.monthly'
+  const relayUrl = await startRelay(t, { TRIAL_BYTES: '1', APPSTORE_TEST_ROOT: chain.root, SUBSCRIPTION_PRODUCTS: product })
+  const http = relayUrl.replace(/^ws/, 'http')
+  const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const signed = payload => {
+    const body = `${part({ alg: 'ES256', x5c: [chain.leaf, chain.intermediate, chain.root] })}.${part(payload)}`
+    return `${body}.${sign('sha256', Buffer.from(body), { key: createPrivateKey(chain.leafKey), dsaEncoding: 'ieee-p1363' }).toString('base64url')}`
+  }
+  const { token, account } = await signIn(relayUrl)
+  const other = await signIn(relayUrl)
+  const post = (route, body, auth = token) => fetch(`${http}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(auth ? { Authorization: `Bearer ${auth}` } : {}) }, body: JSON.stringify(body) })
+  const transaction = (extra = {}) => signed({ bundleId: 'com.maxwmeadow.ambio.dev', productId: product, originalTransactionId: '1000', transactionId: '1001', appAccountToken: account.appAccountToken, expiresDate: Date.now() + 30 * 86_400_000, signedDate: Date.now(), environment: 'Sandbox', ...extra })
+
+  // Someone else's purchase, another product, or a forgery is refused.
+  assert.equal((await post('/v1/account/subscription', { transaction: transaction() }, other.token)).status, 403)
+  assert.equal((await post('/v1/account/subscription', { transaction: transaction({ productId: 'something.else' }) })).status, 400)
+  const forged = transaction().split('.')
+  assert.equal((await post('/v1/account/subscription', { transaction: `${forged[0]}.${part({ productId: product })}.${forged[2]}` })).status, 400)
+
+  const bought = await (await post('/v1/account/subscription', { transaction: transaction() })).json()
+  assert.equal(bought.subscribed, true)
+  assert.equal(bought.allowed, true)
+
+  // Apple's notification of a refund ends it, even without the app.
+  const refund = await post('/v1/appstore/notifications', { signedPayload: signed({ notificationType: 'REFUND', data: { bundleId: 'com.maxwmeadow.ambio.dev', signedTransactionInfo: transaction({ revocationDate: Date.now() - 1000, signedDate: Date.now() + 5 }) } }) }, null)
+  assert.equal(refund.status, 200)
+  const after = await (await fetch(`${http}/v1/account`, { headers: { Authorization: `Bearer ${token}` } })).json()
+  assert.equal(after.subscribed, false)
+  // An older transaction arriving late does not bring it back.
+  const late = await (await post('/v1/account/subscription', { transaction: transaction({ signedDate: Date.now() - 60_000 }) })).json()
+  assert.equal(late.subscribed, false)
+  // A notification not signed by Apple is refused.
+  assert.equal((await post('/v1/appstore/notifications', { signedPayload: 'a.b.c' }, null)).status, 400)
+})

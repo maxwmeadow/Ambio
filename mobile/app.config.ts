@@ -58,6 +58,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-image-picker', { cameraPermission: CAMERA_USE, photosPermission: 'Ambio opens your photos so you can attach them to a message for your agent.', microphonePermission: MICROPHONE_USE }],
     'expo-secure-store',
     'expo-apple-authentication',
+    // The relay subscription (StoreKit 2), relay/src/cloudflare/appstore.ts.
+    'expo-iap',
     // Dictation asks for on-device recognition only, so the voice never leaves the phone and nothing is recorded.
     ['expo-speech-recognition', {
       microphonePermission: MICROPHONE_USE,

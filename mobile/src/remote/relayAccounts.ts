@@ -15,6 +15,8 @@ const keychain: SecureStore.SecureStoreOptions = { keychainAccessible: SecureSto
 
 export interface RelayAccountStatus {
   id: string
+  /** Passed to the App Store when buying, so the purchase names this account. */
+  appAccountToken: string
   used: number
   allowance: number
   subscribed: boolean
@@ -88,4 +90,85 @@ export function useRelayAccounts(): Record<string, string> {
     return () => { listeners.delete(listener) }
   }, [])
   return tokens
+}
+
+/** The relay subscription in the App Store (relay/wrangler.jsonc SUBSCRIPTION_PRODUCTS). */
+export const RELAY_PRODUCT = 'com.maxwmeadow.ambio.relay.monthly'
+
+let storeReady: Promise<void> | undefined
+/** Purchases waiting for the relay to record them, by relay origin. */
+const buying = new Map<string, (result: RelayAccountStatus | Error) => void>()
+
+/**
+ * Connects to the App Store once. A purchase, made now or finished later
+ * (Ask to Buy, an interrupted payment), is sent to the relay that asked for
+ * it and only then finished, so a purchase is never lost.
+ */
+function store(): Promise<void> {
+  storeReady ??= (async () => {
+    const iap = await import('expo-iap')
+    await iap.initConnection()
+    iap.purchaseUpdatedListener(purchase => {
+      if (purchase.productId !== RELAY_PRODUCT || !purchase.purchaseToken) return
+      void (async () => {
+        const origins = buying.size ? [...buying.keys()] : Object.keys(tokens)
+        for (const origin of origins) {
+          try {
+            const status = await sendPurchase(origin, purchase.purchaseToken!)
+            await iap.finishTransaction({ purchase, isConsumable: false })
+            buying.get(origin)?.(status)
+            buying.delete(origin)
+            return
+          } catch (error) {
+            buying.get(origin)?.(error instanceof Error ? error : new Error(String(error)))
+            buying.delete(origin)
+          }
+        }
+      })()
+    })
+    iap.purchaseErrorListener(error => {
+      for (const [origin, done] of buying) { done(new Error(error.code === 'user-cancelled' ? 'cancelled' : error.message)); buying.delete(origin) }
+    })
+  })()
+  return storeReady
+}
+
+async function sendPurchase(origin: string, transaction: string): Promise<RelayAccountStatus> {
+  const token = tokens[origin]
+  if (!token) throw new Error('Sign in first.')
+  const response = await fetch(`${origin}/v1/account/subscription`, { method: 'POST', headers: { 'content-type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ transaction }) })
+  const body = await response.json().catch(() => ({})) as RelayAccountStatus & { error?: string }
+  if (!response.ok) throw new Error(body.error ?? 'The relay could not record the purchase. Try Restore.')
+  return body
+}
+
+/** The subscription's price as the App Store shows it here, for the button. */
+export async function relayProductPrice(): Promise<string | undefined> {
+  await store()
+  const iap = await import('expo-iap')
+  const products = await iap.fetchProducts({ skus: [RELAY_PRODUCT], type: 'subs' })
+  return products?.[0]?.displayPrice
+}
+
+/** Buys the subscription for this relay's account. Resolves once the relay has recorded it. */
+export async function subscribeToRelay(origin: string, appAccountToken: string): Promise<RelayAccountStatus | undefined> {
+  await store()
+  const iap = await import('expo-iap')
+  const recorded = new Promise<RelayAccountStatus | Error>(resolve => buying.set(origin, resolve))
+  await iap.requestPurchase({ type: 'subs', request: { apple: { sku: RELAY_PRODUCT, appAccountToken } } })
+  const result = await recorded
+  if (result instanceof Error) { if (result.message === 'cancelled') return undefined; throw result }
+  return result
+}
+
+/** Sends the App Store's current subscription to the relay again: a renewal, or a purchase made on another phone. */
+export async function restoreRelayPurchases(origin: string): Promise<RelayAccountStatus | undefined> {
+  await store()
+  const iap = await import('expo-iap')
+  const purchases = await iap.getAvailablePurchases()
+  let status: RelayAccountStatus | undefined
+  for (const purchase of purchases.filter(item => item.productId === RELAY_PRODUCT && item.purchaseToken)) {
+    status = await sendPurchase(origin, purchase.purchaseToken!)
+  }
+  return status
 }

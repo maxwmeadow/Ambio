@@ -67,7 +67,7 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/health') return new Response('ok')
-    if (url.pathname.startsWith('/v1/account')) return accountRoute(request, env, url.pathname)
+    if (url.pathname.startsWith('/v1/account') || url.pathname === '/v1/appstore/notifications') return accountRoute(request, env, url.pathname)
     const match = /^\/v1\/(host|connect)\/([^/]+)$/.exec(url.pathname)
     if (!match || !ID.test(match[2]!)) return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
