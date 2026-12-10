@@ -16,7 +16,7 @@ import type { Attention, CommittedChange, ConversationChange, ConversationSummar
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationState, TurnState } from '../../src/shared/remote/projection.ts'
 
-export const HOST_SCHEMA_VERSION = 2
+export const HOST_SCHEMA_VERSION = 3
 
 export type EffectKind = 'save-work-order' | 'prepare-checkout' | 'launch' | 'steer' | 'stop' | 'open-desk-request' | 'decide' | 'push'
 export type EffectState = 'pending' | 'running' | 'done' | 'failed' | 'retired'
@@ -130,6 +130,16 @@ CREATE TABLE devices (
 );
 `
 
+// What each reader has seen of each conversation (plan §5.2, unread).
+MIGRATIONS[3] = `
+CREATE TABLE reads (
+  reader TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  seen_at INTEGER NOT NULL,
+  PRIMARY KEY (reader, conversation_id)
+);
+`
+
 const parse = <T>(text: string | null | undefined): T | undefined => (text == null ? undefined : (JSON.parse(text) as T))
 type Row = Record<string, unknown>
 
@@ -213,6 +223,24 @@ export class HostStore {
   activeConversations(): ConversationSummary[] {
     const rows = this.db.prepare("SELECT summary FROM conversations WHERE json_extract(summary, '$.status') != 'idle'").all() as Row[]
     return rows.map(row => JSON.parse(row.summary as string) as ConversationSummary)
+  }
+
+  /** When a reader last saw each conversation it has opened. */
+  seen(reader: string): Map<string, number> {
+    const rows = this.db.prepare('SELECT conversation_id, seen_at FROM reads WHERE reader = ?').all(reader) as Row[]
+    return new Map(rows.map(row => [row.conversation_id as string, Number(row.seen_at)]))
+  }
+
+  /** A reader saw a conversation as it stood at `at`; an earlier mark never moves it back. */
+  markSeen(reader: string, conversationId: string, at: number) {
+    this.db.prepare('INSERT INTO reads (reader, conversation_id, seen_at) VALUES (?, ?, ?) ON CONFLICT (reader, conversation_id) DO UPDATE SET seen_at = MAX(seen_at, excluded.seen_at)')
+      .run(reader, conversationId, at)
+  }
+
+  /** When a device was paired: what ended before then counts as seen by it. */
+  devicePairedAt(id: string): number | undefined {
+    const row = this.db.prepare('SELECT paired_at FROM devices WHERE id = ?').get(id) as Row | undefined
+    return row ? Number(row.paired_at) : undefined
   }
 
   listConversations(workspaceId: string): ConversationSummary[] {

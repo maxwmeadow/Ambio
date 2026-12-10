@@ -282,7 +282,13 @@ export class RemoteGateway {
     if (!(frame.op === 'attachment.put' ? this.takeUpload(connection) : this.take(connection))) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
     const answer = (result: RemoteResult) => this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
     // Reads that ask the computer answer later; a closed connection just drops the answer.
-    void Promise.resolve(this.options.commands.run(connection.principal!, frame.id, frame.op, frame.args)).then(answer, error => {
+    // Seen on one connection is seen on every connection of the device: their lists update.
+    const seen = (result: RemoteResult) => {
+      const conversationId = (frame.args as { conversationId?: unknown } | undefined)?.conversationId
+      if (frame.op === 'conversation.read' && result.ok && typeof conversationId === 'string') this.resendSummary(connection.deviceId, conversationId)
+      return result
+    }
+    void Promise.resolve(this.options.commands.run(connection.principal!, frame.id, frame.op, frame.args)).then(seen).then(answer, error => {
       console.error('[host] a remote request failed', error)
       answer({ ok: false, error: { code: 'unavailable', message: 'The computer could not answer that. Try again.' } })
     })
@@ -291,7 +297,7 @@ export class RemoteGateway {
   private subscribe(connection: Connection, device: DeviceRecord, stream: StreamRef, afterRev?: number) {
     if (!stream || (stream.kind !== 'feed' && stream.kind !== 'conversation')) return this.fail(connection, 'invalid', 'Unknown stream')
     if (stream.kind === 'feed') {
-      const conversations = device.grants.projects.flatMap(workspaceId => this.options.service.store.listConversations(workspaceId))
+      const conversations = this.options.commands.withUnread(connection.principal!, device.grants.projects.flatMap(workspaceId => this.options.service.store.listConversations(workspaceId)))
       connection.subscriptions.set('feed', { stream, feedRev: 0 })
       return this.send(connection, { t: 'snapshot', stream, rev: 0, state: { conversations } })
     }
@@ -333,7 +339,18 @@ export class RemoteGateway {
 
   private sendFeed(connection: Connection, feed: Subscription, summary: ConversationSummary) {
     feed.feedRev++
-    this.send(connection, { t: 'change', stream: feed.stream, rev: feed.feedRev, change: { kind: 'conversation', summary } })
+    const [forReader] = this.options.commands.withUnread(connection.principal!, [summary])
+    this.send(connection, { t: 'change', stream: feed.stream, rev: feed.feedRev, change: { kind: 'conversation', summary: forReader } })
+  }
+
+  /** A conversation's summary again, to a device's feeds, after what it has seen changed. */
+  private resendSummary(deviceId: string | undefined, conversationId: string) {
+    const summary = this.options.service.store.summary(conversationId)
+    if (!summary || !deviceId) return
+    for (const connection of this.connections) {
+      const feed = connection.deviceId === deviceId ? connection.subscriptions.get('feed') : undefined
+      if (feed) this.sendFeed(connection, feed, summary)
+    }
   }
 
   private send(connection: Connection, frame: HostFrame) {

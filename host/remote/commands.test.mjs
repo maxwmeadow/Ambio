@@ -288,3 +288,18 @@ test('Send now steers a queued message into the running turn', t => {
   assert.equal(store.effects().filter(item => item.kind === 'steer').at(-1).input.text, 'Use the new API')
   assert.deepEqual(store.summary(conversationId).queued, [])
 })
+
+test('a conversation is unread for a device once a turn ends after it last looked', t => {
+  let now = 1000
+  const { remote, service } = setup(t)
+  const unread = () => remote.run(phone, `l${now}`, 'conversations.list', { workspaceId: 'ws1' }).result.map(item => !!item.unread)
+  const { conversationId, turnId } = running(remote, service)
+  assert.deepEqual(unread(), [false])
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  assert.deepEqual(unread(), [true])
+  assert.equal(remote.run(phone, 'r1', 'conversation.read', { conversationId }).ok, true)
+  assert.deepEqual(unread(), [false])
+  // The desktop's own reading is its own.
+  assert.equal(remote.withUnread(desktop, [service.store.summary(conversationId)])[0].unread, true)
+  now++
+})

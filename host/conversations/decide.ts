@@ -130,7 +130,7 @@ const refuse = (code: ErrorCode, message: string, outcome: 'rejected' | 'conflic
 const ended = (turnId: string, now: number, outcome: TurnOutcome, extra: Partial<Extract<ConversationChange, { kind: 'turn.ended' }>> = {}, attention: Attention[] = []): ConversationChange[] => [
   ...attention.map(item => ({ kind: 'attention.closed' as const, id: item.id, outcome: 'cancelled' as const, delivered: true })),
   { kind: 'turn.ended', turnId, at: now, outcome, ...extra },
-  { kind: 'conversation.updated', patch: { status: 'idle', activeTurnId: null, lastOutcome: outcome } },
+  { kind: 'conversation.updated', patch: { status: 'idle', activeTurnId: null, lastOutcome: outcome, lastEndedAt: now } },
 ]
 
 export function decideCommand(state: DecisionState | undefined, command: HostCommand, ctx: DecideContext): Decision {

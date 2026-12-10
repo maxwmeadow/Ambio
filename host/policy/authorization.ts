@@ -28,6 +28,7 @@ export const DEFAULT_GRANTS: Omit<DeviceGrants, 'projects'> = { read: true, conv
 export const OPERATIONS = {
   'conversations.list': { grant: 'read' },
   'conversation.open': { grant: 'read' },
+  'conversation.read': { grant: 'read' },
   'routes.list': { grant: 'read' },
   'review.open': { grant: 'read' },
   'review.file': { grant: 'read' },

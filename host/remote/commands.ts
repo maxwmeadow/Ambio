@@ -127,7 +127,17 @@ export class RemoteCommands {
         }
         case 'conversations.list': {
           const workspaceId = text(input.workspaceId, 'workspaceId')
-          return this.read(principal, operation, workspaceId, () => this.service.store.listConversations(workspaceId))
+          return this.read(principal, operation, workspaceId, () => this.withUnread(principal, this.service.store.listConversations(workspaceId)))
+        }
+        case 'conversation.read': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          return this.read(principal, operation, summary.workspaceId, () => {
+            // Seen as it stands: what ended until now, never a turn that ends later.
+            this.service.store.markSeen(ownerOf(principal), conversationId, summary.lastEndedAt ?? summary.updatedAt)
+            return {}
+          })
         }
         case 'conversation.open':
           return this.open(principal, text(input.conversationId, 'conversationId'), input.afterRev === undefined ? undefined : Number(input.afterRev))
@@ -347,6 +357,18 @@ export class RemoteCommands {
   /** Hears committed changes, for subscriptions. */
   subscribe(listener: (changes: CommittedChange[]) => void) {
     return this.service.subscribe(listener)
+  }
+
+  /** Marks what ended since the reader last looked; a device has seen everything from before it was paired. */
+  withUnread(principal: Principal, summaries: ConversationSummary[]): ConversationSummary[] {
+    const reader = ownerOf(principal)
+    const seen = this.service.store.seen(reader)
+    const floor = principal.kind === 'device' ? this.service.store.devicePairedAt(principal.deviceId) ?? 0 : 0
+    return summaries.map(summary => {
+      const ended = summary.lastEndedAt
+      const unread = !!ended && summary.status === 'idle' && ended > Math.max(floor, seen.get(summary.id) ?? 0)
+      return unread ? { ...summary, unread } : summary
+    })
   }
 
   /** A send as a client asks for it: the uploads it names resolved, the command's path added, what the route can do decided. */

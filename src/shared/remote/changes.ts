@@ -108,6 +108,10 @@ export interface ConversationSummary {
   /** The turn under way; null once it ends (null, not absent, so a patch can clear it). */
   activeTurnId?: string | null
   lastOutcome?: TurnOutcome
+  /** When the last turn ended. */
+  lastEndedAt?: number
+  /** For the reader a list is for: the last turn ended after they last looked. Lists only. */
+  unread?: boolean
   /** Permission requests and questions waiting on a person. */
   waiting?: number
   /** Messages waiting for the turn under way to end, oldest first (the host sends them). */

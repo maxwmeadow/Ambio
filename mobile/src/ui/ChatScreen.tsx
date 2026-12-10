@@ -156,6 +156,14 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   }
   const queued = state?.summary.queued ?? []
 
+  // Open on this phone: what has ended here is seen.
+  const { client: remote } = useConnection()
+  const endedAt = state?.summary.lastEndedAt
+  useEffect(() => {
+    if (!remote || !online || isNew || !conversationId || !endedAt) return
+    remote.request('conversation.read', { conversationId }).catch(() => {})
+  }, [remote, online, isNew, conversationId, endedAt])
+
   const title = isNew ? 'New conversation' : state?.summary.title ?? 'New conversation'
   const subtitle = isNew ? host : [project, agent?.label].filter(Boolean).join(' with ')
 
