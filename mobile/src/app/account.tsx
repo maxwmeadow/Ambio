@@ -4,7 +4,7 @@ import * as AppleAuthentication from 'expo-apple-authentication'
 import { formatBytes } from '@shared/remote/attachments.ts'
 import { useComputers } from '../remote/connection'
 import {
-  PRO_PRODUCTS, buyPro, deleteAccount, proPrices, refreshAccount, restorePurchases, sendEmailCode, signInWithApple, signInWithEmailCode, signOut,
+  PRO_PRODUCTS, buyPro, deleteAccount, linkApple, proPrices, refreshAccount, restorePurchases, sendEmailCode, signInWithApple, signInWithEmailCode, signOut,
   useAmbioAccount, type AccountStatus,
 } from '../remote/ambioAccount'
 import { Button } from '../ui/Button'
@@ -144,6 +144,15 @@ function Signedin({ status, busy, run }: { status: AccountStatus; busy: boolean;
           </Text>
           <Button label="Restore purchases" kind="secondary" disabled={busy} onPress={() => void run(restorePurchases)} />
         </View>
+      )}
+      {!status.signIns.includes('apple') && (
+        <View style={styles.group}>
+          <Button label="Add Sign in with Apple" kind="secondary" disabled={busy} onPress={() => void run(linkApple)} />
+          <Text style={[type.small, { color: palette.muted }]}>Then you can sign in to this account with Apple or with {status.user.email}.</Text>
+        </View>
+      )}
+      {pro && status.subscription?.provider === 'paddle' && (
+        <Text style={[type.small, { color: palette.muted }]}>Bought on a computer: change or cancel it there, in Settings, Devices.</Text>
       )}
       {pro && status.subscription?.provider === 'apple' && (
         <Button label="Manage subscription" kind="secondary" onPress={() => void Linking.openURL('https://apps.apple.com/account/subscriptions')} />

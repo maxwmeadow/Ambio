@@ -25,7 +25,11 @@
     "APPLE_AUDIENCES": "com.maxwmeadow.ambio,com.maxwmeadow.ambio.preview,com.maxwmeadow.ambio.dev",
     // Ambio Pro in the App Store; Paddle's prices join here.
     "PRODUCTS": "apple:com.maxwmeadow.ambio.pro.monthly=pro,apple:com.maxwmeadow.ambio.pro.yearly=pro",
-    "EMAIL_FROM": "Ambio <accounts@ambio.dev>"
+    "EMAIL_FROM": "Ambio <accounts@ambio.dev>",
+    // Paddle: sandbox until launch, then "production" (and the live API key, secret and prices).
+    "PADDLE_ENVIRONMENT": "sandbox"
   },
+  "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": false }
 }

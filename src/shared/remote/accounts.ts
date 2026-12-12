@@ -31,6 +31,9 @@ export interface AccountView {
   email?: string
   plan?: 'free' | 'pro'
   relay?: AccountRelayUse
+  /** Whether Ambio Pro can be bought here (Paddle is set up), and who bills the current subscription. */
+  canBuy?: boolean
+  billedBy?: 'apple' | 'paddle' | 'google' | 'comp'
   /** Signing in through the browser: the code to check there, and the page. */
   pending?: { userCode: string; url: string }
   problem?: string

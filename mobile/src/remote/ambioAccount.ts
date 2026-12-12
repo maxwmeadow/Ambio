@@ -106,6 +106,16 @@ export async function signInWithApple(): Promise<AccountStatus | undefined> {
   return signedInWith(await request('/v1/auth/sign-in/social', { method: 'POST', body: JSON.stringify({ provider: 'apple', idToken: { token: credential.identityToken } }) }))
 }
 
+/** Adds Sign in with Apple to the account signed in now, so either signs in to it. */
+export async function linkApple(): Promise<AccountStatus | undefined> {
+  const credential = await AppleAuthentication.signInAsync({ requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL] })
+  if (!credential.identityToken) throw new Error('Sign in with Apple gave no identity. Try again.')
+  const response = await request('/v1/auth/link-social', { method: 'POST', body: JSON.stringify({ provider: 'apple', idToken: { token: credential.identityToken } }) })
+  if (response.status === 409) throw new Error('That Apple ID already has its own Ambio account. Delete that account first, or sign in with it instead.')
+  if (!response.ok) throw await errorOf(response, 'Could not add Sign in with Apple. Try again.')
+  return refreshAccount()
+}
+
 /** Emails a one-time sign-in code. */
 export async function sendEmailCode(email: string): Promise<void> {
   const response = await request('/v1/auth/email-otp/send-verification-otp', { method: 'POST', body: JSON.stringify({ email, type: 'sign-in' }) })

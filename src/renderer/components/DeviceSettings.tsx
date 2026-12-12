@@ -264,10 +264,25 @@ function AccountSetting({ status, busy, act }: { status: RemoteStatus; busy: boo
             Signed in{account.email ? ` as ${account.email}` : ''}, {account.plan === 'pro' ? 'Ambio Pro.' : 'Free.'}
             {account.relay && account.plan !== 'pro' && (account.relay.allowed
               ? ` ${size(account.relay.used)} of ${size(account.relay.allowance)} of relay used this month; resets ${resets}.`
-              : ` This month's free relay allowance is used. The relay works again ${resets}, or with Ambio Pro from the iPhone app. At home and over Tailscale, everything still works.`)}
+              : ` This month's free relay allowance is used. The relay works again ${resets}, or with Ambio Pro. At home and over Tailscale, everything still works.`)}
             {account.relay?.reason === 'blocked' && ' This account cannot use the relay.'}
           </p>
-          <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.signOut())}>Sign out</button>
+          {account.plan !== 'pro' && (account.canBuy ? (
+            <>
+              <p className="ambio-settings__text">Ambio Pro: the relay without a monthly allowance, on every computer and phone signed in to this account. $4 a month or $36 a year.</p>
+              <div className="ambio-devices__account-actions">
+                <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.buyPro('monthly'))}>Get Pro monthly</button>
+                <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.buyPro('yearly'))}>Get Pro yearly</button>
+              </div>
+            </>
+          ) : <p className="ambio-settings__text">Get Ambio Pro in the iPhone app, in Ambio account.</p>)}
+          <div className="ambio-devices__account-actions">
+            {account.plan === 'pro' && account.billedBy === 'paddle' && (
+              <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.managePro())}>Manage Ambio Pro</button>
+            )}
+            <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.refreshAccount())}>Refresh</button>
+            <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.signOut())}>Sign out</button>
+          </div>
         </>
       )}
       {account.problem && <small className="ambio-devices__relay-problem">{account.problem}</small>}

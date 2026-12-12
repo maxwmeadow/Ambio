@@ -14,8 +14,9 @@ in the app as "What's New" after updating, so write it for users.
 - Ambio's relay works with a free Ambio account: sign in on the phone (Apple
   or an email code) and on the computer (Settings, Devices, through the
   browser), to the same account. Free includes a monthly relay allowance;
-  Ambio Pro, bought in the iPhone app, lifts it. Running out stops only the
-  relay. Ambio itself, Tailscale and self-hosted relays need no account.
+  Ambio Pro, bought in the iPhone app or on the computer, lifts it. Running
+  out stops only the relay. Ambio itself, Tailscale and self-hosted relays
+  need no account.
 - The iPhone app can attach photos and files to a message: tap the paperclip to
   choose from your photos, take a photo, or pick a file. Each one uploads to your
   computer while you write, and the agent receives it like an attachment from the desktop.

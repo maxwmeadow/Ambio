@@ -24,9 +24,15 @@ export interface AccountsEnv {
   USAGE_SECRET: string
   /** Comma-separated: the app bundle ids, and the web Services ID if any. Sign in with Apple and App Store purchases must be for one of them. */
   APPLE_AUDIENCES?: string
-  /** Sign in with Apple on the web: the Services ID and its client secret (a JWT). Optional. */
+  /**
+   * Sign in with Apple on the web (the desktop's browser sign-in): the
+   * Services ID, and the Sign in with Apple key (.p8 contents, its key id and
+   * the team id) the client secret is made from. Optional.
+   */
   APPLE_SERVICES_ID?: string
-  APPLE_CLIENT_SECRET?: string
+  APPLE_TEAM_ID?: string
+  APPLE_KEY_ID?: string
+  APPLE_PRIVATE_KEY?: string
   /** Tests only: Apple's key set as JSON, instead of fetching it. */
   APPLE_JWKS?: string
   GOOGLE_CLIENT_ID?: string
@@ -42,6 +48,19 @@ export interface AccountsEnv {
   PRO_RELAY_BYTES?: string
   /** Comma-separated `provider:product=plan`, e.g. `apple:com.maxwmeadow.ambio.pro.monthly=pro`. */
   PRODUCTS?: string
+  /** Paddle Billing (desktop and web): the API key, the notification secret, Ambio Pro's prices, and sandbox or production. */
+  PADDLE_API_KEY?: string
+  PADDLE_WEBHOOK_SECRET?: string
+  PADDLE_PRICE_MONTHLY?: string
+  PADDLE_PRICE_YEARLY?: string
+  PADDLE_ENVIRONMENT?: 'sandbox' | 'production'
+  /** The admin page (/admin) behind Cloudflare Access: the team domain (`<team>.cloudflareaccess.com`) and the Access application's audience tag. */
+  ACCESS_TEAM_DOMAIN?: string
+  ACCESS_AUD?: string
+  /** Tests only: Access's key set as JSON. */
+  ACCESS_JWKS?: string
+  /** Tests only: where Paddle's API is. */
+  PADDLE_API_BASE?: string
   /** Tests only: the root certificate App Store JWS must chain to, instead of Apple's. */
   APPSTORE_TEST_ROOT?: string
   /** Tests only: sign-in codes go to the test_outbox table, readable at /v1/test/outbox. */

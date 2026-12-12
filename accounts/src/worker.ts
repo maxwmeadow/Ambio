@@ -9,12 +9,18 @@
  *   POST /v1/appstore/notifications  App Store Server Notifications V2
  *   POST /v1/usage                the relay's usage batches (USAGE_SECRET)
  *   GET /v1/entitlements/key      the public key entitlement tokens are signed with
+ *   POST /v1/billing/paddle/checkout  a Paddle checkout for Ambio Pro (the desktop)
+ *   POST /v1/billing/paddle/portal    Paddle's page to manage it
+ *   POST /v1/paddle/webhook       Paddle's subscription events
  *   GET /device                   where the desktop's browser sign-in lands
+ *   /admin                        the admin page, behind Cloudflare Access (admin.ts)
  */
 import { appAccountToken, verifyAppleJws, type AppleTransaction } from './appstore.ts'
-import { DESKTOP_CLIENT, createAuth } from './auth.ts'
+import { DESKTOP_CLIENT, appleWebReady, authFor } from './auth.ts'
 import { addRelayUsage, entitlementFor, organizationFor, organizationStatus, productPlan, recordSubscription, type ProviderSubscription } from './billing.ts'
+import { adminRoute } from './admin.ts'
 import { devicePage } from './devicePage.ts'
+import { paddleCheckout, paddlePortal, paddleReady, paddleWebhook } from './paddle.ts'
 import { entitlementPublicKey } from './entitlement.ts'
 import type { AccountsEnv } from './env.ts'
 
@@ -30,7 +36,7 @@ function sameSecret(a: string, b: string): boolean {
 }
 
 async function signedIn(env: AccountsEnv, request: Request) {
-  const session = await createAuth(env).api.getSession({ headers: request.headers })
+  const session = await (await authFor(env)).api.getSession({ headers: request.headers })
   if (!session) return undefined
   const organizationId = await organizationFor(env.DB, session.user, (session.session as { activeOrganizationId?: string | null }).activeOrganizationId)
   return { ...session, organizationId }
@@ -88,11 +94,12 @@ export default {
     const url = new URL(request.url)
     const path = url.pathname
 
-    if (path.startsWith('/v1/auth/')) return createAuth(env).handler(request)
+    if (path === '/admin' || path.startsWith('/admin/')) return adminRoute(env, request, path)
+    if (path.startsWith('/v1/auth/')) return (await authFor(env)).handler(request)
 
     if (path === '/device' && request.method === 'GET') {
       return new Response(devicePage({ userCode: url.searchParams.get('user_code') ?? '', providers: [
-        ...(list(env.APPLE_AUDIENCES).length && env.APPLE_SERVICES_ID ? ['apple'] : []),
+        ...(appleWebReady(env) ? ['apple'] : []),
         ...(env.GOOGLE_CLIENT_ID ? ['google'] : []),
         ...(env.GITHUB_CLIENT_ID ? ['github'] : []),
       ] }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" } })
@@ -107,9 +114,26 @@ export default {
         user: { id: session.user.id, name: session.user.name, email: session.user.email },
         signIns: signIns.results.map(row => row.providerId),
         ...status,
+        // Where Pro can be bought: the App Store always, Paddle once it is set up.
+        checkout: { paddle: paddleReady(env) },
         entitlement: await entitlementFor(env, status),
       })
     }
+
+    if (path === '/v1/billing/paddle/checkout' && request.method === 'POST') {
+      const session = await signedIn(env, request)
+      if (!session) return json({ error: 'Sign in first' }, 401)
+      const body = await request.json().catch(() => ({})) as { interval?: string }
+      return paddleCheckout(env, session.organizationId, body.interval === 'yearly' ? 'yearly' : 'monthly', session.user.email)
+    }
+
+    if (path === '/v1/billing/paddle/portal' && request.method === 'POST') {
+      const session = await signedIn(env, request)
+      if (!session) return json({ error: 'Sign in first' }, 401)
+      return paddlePortal(env, session.organizationId)
+    }
+
+    if (path === '/v1/paddle/webhook' && request.method === 'POST') return paddleWebhook(env, request)
 
     if (path === '/v1/billing/apple' && request.method === 'POST') {
       const session = await signedIn(env, request)

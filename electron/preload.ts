@@ -235,6 +235,8 @@ contextBridge.exposeInMainWorld('ambio', {
     signOut: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-sign-out'),
     cancelSignIn: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-cancel'),
     refreshAccount: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-refresh'),
+    buyPro: (interval: 'monthly' | 'yearly'): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-buy-pro', interval),
+    managePro: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-manage-pro'),
     pair: (projects: string[], ceiling: EffectiveCapability): Promise<RemotePairing> => ipcRenderer.invoke('remote:pair', projects, ceiling),
     revoke: (deviceId: string): Promise<RemoteStatus> => ipcRenderer.invoke('remote:revoke', deviceId),
     setGrants: (deviceId: string, change: RemoteGrantChange): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-grants', deviceId, change),
@@ -646,6 +648,8 @@ declare global {
         signOut: () => Promise<RemoteStatus>
         cancelSignIn: () => Promise<RemoteStatus>
         refreshAccount: () => Promise<RemoteStatus>
+        buyPro: (interval: 'monthly' | 'yearly') => Promise<RemoteStatus>
+        managePro: () => Promise<RemoteStatus>
         pair: (projects: string[], ceiling: EffectiveCapability) => Promise<RemotePairing>
         revoke: (deviceId: string) => Promise<RemoteStatus>
         setGrants: (deviceId: string, change: RemoteGrantChange) => Promise<RemoteStatus>

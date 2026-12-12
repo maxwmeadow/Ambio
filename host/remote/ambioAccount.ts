@@ -18,7 +18,14 @@ const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 /** Entitlement tokens last 15 minutes; one is fetched again after 10. */
 const REFRESH_MS = 10 * 60_000
 
-interface Me { user: { email: string }; plan: 'free' | 'pro'; relay: AccountRelayUse; entitlement: string }
+interface Me {
+  user: { email: string }
+  plan: 'free' | 'pro'
+  relay: AccountRelayUse
+  subscription?: { provider: 'apple' | 'paddle' | 'google' | 'comp' }
+  checkout?: { paddle?: boolean }
+  entitlement: string
+}
 
 export interface AmbioAccountOptions {
   store: HostStore
@@ -66,7 +73,8 @@ export class AmbioAccount {
   view(): AccountView {
     return {
       signedIn: !!this.session,
-      ...(this.me ? { email: this.me.user.email, plan: this.me.plan, relay: this.me.relay } : {}),
+      ...(this.me ? { email: this.me.user.email, plan: this.me.plan, relay: this.me.relay, canBuy: !!this.me.checkout?.paddle } : {}),
+      ...(this.me?.subscription ? { billedBy: this.me.subscription.provider } : {}),
       ...(this.pending ? { pending: { userCode: this.pending.userCode, url: this.pending.url } } : {}),
       ...(this.problem ? { problem: this.problem } : {}),
     }
@@ -128,6 +136,25 @@ export class AmbioAccount {
     await this.save(undefined)
     if (session) await this.http(`${this.origin}/v1/auth/sign-out`, { method: 'POST', headers: { authorization: `Bearer ${session}`, 'content-type': 'application/json' }, body: '{}' }).catch(() => {})
     return this.view()
+  }
+
+  /** Opens Paddle's checkout for Ambio Pro in the browser; the plan follows once Paddle tells the accounts service. */
+  async buyPro(interval: 'monthly' | 'yearly'): Promise<void> {
+    await this.billing('/v1/billing/paddle/checkout', { interval }, 'Ambio could not open the checkout. Try again.')
+  }
+
+  /** Opens Paddle's page to change or cancel Ambio Pro bought on a computer. */
+  async managePro(): Promise<void> {
+    await this.billing('/v1/billing/paddle/portal', {}, 'Ambio could not open the subscription page. Try again.')
+  }
+
+  private async billing(path: string, body: unknown, fallback: string) {
+    await this.load()
+    if (!this.session) throw new Error('Sign in first.')
+    const response = await this.http(`${this.origin}${path}`, { method: 'POST', headers: { authorization: `Bearer ${this.session}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const result = await response.json().catch(() => ({})) as { url?: string; error?: string }
+    if (!response.ok || !result.url?.startsWith('https://')) throw new Error(result.error ?? fallback)
+    this.options.openUrl?.(result.url)
   }
 
   close() { this.cancel() }

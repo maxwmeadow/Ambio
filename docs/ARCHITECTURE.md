@@ -765,8 +765,12 @@ Store Server Notifications V2 arrive at `/v1/appstore/notifications`. The
 service checks each JWS's chain up to the pinned Apple Root CA G3, Apple's
 marker extensions and the signature, then the bundle id, product and
 organization, and records one `subscription` row per provider subscription
-with the date the provider signed it, so older news never overrides newer;
-Paddle and Google Play join as adapters writing the same rows. Refusals close
+with the date the provider signed it, so older news never overrides newer.
+Paddle (`accounts/src/paddle.ts`) writes the same rows from its signed
+webhooks; the desktop opens the checkout the service creates (custom_data
+names the organization) and Paddle's customer portal. Google Play would be one
+more adapter. `/admin` (`admin.ts`) answers only requests carrying Cloudflare
+Access's signed assertion for its application. Refusals close
 with codes the client turns into `account-required`, `account-mismatch`,
 `allowance-used` and `relay-busy`. Workers rate limiting caps connections per
 address. `relay/` has its own

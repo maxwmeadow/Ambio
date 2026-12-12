@@ -74,8 +74,8 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
     directory: join(home, 'host'),
     auditDirectory: join(home, 'remote'),
     vault: options.vault ?? keychainVault,
-    // Signing in to the Ambio account happens in the browser; only the accounts service's own page is opened.
-    openUrl: url => { if (url.startsWith(`${ACCOUNTS_ORIGIN}/`)) void shell.openExternal(url) },
+    // The Ambio account's pages open in the browser: the accounts service's sign-in page, and the https checkout and manage pages it returns.
+    openUrl: url => { if (url.startsWith(`${ACCOUNTS_ORIGIN}/`) || url.startsWith('https://')) void shell.openExternal(url) },
     onChange: () => {
       const contents = options.window()?.webContents
       if (contents && !contents.isDestroyed()) contents.send('remote:changed')
@@ -99,6 +99,8 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
   ipcMain.handle('remote:account-sign-out', async () => (await ready).signOut())
   ipcMain.handle('remote:account-cancel', async () => (await ready).cancelSignIn())
   ipcMain.handle('remote:account-refresh', async () => (await ready).refreshAccount())
+  ipcMain.handle('remote:account-buy-pro', async (_event, interval: unknown) => (await ready).buyPro(interval === 'yearly' ? 'yearly' : 'monthly'))
+  ipcMain.handle('remote:account-manage-pro', async () => (await ready).managePro())
   ipcMain.handle('remote:set-keep-awake', async (_event, enabled: unknown) => {
     if (typeof enabled !== 'boolean') throw new Error('Choose whether to keep this computer awake.')
     const status = (await ready).setKeepAwakeWhilePluggedIn(enabled)

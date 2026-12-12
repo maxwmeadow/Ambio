@@ -23,6 +23,8 @@ export function relayAllowance(env: AccountsEnv, plan: Plan): number {
 
 /** The plan a provider's product grants, from PRODUCTS (`apple:<product>=pro,...`). */
 export function productPlan(env: AccountsEnv, provider: string, product: string): Plan | undefined {
+  // Paddle's Ambio Pro prices are set on their own (PADDLE_PRICE_MONTHLY, PADDLE_PRICE_YEARLY).
+  if (provider === 'paddle' && product && (product === env.PADDLE_PRICE_MONTHLY || product === env.PADDLE_PRICE_YEARLY)) return 'pro'
   for (const entry of (env.PRODUCTS ?? '').split(',')) {
     const [key, plan] = entry.trim().split('=')
     if (key === `${provider}:${product}` && (plan === 'pro' || plan === 'free')) return plan
@@ -104,7 +106,7 @@ export const entitlementFor = (env: AccountsEnv, status: OrganizationStatus, now
 
 /** What a provider adapter reports about one subscription. */
 export interface ProviderSubscription {
-  provider: 'apple' | 'paddle' | 'google'
+  provider: 'apple' | 'paddle' | 'google' | 'comp'
   /** The provider's id for the subscription. */
   providerRef: string
   product: string
@@ -122,16 +124,17 @@ export interface ProviderSubscription {
  * recorded for another organization stays with it: a purchase belongs to
  * whoever bought it.
  */
-export async function recordSubscription(env: AccountsEnv, organizationId: string, sub: ProviderSubscription, now = Date.now()): Promise<'recorded' | 'stale' | 'other-organization'> {
+export async function recordSubscription(env: AccountsEnv, organizationId: string, sub: ProviderSubscription, now = Date.now(), customerRef?: string): Promise<'recorded' | 'stale' | 'other-organization'> {
   const existing = await env.DB.prepare('SELECT "organizationId", "signedAt" FROM "subscription" WHERE "provider" = ? AND "providerRef" = ?')
     .bind(sub.provider, sub.providerRef).first<{ organizationId: string; signedAt: number }>()
   if (existing && existing.organizationId !== organizationId) return 'other-organization'
   if (existing && existing.signedAt > sub.signedAt) return 'stale'
-  await env.DB.prepare(`INSERT INTO "subscription" ("id", "organizationId", "provider", "providerRef", "product", "plan", "periodEnd", "revoked", "signedAt", "environment", "updatedAt")
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  await env.DB.prepare(`INSERT INTO "subscription" ("id", "organizationId", "provider", "providerRef", "product", "plan", "periodEnd", "revoked", "signedAt", "environment", "updatedAt", "customerRef")
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT ("provider", "providerRef") DO UPDATE SET "product" = excluded."product", "plan" = excluded."plan", "periodEnd" = excluded."periodEnd",
-      "revoked" = excluded."revoked", "signedAt" = excluded."signedAt", "environment" = excluded."environment", "updatedAt" = excluded."updatedAt"`)
-    .bind(crypto.randomUUID(), organizationId, sub.provider, sub.providerRef, sub.product, sub.plan, sub.periodEnd, sub.revoked ? 1 : 0, sub.signedAt, sub.environment ?? null, now)
+      "revoked" = excluded."revoked", "signedAt" = excluded."signedAt", "environment" = excluded."environment", "updatedAt" = excluded."updatedAt",
+      "customerRef" = coalesce(excluded."customerRef", "subscription"."customerRef")`)
+    .bind(crypto.randomUUID(), organizationId, sub.provider, sub.providerRef, sub.product, sub.plan, sub.periodEnd, sub.revoked ? 1 : 0, sub.signedAt, sub.environment ?? null, now, customerRef ?? null)
     .run()
   return 'recorded'
 }

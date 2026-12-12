@@ -1,7 +1,8 @@
 // The accounts service and the hosted relay together, in workerd: sign-in
 // on the phone (Apple) and the computer (the browser device flow with an
 // email code), entitlement tokens at the relay, the monthly allowance,
-// App Store purchases and notifications. Run in accounts/:
+// App Store purchases and notifications, Paddle checkout and webhooks,
+// linking sign-ins, and the admin page. Run in accounts/:
 //   npm run test:cloudflare
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -266,4 +267,95 @@ test('running out of the monthly allowance stops only the relay, and Ambio Pro b
 
   // Usage reports need the relay's secret.
   assert.equal((await post('/v1/usage', { usage: { [used.organizationId]: 1 } }, 'wrong')).status, 401)
+})
+
+test('Pro bought on the computer through Paddle, linking Apple to an email account, and the admin page', { timeout: 180_000 }, async t => {
+  const { createServer } = await import('node:http')
+  const { createHmac } = await import('node:crypto')
+  // A stand-in for Paddle's API: checkout and portal pages.
+  const paddleCalls = []
+  const paddleApi = createServer((request, response) => {
+    let body = ''
+    request.on('data', chunk => { body += chunk })
+    request.on('end', () => {
+      paddleCalls.push({ path: request.url, auth: request.headers.authorization, body: body ? JSON.parse(body) : undefined })
+      response.setHeader('content-type', 'application/json')
+      if (request.url === '/transactions') return response.end(JSON.stringify({ data: { id: 'txn_1', checkout: { url: 'https://pay.example.com/?_ptxn=txn_1' } } }))
+      if (request.url?.startsWith('/customers/ctm_1/portal-sessions')) return response.end(JSON.stringify({ data: { urls: { general: { overview: 'https://customer-portal.paddle.com/cpl_1' } } } }))
+      response.statusCode = 404
+      response.end('{}')
+    })
+  })
+  await new Promise(resolve => paddleApi.listen(0, '127.0.0.1', resolve))
+  t.after(() => paddleApi.close())
+  const access = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  const team = 'ambio.cloudflareaccess.com'
+  const accounts = await startAccounts(t, {
+    PADDLE_API_KEY: 'pdl_test', PADDLE_WEBHOOK_SECRET: 'pdl_ntfset_secret', PADDLE_PRICE_MONTHLY: 'pri_monthly', PADDLE_PRICE_YEARLY: 'pri_yearly',
+    PADDLE_API_BASE: `http://127.0.0.1:${paddleApi.address().port}`,
+    ACCESS_TEAM_DOMAIN: team, ACCESS_AUD: 'admin-aud',
+    ACCESS_JWKS: JSON.stringify({ keys: [{ ...access.publicKey.export({ format: 'jwk' }), kid: 'access-key', alg: 'RS256' }] }),
+  })
+  const email = `desk-${randomUUID()}@example.com`
+  const session = await desktopSignIn(accounts, email)
+  const post = (route, body, headers = {}) => fetch(`${accounts}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session}`, ...headers }, body: JSON.stringify(body) })
+  const before = await me(accounts, session)
+  assert.equal(before.checkout.paddle, true)
+
+  // Checkout: a Paddle transaction naming this organization.
+  const checkout = await (await post('/v1/billing/paddle/checkout', { interval: 'yearly' })).json()
+  assert.equal(checkout.url, 'https://pay.example.com/?_ptxn=txn_1')
+  assert.deepEqual(paddleCalls[0].body.items, [{ price_id: 'pri_yearly', quantity: 1 }])
+  assert.equal(paddleCalls[0].body.custom_data.organizationId, before.organizationId)
+  assert.equal(paddleCalls[0].auth, 'Bearer pdl_test')
+
+  // Paddle's webhook: signed events only.
+  const webhook = async (event, secret = 'pdl_ntfset_secret') => {
+    const body = JSON.stringify(event)
+    const ts = Math.floor(Date.now() / 1000)
+    const h1 = createHmac('sha256', secret).update(`${ts}:${body}`).digest('hex')
+    return fetch(`${accounts}/v1/paddle/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'paddle-signature': `ts=${ts};h1=${h1}` }, body })
+  }
+  const subscription = (extra = {}) => ({ id: 'sub_1', status: 'active', customer_id: 'ctm_1', custom_data: { organizationId: before.organizationId }, items: [{ price: { id: 'pri_yearly' } }], current_billing_period: { ends_at: new Date(Date.now() + 365 * 86_400_000).toISOString() }, ...extra })
+  assert.equal((await webhook({ event_type: 'subscription.created', occurred_at: new Date().toISOString(), data: subscription() }, 'wrong')).status, 401)
+  assert.equal((await webhook({ event_type: 'subscription.created', occurred_at: new Date().toISOString(), data: subscription() })).status, 200)
+  const pro = await me(accounts, session)
+  assert.equal(pro.plan, 'pro')
+  assert.equal(pro.subscription.provider, 'paddle')
+  assert.equal((await (await post('/v1/billing/paddle/portal', {})).json()).url, 'https://customer-portal.paddle.com/cpl_1')
+  // Cancelled: back to Free. An older event arriving late does not undo it.
+  assert.equal((await webhook({ event_type: 'subscription.canceled', occurred_at: new Date(Date.now() + 1000).toISOString(), data: subscription({ status: 'canceled', canceled_at: new Date().toISOString() }) })).status, 200)
+  await webhook({ event_type: 'subscription.updated', occurred_at: new Date(Date.now() - 60_000).toISOString(), data: subscription() })
+  assert.equal((await me(accounts, session)).plan, 'free')
+
+  // Linking: the email account adds Sign in with Apple; that Apple ID then signs in to it.
+  const appleSub = `apple-${randomUUID()}`
+  const linked = await post('/v1/auth/link-social', { provider: 'apple', idToken: { token: appleToken(appleSub) } }, { origin: accounts })
+  assert.equal(linked.status, 200, await linked.clone().text())
+  assert.ok((await me(accounts, session)).signIns.includes('apple'))
+  assert.equal((await me(accounts, await phoneSignIn(accounts, appleSub))).organizationId, before.organizationId)
+  // An Apple ID that already has its own account cannot be taken over by linking.
+  const taken = `apple-${randomUUID()}`
+  await phoneSignIn(accounts, taken)
+  assert.equal((await post('/v1/auth/link-social', { provider: 'apple', idToken: { token: appleToken(taken) } }, { origin: accounts })).status, 409)
+
+  // The admin page: only with Cloudflare Access's assertion.
+  const accessToken = (claims = {}) => {
+    const now = Math.floor(Date.now() / 1000)
+    const body = `${part({ alg: 'RS256', kid: 'access-key' })}.${part({ aud: ['admin-aud'], iss: `https://${team}`, email: 'max@example.com', exp: now + 600, iat: now, ...claims })}`
+    return `${body}.${sign('sha256', Buffer.from(body), access.privateKey).toString('base64url')}`
+  }
+  const admin = (route, init = {}, token = accessToken()) => fetch(`${accounts}${route}`, { ...init, headers: { 'content-type': 'application/json', ...(token ? { 'cf-access-jwt-assertion': token } : {}) } })
+  assert.equal((await admin('/admin', {}, null)).status, 404)
+  assert.equal((await admin('/admin', {}, accessToken({ aud: ['other'] }))).status, 404)
+  assert.match(await (await admin('/admin')).text(), /Ambio accounts/)
+  const found = await (await admin(`/admin/api/lookup?q=${encodeURIComponent(email)}`)).json()
+  assert.equal(found[0].organizations[0].status.organizationId, before.organizationId)
+  const comped = await (await admin('/admin/api/comp', { method: 'POST', body: JSON.stringify({ organizationId: before.organizationId, days: 30 }) })).json()
+  assert.equal(comped.plan, 'pro')
+  const blocked = await (await admin('/admin/api/block', { method: 'POST', body: JSON.stringify({ organizationId: before.organizationId, reason: 'test' }) })).json()
+  assert.equal(blocked.relay.reason, 'blocked')
+  assert.equal((await me(accounts, session)).relay.allowed, false)
+  await admin('/admin/api/unblock', { method: 'POST', body: JSON.stringify({ organizationId: before.organizationId }) })
+  assert.equal((await me(accounts, session)).relay.allowed, true)
 })

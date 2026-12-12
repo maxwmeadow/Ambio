@@ -217,6 +217,18 @@ export class HostRuntime {
     return this.status()
   }
 
+  /** Opens Ambio Pro's checkout (Paddle) in the browser. */
+  async buyPro(interval: 'monthly' | 'yearly'): Promise<RemoteStatus> {
+    await this.account.buyPro(interval)
+    return this.status()
+  }
+
+  /** Opens the page to change or cancel Ambio Pro bought on a computer. */
+  async managePro(): Promise<RemoteStatus> {
+    await this.account.managePro()
+    return this.status()
+  }
+
   /** The account's plan and usage, fetched again for Settings. */
   async refreshAccount(): Promise<RemoteStatus> {
     await this.account.refresh().catch(() => {})
