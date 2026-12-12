@@ -12,6 +12,7 @@
  */
 import { productPlan, recordSubscription, type ProviderSubscription } from './billing.ts'
 import type { AccountsEnv } from './env.ts'
+import { MARK, PAGE_STYLE } from './brand.ts'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
@@ -133,15 +134,12 @@ export function paddlePayPage(env: AccountsEnv): Response {
   const config = JSON.stringify({ token: env.PADDLE_CLIENT_TOKEN ?? '', sandbox: env.PADDLE_ENVIRONMENT !== 'production' }).replace(/</g, '\\u003c')
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ambio Pro</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  main { max-width: 360px; padding: 24px; text-align: center; }
-  h1 { font-size: 20px; margin: 0 0 8px; }
-  p { margin: 0; color: #6e6e73; }
+<style>${PAGE_STYLE}
+  main { text-align: center; }
+  #text { margin: 0; }
 </style>
 <script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
-</head><body><main><h1 id="title">Ambio Pro</h1><p id="text">Opening the checkout.</p></main>
+</head><body><div class="brand">${MARK}<span>Ambio</span></div><main><h1 id="title">Ambio Pro</h1><p id="text">Opening the checkout.</p></main>
 <script>
 const config = ${config};
 const say = (title, text) => { document.getElementById('title').textContent = title; document.getElementById('text').textContent = text; };
