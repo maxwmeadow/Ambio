@@ -1,11 +1,12 @@
 // The hosted relay on Cloudflare Workers: one Durable Object per computer
 // (src/cloudflare/worker.ts), with SQLite storage and WebSocket Hibernation,
-// plus one per account and a ledger for the daily spending limit
-// (src/cloudflare/accounts.ts). Needs the Workers paid plan. To deploy, in
-// relay/:
+// plus a ledger for the daily spending limit (src/cloudflare/ledger.ts).
+// Accounts and plans live in the accounts service (accounts/): computers and
+// phones present its entitlement tokens. Needs the Workers paid plan. To
+// deploy, in relay/ (after the accounts service):
 //   npm install
 //   npx wrangler login
-//   npx wrangler secret put ACCOUNT_SECRET   (once: 32+ random characters)
+//   npx wrangler secret put USAGE_SECRET     (the same value as the accounts service's)
 //   npm run deploy
 // Then set wss://ambio-relay.<your subdomain>.workers.dev (or a custom domain
 // routed to it) in Ambio's Settings, Devices. Test locally first with
@@ -17,23 +18,22 @@
   "durable_objects": {
     "bindings": [
       { "name": "HOSTS", "class_name": "HostRelay" },
-      { "name": "ACCOUNTS", "class_name": "Account" },
       { "name": "LEDGER", "class_name": "Ledger" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["HostRelay"] },
-    { "tag": "v2", "new_sqlite_classes": ["Account", "Ledger"] }
+    { "tag": "v2", "new_sqlite_classes": ["Account", "Ledger"] },
+    // Accounts moved to the accounts service (DECISIONS 2026-12-12).
+    { "tag": "v3", "deleted_classes": ["Account"] }
   ],
   // New connections per address each minute, computers and phones alike.
   "ratelimits": [{ "name": "CONNECTS", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
   "vars": {
     "REQUIRE_ACCOUNT": "1",
-    "APPLE_AUDIENCES": "com.maxwmeadow.ambio,com.maxwmeadow.ambio.preview,com.maxwmeadow.ambio.dev",
-    // The App Store subscription product (App Store Connect, an auto-renewable subscription).
-    "SUBSCRIPTION_PRODUCTS": "com.maxwmeadow.ambio.relay.monthly",
-    // The one-time free allowance: 500 MiB of relayed data, until the pilot sets it.
-    "TRIAL_BYTES": "524288000",
+    // The accounts service: where usage goes, and the key its entitlement tokens are signed with (its /v1/entitlements/key).
+    "ACCOUNTS_URL": "https://ambio-accounts.maxwmeadow.workers.dev",
+    "ENTITLEMENT_PUBLIC_KEY": "",
     // About $0.15 of Durable Object messages a day at Cloudflare's price; past it, new sessions are refused until tomorrow.
     "DAILY_FRAME_LIMIT": "20000000"
   },

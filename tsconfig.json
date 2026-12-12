@@ -16,6 +16,6 @@
       "@renderer/*": ["src/renderer/*"]
     }
   },
-  "include": ["src", "electron", "mcp", "host", "relay"],
+  "include": ["src", "electron", "mcp", "host", "relay", "accounts"],
   "exclude": ["node_modules", "dist", "dist-electron", "release"]
 }

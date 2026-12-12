@@ -1,0 +1,149 @@
+/**
+ * The Ambio accounts service (Cloudflare Worker, D1). Ambio itself never
+ * needs it: it serves only the services Ambio hosts (docs/DECISIONS.md
+ * 2026-12-12).
+ *
+ *   /v1/auth/*                    sign-in (Better Auth: auth.ts)
+ *   GET /v1/me                    the account, its plan, usage and an entitlement token
+ *   POST /v1/billing/apple        records an App Store purchase the app made
+ *   POST /v1/appstore/notifications  App Store Server Notifications V2
+ *   POST /v1/usage                the relay's usage batches (USAGE_SECRET)
+ *   GET /v1/entitlements/key      the public key entitlement tokens are signed with
+ *   GET /device                   where the desktop's browser sign-in lands
+ */
+import { appAccountToken, verifyAppleJws, type AppleTransaction } from './appstore.ts'
+import { DESKTOP_CLIENT, createAuth } from './auth.ts'
+import { addRelayUsage, entitlementFor, organizationFor, organizationStatus, productPlan, recordSubscription, type ProviderSubscription } from './billing.ts'
+import { devicePage } from './devicePage.ts'
+import { entitlementPublicKey } from './entitlement.ts'
+import type { AccountsEnv } from './env.ts'
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
+const list = (value: string | undefined) => (value ?? '').split(',').map(item => item.trim()).filter(Boolean)
+
+/** Compares secrets without leaking where they differ. */
+function sameSecret(a: string, b: string): boolean {
+  if (!a || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
+async function signedIn(env: AccountsEnv, request: Request) {
+  const session = await createAuth(env).api.getSession({ headers: request.headers })
+  if (!session) return undefined
+  const organizationId = await organizationFor(env.DB, session.user, (session.session as { activeOrganizationId?: string | null }).activeOrganizationId)
+  return { ...session, organizationId }
+}
+
+/** A signed App Store transaction for an Ambio plan, as a subscription record. */
+async function appleSubscription(env: AccountsEnv, jws: string): Promise<{ sub: ProviderSubscription; transaction: AppleTransaction } | { error: string }> {
+  let transaction: AppleTransaction & { signedDate?: number }
+  try { transaction = await verifyAppleJws(jws, env.APPSTORE_TEST_ROOT ? { root: env.APPSTORE_TEST_ROOT } : {}) } catch { return { error: 'This purchase could not be checked with Apple' } }
+  const plan = productPlan(env, 'apple', transaction.productId)
+  if (!list(env.APPLE_AUDIENCES).includes(transaction.bundleId) || !plan) return { error: 'This purchase is not an Ambio plan' }
+  if (typeof transaction.originalTransactionId !== 'string') return { error: 'This purchase is incomplete' }
+  return {
+    transaction,
+    sub: {
+      provider: 'apple',
+      providerRef: transaction.originalTransactionId,
+      product: transaction.productId,
+      plan,
+      // A refunded or revoked purchase ends at its revocation; otherwise at its expiry.
+      periodEnd: transaction.revocationDate ?? transaction.expiresDate ?? 0,
+      revoked: transaction.revocationDate !== undefined,
+      signedAt: typeof transaction.signedDate === 'number' ? transaction.signedDate : Date.now(),
+      ...(transaction.environment ? { environment: transaction.environment } : {}),
+    },
+  }
+}
+
+/**
+ * App Store Server Notifications V2: renewals, expiries, refunds. Apple
+ * retries until it gets a 200, so anything already recorded or not ours is
+ * acknowledged.
+ */
+async function appStoreNotification(env: AccountsEnv, request: Request): Promise<Response> {
+  let signedPayload: unknown
+  try { signedPayload = (await request.json() as { signedPayload?: unknown }).signedPayload } catch { return json({ error: 'Malformed' }, 400) }
+  if (typeof signedPayload !== 'string') return json({ error: 'Malformed' }, 400)
+  let notification: { data?: { signedTransactionInfo?: string } }
+  try { notification = await verifyAppleJws(signedPayload, env.APPSTORE_TEST_ROOT ? { root: env.APPSTORE_TEST_ROOT } : {}) } catch { return json({ error: 'Not signed by Apple' }, 400) }
+  const signed = notification.data?.signedTransactionInfo
+  if (!signed) return json({ ok: true })
+  const checked = await appleSubscription(env, signed)
+  if ('error' in checked) return json({ ok: true })
+  const { sub, transaction } = checked
+  const byToken = transaction.appAccountToken
+    ? await env.DB.prepare('SELECT "organizationId" FROM "app_account_token" WHERE "token" = ?').bind(transaction.appAccountToken).first<{ organizationId: string }>()
+    : null
+  const byRef = byToken ?? await env.DB.prepare('SELECT "organizationId" FROM "subscription" WHERE "provider" = \'apple\' AND "providerRef" = ?').bind(sub.providerRef).first<{ organizationId: string }>()
+  if (byRef) await recordSubscription(env, byRef.organizationId, sub)
+  return json({ ok: true })
+}
+
+export default {
+  async fetch(request: Request, env: AccountsEnv): Promise<Response> {
+    const url = new URL(request.url)
+    const path = url.pathname
+
+    if (path.startsWith('/v1/auth/')) return createAuth(env).handler(request)
+
+    if (path === '/device' && request.method === 'GET') {
+      return new Response(devicePage({ userCode: url.searchParams.get('user_code') ?? '', providers: [
+        ...(list(env.APPLE_AUDIENCES).length && env.APPLE_SERVICES_ID ? ['apple'] : []),
+        ...(env.GOOGLE_CLIENT_ID ? ['google'] : []),
+        ...(env.GITHUB_CLIENT_ID ? ['github'] : []),
+      ] }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" } })
+    }
+
+    if (path === '/v1/me' && request.method === 'GET') {
+      const session = await signedIn(env, request)
+      if (!session) return json({ error: 'Sign in first' }, 401)
+      const status = await organizationStatus(env, session.organizationId)
+      const signIns = await env.DB.prepare('SELECT "providerId" FROM "account" WHERE "userId" = ?').bind(session.user.id).all<{ providerId: string }>()
+      return json({
+        user: { id: session.user.id, name: session.user.name, email: session.user.email },
+        signIns: signIns.results.map(row => row.providerId),
+        ...status,
+        entitlement: await entitlementFor(env, status),
+      })
+    }
+
+    if (path === '/v1/billing/apple' && request.method === 'POST') {
+      const session = await signedIn(env, request)
+      if (!session) return json({ error: 'Sign in first' }, 401)
+      let body: { transaction?: unknown }
+      try { body = await request.json() } catch { return json({ error: 'Send the signed transaction as JSON' }, 400) }
+      if (typeof body.transaction !== 'string') return json({ error: 'Send the signed transaction' }, 400)
+      const checked = await appleSubscription(env, body.transaction)
+      if ('error' in checked) return json({ error: checked.error }, 400)
+      if (checked.transaction.appAccountToken !== await appAccountToken(session.organizationId)) return json({ error: 'This purchase belongs to another account' }, 403)
+      const result = await recordSubscription(env, session.organizationId, checked.sub)
+      if (result === 'other-organization') return json({ error: 'This purchase belongs to another account' }, 403)
+      const status = await organizationStatus(env, session.organizationId)
+      return json({ ...status, entitlement: await entitlementFor(env, status) })
+    }
+
+    if (path === '/v1/appstore/notifications' && request.method === 'POST') return appStoreNotification(env, request)
+
+    if (path === '/v1/usage' && request.method === 'POST') {
+      const auth = request.headers.get('authorization') ?? ''
+      if (!sameSecret(auth.replace(/^Bearer /, ''), env.USAGE_SECRET ?? '')) return json({ error: 'Unauthorized' }, 401)
+      let body: { usage?: Record<string, number> }
+      try { body = await request.json() } catch { return json({ error: 'Malformed' }, 400) }
+      return json({ stopped: await addRelayUsage(env, body.usage ?? {}) })
+    }
+
+    if (path === '/v1/entitlements/key' && request.method === 'GET') return json({ alg: 'Ed25519', key: await entitlementPublicKey(env.ENTITLEMENT_KEY) })
+
+    if (path === '/v1/test/outbox' && env.TEST_MODE === '1') {
+      const row = await env.DB.prepare('SELECT "otp" FROM "test_outbox" WHERE "email" = ?').bind(url.searchParams.get('email')).first<{ otp: string }>()
+      return row ? json(row) : json({ error: 'No code' }, 404)
+    }
+
+    if (path === '/' || path === '/v1') return json({ service: 'ambio-accounts', desktopClient: DESKTOP_CLIENT })
+    return json({ error: 'Not found' }, 404)
+  },
+}

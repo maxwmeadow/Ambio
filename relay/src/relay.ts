@@ -93,10 +93,12 @@ export const CLOSE = {
   tooLarge: 1009,
   notSealed: 4400,
   unauthenticated: 4401,
-  /** The hosted relay: the phone must sign in to an account. */
+  /** The hosted relay: the phone or computer must sign in to an Ambio account. */
   accountRequired: 4410,
-  /** The account's free allowance is used and it has no subscription, or it is blocked. */
+  /** The account's relay allowance for the month is used, or it is blocked. */
   allowanceUsed: 4412,
+  /** The phone and the computer are signed in to different Ambio accounts. */
+  accountMismatch: 4413,
   /** The relay reached its daily spending limit; new sessions wait for tomorrow. */
   capacity: 4503,
   /** Too many connections from one address. */

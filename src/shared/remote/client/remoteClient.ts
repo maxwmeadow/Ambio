@@ -515,5 +515,5 @@ function parse(data: unknown): HostFrame | undefined {
 
 /** The hosted relay's close codes (relay/src/relay.ts CLOSE) as errors the app can explain. */
 function relayRefusal(code: number | undefined): ErrorCode | undefined {
-  return code === 4410 ? 'account-required' : code === 4412 ? 'allowance-used' : code === 4503 || code === 4429 ? 'relay-busy' : undefined
+  return code === 4410 ? 'account-required' : code === 4412 ? 'allowance-used' : code === 4413 ? 'account-mismatch' : code === 4503 || code === 4429 ? 'relay-busy' : undefined
 }

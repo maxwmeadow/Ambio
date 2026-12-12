@@ -1,0 +1,269 @@
+// The accounts service and the hosted relay together, in workerd: sign-in
+// on the phone (Apple) and the computer (the browser device flow with an
+// email code), entitlement tokens at the relay, the monthly allowance,
+// App Store purchases and notifications. Run in accounts/:
+//   npm run test:cloudflare
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { unstable_startWorker } from 'wrangler'
+import { WebSocket as WsClient } from 'ws'
+import { HostStore } from '../../host/store/hostStore.ts'
+import { ConversationService } from '../../host/conversations/conversationService.ts'
+import { EffectWorker } from '../../host/effects/effectWorker.ts'
+import { AuditLog } from '../../host/remote/audit.ts'
+import { RemoteCommands } from '../../host/remote/commands.ts'
+import { DeviceRegistry } from '../../host/remote/devices.ts'
+import { HostIdentity } from '../../host/remote/identity.ts'
+import { RemoteGateway } from '../../host/remote/gateway.ts'
+import { nodeNoiseCrypto } from '../../host/remote/noiseCrypto.ts'
+import { RemoteClient, pairWithHost } from '../../src/shared/remote/client/remoteClient.ts'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const accountsDir = path.join(here, '..')
+const relayDir = path.join(here, '..', '..', 'relay')
+const WebSocketImpl = globalThis.WebSocket ?? WsClient
+const PRO_MONTHLY = 'com.maxwmeadow.ambio.pro.monthly'
+const BUNDLE = 'com.maxwmeadow.ambio.dev'
+
+const entitlementKeys = generateKeyPairSync('ed25519')
+const ENTITLEMENT_KEY = entitlementKeys.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url')
+const ENTITLEMENT_PUBLIC_KEY = entitlementKeys.publicKey.export({ format: 'jwk' }).x
+const USAGE_SECRET = 'usage-secret-for-tests-0123456789'
+
+const apple = generateKeyPairSync('rsa', { modulusLength: 2048 })
+const appleJwks = JSON.stringify({ keys: [{ ...apple.publicKey.export({ format: 'jwk' }), kid: 'test-key', alg: 'RS256', use: 'sig' }] })
+const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+function appleToken(sub, aud = BUNDLE) {
+  const now = Math.floor(Date.now() / 1000)
+  const body = `${part({ alg: 'RS256', kid: 'test-key' })}.${part({ iss: 'https://appleid.apple.com', aud, sub, email: `${sub}@privaterelay.appleid.com`, email_verified: true, exp: now + 600, iat: now })}`
+  return `${body}.${sign('sha256', Buffer.from(body), apple.privateKey).toString('base64url')}`
+}
+
+const chain = JSON.parse(fs.readFileSync(path.join(here, 'testdata', 'appstore-test-chain.json'), 'utf8'))
+function appleSigned(payload) {
+  const body = `${part({ alg: 'ES256', x5c: [chain.leaf, chain.intermediate, chain.root] })}.${part(payload)}`
+  return `${body}.${sign('sha256', Buffer.from(body), { key: createPrivateKey(chain.leafKey), dsaEncoding: 'ieee-p1363' }).toString('base64url')}`
+}
+
+const bindingsOf = vars => Object.fromEntries(Object.entries(vars).map(([name, value]) => [name, { type: 'plain_text', value }]))
+
+let migrated = false
+/** The accounts service, with a fresh local database. */
+async function startAccounts(t, vars = {}) {
+  if (!migrated) {
+    fs.rmSync(path.join(accountsDir, '.wrangler', 'state'), { recursive: true, force: true })
+    execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['wrangler', 'd1', 'migrations', 'apply', 'ambio-accounts', '--local'], { cwd: accountsDir, stdio: 'pipe', shell: process.platform === 'win32', env: { ...process.env, CI: '1' } })
+    migrated = true
+  }
+  const worker = await unstable_startWorker({
+    config: path.join(accountsDir, 'wrangler.jsonc'),
+    bindings: bindingsOf({ AUTH_SECRET: 'test-auth-secret-0123456789-abcdefghij', ENTITLEMENT_KEY, USAGE_SECRET, APPLE_JWKS: appleJwks, APPSTORE_TEST_ROOT: chain.root, TEST_MODE: '1', BASE_URL: 'http://placeholder', ...vars }),
+    dev: { server: { port: 0 }, inspector: false, persist: path.join(accountsDir, '.wrangler', 'state') },
+  })
+  t.after(() => worker.dispose())
+  const origin = (await worker.url).origin
+  // Better Auth needs to know where it is served: start again with BASE_URL set to the port it got.
+  await worker.patchConfig({ bindings: bindingsOf({ AUTH_SECRET: 'test-auth-secret-0123456789-abcdefghij', ENTITLEMENT_KEY, USAGE_SECRET, APPLE_JWKS: appleJwks, APPSTORE_TEST_ROOT: chain.root, TEST_MODE: '1', BASE_URL: origin, ...vars }) })
+  await worker.ready
+  return (await worker.url).origin
+}
+
+async function startRelay(t, accounts, vars = {}) {
+  const worker = await unstable_startWorker({
+    config: path.join(relayDir, 'wrangler.jsonc'),
+    bindings: bindingsOf({ ACCOUNTS_URL: accounts, ENTITLEMENT_PUBLIC_KEY, USAGE_SECRET, FLUSH_SECONDS: '1', ...vars }),
+    dev: { server: { port: 0 }, inspector: false, persist: false },
+  })
+  t.after(() => worker.dispose())
+  return (await worker.url).origin.replace(/^http/, 'ws')
+}
+
+async function waitFor(check, what, ms = 15_000) {
+  const until = Date.now() + ms
+  for (;;) {
+    if (await check()) return
+    if (Date.now() > until) throw new Error(`Timed out waiting for ${what}`)
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+}
+
+/** Signs in on the phone with Apple's native token; returns the session token. */
+async function phoneSignIn(accounts, sub = `apple-${randomUUID()}`) {
+  const response = await fetch(`${accounts}/v1/auth/sign-in/social`, { method: 'POST', headers: { 'content-type': 'application/json', origin: accounts }, body: JSON.stringify({ provider: 'apple', idToken: { token: appleToken(sub) } }) })
+  assert.equal(response.status, 200, await response.clone().text())
+  const token = response.headers.get('set-auth-token')
+  assert.ok(token, 'a bearer session token')
+  return token
+}
+
+const me = async (accounts, session) => {
+  const response = await fetch(`${accounts}/v1/me`, { headers: { authorization: `Bearer ${session}` } })
+  assert.equal(response.status, 200, await response.clone().text())
+  return response.json()
+}
+
+/**
+ * Signs in a computer the way the desktop app does: the device flow, approved
+ * in a browser session signed in with an email code. Returns its session token.
+ */
+async function desktopSignIn(accounts, email) {
+  const post = (route, body, headers = {}) => fetch(`${accounts}/v1/auth${route}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: accounts, ...headers }, body: JSON.stringify(body) })
+  const code = await (await post('/device/code', { client_id: 'ambio-desktop' })).json()
+  assert.ok(code.user_code && code.device_code, JSON.stringify(code))
+  // The browser: the page, then an email code, then approve.
+  const page = await (await fetch(`${accounts}/device?user_code=${code.user_code}`)).text()
+  assert.match(page, /Sign in to Ambio/)
+  const sent = await post('/email-otp/send-verification-otp', { email, type: 'sign-in' })
+  assert.equal(sent.status, 200, await sent.clone().text())
+  const { otp } = await (await fetch(`${accounts}/v1/test/outbox?email=${encodeURIComponent(email)}`)).json()
+  const browser = await post('/sign-in/email-otp', { email, otp })
+  assert.equal(browser.status, 200, await browser.clone().text())
+  const cookie = browser.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+  const pending = await (await post('/device/token', { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: code.device_code, client_id: 'ambio-desktop' })).json()
+  assert.equal(pending.error, 'authorization_pending')
+  // Signed in, the page claims the code for this session, then approves.
+  const claimed = await fetch(`${accounts}/v1/auth/device?user_code=${code.user_code}`, { headers: { cookie } })
+  assert.equal(claimed.status, 200, await claimed.clone().text())
+  const approved = await post('/device/approve', { userCode: code.user_code }, { cookie })
+  assert.equal(approved.status, 200, await approved.clone().text())
+  // The app polls no faster than the interval it was given.
+  await new Promise(resolve => setTimeout(resolve, code.interval * 1000 + 100))
+  const granted = await (await post('/device/token', { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: code.device_code, client_id: 'ambio-desktop' })).json()
+  assert.ok(granted.access_token, JSON.stringify(granted))
+  return granted.access_token
+}
+
+/** A phone: its own keys, and its entitlement token added to relay routes, as the app does. */
+function phone(entitlement) {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  return {
+    WebSocket: WebSocketImpl,
+    devicePublicKey: publicKey.export({ format: 'jwk' }).x,
+    sign: async message => sign(null, Buffer.from(message), privateKey).toString('base64url'),
+    verify: async (key, message, signature) => verify(null, Buffer.from(message), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: key }, format: 'jwk' }), Buffer.from(signature, 'base64url')),
+    hmacSha256: async (key, message) => createHmac('sha256', key).update(message).digest('base64url'),
+    newId: () => randomUUID(),
+    noise: { crypto: nodeNoiseCrypto, keyPair: nodeNoiseCrypto.generateKeyPair() },
+    routeUrl: route => (route.includes('/v1/connect/') && entitlement.token ? `${route}?token=${encodeURIComponent(entitlement.token)}` : route),
+  }
+}
+
+async function startComputer(t, relayUrl, token) {
+  const store = new HostStore(':memory:')
+  const service = new ConversationService(store)
+  const effects = new EffectWorker(service, {
+    'save-work-order': async () => ({ status: 'done', result: { messageId: 'm' } }),
+    launch: async () => ({ status: 'done' }),
+    stop: async () => ({ status: 'done' }),
+    decide: async () => ({ status: 'done' }),
+  })
+  const devices = new DeviceRegistry(store)
+  const auditDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-accounts-'))
+  const commands = new RemoteCommands(service, new AuditLog(auditDir), devices.grantsFor)
+  const identity = await HostIdentity.load(store, { seal: async text => text, open: async text => text })
+  const gateway = new RemoteGateway({ service, commands, devices, identity, hostName: 'PC', projectName: id => `Project ${id}`, addresses: [], relay: relayUrl, relayToken: token })
+  await gateway.start()
+  t.after(async () => { effects.close(); await gateway.stop(); store.close(); fs.rmSync(auditDir, { recursive: true, force: true }) })
+  return gateway
+}
+
+test('the desktop and the phone signed in to one account connect over the hosted relay; anyone else is refused', { timeout: 180_000 }, async t => {
+  const accounts = await startAccounts(t)
+  const relay = await startRelay(t, accounts)
+
+  // The computer without an account is refused, and told why.
+  const unsigned = await startComputer(t, relay, async () => undefined)
+  await waitFor(() => unsigned.relayState.kind === 'offline' && unsigned.relayState.code === 4410, 'the computer refused without an account')
+  await unsigned.stop()
+
+  // Desktop: the browser device flow with an email code. Phone: Apple. Linked, they are one account.
+  const email = `max-${randomUUID()}@example.com`
+  const desktop = await desktopSignIn(accounts, email)
+  const desktopMe = await me(accounts, desktop)
+  assert.equal(desktopMe.plan, 'free')
+  assert.equal(desktopMe.relay.allowed, true)
+  assert.ok(desktopMe.organizationId.startsWith('personal_'))
+
+  const gateway = await startComputer(t, relay, async () => (await me(accounts, desktop)).entitlement)
+  await waitFor(() => gateway.relayState.kind === 'online', 'the signed-in computer on the relay')
+
+  // A phone on another account is refused: different accounts.
+  const stranger = { token: (await me(accounts, await phoneSignIn(accounts))).entitlement }
+  await assert.rejects(pairWithHost(phone(stranger), gateway.createPairing(['ws1']).link, 'Phone'), error => error.code === 'account-mismatch')
+  // No token, or a forged one: account required.
+  await assert.rejects(pairWithHost(phone({}), gateway.createPairing(['ws1']).link, 'Phone'), error => error.code === 'account-required')
+  const forged = stranger.token.split('.')
+  await assert.rejects(pairWithHost(phone({ token: `ent1.${part({ org: desktopMe.organizationId, plan: 'pro', relay: true, iat: Date.now(), exp: Date.now() + 9e6 })}.${forged[2]}` }), gateway.createPairing(['ws1']).link, 'Phone'), error => error.code === 'account-required')
+
+  // The same person signs in on the phone by email: the same account, so it connects.
+  const phoneSession = await desktopSignIn(accounts, email)
+  const mine = { token: (await me(accounts, phoneSession)).entitlement }
+  const myPhone = phone(mine)
+  const paired = await pairWithHost(myPhone, gateway.createPairing(['ws1']).link, 'Phone')
+  const client = new RemoteClient(myPhone, paired)
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'online', 'the phone online through the relay')
+
+  // Signing in with Apple never joins an account by email: an Apple sign-in is its own account.
+  const appleSub = `apple-${randomUUID()}`
+  const appleMe = await me(accounts, await phoneSignIn(accounts, appleSub))
+  assert.notEqual(appleMe.organizationId, desktopMe.organizationId)
+  assert.equal((await me(accounts, await phoneSignIn(accounts, appleSub))).organizationId, appleMe.organizationId)
+})
+
+test('running out of the monthly allowance stops only the relay, and Ambio Pro bought on the phone lifts it', { timeout: 180_000 }, async t => {
+  const accounts = await startAccounts(t, { FREE_RELAY_BYTES: '150000' })
+  const relay = await startRelay(t, accounts)
+  const session = await phoneSignIn(accounts)
+  const gateway = await startComputer(t, relay, async () => (await me(accounts, session)).entitlement)
+  await waitFor(() => gateway.relayState.kind === 'online', 'online')
+
+  const entitlement = { token: (await me(accounts, session)).entitlement }
+  const platform = phone(entitlement)
+  const paired = await pairWithHost(platform, gateway.createPairing(['ws1']).link, 'Phone')
+  const client = new RemoteClient(platform, paired)
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'online', 'online')
+  const { conversationId } = await client.request('send', { workspaceId: 'ws1', text: 'Hi', client: 'claude-code', access: 'edits' })
+  await client.request('send', { workspaceId: 'ws1', conversationId, text: 'y'.repeat(200_000), client: 'claude-code', access: 'edits' }).catch(() => {})
+  await waitFor(() => client.connection.kind === 'offline' && client.connection.error?.code === 'allowance-used', 'cut off at the allowance', 30_000)
+  const used = await me(accounts, session)
+  assert.equal(used.relay.allowed, false)
+  assert.equal(used.relay.reason, 'allowance')
+  assert.ok(used.relay.used >= 150000)
+  assert.ok(used.relay.resetsAt > Date.now())
+  // The computer's own link stays up: only the phone's sessions stop.
+  assert.equal(gateway.relayState.kind, 'online')
+
+  // Ambio Pro, bought in the app: someone else's purchase, another product or a forgery is refused.
+  const post = (route, body, auth = session) => fetch(`${accounts}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(auth ? { authorization: `Bearer ${auth}` } : {}) }, body: JSON.stringify(body) })
+  const transaction = (extra = {}) => appleSigned({ bundleId: BUNDLE, productId: PRO_MONTHLY, originalTransactionId: '2000', transactionId: '2001', appAccountToken: used.appAccountToken, expiresDate: Date.now() + 30 * 86_400_000, signedDate: Date.now(), environment: 'Sandbox', ...extra })
+  const other = await phoneSignIn(accounts)
+  assert.equal((await post('/v1/billing/apple', { transaction: transaction() }, other)).status, 403)
+  assert.equal((await post('/v1/billing/apple', { transaction: transaction({ productId: 'something.else' }) })).status, 400)
+  const pieces = transaction().split('.')
+  assert.equal((await post('/v1/billing/apple', { transaction: `${pieces[0]}.${part({ productId: PRO_MONTHLY })}.${pieces[2]}` })).status, 400)
+
+  const bought = await (await post('/v1/billing/apple', { transaction: transaction() })).json()
+  assert.equal(bought.plan, 'pro')
+  assert.equal(bought.relay.allowed, true)
+  entitlement.token = bought.entitlement
+  await waitFor(() => client.connection.kind === 'online', 'back online on Pro', 60_000)
+
+  // Apple's refund notice ends it, even without the app; older news arriving late does not bring it back.
+  assert.equal((await post('/v1/appstore/notifications', { signedPayload: appleSigned({ notificationType: 'REFUND', data: { signedTransactionInfo: transaction({ revocationDate: Date.now() - 1000, signedDate: Date.now() + 5 }) } }) }, null)).status, 200)
+  assert.equal((await me(accounts, session)).plan, 'free')
+  assert.equal((await (await post('/v1/billing/apple', { transaction: transaction({ signedDate: Date.now() - 60_000 }) })).json()).plan, 'free')
+  assert.equal((await post('/v1/appstore/notifications', { signedPayload: 'a.b.c' }, null)).status, 400)
+
+  // Usage reports need the relay's secret.
+  assert.equal((await post('/v1/usage', { usage: { [used.organizationId]: 1 } }, 'wrong')).status, 401)
+})

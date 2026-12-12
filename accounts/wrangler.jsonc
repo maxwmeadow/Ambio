@@ -1,0 +1,31 @@
+// The Ambio accounts service on Cloudflare Workers with D1
+// (docs/DECISIONS.md 2026-12-12). Ambio itself never needs it; it serves the
+// services Ambio hosts. To deploy, in accounts/:
+//   npm install
+//   npx wrangler d1 create ambio-accounts      (once; put its id below)
+//   npx wrangler d1 migrations apply ambio-accounts --remote
+//   npx wrangler secret put AUTH_SECRET         (32+ random characters)
+//   npx wrangler secret put ENTITLEMENT_KEY     (an Ed25519 private key, PKCS#8, base64url)
+//   npx wrangler secret put USAGE_SECRET        (the same value as the relay's)
+//   npx wrangler secret put RESEND_API_KEY      (sign-in codes by email)
+//   npm run deploy
+// Then give the relay ENTITLEMENT_PUBLIC_KEY from /v1/entitlements/key.
+// Test locally first with `npm run test:cloudflare`.
+{
+  "name": "ambio-accounts",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "ambio-accounts", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "vars": {
+    "BASE_URL": "https://ambio-accounts.maxwmeadow.workers.dev",
+    // The app bundle ids (native Sign in with Apple and App Store purchases).
+    "APPLE_AUDIENCES": "com.maxwmeadow.ambio,com.maxwmeadow.ambio.preview,com.maxwmeadow.ambio.dev",
+    // Ambio Pro in the App Store; Paddle's prices join here.
+    "PRODUCTS": "apple:com.maxwmeadow.ambio.pro.monthly=pro,apple:com.maxwmeadow.ambio.pro.yearly=pro",
+    "EMAIL_FROM": "Ambio <accounts@ambio.dev>"
+  },
+  "observability": { "enabled": false }
+}

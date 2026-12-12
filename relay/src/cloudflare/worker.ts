@@ -10,12 +10,20 @@
  * (../relay.ts): the computer signs the challenge with its identity key,
  * phones may send only Noise and sealed frames, and nothing is stored
  * except, per computer, today's frame and byte counts for metering.
+ *
+ * On the hosted relay (ENTITLEMENT_PUBLIC_KEY set) the computer and the phone
+ * each present an entitlement token from the Ambio accounts service
+ * (accounts/): both must be signed in to the same account, and its plan must
+ * allow the relay. The relay checks the token's signature alone, and reports
+ * each account's bytes to the accounts service in batches; an account that
+ * runs out loses its sessions then. Self-hosted relays need none of this.
  */
 import { CLOSE, DEFAULT_LIMITS, RELAY_VERSION, hostAuthTranscript, sealedOnly, validCode, type HostToRelay, type RelayToHost } from '../relay.ts'
 import { webRelayCrypto } from '../webcrypto.ts'
-import { accountRoute, accountStub, ledgerStub, readAccountToken, type AccountEnv, type AccountStatus } from './accounts.ts'
+import { verifyEntitlement } from '../../../accounts/src/entitlement.ts'
+import { ledgerStub, type DurableObjectNamespace, type LedgerEnv } from './ledger.ts'
 
-export { Account, Ledger } from './accounts.ts'
+export { Ledger } from './ledger.ts'
 
 /** The Workers types this file needs, declared here so the repository's own type check does not need @cloudflare/workers-types. */
 interface DurableObjectState {
@@ -35,11 +43,18 @@ interface CloudflareSocket extends WebSocket {
 }
 declare const WebSocketPair: { new (): { 0: WebSocket; 1: WebSocket } }
 
-export interface Env extends AccountEnv {
-  HOSTS: AccountEnv['ACCOUNTS']
+export interface Env extends LedgerEnv {
+  HOSTS: DurableObjectNamespace
+  /** The accounts service's public key for entitlement tokens (its /v1/entitlements/key); set on the hosted relay. */
+  ENTITLEMENT_PUBLIC_KEY?: string
+  /** Where usage is reported: a service binding to the accounts Worker, or its URL. */
+  ACCOUNTS?: { fetch(request: Request | string, init?: RequestInit): Promise<Response> }
+  ACCOUNTS_URL?: string
+  /** Shared with the accounts service: `wrangler secret put USAGE_SECRET`. */
+  USAGE_SECRET?: string
   /** Workers rate limiting, per address. */
   CONNECTS?: { limit(options: { key: string }): Promise<{ success: boolean }> }
-  /** '1' on the hosted relay: phones need an account. */
+  /** '1' on the hosted relay: computers and phones need an Ambio account. */
   REQUIRE_ACCOUNT?: string
   /** Phone sessions one computer may have at once; default 16. */
   MAX_CHANNELS?: string
@@ -47,7 +62,7 @@ export interface Env extends AccountEnv {
   FLUSH_SECONDS?: string
 }
 
-/** Usage is written to the account and the ledger at least this often while phones are connected. */
+/** Usage is reported to the accounts service and the ledger at least this often while phones are connected. */
 const FLUSH_MS = 5 * 60_000
 /** How long a host object trusts the ledger's answer about the daily limit. */
 const LEDGER_CACHE_MS = 60_000
@@ -57,7 +72,7 @@ const AUTH_MS = DEFAULT_LIMITS.authSeconds * 1000
 
 /** Usage not yet written. Kept on the sockets: an object's memory is lost when it hibernates, their attachments are not. */
 interface Unflushed { framesIn: number; framesOut: number; bytesIn: number; bytesOut: number }
-type HostAttachment = { role: 'host'; hostId: string; nonce: string; since: number; authed: boolean; sessions?: number }
+type HostAttachment = { role: 'host'; hostId: string; nonce: string; since: number; authed: boolean; sessions?: number; account?: string }
 type DeviceAttachment = { role: 'device'; c: number; a: string; account?: string; usage?: Unflushed }
 type Attachment = HostAttachment | DeviceAttachment
 
@@ -67,7 +82,6 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/health') return new Response('ok')
-    if (url.pathname.startsWith('/v1/account') || url.pathname === '/v1/appstore/notifications') return accountRoute(request, env, url.pathname)
     const match = /^\/v1\/(host|connect)\/([^/]+)$/.exec(url.pathname)
     if (!match || !ID.test(match[2]!)) return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
@@ -75,10 +89,16 @@ export default {
     if (env.CONNECTS && !(await env.CONNECTS.limit({ key: address })).success) return refusal(CLOSE.rateLimited, 'Too many connections. Try again shortly.')
     const headers = new Headers(request.headers)
     headers.delete('X-Ambio-Account')
-    if (match[1] === 'connect') {
-      const account = env.ACCOUNT_SECRET ? await readAccountToken(env.ACCOUNT_SECRET, url.searchParams.get('token')) : undefined
-      if (env.REQUIRE_ACCOUNT === '1' && !account) return refusal(CLOSE.accountRequired, 'Sign in on this phone to use the relay.')
-      if (account) headers.set('X-Ambio-Account', account)
+    headers.delete('X-Ambio-Relay')
+    headers.delete('X-Ambio-Issued')
+    const entitlement = env.ENTITLEMENT_PUBLIC_KEY ? await verifyEntitlement(env.ENTITLEMENT_PUBLIC_KEY, url.searchParams.get('token')) : undefined
+    if (env.REQUIRE_ACCOUNT === '1' && !entitlement) {
+      return refusal(CLOSE.accountRequired, match[1] === 'host' ? 'Sign in to Ambio on this computer to use the relay.' : 'Sign in to Ambio on this phone to use the relay.')
+    }
+    if (entitlement) {
+      headers.set('X-Ambio-Account', entitlement.org)
+      headers.set('X-Ambio-Relay', entitlement.relay ? 'allowed' : entitlement.reason ?? 'allowance')
+      headers.set('X-Ambio-Issued', String(entitlement.iat))
     }
     // Every connection for a computer reaches that computer's object; the token stays here.
     return env.HOSTS.get(env.HOSTS.idFromName(match[2]!)).fetch(new Request(`${url.origin}${url.pathname}`, { headers }))
@@ -103,8 +123,9 @@ export class HostRelay {
     const server = pair[1] as CloudflareSocket
     if (role === 'host') {
       const nonce = webRelayCrypto.nonce()
+      const account = request.headers.get('X-Ambio-Account') ?? undefined
       this.ctx.acceptWebSocket(server, ['host'])
-      server.serializeAttachment({ role: 'host', hostId: hostId!, nonce, since: Date.now(), authed: false } satisfies HostAttachment)
+      server.serializeAttachment({ role: 'host', hostId: hostId!, nonce, since: Date.now(), authed: false, ...(account ? { account } : {}) } satisfies HostAttachment)
       server.send(JSON.stringify({ t: 'challenge', v: RELAY_VERSION, nonce } satisfies RelayToHost))
       // Closes it if it has not signed in by then.
       if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.now() + AUTH_MS + 500)
@@ -115,12 +136,18 @@ export class HostRelay {
     const max = Number(this.env.MAX_CHANNELS) || DEFAULT_LIMITS.maxChannelsPerHost
     if (this.ctx.getWebSockets('device').length >= max) return this.refuse(server, client, CLOSE.busy, 'Too many connections to this computer')
     const account = request.headers.get('X-Ambio-Account') ?? undefined
-    if (account || this.env.REQUIRE_ACCOUNT === '1') {
-      if (!account) return this.refuse(server, client, CLOSE.accountRequired, 'Sign in on this phone to use the relay.')
-      if (!await this.relayOpen()) return this.refuse(server, client, CLOSE.capacity, 'The relay is at capacity today. Try again tomorrow, or use Tailscale.')
-      const status = await this.accountStatus(account)
-      if (!status?.allowed) return this.refuse(server, client, CLOSE.allowanceUsed, status?.reason === 'blocked' ? 'This account cannot use the relay.' : 'Your free relay allowance is used. Subscribe in the app to keep using the relay.')
+    const hostAccount = ((host as CloudflareSocket).deserializeAttachment() as HostAttachment).account
+    if (account || hostAccount || this.env.REQUIRE_ACCOUNT === '1') {
+      if (!account) return this.refuse(server, client, CLOSE.accountRequired, 'Sign in to Ambio on this phone to use the relay.')
+      if (account !== hostAccount) return this.refuse(server, client, CLOSE.accountMismatch, 'This phone and the computer are signed in to different Ambio accounts.')
+      const relay = request.headers.get('X-Ambio-Relay')
+      // An account this relay stopped stays stopped until a token newer than the stop says otherwise (Pro, or next month).
+      const stoppedAt = await this.ctx.storage.get<number>(`stopped:${account}`)
+      if (stoppedAt && Number(request.headers.get('X-Ambio-Issued')) <= stoppedAt) return this.refuse(server, client, CLOSE.allowanceUsed, ALLOWANCE_USED)
+      if (relay !== 'allowed') return this.refuse(server, client, CLOSE.allowanceUsed, relay === 'blocked' ? 'This account cannot use the relay.' : ALLOWANCE_USED)
     }
+    // The relay's own daily spending limit, with or without accounts.
+    if (!await this.relayOpen()) return this.refuse(server, client, CLOSE.capacity, 'The relay is at capacity today. Try again tomorrow, or use Tailscale.')
     const c = this.freeChannel()
     const a = await addressTag(request, hostId!)
     this.ctx.acceptWebSocket(server, ['device', `c:${c}`, ...(account ? [`a:${account}`] : [])])
@@ -218,19 +245,23 @@ export class HostRelay {
     return this.ledgerOpen.open
   }
 
-  private async accountStatus(id: string): Promise<AccountStatus | undefined> {
-    try {
-      const response = await accountStub(this.env, id).fetch(`https://account/status?id=${encodeURIComponent(id)}`)
-      return response.ok ? await response.json() as AccountStatus : undefined
-    } catch {
-      return undefined
-    }
+  /** Sends a batch of bytes per account to the accounts service; returns the accounts that may no longer use the relay. */
+  private async reportUsage(usage: Record<string, number>): Promise<string[]> {
+    const init = { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.env.USAGE_SECRET ?? ''}` }, body: JSON.stringify({ usage }) }
+    const response = this.env.ACCOUNTS
+      ? await this.env.ACCOUNTS.fetch('https://accounts/v1/usage', init)
+      : this.env.ACCOUNTS_URL ? await fetch(`${this.env.ACCOUNTS_URL}/v1/usage`, init) : undefined
+    if (!response) return []
+    if (!response.ok) throw new Error(`Usage report refused: ${response.status}`)
+    return ((await response.json()) as { stopped?: string[] }).stopped ?? []
   }
 
   /**
    * Writes usage: today's counts for this computer (the metered pilot), the
-   * relay's total (the spending limit) and each account's bytes (its
-   * allowance). An account past its allowance loses its sessions here.
+   * relay's total (the spending limit) and each account's bytes (to the
+   * accounts service, for its allowance). An account past its allowance
+   * loses its sessions here. Bytes the accounts service did not take are
+   * kept and sent at the next flush.
    */
   private async flush(closing?: CloudflareSocket) {
     const counts = { sessions: 0, framesIn: 0, framesOut: 0, bytesIn: 0, bytesOut: 0 }
@@ -258,12 +289,21 @@ export class HostRelay {
     await Promise.all([
       ledgerStub(this.env).fetch('https://ledger/charge', { method: 'POST', body: JSON.stringify({ frames: counts.framesIn, bytes: counts.bytesIn + counts.bytesOut, sessions: counts.sessions }) })
         .then(response => response.json() as Promise<{ open: boolean }>).then(today => { this.ledgerOpen = { at: Date.now(), open: today.open } }).catch(() => {}),
-      ...[...charges].map(async ([account, bytes]) => {
+      (async () => {
+        if (!charges.size) return
+        const pending = await this.ctx.storage.get<Record<string, number>>('unreported') ?? {}
+        for (const [account, bytes] of charges) pending[account] = (pending[account] ?? 0) + bytes
         try {
-          const status = await (await accountStub(this.env, account).fetch(`https://account/charge?id=${encodeURIComponent(account)}`, { method: 'POST', body: JSON.stringify({ bytes }) })).json() as AccountStatus
-          if (!status.allowed) for (const device of this.ctx.getWebSockets(`a:${account}`)) device.close(CLOSE.allowanceUsed, 'Your free relay allowance is used. Subscribe in the app to keep using the relay.')
-        } catch { /* charged at the next flush */ }
-      }),
+          const stopped = await this.reportUsage(pending)
+          await this.ctx.storage.put('unreported', {})
+          for (const account of stopped) {
+            await this.ctx.storage.put(`stopped:${account}`, Date.now())
+            for (const device of this.ctx.getWebSockets(`a:${account}`)) device.close(CLOSE.allowanceUsed, ALLOWANCE_USED)
+          }
+        } catch {
+          await this.ctx.storage.put('unreported', pending)
+        }
+      })(),
     ])
     const day = new Date().toISOString().slice(0, 10)
     const stored = await this.ctx.storage.get<DayUsage>('usage')
@@ -297,6 +337,8 @@ export class HostRelay {
     return new Response(null, { status: 101, webSocket: client } as ResponseInit)
   }
 }
+
+const ALLOWANCE_USED = 'This month\'s free relay allowance is used. Upgrade to Ambio Pro, or connect at home or over Tailscale.'
 
 async function verifyHost(hostId: string, nonce: string, key: string, signature: string): Promise<boolean> {
   try {

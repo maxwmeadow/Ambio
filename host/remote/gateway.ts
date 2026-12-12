@@ -57,6 +57,8 @@ export interface GatewayOptions {
   addresses: string[]
   /** A relay's base URL (`wss://…`): phones reach this computer through it as well. */
   relay?: string
+  /** The Ambio account's entitlement token for the hosted relay (relayLink.ts). */
+  relayToken?: () => Promise<string | undefined>
   onRelayState?: (state: RelayState) => void
   /** The port to try first; another is chosen when it is taken. */
   port?: number
@@ -142,7 +144,7 @@ export class RemoteGateway {
       }
     }
     if (this.options.relay) {
-      this.relayLink = new RelayLink({ url: this.options.relay, identity: this.options.identity, accept: (socket, address) => this.accept(socket, address, true), onState: state => this.options.onRelayState?.(state) })
+      this.relayLink = new RelayLink({ url: this.options.relay, identity: this.options.identity, ...(this.options.relayToken ? { token: this.options.relayToken } : {}), accept: (socket, address) => this.accept(socket, address, true), onState: state => this.options.onRelayState?.(state) })
       this.relayLink.start()
     }
     this.started = true

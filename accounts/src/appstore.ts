@@ -1,7 +1,7 @@
 /**
- * App Store purchases on the relay: StoreKit 2's signed transactions and App
+ * App Store purchases for Ambio Pro: StoreKit 2's signed transactions and App
  * Store Server Notifications V2 are JWS signed by Apple, with the
- * certificate chain in the header. The relay checks the chain up to Apple
+ * certificate chain in the header. The accounts service checks the chain up to Apple
  * Root CA - G3, pinned below (from apple.com/certificateauthority, SHA-256
  * 63:34:3A:BF:B8:9A:6A:03:EB:B5:7E:9B:3F:5F:A7:BE:7C:4F:5C:75:6F:30:17:B3:A8:C4:88:C3:65:3E:91:79,
  * valid to 2039), the marker extensions Apple puts on the intermediate and
@@ -157,7 +157,7 @@ export async function verifyAppleJws<T = Record<string, unknown>>(jws: string, o
   return JSON.parse(new TextDecoder().decode(fromBase64(payloadText))) as T
 }
 
-/** What the relay reads from a signed transaction (JWSTransactionDecodedPayload). */
+/** What the accounts service reads from a signed transaction (JWSTransactionDecodedPayload). */
 export interface AppleTransaction {
   bundleId: string
   productId: string
@@ -170,9 +170,9 @@ export interface AppleTransaction {
   type?: string
 }
 
-/** The App Store's appAccountToken for an account: a UUID derived from its id, so a purchase names its account. */
-export async function appAccountToken(accountId: string): Promise<string> {
-  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`ambio-app-account:${accountId}`))).slice(0, 16)
+/** The App Store's appAccountToken for an organization: a UUID derived from its id, so a purchase names who it is for. */
+export async function appAccountToken(organizationId: string): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`ambio-app-account:${organizationId}`))).slice(0, 16)
   bytes[6] = (bytes[6]! & 0x0f) | 0x40
   bytes[8] = (bytes[8]! & 0x3f) | 0x80
   const hex = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('')

@@ -39,10 +39,12 @@ export type ErrorCode =
   | 'rate-limited'
   | 'presence-required'
   | 'unauthenticated'
-  /** The hosted relay: sign in on the phone first. */
+  /** The hosted relay: sign in to Ambio on the phone (or the computer) first. */
   | 'account-required'
-  /** The hosted relay: the account's free allowance is used and it has no subscription. */
+  /** The hosted relay: the account's relay allowance for the month is used. */
   | 'allowance-used'
+  /** The hosted relay: the phone and the computer are signed in to different Ambio accounts. */
+  | 'account-mismatch'
   /** The hosted relay is at its daily limit, or this address connected too often. */
   | 'relay-busy'
 

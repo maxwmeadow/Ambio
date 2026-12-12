@@ -55,12 +55,19 @@ class RelayedSocket extends EventEmitter implements GatewaySocket {
   }
 }
 
-export type RelayState = { kind: 'off' } | { kind: 'connecting' } | { kind: 'online' } | { kind: 'offline'; error?: string }
+/** `code` is the relay's close code when it refused the link (relay.ts CLOSE), e.g. 4410 when the computer must sign in. */
+export type RelayState = { kind: 'off' } | { kind: 'connecting' } | { kind: 'online' } | { kind: 'offline'; error?: string; code?: number }
 
 export interface RelayLinkOptions {
   /** The relay's base URL, `wss://…`. */
   url: string
   identity: HostIdentity
+  /**
+   * The Ambio account's entitlement token, fetched before each connection:
+   * the hosted relay needs the computer signed in. Self-hosted relays need
+   * none; undefined sends none.
+   */
+  token?: () => Promise<string | undefined>
   /** A phone's session arrived; `address` is the relay's opaque tag for where it came from. */
   accept(socket: GatewaySocket, address: string): void
   onState?(state: RelayState): void
@@ -103,7 +110,14 @@ export class RelayLink {
   private open() {
     if (this.stopped) return
     this.setState({ kind: 'connecting' })
-    const socket = new WebSocket(this.url, { perMessageDeflate: false, handshakeTimeout: 15_000 })
+    const tokenFor = this.options.token
+    if (!tokenFor) return this.connect(undefined)
+    tokenFor().then(token => this.connect(token), () => this.connect(undefined))
+  }
+
+  private connect(token: string | undefined) {
+    if (this.stopped) return
+    const socket = new WebSocket(token ? `${this.url}?token=${encodeURIComponent(token)}` : this.url, { perMessageDeflate: false, handshakeTimeout: 15_000 })
     this.socket = socket
     let ready = false
     socket.on('message', (data, isBinary) => {
@@ -132,14 +146,14 @@ export class RelayLink {
       }
     })
     socket.on('error', () => { /* the close event follows */ })
-    socket.on('close', (_code, reason) => {
+    socket.on('close', (code, reason) => {
       if (this.socket !== socket) return
       this.socket = undefined
       if (this.pinger) clearInterval(this.pinger)
       this.drop()
       if (this.stopped) return
       const delay = Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(this.attempt++, 6)) * (0.5 + Math.random() / 2)
-      this.setState({ kind: 'offline', ...(reason.length ? { error: String(reason) } : {}) })
+      this.setState({ kind: 'offline', ...(reason.length ? { error: String(reason) } : {}), ...(code >= 4000 ? { code } : {}) })
       this.retry = setTimeout(() => this.open(), delay)
       this.retry.unref?.()
     })
