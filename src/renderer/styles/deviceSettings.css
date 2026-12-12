@@ -88,6 +88,20 @@
   min-width: 0;
 }
 
+.ambio-devices__account {
+  margin: 12px 0 0;
+}
+
+.ambio-devices__account-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ambio-devices__account-code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+}
+
 .ambio-devices__relay-problem {
   display: block;
   margin-top: 6px;

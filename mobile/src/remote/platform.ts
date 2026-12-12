@@ -14,7 +14,7 @@ import * as SecureStore from 'expo-secure-store'
 import type { ClientPlatform } from '@shared/remote/client/remoteClient.ts'
 import { fromBase64url, toBase64url, utf8 } from './encoding'
 import { phoneNoiseCrypto } from './noiseCrypto'
-import { loadRelayAccounts, routeWithToken } from './relayAccounts'
+import { loadAmbioAccount, routeWithToken } from './ambioAccount'
 
 ed.hashes.sha512 = sha512
 ed.hashes.sha512Async = (message: Uint8Array) => Promise.resolve(sha512(message))
@@ -45,7 +45,7 @@ export async function createPlatform(): Promise<ClientPlatform> {
   const secret = await deviceSecretKey()
   const publicKey = await ed.getPublicKeyAsync(secret)
   const noiseSecret = await noiseSecretKey()
-  await loadRelayAccounts()
+  await loadAmbioAccount()
   return {
     routeUrl: routeWithToken,
     noise: { crypto: phoneNoiseCrypto, keyPair: { secretKey: noiseSecret, publicKey: x25519.getPublicKey(noiseSecret) } },

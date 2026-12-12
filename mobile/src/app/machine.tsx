@@ -134,7 +134,7 @@ function MachineScreen() {
 
       {paired.routes.some(route => isRelayRoute(route)) && (
         <Section title="Away from home">
-          <Row label="Relay account" value="Sign in, usage" onPress={() => router.push('/account')} />
+          <Row label="Ambio account" value="Sign in, usage" onPress={() => router.push('/account')} />
         </Section>
       )}
 

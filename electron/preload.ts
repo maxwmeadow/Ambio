@@ -231,6 +231,10 @@ contextBridge.exposeInMainWorld('ambio', {
     setEnabled: (enabled: boolean): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-enabled', enabled),
     setKeepAwakeWhilePluggedIn: (enabled: boolean): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-keep-awake', enabled),
     setRelay: (url: string | null): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-relay', url),
+    signIn: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-sign-in'),
+    signOut: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-sign-out'),
+    cancelSignIn: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-cancel'),
+    refreshAccount: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-refresh'),
     pair: (projects: string[], ceiling: EffectiveCapability): Promise<RemotePairing> => ipcRenderer.invoke('remote:pair', projects, ceiling),
     revoke: (deviceId: string): Promise<RemoteStatus> => ipcRenderer.invoke('remote:revoke', deviceId),
     setGrants: (deviceId: string, change: RemoteGrantChange): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-grants', deviceId, change),
@@ -637,6 +641,11 @@ declare global {
         setEnabled: (enabled: boolean) => Promise<RemoteStatus>
         setKeepAwakeWhilePluggedIn: (enabled: boolean) => Promise<RemoteStatus>
         setRelay: (url: string | null) => Promise<RemoteStatus>
+        /** Ambio account: only Ambio's hosted relay needs it. Signs in through the browser. */
+        signIn: () => Promise<RemoteStatus>
+        signOut: () => Promise<RemoteStatus>
+        cancelSignIn: () => Promise<RemoteStatus>
+        refreshAccount: () => Promise<RemoteStatus>
         pair: (projects: string[], ceiling: EffectiveCapability) => Promise<RemotePairing>
         revoke: (deviceId: string) => Promise<RemoteStatus>
         setGrants: (deviceId: string, change: RemoteGrantChange) => Promise<RemoteStatus>

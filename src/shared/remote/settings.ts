@@ -3,6 +3,7 @@
  * (docs/REMOTE_AND_MOBILE_PLAN.md §8.1): whether it is on, where it listens,
  * and the paired devices with what each may do.
  */
+import type { AccountView } from './accounts.ts'
 import type { EffectiveCapability } from './changes.ts'
 
 export interface RemoteDeviceView {
@@ -22,7 +23,9 @@ export interface RemoteStatus {
   /** Why remote access is not listening while it is on. */
   problem?: string
   /** The relay this computer links out to, so phones reach it without Tailscale. */
-  relay?: { url: string; state: 'off' | 'connecting' | 'online' | 'offline'; error?: string }
+  relay?: { url: string; state: 'off' | 'connecting' | 'online' | 'offline'; error?: string; code?: number }
+  /** The Ambio account: only Ambio's hosted relay needs it. */
+  account: AccountView
   devices: RemoteDeviceView[]
 }
 

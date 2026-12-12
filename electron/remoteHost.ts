@@ -4,10 +4,11 @@
  * from Electron; what only Electron has (the keychain, the window) is passed
  * in from here.
  */
-import { app, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, type BrowserWindow } from 'electron'
+import { app, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, shell, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { HostRuntime, type HostRuntimeOptions } from '../host/hostRuntime'
 import type { KeyVault } from '../host/remote/identity'
+import { ACCOUNTS_ORIGIN } from '../src/shared/remote/accounts'
 import { CAPABILITY_ORDER } from '../src/shared/remote/routes'
 import type { EffectiveCapability } from '../src/shared/remote/changes'
 import type { RemoteGrantChange, RemoteStatus } from '../src/shared/remote/settings'
@@ -73,6 +74,8 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
     directory: join(home, 'host'),
     auditDirectory: join(home, 'remote'),
     vault: options.vault ?? keychainVault,
+    // Signing in to the Ambio account happens in the browser; only the accounts service's own page is opened.
+    openUrl: url => { if (url.startsWith(`${ACCOUNTS_ORIGIN}/`)) void shell.openExternal(url) },
     onChange: () => {
       const contents = options.window()?.webContents
       if (contents && !contents.isDestroyed()) contents.send('remote:changed')
@@ -92,6 +95,10 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
     if (url !== null && typeof url !== 'string') throw new Error('Enter the relay’s address.')
     return (await ready).setRelay(url ?? undefined)
   })
+  ipcMain.handle('remote:account-sign-in', async () => (await ready).signIn())
+  ipcMain.handle('remote:account-sign-out', async () => (await ready).signOut())
+  ipcMain.handle('remote:account-cancel', async () => (await ready).cancelSignIn())
+  ipcMain.handle('remote:account-refresh', async () => (await ready).refreshAccount())
   ipcMain.handle('remote:set-keep-awake', async (_event, enabled: unknown) => {
     if (typeof enabled !== 'boolean') throw new Error('Choose whether to keep this computer awake.')
     const status = (await ready).setKeepAwakeWhilePluggedIn(enabled)

@@ -740,25 +740,34 @@ Its core (`relay/src/relay.ts`) is portable, with a Node adapter
 Durable Object named by its host id, using WebSocket Hibernation: what it must
 remember about a socket (role, channel, whether the computer signed in) lives
 in the socket's attachment, an alarm closes computers that never sign in, and
-the day's usage counts are its only storage. The hosted relay needs an
-account (`accounts.ts`, D4): the phone signs in with Apple at
-`/v1/account/apple`, the relay checks Apple's token and returns its own
-(`v1.<payload>.<HMAC>`), and the phone adds it to relay routes
-(`ClientPlatform.routeUrl`, `mobile/src/remote/relayAccounts.ts`). The worker
-checks the token and passes the account to the host object, which asks the
-`Ledger` object (the daily frame limit) and the `Account` object (the free
-allowance, a subscription) before opening the session. Usage rides on each
-socket's attachment, which survives hibernation, and is written every five
-minutes and on close; an account past its allowance loses its sessions then.
-Subscriptions (`appstore.ts`): the phone buys with StoreKit 2 (`expo-iap`),
-passing the account's `appAccountToken` (a UUID derived from the account id),
-and posts the signed transaction to `/v1/account/subscription`; App Store
-Server Notifications V2 arrive at `/v1/appstore/notifications`. The relay
-checks each JWS's chain up to the pinned Apple Root CA G3, Apple's marker
-extensions and the signature, then the bundle id, product and account, and
-keeps the expiry (or revocation) with the date Apple signed it, so older news
-never overrides newer. Alias objects map a purchase back to its account for
-notifications. Refusals close with codes the client turns into `account-required`,
+the day's usage counts are its only storage. Accounts live in the accounts
+service (`accounts/`, a Worker on D1 with Better Auth, DECISIONS 2026-12-12):
+the phone signs in with Apple's native token or an email code
+(`mobile/src/remote/ambioAccount.ts`), the computer through the browser with
+the device flow (`host/remote/ambioAccount.ts`, the page in
+`accounts/src/devicePage.ts`); sign-ins never link by email. Every user has a
+personal organization holding the plan (Free or Pro, `billing.ts`), the
+monthly relay allowance and usage. `/v1/me` returns the account with a
+15-minute Ed25519 entitlement token (`accounts/src/entitlement.ts`), which the
+computer adds to its link and the phone to hosted relay routes
+(`ClientPlatform.routeUrl`); Tailscale and self-hosted relays never get it. The
+relay checks the token's signature alone (`ENTITLEMENT_PUBLIC_KEY`), requires
+the phone's account to be the computer's, and refuses an account it stopped
+until a token issued after the stop. Usage rides on each socket's attachment,
+which survives hibernation, and is reported to the accounts service's
+`/v1/usage` (`USAGE_SECRET`) every five minutes and on close; the answer names
+accounts past their allowance, whose phone sessions end then. The `Ledger`
+object keeps the relay's own daily frame limit for every relay. Ambio Pro
+from the App Store (`accounts/src/appstore.ts`): the phone buys with StoreKit
+2 (`expo-iap`), passing the organization's `appAccountToken` (a UUID derived
+from its id), and posts the signed transaction to `/v1/billing/apple`; App
+Store Server Notifications V2 arrive at `/v1/appstore/notifications`. The
+service checks each JWS's chain up to the pinned Apple Root CA G3, Apple's
+marker extensions and the signature, then the bundle id, product and
+organization, and records one `subscription` row per provider subscription
+with the date the provider signed it, so older news never overrides newer;
+Paddle and Google Play join as adapters writing the same rows. Refusals close
+with codes the client turns into `account-required`, `account-mismatch`,
 `allowance-used` and `relay-busy`. Workers rate limiting caps connections per
 address. `relay/` has its own
 `package.json` (wrangler); `npm run test:cloudflare` there runs a gateway and a

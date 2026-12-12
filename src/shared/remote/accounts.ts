@@ -1,0 +1,37 @@
+/**
+ * Ambio accounts, as the desktop and the phone see them (accounts/,
+ * DECISIONS 2026-12-12). Ambio needs no account; Ambio's hosted relay does,
+ * with the computer and the phone signed in to the same one. Self-hosted
+ * relays and Tailscale never see it.
+ */
+
+/** The accounts service. */
+export const ACCOUNTS_ORIGIN = 'https://ambio-accounts.maxwmeadow.workers.dev'
+/** Ambio's hosted relay. */
+export const HOSTED_RELAY = 'wss://ambio-relay.maxwmeadow.workers.dev'
+
+/** Whether a relay URL or route is Ambio's hosted relay, which needs the account. */
+export function isHostedRelay(url: string): boolean {
+  const host = /^wss?:\/\/([^/?#]+)/.exec(url)?.[1]
+  return !!host && host === new URL(HOSTED_RELAY).host
+}
+
+/** The account's plan and relay use, from the accounts service's /v1/me. */
+export interface AccountRelayUse {
+  used: number
+  allowance: number
+  resetsAt: number
+  allowed: boolean
+  reason?: 'allowance' | 'blocked'
+}
+
+/** What the desktop shows about its Ambio account. */
+export interface AccountView {
+  signedIn: boolean
+  email?: string
+  plan?: 'free' | 'pro'
+  relay?: AccountRelayUse
+  /** Signing in through the browser: the code to check there, and the page. */
+  pending?: { userCode: string; url: string }
+  problem?: string
+}

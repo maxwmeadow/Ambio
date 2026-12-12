@@ -1,94 +1,35 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Linking, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { formatBytes } from '@shared/remote/attachments.ts'
 import { useComputers } from '../remote/connection'
-import { relayAccountStatus, relayOrigin, relayProductPrice, restoreRelayPurchases, signInWithApple, signOutOfRelay, subscribeToRelay, useRelayAccounts, type RelayAccountStatus } from '../remote/relayAccounts'
+import {
+  PRO_PRODUCTS, buyPro, deleteAccount, proPrices, refreshAccount, restorePurchases, sendEmailCode, signInWithApple, signInWithEmailCode, signOut,
+  useAmbioAccount, type AccountStatus,
+} from '../remote/ambioAccount'
 import { Button } from '../ui/Button'
 import { type, usePalette } from '../ui/theme'
 
 /**
- * The relay account: needed to reach a computer through a hosted relay
- * without Tailscale. One per relay the paired computers use.
+ * The Ambio account: needed only for Ambio's hosted relay, which reaches a
+ * computer away from home without Tailscale. The computer signs in to the
+ * same account.
  */
 export default function AccountScreen() {
   const palette = usePalette()
   const { computers } = useComputers()
-  const tokens = useRelayAccounts()
-  const relays = useMemo(() => {
-    const byOrigin = new Map<string, string[]>()
-    for (const { paired } of computers) {
-      for (const route of paired.routes) {
-        const origin = relayOrigin(route)
-        if (origin) byOrigin.set(origin, [...new Set([...(byOrigin.get(origin) ?? []), paired.host.name])])
-      }
-    }
-    return [...byOrigin]
-  }, [computers])
-  // Signed in: reconnect at once rather than at the next retry.
-  const retry = useCallback(() => { for (const { client } of computers) client?.probe() }, [computers])
-
-  return (
-    <ScrollView contentContainerStyle={styles.content}>
-      <Text style={[type.body, { color: palette.ink }]}>
-        Away from your computer's network, this phone reaches it through a relay. Sessions are encrypted end to end, so the
-        relay cannot read them. Signing in with Apple gives the relay an account to count your use against; it never sees
-        your name or email.
-      </Text>
-      {relays.length === 0 && (
-        <Text style={[type.small, { color: palette.muted }]}>
-          None of your computers uses a relay yet. On the computer, open Settings, Devices, and set one under Reach this
-          computer without Tailscale; this phone learns it the next time it connects.
-        </Text>
-      )}
-      {relays.map(([origin, names]) => (
-        <RelayAccount key={origin} origin={origin} names={names} signedIn={!!tokens[origin]} onSignedIn={retry} />
-      ))}
-    </ScrollView>
-  )
-}
-
-function RelayAccount({ origin, names, signedIn, onSignedIn }: { origin: string; names: string[]; signedIn: boolean; onSignedIn: () => void }) {
-  const palette = usePalette()
-  const dark = useColorScheme() === 'dark'
-  const [status, setStatus] = useState<RelayAccountStatus>()
+  const { signedIn, status } = useAmbioAccount()
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
-  const [price, setPrice] = useState<string>()
+  // Signed in or upgraded: reconnect at once rather than at the next retry.
+  const reconnect = () => { for (const { client } of computers) client?.probe() }
 
-  useEffect(() => {
-    if (!signedIn || status?.subscribed) return
-    let current = true
-    relayProductPrice().then(next => { if (current) setPrice(next) }, () => {})
-    return () => { current = false }
-  }, [signedIn, status?.subscribed])
-
-  const run = async (work: () => Promise<RelayAccountStatus | undefined>) => {
+  const run = async (work: () => Promise<AccountStatus | undefined | void>) => {
     setBusy(true)
     setProblem('')
     try {
       const next = await work()
-      if (next) { setStatus(next); if (next.allowed) onSignedIn() }
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  useEffect(() => {
-    if (!signedIn) { setStatus(undefined); return }
-    let current = true
-    relayAccountStatus(origin).then(next => { if (current) setStatus(next) }, error => { if (current) setProblem(error instanceof Error ? error.message : String(error)) })
-    return () => { current = false }
-  }, [origin, signedIn])
-
-  const signIn = async () => {
-    setBusy(true)
-    setProblem('')
-    try {
-      setStatus(await signInWithApple(origin))
-      onSignedIn()
+      if (next && next.relay.allowed) reconnect()
     } catch (error) {
       // Cancelling the Apple sheet is not a problem to report.
       if ((error as { code?: string }).code !== 'ERR_REQUEST_CANCELED') setProblem(error instanceof Error ? error.message : String(error))
@@ -97,63 +38,139 @@ function RelayAccount({ origin, names, signedIn, onSignedIn }: { origin: string;
     }
   }
 
-  const host = origin.replace(/^https?:\/\//, '')
-  const share = status && !status.subscribed ? Math.min(1, status.used / status.allowance) : 0
+  useEffect(() => { if (signedIn) void refreshAccount().catch(() => {}) }, [signedIn])
+
   return (
-    <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.line }]}>
-      <Text style={[type.caption, { color: palette.muted }]}>{host}</Text>
-      <Text style={[type.small, { color: palette.muted }]}>Used by {names.join(' and ')}</Text>
-      {!signedIn && (
-        <AppleAuthentication.AppleAuthenticationButton
-          buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
-          buttonStyle={dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-          cornerRadius={12} style={[styles.apple, busy && { opacity: 0.5 }]} onPress={() => { if (!busy) void signIn() }} />
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={[type.body, { color: palette.ink }]}>
+        Ambio works without an account. Signing in lets this phone reach your computer through Ambio's relay, away from
+        home and without Tailscale. Sign in to the same account on the computer, in Settings, Devices. Sessions are
+        encrypted end to end, so the relay cannot read them.
+      </Text>
+      {!signedIn && <SignIn busy={busy} run={run} />}
+      {signedIn && status && <Signedin status={status} busy={busy} run={run} />}
+      {!!problem && <Text style={[type.small, { color: palette.danger }]}>{problem}</Text>}
+    </ScrollView>
+  )
+}
+
+type Run = (work: () => Promise<AccountStatus | undefined | void>) => Promise<void>
+
+function SignIn({ busy, run }: { busy: boolean; run: Run }) {
+  const palette = usePalette()
+  const dark = useColorScheme() === 'dark'
+  const [email, setEmail] = useState('')
+  const [code, setCode] = useState('')
+  const [codeSent, setCodeSent] = useState(false)
+  const input = [styles.input, { color: palette.ink, backgroundColor: palette.surface, borderColor: palette.line }]
+  return (
+    <View style={styles.group}>
+      <AppleAuthentication.AppleAuthenticationButton
+        buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+        buttonStyle={dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+        cornerRadius={12} style={[styles.apple, busy && { opacity: 0.5 }]} onPress={() => { if (!busy) void run(signInWithApple) }} />
+      <Text style={[type.small, styles.or, { color: palette.muted }]}>or with email</Text>
+      {!codeSent ? (
+        <>
+          <TextInput accessibilityLabel="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" placeholderTextColor={palette.faint}
+            autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" returnKeyType="send" style={input}
+            onSubmitEditing={() => { if (email.includes('@')) void run(async () => { await sendEmailCode(email.trim()); setCodeSent(true) }) }} />
+          <Button label="Email me a code" kind="secondary" disabled={busy || !email.includes('@')}
+            onPress={() => void run(async () => { await sendEmailCode(email.trim()); setCodeSent(true) })} />
+        </>
+      ) : (
+        <>
+          <Text style={[type.small, { color: palette.muted }]}>We emailed a code to {email.trim()}.</Text>
+          <TextInput accessibilityLabel="Sign-in code" value={code} onChangeText={setCode} placeholder="Code" placeholderTextColor={palette.faint}
+            keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" autoFocus style={input}
+            onSubmitEditing={() => void run(() => signInWithEmailCode(email.trim(), code.trim()))} />
+          <Button label="Sign in" disabled={busy || !code.trim()} onPress={() => void run(() => signInWithEmailCode(email.trim(), code.trim()))} />
+          <Button label="Use another email" kind="secondary" disabled={busy} onPress={() => { setCodeSent(false); setCode('') }} />
+        </>
       )}
-      {signedIn && status && (
-        <View style={styles.usage}>
-          <Text style={[type.body, { color: palette.ink }]}>
-            {status.subscribed ? 'Subscribed' : status.reason === 'blocked' ? 'This account cannot use the relay.'
-              : status.allowed ? `${formatBytes(status.used)} of ${formatBytes(status.allowance)} free used` : 'Free allowance used'}
-          </Text>
-          {!status.subscribed && status.reason !== 'blocked' && (
-            <View style={[styles.track, { backgroundColor: palette.line }]}>
-              <View style={[styles.fill, { width: `${Math.round(share * 100)}%`, backgroundColor: status.allowed ? palette.accent : palette.danger }]} />
-            </View>
-          )}
-          {status.subscribed && status.subscribedUntil && (
-            <Text style={[type.small, { color: palette.muted }]}>Renews or ends {new Date(status.subscribedUntil).toLocaleDateString()}.</Text>
-          )}
-        </View>
-      )}
-      {signedIn && status && !status.subscribed && status.reason !== 'blocked' && (
-        <View style={styles.usage}>
-          <Button label={price ? `Subscribe, ${price} a month` : 'Subscribe'} disabled={busy} onPress={() => void run(() => subscribeToRelay(origin, status.appAccountToken))} />
+    </View>
+  )
+}
+
+function Signedin({ status, busy, run }: { status: AccountStatus; busy: boolean; run: Run }) {
+  const palette = usePalette()
+  const [prices, setPrices] = useState<{ monthly?: string; yearly?: string }>({})
+  const pro = status.plan === 'pro'
+  const { relay } = status
+
+  useEffect(() => {
+    if (pro) return
+    let current = true
+    proPrices().then(next => { if (current) setPrices(next) }, () => {})
+    return () => { current = false }
+  }, [pro])
+
+  const share = Math.min(1, relay.used / relay.allowance)
+  const resets = new Date(relay.resetsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
+  return (
+    <View style={styles.group}>
+      <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.line }]}>
+        <Text style={[type.caption, { color: palette.muted }]}>{pro ? 'Ambio Pro' : 'Free'}</Text>
+        <Text style={[type.body, { color: palette.ink }]}>{status.user.email}</Text>
+        {relay.reason === 'blocked' ? (
+          <Text style={[type.small, { color: palette.danger }]}>This account cannot use the relay. Tailscale still works.</Text>
+        ) : pro ? (
           <Text style={[type.small, { color: palette.muted }]}>
-            Unlimited use of this relay. Renews monthly until you cancel, at least a day before it renews, in Settings, your
-            name, Subscriptions. Tailscale and your own relay stay free.
+            The relay without a monthly allowance.{status.subscription ? ` Renews or ends ${new Date(status.subscription.periodEnd).toLocaleDateString()}.` : ''}
           </Text>
-          <Button label="Restore purchases" kind="secondary" disabled={busy} onPress={() => void run(() => restoreRelayPurchases(origin))} />
+        ) : (
+          <>
+            <Text style={[type.small, { color: relay.allowed ? palette.muted : palette.danger }]}>
+              {relay.allowed
+                ? `${formatBytes(relay.used)} of ${formatBytes(relay.allowance)} of relay used this month. Resets ${resets}.`
+                : `This month's free relay allowance is used. The relay works again ${resets}, or with Ambio Pro. At home and over Tailscale, everything still works.`}
+            </Text>
+            <View style={[styles.track, { backgroundColor: palette.line }]}>
+              <View style={[styles.fill, { width: `${Math.round(share * 100)}%`, backgroundColor: share >= 0.8 ? palette.danger : palette.accent }]} />
+            </View>
+          </>
+        )}
+      </View>
+      {!pro && relay.reason !== 'blocked' && (
+        <View style={styles.group}>
+          <Button label={prices.monthly ? `Ambio Pro, ${prices.monthly} a month` : 'Ambio Pro, monthly'} disabled={busy}
+            onPress={() => void run(() => buyPro(PRO_PRODUCTS.monthly, status.appAccountToken))} />
+          <Button label={prices.yearly ? `Ambio Pro, ${prices.yearly} a year` : 'Ambio Pro, yearly'} kind="secondary" disabled={busy}
+            onPress={() => void run(() => buyPro(PRO_PRODUCTS.yearly, status.appAccountToken))} />
+          <Text style={[type.small, { color: palette.muted }]}>
+            The relay without a monthly allowance, on every computer and phone signed in to this account. Renews until you
+            cancel, at least a day before it renews, in Settings, your name, Subscriptions. Ambio on your computer,
+            Tailscale and your own relay stay free.
+          </Text>
+          <Button label="Restore purchases" kind="secondary" disabled={busy} onPress={() => void run(restorePurchases)} />
         </View>
       )}
-      {signedIn && status?.subscribed && (
+      {pro && status.subscription?.provider === 'apple' && (
         <Button label="Manage subscription" kind="secondary" onPress={() => void Linking.openURL('https://apps.apple.com/account/subscriptions')} />
       )}
-      {!!problem && <Text style={[type.small, { color: palette.danger }]}>{problem}</Text>}
-      {signedIn && (
-        <Button label="Sign out" kind="secondary" onPress={() => Alert.alert('Sign out of the relay?', 'This phone will reach your computers only over Tailscale until you sign in again.', [
+      <Button label="Sign out" kind="secondary" disabled={busy} onPress={() => Alert.alert('Sign out of Ambio?', 'This phone will reach your computers only at home or over Tailscale until you sign in again.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign out', style: 'destructive', onPress: () => void run(signOut) },
+      ])} />
+      <Button label="Delete account" kind="secondary" disabled={busy} onPress={() => Alert.alert(
+        'Delete your Ambio account?',
+        `This deletes the account, its usage and its sign-ins, on every device. It cannot be undone.${pro && status.subscription?.provider === 'apple' ? ' Cancel Ambio Pro in Settings, your name, Subscriptions, or it keeps renewing.' : ''}`,
+        [
           { text: 'Cancel', style: 'cancel' },
-          { text: 'Sign out', style: 'destructive', onPress: () => { void signOutOfRelay(origin) } },
-        ])} />
-      )}
+          { text: 'Delete', style: 'destructive', onPress: () => void run(deleteAccount) },
+        ],
+      )} />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 18, paddingBottom: 48 },
-  card: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 10 },
+  group: { gap: 10 },
+  card: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 8 },
   apple: { height: 46 },
-  usage: { gap: 8 },
+  or: { textAlign: 'center' },
+  input: { minHeight: 48, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, fontSize: 17 },
   track: { height: 6, borderRadius: 3, overflow: 'hidden' },
   fill: { height: 6 },
 })

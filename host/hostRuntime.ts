@@ -23,6 +23,8 @@ import { AttachmentUploads } from './remote/uploads.ts'
 import { RemoteGateway } from './remote/gateway.ts'
 import type { RelayState } from './remote/relayLink.ts'
 import { HostIdentity, type KeyVault } from './remote/identity.ts'
+import { AmbioAccount } from './remote/ambioAccount.ts'
+import { isHostedRelay } from '../src/shared/remote/accounts.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
 import { AgentPreferenceStore } from './preferences/agentPreferences.ts'
@@ -42,6 +44,8 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
   port?: number
   /** Something about remote access changed (a device paired, the gateway started). */
   onChange?: () => void
+  /** Opens a page in the browser: signing in to the Ambio account. */
+  openUrl?: (url: string) => void
   /** Ambio chat, whose conversations are ingested like every other. */
   chat?: ChatSource
   /** Before another device sends into Ambio chat (ChatEngineOptions.sending). */
@@ -73,6 +77,8 @@ export class HostRuntime {
   readonly audit: AuditLog
   readonly commands: RemoteCommands
   readonly preferences: AgentPreferenceStore
+  /** Only Ambio's hosted relay needs it. */
+  readonly account: AmbioAccount
   private readonly options: HostRuntimeOptions
   private gateway: RemoteGateway | undefined
   private identity: HostIdentity | undefined
@@ -89,6 +95,7 @@ export class HostRuntime {
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)
     this.preferences = new AgentPreferenceStore(this.store)
+    this.account = new AmbioAccount({ store: this.store, vault: options.vault, ...(options.openUrl ? { openUrl: options.openUrl } : {}), onChange: () => this.accountChanged() })
     this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(options.rename ? { rename: options.rename } : {}), ...(options.commands ? { commands: options.commands } : {}), ...(options.usage ? { usage: options.usage } : {}), ...(options.resume ? { resume: options.resume } : {}), ...(this.chat ? { chat: this.chat } : {}) }, this.preferences)
   }
 
@@ -116,6 +123,8 @@ export class HostRuntime {
     runtime.chat?.start()
     void runtime.worker.drain().catch(error => console.error('[host] effects failed', error))
     try { runtime.audit.prune() } catch { /* pruned next start */ }
+    // Offline is fine: the account is fetched again before each relay connection.
+    await runtime.account.open().catch(() => {})
     if (runtime.store.meta(ENABLED_KEY) === 'true') await runtime.startGateway()
     return runtime
   }
@@ -131,6 +140,7 @@ export class HostRuntime {
       routes: this.gateway?.routes ?? [],
       ...(this.problem ? { problem: this.problem } : {}),
       ...(this.relayUrl ? { relay: { url: this.relayUrl, ...relayView(this.gateway?.relayState) } } : {}),
+      account: this.account.view(),
       devices: this.devices.list().filter(device => !device.revokedAt && this.devices.active(device.id)).map(device => ({
         id: device.id, name: device.name, grants: device.grants, pairedAt: device.pairedAt,
         ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}), connected: connected.has(device.id),
@@ -190,7 +200,31 @@ export class HostRuntime {
     return this.status()
   }
 
+  /** Starts signing in to the Ambio account in the browser. */
+  async signIn(): Promise<RemoteStatus> {
+    await this.account.signIn()
+    return this.status()
+  }
+
+  async signOut(): Promise<RemoteStatus> {
+    await this.account.signOut()
+    return this.status()
+  }
+
+  /** Stops waiting for the browser sign-in. */
+  cancelSignIn(): RemoteStatus {
+    this.account.cancel()
+    return this.status()
+  }
+
+  /** The account's plan and usage, fetched again for Settings. */
+  async refreshAccount(): Promise<RemoteStatus> {
+    await this.account.refresh().catch(() => {})
+    return this.status()
+  }
+
   async close() {
+    this.account.close()
     this.engine.close()
     this.chat?.close()
     this.worker.close()
@@ -218,6 +252,8 @@ export class HostRuntime {
       hostName: this.options.hostName ?? os.hostname(), projectName: this.options.projectName,
       addresses, ...(this.options.port ? { port: this.options.port } : {}),
       ...(relay ? { relay, onRelayState: () => this.options.onChange?.() } : {}),
+      // Ambio's hosted relay needs the account; other relays never see it.
+      ...(relay && isHostedRelay(relay) ? { relayToken: () => this.account.entitlement() } : {}),
       onPaired: () => this.options.onChange?.(),
     })
     try {
@@ -229,6 +265,18 @@ export class HostRuntime {
     }
   }
 
+  /** Signed in or out: the hosted relay link starts again with the new account. */
+  private accountChanged() {
+    this.options.onChange?.()
+    const relay = this.relayUrl
+    const signedIn = this.account.view().signedIn
+    if (signedIn === this.lastSignedIn) return
+    this.lastSignedIn = signedIn
+    if (this.gateway && relay && isHostedRelay(relay)) void this.stopGateway().then(() => this.startGateway()).then(() => this.options.onChange?.())
+  }
+
+  private lastSignedIn: boolean | undefined
+
   private async stopGateway() {
     const gateway = this.gateway
     this.gateway = undefined
@@ -237,7 +285,7 @@ export class HostRuntime {
   }
 }
 
-function relayView(state: RelayState | undefined): { state: 'off' | 'connecting' | 'online' | 'offline'; error?: string } {
+function relayView(state: RelayState | undefined): { state: 'off' | 'connecting' | 'online' | 'offline'; error?: string; code?: number } {
   if (!state) return { state: 'off' }
-  return state.kind === 'offline' && state.error ? { state: 'offline', error: state.error } : { state: state.kind }
+  return state.kind === 'offline' && (state.error || state.code) ? { state: 'offline', ...(state.error ? { error: state.error } : {}), ...(state.code ? { code: state.code } : {}) } : { state: state.kind }
 }

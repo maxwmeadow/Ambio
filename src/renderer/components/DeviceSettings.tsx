@@ -6,6 +6,7 @@ import type { EffectiveCapability } from '../../shared/remote/changes'
 import { CAPABILITY_LIMITS } from '../../shared/remote/routes'
 import { relayUrlProblem, type RemoteDeviceView, type RemotePairing, type RemoteStatus } from '../../shared/remote/settings'
 import { isRelayRoute } from '../../shared/remote/protocol'
+import { HOSTED_RELAY, isHostedRelay } from '../../shared/remote/accounts'
 import '../styles/deviceSettings.css'
 
 /**
@@ -215,13 +216,61 @@ function RelaySetting({ status, busy, act }: { status: RemoteStatus | undefined;
       <p className="ambio-settings__text">
         Phones connect through a relay on Wi-Fi or cellular. Sessions are encrypted end to end between the phone and this
         computer, so the relay cannot read them. Phones paired before you set a relay learn it the next time they connect.
+        Ambio's relay needs this computer and the phone signed in to the same Ambio account; your own relay needs none.
       </p>
+      {!status?.relay && (
+        <button type="button" className="ambio-settings__button" disabled={!status || busy} onClick={() => void act(() => window.ambio.remote.setRelay(HOSTED_RELAY))}>Use Ambio's relay</button>
+      )}
       <form className="ambio-devices__relay-form" onSubmit={event => { event.preventDefault(); if (!problem && changed) void act(() => window.ambio.remote.setRelay(draft.trim() || null)) }}>
         <input className="ambio-inspector-input" type="url" aria-label="Relay address" placeholder="wss://relay.example.com" value={draft}
           disabled={!status || busy} onChange={event => setDraft(event.target.value)} />
         <button type="submit" className="ambio-settings__button" disabled={!status || busy || !!problem || !changed}>{draft.trim() ? 'Use relay' : 'Remove relay'}</button>
       </form>
       {problem && <small className="ambio-devices__relay-problem">{problem}</small>}
+      {status?.relay && isHostedRelay(status.relay.url) && <AccountSetting status={status} busy={busy} act={act} />}
     </details>
+  )
+}
+
+const MB = 1024 * 1024
+const size = (bytes: number) => bytes >= 1024 * MB ? `${(bytes / (1024 * MB)).toFixed(1)} GB` : `${Math.round(bytes / MB)} MB`
+
+/** The Ambio account, for Ambio's hosted relay: signs in through the browser. */
+function AccountSetting({ status, busy, act }: { status: RemoteStatus; busy: boolean; act: (work: () => Promise<RemoteStatus | void>) => Promise<void> }) {
+  const { account } = status
+  // The plan and usage are fetched again when Settings opens.
+  useEffect(() => { if (account.signedIn) void window.ambio.remote.refreshAccount() }, [account.signedIn])
+  const resets = account.relay ? new Date(account.relay.resetsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : ''
+  return (
+    <div className="ambio-devices__account">
+      {account.pending ? (
+        <>
+          <p className="ambio-settings__text">
+            Finish signing in in your browser, and check it shows this code: <strong className="ambio-devices__account-code">{account.pending.userCode}</strong>
+          </p>
+          <div className="ambio-devices__account-actions">
+            <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.signIn())}>Open the browser again</button>
+            <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(async () => window.ambio.remote.cancelSignIn())}>Cancel</button>
+          </div>
+        </>
+      ) : !account.signedIn ? (
+        <>
+          <p className="ambio-settings__text">Sign in to your Ambio account, the same one as on your phone.</p>
+          <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.signIn())}>Sign in</button>
+        </>
+      ) : (
+        <>
+          <p className="ambio-settings__text">
+            Signed in{account.email ? ` as ${account.email}` : ''}, {account.plan === 'pro' ? 'Ambio Pro.' : 'Free.'}
+            {account.relay && account.plan !== 'pro' && (account.relay.allowed
+              ? ` ${size(account.relay.used)} of ${size(account.relay.allowance)} of relay used this month; resets ${resets}.`
+              : ` This month's free relay allowance is used. The relay works again ${resets}, or with Ambio Pro from the iPhone app. At home and over Tailscale, everything still works.`)}
+            {account.relay?.reason === 'blocked' && ' This account cannot use the relay.'}
+          </p>
+          <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.signOut())}>Sign out</button>
+        </>
+      )}
+      {account.problem && <small className="ambio-devices__relay-problem">{account.problem}</small>}
+    </div>
   )
 }

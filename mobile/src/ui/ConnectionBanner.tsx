@@ -11,14 +11,14 @@ export function ConnectionBanner({ status, stale }: { status: ConnectionStatus; 
     : status.kind === 'unpaired' ? status.message
     : status.kind === 'offline' ? `Can't reach your computer${status.error ? `: ${status.error.message}` : '.'} Check that Ambio is open on it.`
     : 'Catching up.'
-  // The hosted relay needs this phone's account: say so where it can be fixed.
-  const account = status.kind === 'offline' && (status.error?.code === 'account-required' || status.error?.code === 'allowance-used')
+  // The hosted relay needs the Ambio account: say so where it can be fixed.
+  const account = status.kind === 'offline' && (status.error?.code === 'account-required' || status.error?.code === 'allowance-used' || status.error?.code === 'account-mismatch')
   return (
     <View accessibilityRole="alert" style={[styles.banner, { backgroundColor: palette.warningSurface }]}>
       <Text style={{ color: palette.warning }}>{text}{status.kind !== 'online' && stale ? ' Showing what was last received.' : ''}</Text>
       {account && (
         <Pressable accessibilityRole="button" onPress={() => router.push('/account')} style={styles.action}>
-          <Text style={{ color: palette.warning, fontWeight: '600' }}>{status.error?.code === 'account-required' ? 'Sign in' : 'Relay account'}</Text>
+          <Text style={{ color: palette.warning, fontWeight: '600' }}>{status.error?.code === 'account-required' ? 'Sign in' : status.error?.code === 'allowance-used' ? 'Ambio Pro' : 'Ambio account'}</Text>
         </Pressable>
       )}
     </View>
