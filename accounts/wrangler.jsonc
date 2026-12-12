@@ -20,15 +20,17 @@
     { "binding": "DB", "database_name": "ambio-accounts", "database_id": "ee366cae-c29f-4480-8237-d514600d1d3b", "migrations_dir": "migrations" }
   ],
   "vars": {
-    "BASE_URL": "https://ambio-accounts.maxwmeadow.workers.dev",
+    "BASE_URL": "https://accounts.useambio.com",
     // The app bundle ids (native Sign in with Apple and App Store purchases).
     "APPLE_AUDIENCES": "com.maxwmeadow.ambio,com.maxwmeadow.ambio.preview,com.maxwmeadow.ambio.dev",
     // Ambio Pro in the App Store; Paddle's prices join here.
     "PRODUCTS": "apple:com.maxwmeadow.ambio.pro.monthly=pro,apple:com.maxwmeadow.ambio.pro.yearly=pro",
-    "EMAIL_FROM": "Ambio <accounts@ambio.dev>",
+    "EMAIL_FROM": "Ambio <signin@useambio.com>",
     // Paddle: sandbox until launch, then "production" (and the live API key, secret and prices).
     "PADDLE_ENVIRONMENT": "sandbox"
   },
+  // accounts.useambio.com (Cloudflare makes its DNS record); workers.dev stays for older builds.
+  "routes": [{ "pattern": "accounts.useambio.com", "custom_domain": true }],
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": false }

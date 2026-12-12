@@ -6,14 +6,16 @@
  */
 
 /** The accounts service. */
-export const ACCOUNTS_ORIGIN = 'https://ambio-accounts.maxwmeadow.workers.dev'
+export const ACCOUNTS_ORIGIN = 'https://accounts.useambio.com'
 /** Ambio's hosted relay. */
-export const HOSTED_RELAY = 'wss://ambio-relay.maxwmeadow.workers.dev'
+export const HOSTED_RELAY = 'wss://relay.useambio.com'
+/** The hosted relay's addresses, the first one's earlier name included. */
+const HOSTED_RELAY_HOSTS = new Set(['relay.useambio.com', 'ambio-relay.maxwmeadow.workers.dev'])
 
 /** Whether a relay URL or route is Ambio's hosted relay, which needs the account. */
 export function isHostedRelay(url: string): boolean {
   const host = /^wss?:\/\/([^/?#]+)/.exec(url)?.[1]
-  return !!host && host === new URL(HOSTED_RELAY).host
+  return !!host && HOSTED_RELAY_HOSTS.has(host)
 }
 
 /** The account's plan and relay use, from the accounts service's /v1/me. */

@@ -8,8 +8,8 @@
 //   npx wrangler login
 //   npx wrangler secret put USAGE_SECRET     (the same value as the accounts service's)
 //   npm run deploy
-// Then set wss://ambio-relay.<your subdomain>.workers.dev (or a custom domain
-// routed to it) in Ambio's Settings, Devices. Test locally first with
+// Then set wss://relay.useambio.com (or your own relay's address)
+// in Ambio's Settings, Devices. Test locally first with
 // `npm run test:cloudflare`.
 {
   "name": "ambio-relay",
@@ -32,10 +32,14 @@
   "vars": {
     "REQUIRE_ACCOUNT": "1",
     // The accounts service: where usage goes, and the key its entitlement tokens are signed with (its /v1/entitlements/key).
-    "ACCOUNTS_URL": "https://ambio-accounts.maxwmeadow.workers.dev",
+    "ACCOUNTS_URL": "https://accounts.useambio.com",
     "ENTITLEMENT_PUBLIC_KEY": "BpQg6HRrEVCasj3SU5c0FVSRrqlmlyLSBqhkxtIkm8s",
     // About $0.15 of Durable Object messages a day at Cloudflare's price; past it, new sessions are refused until tomorrow.
     "DAILY_FRAME_LIMIT": "20000000"
   },
+  // relay.useambio.com (Cloudflare makes its DNS record); workers.dev stays for older builds.
+  "routes": [{ "pattern": "relay.useambio.com", "custom_domain": true }],
+  "workers_dev": true,
+  "preview_urls": false,
   "observability": { "enabled": false }
 }

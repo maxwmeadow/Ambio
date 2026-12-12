@@ -64,6 +64,8 @@ async function startAccounts(t, vars = {}) {
   }
   const worker = await unstable_startWorker({
     config: path.join(accountsDir, 'wrangler.jsonc'),
+    // Served on its local port, not the production route.
+    triggers: [],
     bindings: bindingsOf({ AUTH_SECRET: 'test-auth-secret-0123456789-abcdefghij', ENTITLEMENT_KEY, USAGE_SECRET, APPLE_JWKS: appleJwks, APPSTORE_TEST_ROOT: chain.root, TEST_MODE: '1', BASE_URL: 'http://placeholder', ...vars }),
     dev: { server: { port: 0 }, inspector: false, persist: path.join(accountsDir, '.wrangler', 'state') },
   })
