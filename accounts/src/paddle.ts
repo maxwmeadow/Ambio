@@ -32,16 +32,34 @@ async function paddle<T>(env: AccountsEnv, path: string, body: unknown): Promise
   return result.data
 }
 
+/**
+ * The organization's Paddle customer, so the checkout already knows the
+ * email: the one an earlier subscription used, else one made for the email
+ * (Paddle refuses a second customer with the same email and names the first).
+ */
+async function paddleCustomer(env: AccountsEnv, organizationId: string, email?: string): Promise<string | undefined> {
+  const known = await env.DB.prepare('SELECT "customerRef" FROM "subscription" WHERE "organizationId" = ? AND "provider" = \'paddle\' AND "customerRef" IS NOT NULL ORDER BY "periodEnd" DESC LIMIT 1')
+    .bind(organizationId).first<{ customerRef: string }>()
+  if (known?.customerRef) return known.customerRef
+  if (!email) return undefined
+  try {
+    return (await paddle<{ id: string }>(env, '/customers', { email })).id
+  } catch (error) {
+    return /ctm_[a-z0-9]+/.exec(error instanceof Error ? error.message : '')?.[0]
+  }
+}
+
 /** A checkout for Ambio Pro, monthly or yearly, for this organization. */
 export async function paddleCheckout(env: AccountsEnv, organizationId: string, interval: 'monthly' | 'yearly', email?: string): Promise<Response> {
   if (!paddleReady(env)) return json({ error: 'Buying on the computer is not set up yet. Get Ambio Pro in the iPhone app.' }, 503)
   const price = interval === 'yearly' ? env.PADDLE_PRICE_YEARLY : env.PADDLE_PRICE_MONTHLY
   if (!price) return json({ error: 'That plan is not available yet.' }, 400)
   try {
+    const customer = await paddleCustomer(env, organizationId, email)
     const transaction = await paddle<{ checkout?: { url?: string } }>(env, '/transactions', {
       items: [{ price_id: price, quantity: 1 }],
       custom_data: { organizationId },
-      ...(email ? { customer: { email } } : {}),
+      ...(customer ? { customer_id: customer } : {}),
     })
     if (!transaction.checkout?.url) return json({ error: 'Paddle gave no checkout page. Set a default payment link in Paddle.' }, 502)
     return json({ url: transaction.checkout.url })

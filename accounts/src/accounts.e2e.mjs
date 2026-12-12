@@ -282,6 +282,7 @@ test('Pro bought on the computer through Paddle, linking Apple to an email accou
     request.on('end', () => {
       paddleCalls.push({ path: request.url, auth: request.headers.authorization, body: body ? JSON.parse(body) : undefined })
       response.setHeader('content-type', 'application/json')
+      if (request.url === '/customers') return response.end(JSON.stringify({ data: { id: 'ctm_1' } }))
       if (request.url === '/transactions') return response.end(JSON.stringify({ data: { id: 'txn_1', checkout: { url: 'https://pay.example.com/?_ptxn=txn_1' } } }))
       if (request.url?.startsWith('/customers/ctm_1/portal-sessions')) return response.end(JSON.stringify({ data: { urls: { general: { overview: 'https://customer-portal.paddle.com/cpl_1' } } } }))
       response.statusCode = 404
@@ -307,9 +308,11 @@ test('Pro bought on the computer through Paddle, linking Apple to an email accou
   // Checkout: a Paddle transaction naming this organization.
   const checkout = await (await post('/v1/billing/paddle/checkout', { interval: 'yearly' })).json()
   assert.equal(checkout.url, 'https://pay.example.com/?_ptxn=txn_1')
-  assert.deepEqual(paddleCalls[0].body.items, [{ price_id: 'pri_yearly', quantity: 1 }])
-  assert.equal(paddleCalls[0].body.custom_data.organizationId, before.organizationId)
-  assert.equal(paddleCalls[0].auth, 'Bearer pdl_test')
+  // The checkout knows who is buying: a Paddle customer for the account's email.
+  assert.deepEqual(paddleCalls[0], { path: '/customers', auth: 'Bearer pdl_test', body: { email } })
+  assert.deepEqual(paddleCalls[1].body.items, [{ price_id: 'pri_yearly', quantity: 1 }])
+  assert.equal(paddleCalls[1].body.custom_data.organizationId, before.organizationId)
+  assert.equal(paddleCalls[1].body.customer_id, 'ctm_1')
   // Paddle's default payment link: the page that opens the checkout.
   assert.match(await (await fetch(`${accounts}/pay?_ptxn=txn_1`)).text(), /cdn\.paddle\.com\/paddle\/v2\/paddle\.js/)
 
