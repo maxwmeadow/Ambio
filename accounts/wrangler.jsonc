@@ -26,6 +26,9 @@
     // Ambio Pro in the App Store; Paddle's prices join here.
     "PRODUCTS": "apple:com.maxwmeadow.ambio.pro.monthly=pro,apple:com.maxwmeadow.ambio.pro.yearly=pro",
     "EMAIL_FROM": "Ambio <signin@useambio.com>",
+    // Sign in with Apple on the web: the key (APPLE_PRIVATE_KEY, a secret) and its team. APPLE_SERVICES_ID turns it on.
+    "APPLE_TEAM_ID": "NZDV3AFAEG",
+    "APPLE_KEY_ID": "3PTV98WZ73",
     // Paddle: sandbox until launch, then "production" (and the live API key, secret and prices).
     "PADDLE_ENVIRONMENT": "sandbox"
   },
