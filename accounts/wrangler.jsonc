@@ -31,7 +31,11 @@
     "APPLE_KEY_ID": "3PTV98WZ73",
     "APPLE_SERVICES_ID": "com.maxwmeadow.ambio.web",
     // Paddle: sandbox until launch, then "production" (and the live API key, secret and prices).
-    "PADDLE_ENVIRONMENT": "sandbox"
+    "PADDLE_ENVIRONMENT": "sandbox",
+    "PADDLE_PRICE_MONTHLY": "pri_01m9nzff5y5hrahdmrvkrncmqs",
+    "PADDLE_PRICE_YEARLY": "pri_01m9nzgrj3wbe0p342z29ce2wa",
+    // Public: Paddle.js uses it on /pay.
+    "PADDLE_CLIENT_TOKEN": "test_f7423156b087c7cacaca5ce7121"
   },
   // accounts.useambio.com (Cloudflare makes its DNS record); workers.dev stays for older builds.
   "routes": [{ "pattern": "accounts.useambio.com", "custom_domain": true }],
