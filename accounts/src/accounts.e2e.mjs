@@ -308,6 +308,8 @@ test('Pro bought on the computer through Paddle, linking Apple to an email accou
   assert.deepEqual(paddleCalls[0].body.items, [{ price_id: 'pri_yearly', quantity: 1 }])
   assert.equal(paddleCalls[0].body.custom_data.organizationId, before.organizationId)
   assert.equal(paddleCalls[0].auth, 'Bearer pdl_test')
+  // Paddle's default payment link: the page that opens the checkout.
+  assert.match(await (await fetch(`${accounts}/pay?_ptxn=txn_1`)).text(), /cdn\.paddle\.com\/paddle\/v2\/paddle\.js/)
 
   // Paddle's webhook: signed events only.
   const webhook = async (event, secret = 'pdl_ntfset_secret') => {

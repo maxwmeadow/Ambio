@@ -122,3 +122,44 @@ export async function paddleWebhook(env: AccountsEnv, request: Request): Promise
   await recordSubscription(env, organizationId, record, Date.now(), sub.customer_id)
   return json({ ok: true })
 }
+
+/**
+ * The checkout page: Paddle's default payment link points here. Paddle.js
+ * opens the checkout for the `_ptxn` transaction in the address; when it
+ * completes, the person goes back to Ambio, which learns the plan from
+ * Paddle's webhook.
+ */
+export function paddlePayPage(env: AccountsEnv): Response {
+  const config = JSON.stringify({ token: env.PADDLE_CLIENT_TOKEN ?? '', sandbox: env.PADDLE_ENVIRONMENT !== 'production' }).replace(/</g, '\\u003c')
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ambio Pro</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 360px; padding: 24px; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { margin: 0; color: #6e6e73; }
+</style>
+<script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
+</head><body><main><h1 id="title">Ambio Pro</h1><p id="text">Opening the checkout.</p></main>
+<script>
+const config = ${config};
+const say = (title, text) => { document.getElementById('title').textContent = title; document.getElementById('text').textContent = text; };
+if (!config.token || !window.Paddle) say('Checkout unavailable', 'Try again from Ambio in a moment.');
+else {
+  if (config.sandbox) Paddle.Environment.set('sandbox');
+  Paddle.Initialize({ token: config.token, eventCallback: event => {
+    if (event.name === 'checkout.completed') say('You have Ambio Pro', 'Go back to Ambio; it updates in a moment.');
+    if (event.name === 'checkout.closed') say('Checkout closed', 'Nothing was charged. Start again from Ambio whenever you like.');
+  } });
+  if (!new URLSearchParams(location.search).get('_ptxn')) say('No checkout to open', 'Start from Ambio, in Settings, Devices.');
+}
+</script></body></html>`
+  return new Response(html, {
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-security-policy': "default-src 'none'; script-src 'unsafe-inline' https://cdn.paddle.com https://*.paddle.com; style-src 'unsafe-inline' https://*.paddle.com; img-src https: data:; connect-src https://*.paddle.com; frame-src https://*.paddle.com; frame-ancestors 'none'",
+    },
+  })
+}

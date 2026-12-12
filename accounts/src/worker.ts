@@ -12,6 +12,7 @@
  *   POST /v1/billing/paddle/checkout  a Paddle checkout for Ambio Pro (the desktop)
  *   POST /v1/billing/paddle/portal    Paddle's page to manage it
  *   POST /v1/paddle/webhook       Paddle's subscription events
+ *   GET /pay                      Paddle's default payment link: opens the checkout
  *   GET /device                   where the desktop's browser sign-in lands
  *   /admin                        the admin page, behind Cloudflare Access (admin.ts)
  */
@@ -20,7 +21,7 @@ import { DESKTOP_CLIENT, appleWebReady, authFor } from './auth.ts'
 import { addRelayUsage, entitlementFor, organizationFor, organizationStatus, productPlan, recordSubscription, type ProviderSubscription } from './billing.ts'
 import { adminRoute } from './admin.ts'
 import { devicePage } from './devicePage.ts'
-import { paddleCheckout, paddlePortal, paddleReady, paddleWebhook } from './paddle.ts'
+import { paddleCheckout, paddlePayPage, paddlePortal, paddleReady, paddleWebhook } from './paddle.ts'
 import { entitlementPublicKey } from './entitlement.ts'
 import type { AccountsEnv } from './env.ts'
 
@@ -134,6 +135,7 @@ export default {
     }
 
     if (path === '/v1/paddle/webhook' && request.method === 'POST') return paddleWebhook(env, request)
+    if (path === '/pay' && request.method === 'GET') return paddlePayPage(env)
 
     if (path === '/v1/billing/apple' && request.method === 'POST') {
       const session = await signedIn(env, request)

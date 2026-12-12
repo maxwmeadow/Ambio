@@ -54,6 +54,8 @@ export interface AccountsEnv {
   PADDLE_PRICE_MONTHLY?: string
   PADDLE_PRICE_YEARLY?: string
   PADDLE_ENVIRONMENT?: 'sandbox' | 'production'
+  /** Paddle's client-side token, for Paddle.js on the checkout page (/pay). Public. */
+  PADDLE_CLIENT_TOKEN?: string
   /** The admin page (/admin) behind Cloudflare Access: the team domain (`<team>.cloudflareaccess.com`) and the Access application's audience tag. */
   ACCESS_TEAM_DOMAIN?: string
   ACCESS_AUD?: string
