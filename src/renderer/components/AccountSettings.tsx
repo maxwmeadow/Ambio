@@ -148,7 +148,8 @@ function Plan({ status, busy, act }: { status: RemoteStatus; busy: boolean; act:
   const { account } = status
   // On the trial the plan is Pro, but Pro can still be bought.
   const subscribed = account.plan === 'pro' && !account.trialEnds
-  const used = account.relay && account.plan !== 'pro' ? Math.min(1, account.relay.used / Math.max(1, account.relay.allowance)) : undefined
+  const pro = account.plan === 'pro'
+  const used = account.relay ? Math.min(1, account.relay.used / Math.max(1, account.relay.allowance)) : undefined
   const plan = account.trialEnds ? 'Ambio Pro trial' : account.plan === 'pro' ? 'Ambio Pro' : 'Free'
   const note = account.trialEnds ? `Until ${day(account.trialEnds)}`
     : account.plan === 'pro' ? (account.billedBy === 'apple' ? 'Billed by the App Store' : account.billedBy === 'paddle' ? 'Billed by Paddle' : '')
@@ -166,15 +167,20 @@ function Plan({ status, busy, act }: { status: RemoteStatus; busy: boolean; act:
         )}
         {account.plan === 'pro' && account.billedBy === 'apple' && !account.trialEnds && <small>Manage it in your iPhone’s Settings</small>}
       </div>
-      {account.relay && used !== undefined && (
+      {account.relay && used !== undefined && account.relay.reason !== 'blocked' && (
         <div className="ambio-devices__usage">
-          <div className="ambio-devices__meter" role="meter" aria-label="Relay used this month" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used * 100)}>
-            <span style={{ width: `${used * 100}%` }} data-full={!account.relay.allowed || undefined} />
-          </div>
+          {/* Pro has no allowance to measure against, only a fair-use ceiling, so it shows the amount alone. */}
+          {(!pro || !account.relay.allowed) && (
+            <div className="ambio-devices__meter" role="meter" aria-label="Relay used this month" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used * 100)}>
+              <span style={{ width: `${used * 100}%` }} data-full={!account.relay.allowed || undefined} />
+            </div>
+          )}
           <small>
-            {account.relay.allowed
-              ? `${size(account.relay.used)} of ${size(account.relay.allowance)} relay this month, resets ${day(account.relay.resetsAt)}`
-              : `Relay used up until ${day(account.relay.resetsAt)}. Home Wi-Fi and Tailscale still work.`}
+            {!account.relay.allowed
+              ? pro ? `Relay paused until ${day(account.relay.resetsAt)} after unusually heavy use. Home Wi-Fi and Tailscale still work.`
+                : `Relay used up until ${day(account.relay.resetsAt)}. Home Wi-Fi and Tailscale still work.`
+              : pro ? `${size(account.relay.used)} relay used this month`
+                : `${size(account.relay.used)} of ${size(account.relay.allowance)} relay this month, resets ${day(account.relay.resetsAt)}`}
           </small>
         </div>
       )}
