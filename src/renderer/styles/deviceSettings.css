@@ -466,6 +466,17 @@
   color: light-dark(#34403c, var(--dark-ink));
 }
 
+.ambio-account__methods li.ambio-account__add { padding: 0; border-style: dashed; }
+.ambio-account__add button {
+  padding: 2px 9px;
+  border: 0;
+  background: none;
+  color: light-dark(#2f5f56, var(--dark-accent));
+  font: inherit;
+  cursor: pointer;
+}
+.ambio-account__add button:hover { text-decoration: underline; text-underline-offset: 3px; }
+
 .ambio-account__plan { display: grid; gap: 14px; }
 
 .ambio-account__plan-head {

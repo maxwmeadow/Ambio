@@ -4,7 +4,7 @@ import * as AppleAuthentication from 'expo-apple-authentication'
 import { formatBytes } from '@shared/remote/attachments.ts'
 import { useComputers } from '../remote/connection'
 import {
-  PRO_PRODUCTS, browserSignIns, buyPro, deleteAccount, signInWithBrowser, linkApple, proPrices, refreshAccount, restorePurchases, sendEmailCode, signInWithApple, signInWithEmailCode, signOut,
+  PRO_PRODUCTS, addSignInWithBrowser, browserSignIns, buyPro, deleteAccount, signInWithBrowser, linkApple, proPrices, refreshAccount, restorePurchases, sendEmailCode, signInWithApple, signInWithEmailCode, signOut,
   useAmbioAccount, type AccountStatus,
 } from '../remote/ambioAccount'
 import { Button } from '../ui/Button'
@@ -44,7 +44,7 @@ export default function AccountScreen() {
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={[type.body, { color: palette.ink }]}>
         Ambio works without an account. Signing in lets this phone reach your computer through Ambio's relay, away from
-        home and without Tailscale. Sign in to the same account on the computer, in Settings, Devices. Sessions are
+        home and without Tailscale. Sign in to the same account on the computer, in Settings, Account. Sessions are
         encrypted end to end, so the relay cannot read them.
       </Text>
       {!signedIn && <SignIn busy={busy} run={run} />}
@@ -94,6 +94,24 @@ export function SignIn({ busy, run, cta = 'sign-in' }: { busy: boolean; run: Run
           <Button label="Use another email" kind="secondary" disabled={busy} onPress={() => { setCodeSent(false); setCode('') }} />
         </>
       )}
+    </View>
+  )
+}
+
+/** Adding Apple, Google or GitHub, so any of them signs in to this same account. */
+function AddSignIns({ status, busy, run }: { status: AccountStatus; busy: boolean; run: Run }) {
+  const palette = usePalette()
+  const [others, setOthers] = useState<('google' | 'github')[]>([])
+  useEffect(() => { void browserSignIns().then(setOthers, () => {}) }, [])
+  const missing = others.filter(provider => !status.signIns.includes(provider))
+  if (status.signIns.includes('apple') && !missing.length) return null
+  return (
+    <View style={styles.group}>
+      <Text style={[type.small, { color: palette.muted }]}>Add a way to sign in to this same account.</Text>
+      {!status.signIns.includes('apple') && <Button label="Add Apple" kind="secondary" disabled={busy} onPress={() => void run(linkApple)} />}
+      {missing.map(provider => (
+        <Button key={provider} label={`Add ${provider === 'google' ? 'Google' : 'GitHub'}`} kind="secondary" disabled={busy} onPress={() => void run(() => addSignInWithBrowser(provider))} />
+      ))}
     </View>
   )
 }
@@ -159,14 +177,9 @@ function Signedin({ status, busy, run }: { status: AccountStatus; busy: boolean;
           <Button label="Restore purchases" kind="secondary" disabled={busy} onPress={() => void run(restorePurchases)} />
         </View>
       )}
-      {!status.signIns.includes('apple') && (
-        <View style={styles.group}>
-          <Button label="Add Sign in with Apple" kind="secondary" disabled={busy} onPress={() => void run(linkApple)} />
-          <Text style={[type.small, { color: palette.muted }]}>Then you can sign in to this account with Apple or with {status.user.email}.</Text>
-        </View>
-      )}
+      <AddSignIns status={status} busy={busy} run={run} />
       {pro && status.subscription?.provider === 'paddle' && (
-        <Text style={[type.small, { color: palette.muted }]}>Bought on a computer: change or cancel it there, in Settings, Devices.</Text>
+        <Text style={[type.small, { color: palette.muted }]}>Bought on a computer: change or cancel it there, in Settings, Account.</Text>
       )}
       {pro && status.subscription?.provider === 'apple' && (
         <Button label="Manage subscription" kind="secondary" onPress={() => void Linking.openURL('https://apps.apple.com/account/subscriptions')} />

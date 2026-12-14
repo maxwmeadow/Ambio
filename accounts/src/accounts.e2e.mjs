@@ -426,5 +426,24 @@ test('the phone signs in with Google or GitHub through the browser, and only the
   assert.ok(token)
   const me = await fetch(`${accounts}/v1/me`, { headers: { authorization: `Bearer ${token}` } })
   assert.equal(me.status, 200)
-  assert.equal((await me.json()).user.email, email)
+  const account = await me.json()
+  assert.equal(account.user.email, email)
+  assert.deepEqual(account.providers, ['github'])
+
+  // Adding GitHub to this account: a one-time ticket opens GitHub's sign-in in the browser.
+  const bearer = { 'content-type': 'application/json', authorization: `Bearer ${token}` }
+  assert.equal((await fetch(`${accounts}/v1/link/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'github' }) })).status, 401)
+  assert.equal((await fetch(`${accounts}/v1/link/start`, { method: 'POST', headers: bearer, body: JSON.stringify({ provider: 'google' }) })).status, 400)
+  assert.equal((await fetch(`${accounts}/v1/link/start`, { method: 'POST', headers: bearer, body: JSON.stringify({ provider: 'github', return: 'https://evil.example/' }) })).status, 400)
+  const { url: link } = await (await fetch(`${accounts}/v1/link/start`, { method: 'POST', headers: bearer, body: JSON.stringify({ provider: 'github' }) })).json()
+  const opened = await fetch(link, { redirect: 'manual' })
+  assert.equal(opened.status, 302)
+  assert.match(opened.headers.get('location'), /^https:\/\/github\.com\/login\/oauth\/authorize\?.*client_id=test-github-id/)
+  // The ticket works once.
+  assert.match(await (await fetch(link, { redirect: 'manual' })).text(), /This link has expired/)
+  // Back from GitHub: added, or refused because that GitHub account is someone else's.
+  assert.match(await (await fetch(`${accounts}/app/linked?provider=github`)).text(), /GitHub added/)
+  assert.match(await (await fetch(`${accounts}/app/linked?provider=github&error=account_already_linked_to_different_user`)).text(), /already belongs to another Ambio account/)
+  const toApp = await fetch(`${accounts}/app/linked?provider=github&return=${encodeURIComponent('ambio://linked')}`, { redirect: 'manual' })
+  assert.equal(toApp.headers.get('location'), 'ambio://linked?linked=github')
 })

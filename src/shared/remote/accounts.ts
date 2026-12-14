@@ -53,6 +53,8 @@ export interface AccountView {
   name?: string
   /** The sign-in methods on the account: apple, google, github, email-otp. */
   signIns?: string[]
+  /** Sign-ins that could be added: apple, google, github. */
+  canAdd?: string[]
   plan?: 'free' | 'pro'
   relay?: AccountRelayUse
   /** Whether Ambio Pro can be bought here (Paddle is set up), and who bills the current subscription. */

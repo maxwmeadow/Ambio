@@ -67,6 +67,12 @@ export function AccountSettings({ onOpenDevices }: { onOpenDevices?: () => void 
               {!!account.signIns?.length && (
                 <ul className="ambio-account__methods" aria-label="Ways to sign in">
                   {account.signIns.map(method => <li key={method}>{METHODS[method] ?? method}</li>)}
+                  {account.canAdd?.map(provider => (
+                    <li key={provider} className="ambio-account__add">
+                      <button type="button" disabled={busy} aria-label={`Add ${METHODS[provider] ?? provider} sign-in`}
+                        onClick={() => void act(() => window.ambio.remote.addSignIn(provider as 'apple' | 'google' | 'github'))}>+ {METHODS[provider] ?? provider}</button>
+                    </li>
+                  ))}
                 </ul>
               )}
             </div>

@@ -184,7 +184,7 @@ else {
     if (event.name === 'checkout.completed') say('You have Ambio Pro', 'Go back to Ambio; it updates in a moment.');
     if (event.name === 'checkout.closed') say('Checkout closed', 'Nothing was charged. Start again from Ambio whenever you like.');
   } });
-  if (!new URLSearchParams(location.search).get('_ptxn')) say('No checkout to open', 'Start from Ambio, in Settings, Devices.');
+  if (!new URLSearchParams(location.search).get('_ptxn')) say('No checkout to open', 'Start from Ambio, in Settings, Account.');
 }
 </script></body></html>`
   return new Response(html, {

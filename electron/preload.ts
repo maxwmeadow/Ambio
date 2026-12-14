@@ -238,6 +238,7 @@ contextBridge.exposeInMainWorld('ambio', {
     buyPro: (interval: 'monthly' | 'yearly'): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-buy-pro', interval),
     managePro: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-manage-pro'),
     deleteAccount: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-delete'),
+    addSignIn: (provider: 'apple' | 'google' | 'github'): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-add-sign-in', provider),
     pair: (projects?: string[], ceiling?: EffectiveCapability): Promise<RemotePairing> => ipcRenderer.invoke('remote:pair', projects, ceiling),
     revoke: (deviceId: string): Promise<RemoteStatus> => ipcRenderer.invoke('remote:revoke', deviceId),
     setGrants: (deviceId: string, change: RemoteGrantChange): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-grants', deviceId, change),
@@ -652,6 +653,7 @@ declare global {
         buyPro: (interval: 'monthly' | 'yearly') => Promise<RemoteStatus>
         managePro: () => Promise<RemoteStatus>
         deleteAccount: () => Promise<RemoteStatus>
+        addSignIn: (provider: 'apple' | 'google' | 'github') => Promise<RemoteStatus>
         pair: (projects?: string[], ceiling?: EffectiveCapability) => Promise<RemotePairing>
         revoke: (deviceId: string) => Promise<RemoteStatus>
         setGrants: (deviceId: string, change: RemoteGrantChange) => Promise<RemoteStatus>

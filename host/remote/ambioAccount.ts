@@ -27,6 +27,8 @@ interface Me {
   subscription?: { provider: 'apple' | 'paddle' | 'google' | 'comp' }
   trialEnds?: number
   checkout?: { paddle?: boolean }
+  /** Sign-ins the account could add in a browser. */
+  providers?: string[]
   entitlement: string
 }
 
@@ -79,6 +81,7 @@ export class AmbioAccount {
       ...(this.me ? { email: this.me.user.email, plan: this.me.plan, relay: this.me.relay, canBuy: !!this.me.checkout?.paddle } : {}),
       ...(this.me?.user.name ? { name: this.me.user.name } : {}),
       ...(this.me?.signIns ? { signIns: this.me.signIns } : {}),
+      ...(this.me?.providers ? { canAdd: this.me.providers.filter(provider => !this.me!.signIns?.includes(provider)) } : {}),
       ...(this.me?.subscription ? { billedBy: this.me.subscription.provider } : {}),
       ...(this.me?.trialEnds ? { trialEnds: this.me.trialEnds } : {}),
       ...(this.pending ? { pending: { userCode: this.pending.userCode, url: this.pending.url } } : {}),
@@ -142,6 +145,26 @@ export class AmbioAccount {
     await this.save(undefined)
     if (session) await this.http(`${this.origin}/v1/auth/sign-out`, { method: 'POST', headers: { authorization: `Bearer ${session}`, 'content-type': 'application/json' }, body: '{}' }).catch(() => {})
     return this.view()
+  }
+
+  /**
+   * Adds Apple, Google or GitHub to the account: the provider's sign-in opens
+   * in the browser, and the account is checked again until it shows up.
+   */
+  async addSignIn(provider: string): Promise<void> {
+    await this.load()
+    if (!this.session) throw new Error('Sign in first.')
+    const response = await this.http(`${this.origin}/v1/link/start`, { method: 'POST', headers: { authorization: `Bearer ${this.session}`, 'content-type': 'application/json' }, body: JSON.stringify({ provider }) })
+    const result = await response.json().catch(() => ({})) as { url?: string; error?: string }
+    if (!response.ok || !result.url?.startsWith('https://')) throw new Error(result.error ?? 'Ambio could not start adding that sign-in. Try again.')
+    this.options.openUrl?.(result.url)
+    const until = Date.now() + 5 * 60_000
+    const check = async () => {
+      const me = await this.refresh().catch(() => undefined)
+      if (me?.signIns?.includes(provider) || Date.now() > until || !this.session) return
+      setTimeout(() => void check(), 3000)
+    }
+    setTimeout(() => void check(), 3000)
   }
 
   /**

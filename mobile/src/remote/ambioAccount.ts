@@ -145,6 +145,21 @@ export async function signInWithBrowser(provider: 'google' | 'github'): Promise<
   return refreshAccount()
 }
 
+/** Adds Google or GitHub to the account signed in now, in a browser sheet. */
+export async function addSignInWithBrowser(provider: 'google' | 'github'): Promise<AccountStatus | undefined> {
+  const back = Linking.createURL('linked')
+  const response = await request('/v1/link/start', { method: 'POST', body: JSON.stringify({ provider, return: back }) })
+  if (!response.ok) throw await errorOf(response, 'Could not start adding that sign-in. Try again.')
+  const { url } = await response.json() as { url: string }
+  const result = await WebBrowser.openAuthSessionAsync(url, back)
+  if (result.type !== 'success') return undefined
+  const { queryParams } = Linking.parse(result.url)
+  if (typeof queryParams?.error === 'string') {
+    throw new Error(/already|linked|different/i.test(queryParams.error) ? 'That account already belongs to another Ambio account.' : 'Could not add that sign-in. Try again.')
+  }
+  return refreshAccount()
+}
+
 /** Emails a one-time sign-in code. */
 export async function sendEmailCode(email: string): Promise<void> {
   const response = await request('/v1/auth/email-otp/send-verification-otp', { method: 'POST', body: JSON.stringify({ email, type: 'sign-in' }) })

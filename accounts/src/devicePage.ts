@@ -115,14 +115,14 @@ function finish(title, text) { $('done-title').textContent = title; $('done-text
 // Signed in: claim the code for this session (it must still be waiting), then ask.
 async function ask(user) {
   try { await call('/device?user_code=' + encodeURIComponent(config.userCode)); }
-  catch { finish('This sign-in has expired', 'Start again from Ambio on your computer: Settings, Devices, Sign in.'); return; }
+  catch { finish('This sign-in has expired', 'Start again from Ambio on your computer: Settings, Account.'); return; }
   email = (user && user.email) || email;
   $('who').innerHTML = email ? 'Signing in as <strong></strong>' : '';
   if (email) $('who').querySelector('strong').textContent = email;
   show('approve');
 }
 async function start() {
-  if (!config.userCode) { finish('Nothing to sign in', 'Start signing in from Ambio on your computer: Settings, Devices, Sign in.'); return; }
+  if (!config.userCode) { finish('Nothing to sign in', 'Start signing in from Ambio on your computer: Settings, Account.'); return; }
   $('code').textContent = config.userCode.length === 8 ? config.userCode.slice(0, 4) + '-' + config.userCode.slice(4) : config.userCode;
   const session = await call('/get-session').catch(() => null);
   if (session && session.user) { await ask(session.user); return; }
@@ -188,4 +188,13 @@ fetch('/v1/auth/sign-in/social', { method: 'POST', credentials: 'same-origin', h
   .then(response => response.json()).then(result => { if (!result.url) throw new Error(); location.href = result.url; })
   .catch(() => { document.getElementById('title').textContent = 'Sign-in could not start'; document.getElementById('text').textContent = 'Close this and try again in the Ambio app.'; });
 </script></body></html>`
+}
+
+/** A one-message page in Ambio's look, such as after adding a sign-in. */
+export function messagePage(title: string, text: string): string {
+  const escape = (value: string) => value.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escape(title)}</title>
+<style>${PAGE_STYLE}</style></head>
+<body>${HEADER}<main><section><h1>${escape(title)}</h1><p>${escape(text)}</p></section></main>${footer('Ambio works on your computer without an account. The account is only for the relay.')}</body></html>`
 }

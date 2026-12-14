@@ -21,7 +21,7 @@ import { appAccountToken, verifyAppleJws, type AppleTransaction } from './appsto
 import { DESKTOP_CLIENT, appleWebReady, authFor } from './auth.ts'
 import { addRelayUsage, entitlementFor, organizationFor, organizationStatus, productPlan, recordSubscription, type ProviderSubscription } from './billing.ts'
 import { adminRoute } from './admin.ts'
-import { appSignInPage, devicePage } from './devicePage.ts'
+import { appSignInPage, devicePage, messagePage } from './devicePage.ts'
 import { paddleCheckout, paddlePayPage, paddlePortal, paddleReady, paddleWebhook } from './paddle.ts'
 import { entitlementPublicKey } from './entitlement.ts'
 import type { AccountsEnv } from './env.ts'
@@ -43,6 +43,11 @@ const webProviders = (env: AccountsEnv) => [
   ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? ['google'] : []),
   ...(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? ['github'] : []),
 ]
+
+const LINK_TICKET_MS = 10 * 60_000
+const PROVIDER_NAMES: Record<string, string> = { apple: 'Apple', google: 'Google', github: 'GitHub' }
+const randomTicket = () => { const bytes = crypto.getRandomValues(new Uint8Array(24)); return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') }
+const linkedPage = (title: string, text: string) => new Response(messagePage(title, text), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'" } })
 
 /** Only the Ambio app's own link schemes (ambio, ambio-dev) receive a session. */
 const isAppReturn = (value: string) => /^ambio(-[a-z0-9-]+)?:\/\/[\w./-]*$/.test(value)
@@ -130,6 +135,52 @@ export default {
       return new Response(null, { status: 302, headers: { location: target.toString(), 'cache-control': 'no-store' } })
     }
 
+    // Adding a sign-in method to the account signed in on a computer or phone: a one-time ticket opens the provider in a browser.
+    if (path === '/v1/link/start' && request.method === 'POST') {
+      const session = await signedIn(env, request)
+      const bearer = request.headers.get('authorization')?.replace(/^Bearer /i, '')
+      if (!session || !bearer) return json({ error: 'Sign in first' }, 401)
+      const body = await request.json().catch(() => ({})) as { provider?: string; return?: string }
+      if (!body.provider || !webProviders(env).includes(body.provider)) return json({ error: 'That sign-in is not available.' }, 400)
+      if (body.return !== undefined && !isAppReturn(body.return)) return json({ error: 'Not allowed' }, 400)
+      const ticket = randomTicket()
+      const now = Date.now()
+      await env.DB.prepare('INSERT INTO "verification" ("id", "identifier", "value", "expiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), `link:${ticket}`, JSON.stringify({ session: bearer, provider: body.provider, back: body.return }), new Date(now + LINK_TICKET_MS).toISOString(), new Date(now).toISOString(), new Date(now).toISOString()).run()
+      return json({ url: `${env.BASE_URL}/app/link?ticket=${ticket}` })
+    }
+    if (path === '/app/link' && request.method === 'GET') {
+      const ticket = url.searchParams.get('ticket') ?? ''
+      const row = ticket ? await env.DB.prepare('SELECT "id", "value", "expiresAt" FROM "verification" WHERE "identifier" = ?').bind(`link:${ticket}`).first<{ id: string; value: string; expiresAt: string }>() : null
+      if (row) await env.DB.prepare('DELETE FROM "verification" WHERE "id" = ?').bind(row.id).run()
+      if (!row || Date.parse(row.expiresAt) < Date.now()) return linkedPage('This link has expired', 'Start again from Ambio.')
+      const { session, provider, back } = JSON.parse(row.value) as { session: string; provider: string; back?: string }
+      const done = `/app/linked?provider=${encodeURIComponent(provider)}${back ? `&return=${encodeURIComponent(back)}` : ''}`
+      const started = await (await authFor(env)).handler(new Request(`${env.BASE_URL}/v1/auth/link-social`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${session}`, 'content-type': 'application/json', origin: env.BASE_URL },
+        body: JSON.stringify({ provider, callbackURL: done, errorCallbackURL: done }),
+      }))
+      const result = await started.json().catch(() => ({})) as { url?: string }
+      if (!started.ok || !result.url) return linkedPage('This sign-in could not be added', 'Sign in to Ambio again, then try again.')
+      const headers = new Headers({ location: result.url, 'cache-control': 'no-store' })
+      for (const cookie of started.headers.getSetCookie()) headers.append('set-cookie', cookie)
+      return new Response(null, { status: 302, headers })
+    }
+    if (path === '/app/linked' && request.method === 'GET') {
+      const provider = url.searchParams.get('provider') ?? ''
+      const error = url.searchParams.get('error')
+      const back = url.searchParams.get('return')
+      if (back && isAppReturn(back)) {
+        const target = new URL(back)
+        target.searchParams.set(error ? 'error' : 'linked', error ?? provider)
+        return new Response(null, { status: 302, headers: { location: target.toString(), 'cache-control': 'no-store' } })
+      }
+      const name = PROVIDER_NAMES[provider] ?? 'That sign-in'
+      if (error) return linkedPage(`${name} wasn’t added`, /already|linked|different/i.test(error) ? `That ${name} account already belongs to another Ambio account.` : 'Close this tab and try again from Ambio.')
+      return linkedPage(`${name} added`, `You can now sign in to Ambio with ${name}. Close this tab and go back to Ambio.`)
+    }
+
     if (path === '/device' && request.method === 'GET') {
       return new Response(devicePage({ userCode: url.searchParams.get('user_code') ?? '', providers: webProviders(env) }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" } })
     }
@@ -146,6 +197,8 @@ export default {
         ...status,
         // Where Pro can be bought: the App Store always, Paddle once it is set up.
         checkout: { paddle: paddleReady(env) },
+        // Sign-ins the account could add in a browser.
+        providers: webProviders(env),
         entitlement: await entitlementFor(env, status),
       })
     }

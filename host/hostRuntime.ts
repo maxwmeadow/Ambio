@@ -222,6 +222,12 @@ export class HostRuntime {
     return this.status()
   }
 
+  /** Adds a sign-in method to the account, in the browser. */
+  async addSignIn(provider: string): Promise<RemoteStatus> {
+    await this.account.addSignIn(provider)
+    return this.status()
+  }
+
   /** Deletes the Ambio account; the hosted relay stops reaching this computer. */
   async deleteAccount(): Promise<RemoteStatus> {
     await this.account.deleteAccount()
