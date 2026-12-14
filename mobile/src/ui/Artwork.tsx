@@ -1,7 +1,7 @@
 import { Image, StyleSheet, useColorScheme, View, type ImageSourcePropType } from 'react-native'
 import { CHAT_DELIVERY, clientLabel } from '@shared/agentDelivery.ts'
 import { AMBIO_CHAT_CLIENT } from '@shared/agentTeams.ts'
-import { BADGE_SIZE, MAX_VISUAL_SLICES, diagonalSlices } from '@shared/clientBadge.ts'
+import { BADGE_SIZE, MAX_VISUAL_SLICES, clientBadge } from '@shared/clientBadge.ts'
 import { Icon } from './Icon'
 import { usePalette } from './theme'
 
@@ -30,31 +30,30 @@ export function AgentMark({ client, size = 22 }: { client: string; size?: number
     style={{ width: size, height: size, tintColor: monochrome ? palette.ink : undefined, borderRadius: client === CHAT_DELIVERY ? 5 : 0 }} />
 }
 
-/** The desktop's diagonal team mark. Rotate the bands and counter-rotate their contents. */
+/** Place each mark upright and rotate only the dividers around their midpoints. */
 export function TeamMark({ clients, size = 38 }: { clients?: string[]; size?: number }) {
   const palette = usePalette()
   const shown = clients?.slice(-MAX_VISUAL_SLICES) ?? []
   if (!shown.length) return <Icon name="team" size={size * 0.8} color={palette.accent} />
   if (shown.length === 1) return <AgentMark client={shown[0]} size={size} />
-  const diagonal = size * Math.SQRT2
-  const height = diagonal / shown.length
+  const { logos, dividers } = clientBadge(shown.length)
+  const scale = size / BADGE_SIZE
+  const stroke = Math.max(1, size / 28)
   return (
     <View style={{ width: size, height: size, overflow: 'hidden' }}>
-      <View style={{ position: 'absolute', width: diagonal, height: diagonal, left: (size - diagonal) / 2,
-        top: (size - diagonal) / 2, transform: [{ rotate: '-45deg' }] }}>
-        {diagonalSlices(shown.length).map(({ xPct, sizePx }, i) => {
-          const width = Math.max(6, Math.round(sizePx * size / BADGE_SIZE))
-          return (
-            <View key={shown[i]} style={{ height, overflow: 'hidden', backgroundColor: i % 2 ? palette.surface : 'transparent' }}>
-              <View style={{ position: 'absolute', left: (diagonal - width) / 2, top: diagonal * xPct / 100 - i * height - width / 2,
-                transform: [{ rotate: '45deg' }] }}>
-                <AgentMark client={shown[i]} size={width} />
-              </View>
-              {i > 0 && <View style={{ height: Math.max(1, size / 24), backgroundColor: '#7d8f86' }} />}
-            </View>
-          )
-        })}
-      </View>
+      {logos.map(({ x, y, size: width }, i) => (
+        <View key={shown[i]} style={{ position: 'absolute', left: (x - width / 2) * scale, top: (y - width / 2) * scale }}>
+          <AgentMark client={shown[i]} size={width * scale} />
+        </View>
+      ))}
+      {dividers.map(({ x1, y1, x2, y2 }, i) => {
+        const length = Math.hypot(x2 - x1, y2 - y1) * scale + stroke
+        return (
+          <View key={i} style={{ position: 'absolute', width: length, height: stroke, borderRadius: stroke / 2,
+            left: ((x1 + x2) * scale - length) / 2, top: ((y1 + y2) * scale - stroke) / 2,
+            backgroundColor: '#7d8f86', transform: [{ rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }] }} />
+        )
+      })}
     </View>
   )
 }

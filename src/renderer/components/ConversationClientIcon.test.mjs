@@ -28,29 +28,36 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
 const {
   ConversationClientIcon,
   conversationClients,
-  diagonalSlices,
-  diagonalSlashes,
   normalizeClientIconId,
 } = module.exports
 
-test('diagonalSlices and diagonalSlashes divide 2, 3, and 4 clients along "/" cuts', () => {
-  const halves = diagonalSlices(2)
-  assert.equal(halves.length, 2)
-  assert.equal(halves[0].clipPath, 'polygon(0% 0%, 100% 0%, 0% 100%)')
-  assert.equal(halves[1].clipPath, 'polygon(0% 100%, 100% 0%, 100% 100%)')
-  assert.deepEqual(diagonalSlashes(2), [{ x1: 0, y1: 25, x2: 25, y2: 0 }])
+const { clientBadge, BADGE_SIZE } = await import('../../shared/clientBadge.ts')
 
-  const thirds = diagonalSlices(3)
-  assert.equal(thirds.length, 3)
-  assert.equal(thirds[1].xPct, 50)
-  assert.equal(thirds[1].yPct, 50)
-  assert.equal(diagonalSlashes(3).length, 2)
+test('clientBadge splits two clients with a slash, three with a Y meeting in the middle, four into quarters', () => {
+  assert.deepEqual(clientBadge(1).dividers, [])
+  assert.deepEqual(clientBadge(2).dividers, [{ x1: 0, y1: 25, x2: 25, y2: 0 }])
 
-  assert.equal(diagonalSlices(4).length, 4)
-  assert.equal(diagonalSlashes(4).length, 3)
+  const three = clientBadge(3)
+  assert.equal(three.logos.length, 3)
+  assert.equal(three.dividers.length, 3)
+  const middle = BADGE_SIZE / 2
+  for (const line of three.dividers) {
+    // Every divider starts at the centre and reaches the edge of the square.
+    assert.deepEqual([line.x1, line.y1], [middle, middle])
+    assert.ok([0, BADGE_SIZE].includes(line.x2) || [0, BADGE_SIZE].includes(line.y2))
+  }
+  // 120 degrees between neighbouring rays.
+  const angles = three.dividers.map(line => Math.atan2(line.y2 - middle, line.x2 - middle) * 180 / Math.PI).sort((a, b) => a - b)
+  assert.ok(Math.abs(angles[1] - angles[0] - 120) < 0.01 && Math.abs(angles[2] - angles[1] - 120) < 0.01)
+  // The lead sits in the top third, the others below left and right.
+  assert.ok(three.logos[0].y < middle && three.logos[1].x < middle && three.logos[2].x > middle)
+
+  const four = clientBadge(4)
+  assert.equal(four.logos.length, 4)
+  assert.equal(four.dividers.length, 4)
 })
 
-test('ConversationClientIcon renders single logo and multi-client diagonal splits', () => {
+test('ConversationClientIcon renders a single logo, and split marks for several clients', () => {
   const single = renderToStaticMarkup(React.createElement(ConversationClientIcon, { clients: ['claude-code'] }))
   assert.match(single, /title="Claude Code CLI"/)
   assert.doesNotMatch(single, /data-split=/)
@@ -62,7 +69,7 @@ test('ConversationClientIcon renders single logo and multi-client diagonal split
   assert.match(splitTwo, /data-split="2"/)
   assert.match(splitTwo, /title="Clients used: Claude Code CLI, Antigravity CLI"/)
   assert.equal((splitTwo.match(/class="ambio-inbox__brand-slice(?=[" ])/g) ?? []).length, 2)
-  assert.equal((splitTwo.match(/<line /g) ?? []).length, 2)
+  assert.equal((splitTwo.match(/<line /g) ?? []).length, 1)
 
   const splitThree = renderToStaticMarkup(React.createElement(ConversationClientIcon, {
     clients: ['claude-code', 'antigravity-cli', 'codex'],
@@ -71,7 +78,7 @@ test('ConversationClientIcon renders single logo and multi-client diagonal split
   assert.match(splitThree, /title="Clients used: Claude Code CLI, Antigravity CLI, Codex CLI"/)
   assert.match(splitThree, /data-mono="true"/)
   assert.equal((splitThree.match(/class="ambio-inbox__brand-slice(?=[" ])/g) ?? []).length, 3)
-  assert.equal((splitThree.match(/<line /g) ?? []).length, 4)
+  assert.equal((splitThree.match(/<line /g) ?? []).length, 3)
 })
 
 test('conversationClients tracks distinct clients in order and falls back to selected client before turns exist', () => {
