@@ -83,7 +83,8 @@ for source in sorted((root / 'pages').glob('*.html')):
     else:
         urls.append(url)
         meta = f'<link rel="canonical" href="{url}">\n<meta property="og:url" content="{url}">'
-    html = shell.format(title=escape(title), description=escape(descriptions[name]), meta=meta,
+    html = shell.format(tab_title='Ambio' if home else escape(title), title=escape(title),
+                        description=escape(descriptions[name]), meta=meta,
                         page='home' if home else 'document', body=body)
     (public / source.name).write_text(html, encoding='utf-8', newline='\n')
 

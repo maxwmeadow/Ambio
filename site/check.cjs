@@ -36,6 +36,7 @@ async function check(browser, width, colorScheme) {
       && getComputedStyle(document.activeElement).outlineStyle !== 'none'), path)
   }
 
+  assert.equal(await page.title(), 'Ambio')
   assert.match(await page.locator('h1').innerText(), /Draw what/)
   assert(await page.locator('h1, h2, h3').evaluateAll(headings =>
     headings.every(heading => [...heading.querySelectorAll('*'), heading].every(element =>
