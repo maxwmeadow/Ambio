@@ -16,7 +16,8 @@ export default function RootLayout() {
         headerBackButtonDisplayMode: 'minimal',
       }}>
         <Stack.Screen name="index" options={{ headerShown: false, title: 'Home' }} />
-        <Stack.Screen name="pair" options={{ title: 'Pair with your computer' }} />
+        <Stack.Screen name="welcome" options={{ headerShown: false, title: 'Welcome' }} />
+        <Stack.Screen name="pair" options={{ title: 'Connect your computer' }} />
         <Stack.Screen name="new" options={chat} />
         <Stack.Screen name="machine" options={{ title: 'Computer' }} />
         <Stack.Screen name="account" options={{ title: 'Ambio account' }} />

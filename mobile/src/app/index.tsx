@@ -4,6 +4,7 @@ import { ActivityIndicator, Image, Pressable, SectionList, StyleSheet, Text, Vie
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { inboxSections } from '@shared/remote/inbox.ts'
 import { ComputerScope, useComputers, useFeeds } from '../remote/connection'
+import { useAmbioAccount } from '../remote/ambioAccount'
 import { PlansToReview } from '../ui/PlansToReview'
 import type { ConversationSummary } from '@shared/remote/changes.ts'
 import { ConnectionBanner } from '../ui/ConnectionBanner'
@@ -33,6 +34,7 @@ const keyOf = (hostId: string, id: string) => `${hostId}/${id}`
  */
 export default function Home() {
   const { loading, computers, active } = useComputers()
+  const { signedIn, withoutAccount } = useAmbioAccount()
   const feeds = useFeeds()
   const several = computers.length > 1
   const palette = usePalette()
@@ -58,7 +60,8 @@ export default function Home() {
   }, [conversations, projects, scopedId])
 
   if (loading) return <View style={[styles.center, { backgroundColor: palette.background }]}><ActivityIndicator color={palette.accent} /></View>
-  if (!computers.length) return <Redirect href="/pair" />
+  // First run: sign in or create an account, unless set up without one; then pair.
+  if (!computers.length) return <Redirect href={signedIn || withoutAccount ? '/pair' : '/welcome'} />
   const startable = [...places].filter(([, place]) => place.converse)
   const canStart = startable.length > 0
   const projectOptions: PickerOption<string>[] = [

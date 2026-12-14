@@ -33,6 +33,9 @@ export interface AccountStatus {
 
 let session: string | undefined
 let status: AccountStatus | undefined
+/** Chosen on the welcome screen: set up over Tailscale or one's own relay, without an account. */
+let withoutAccount = false
+const WITHOUT_ACCOUNT_ITEM = 'ambio.setup.without-account'
 /** When the entitlement was fetched; it lasts 15 minutes, so it is fetched again after 10. */
 let fetchedAt = 0
 const REFRESH_MS = 10 * 60_000
@@ -42,6 +45,7 @@ const changed = () => { for (const listener of listeners) listener() }
 /** Loads the session and keeps the entitlement fresh while the app is in use. */
 export async function loadAmbioAccount() {
   session = await SecureStore.getItemAsync(ITEM, keychain) ?? undefined
+  withoutAccount = await SecureStore.getItemAsync(WITHOUT_ACCOUNT_ITEM, keychain) === '1'
   changed()
   if (session) void refreshAccount().catch(() => {})
   AppState.addEventListener('change', state => { if (state === 'active' && session && Date.now() - fetchedAt > REFRESH_MS) void refreshAccount().catch(() => {}) })
@@ -141,14 +145,22 @@ export async function deleteAccount() {
 }
 
 /** The account as last fetched; re-renders when it changes. */
-export function useAmbioAccount(): { signedIn: boolean; status: AccountStatus | undefined } {
+/** Sets up without an account (Tailscale or one's own relay), or goes back to signing in. */
+export async function setWithoutAccount(chosen: boolean) {
+  withoutAccount = chosen
+  if (chosen) await SecureStore.setItemAsync(WITHOUT_ACCOUNT_ITEM, '1', keychain)
+  else await SecureStore.deleteItemAsync(WITHOUT_ACCOUNT_ITEM, keychain)
+  changed()
+}
+
+export function useAmbioAccount(): { signedIn: boolean; status: AccountStatus | undefined; withoutAccount: boolean } {
   const [, setTick] = useState(0)
   useEffect(() => {
     const listener = () => setTick(tick => tick + 1)
     listeners.add(listener)
     return () => { listeners.delete(listener) }
   }, [])
-  return { signedIn: !!session, status }
+  return { signedIn: !!session, status, withoutAccount }
 }
 
 /** Ambio Pro in the App Store (accounts/wrangler.jsonc PRODUCTS). */

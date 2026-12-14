@@ -54,9 +54,9 @@ export default function AccountScreen() {
   )
 }
 
-type Run = (work: () => Promise<AccountStatus | undefined | void>) => Promise<void>
+export type Run = (work: () => Promise<AccountStatus | undefined | void>) => Promise<void>
 
-function SignIn({ busy, run }: { busy: boolean; run: Run }) {
+export function SignIn({ busy, run, cta = 'sign-in' }: { busy: boolean; run: Run; cta?: 'sign-in' | 'continue' }) {
   const palette = usePalette()
   const dark = useColorScheme() === 'dark'
   const [email, setEmail] = useState('')
@@ -66,7 +66,7 @@ function SignIn({ busy, run }: { busy: boolean; run: Run }) {
   return (
     <View style={styles.group}>
       <AppleAuthentication.AppleAuthenticationButton
-        buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+        buttonType={cta === 'continue' ? AppleAuthentication.AppleAuthenticationButtonType.CONTINUE : AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
         buttonStyle={dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
         cornerRadius={12} style={[styles.apple, busy && { opacity: 0.5 }]} onPress={() => { if (!busy) void run(signInWithApple) }} />
       <Text style={[type.small, styles.or, { color: palette.muted }]}>or with email</Text>
