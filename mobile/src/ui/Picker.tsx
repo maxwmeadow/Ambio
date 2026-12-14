@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { AgentMark } from './Artwork'
 import { Icon, type IconName } from './Icon'
 import { type, usePalette } from './theme'
 
@@ -60,21 +61,22 @@ export function SheetSearch({ label, value, onChange }: { label: string; value: 
 }
 
 /** One choice in a sheet, checked when it is the current one. */
-export function SheetOption({ label, detail, badge, icon, selected, onPress }: {
-  label: string; detail?: string; badge?: string; icon?: IconName; selected?: boolean; onPress: () => void
+export function SheetOption({ label, detail, badge, icon, client, selected, onPress }: {
+  label: string; detail?: string; badge?: string; icon?: IconName; client?: string; selected?: boolean; onPress: () => void
 }) {
   const palette = usePalette()
   return (
     <Pressable accessibilityRole="radio" accessibilityState={{ selected: !!selected }} onPress={onPress}
       style={({ pressed }) => [styles.option, {
-        backgroundColor: pressed || selected ? palette.accentSoft : palette.surface,
-        borderColor: selected ? palette.accent : palette.line,
+        backgroundColor: pressed ? palette.accentSoft : palette.raised,
+        borderColor: palette.line,
       }]}>
+      {!!client && <AgentMark client={client} />}
       {!!icon && <View style={[styles.optionIcon, { backgroundColor: selected ? palette.raised : palette.accentSoft }]}>
         <Icon name={icon} color={palette.accent} />
       </View>}
       <View style={styles.text}>
-        <Text style={[type.heading, { color: palette.ink }]}>{label}</Text>
+        <Text style={[type.heading, { color: selected ? palette.accent : palette.ink }]}>{label}</Text>
         {!!detail && <Text style={[type.small, { color: palette.muted }]}>{detail}</Text>}
         {!!badge && <Text style={[styles.badge, { color: palette.accent }]}>{badge}</Text>}
       </View>
@@ -132,8 +134,8 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, minHeight: 44, fontSize: 16 },
   clear: { padding: 5 },
   scroll: { flexGrow: 0, flexShrink: 1 },
-  options: { paddingHorizontal: 16, gap: 8, paddingBottom: 4 },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, minHeight: 52, borderRadius: 17, borderWidth: StyleSheet.hairlineWidth },
+  options: { paddingHorizontal: 20, gap: 0, paddingBottom: 4 },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth },
   optionIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 3 },
   badge: { fontSize: 12, fontWeight: '600' },

@@ -5,6 +5,7 @@ import { normalizeThinkingText } from '@shared/agentChat.ts'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { elapsed, errorLine, remoteWorkItems, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '@shared/turnPresentation.ts'
+import { AgentMark, agentName } from './Artwork'
 import { Icon } from './Icon'
 import { Markdown, type FileLinks } from './Markdown'
 import type { ResumeEntry } from '@shared/agentResume.ts'
@@ -21,7 +22,7 @@ function Disclosure({ title, detail, live, palette, children }: { title: string;
   return (
     <View style={styles.group}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)} style={styles.groupToggle}>
-        <Text style={{ color: palette.muted, fontSize: 12, width: 12 }}>{open ? '▾' : '▸'}</Text>
+        <Icon name={open ? 'down' : 'next'} size={12} color={palette.muted} />
         <Text style={{ color: palette.ink, fontSize: 14, fontWeight: '600' }}>{title}</Text>
         {!!detail && <Text numberOfLines={1} style={{ color: live ? palette.accent : palette.muted, fontSize: 13, flexShrink: 1 }}>{detail}</Text>}
       </Pressable>
@@ -119,8 +120,8 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
   const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''
   return (
     <View style={styles.turn}>
-      <View style={[styles.request, { backgroundColor: palette.raised }]}>
-        <Text selectable style={{ color: palette.ink, fontSize: 16, lineHeight: 22 }}>{turn.request.text}</Text>
+      <View style={[styles.request, { backgroundColor: palette.accent }]}>
+        <Text selectable style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{turn.request.text}</Text>
         {!!turn.request.attachments?.length && (
           <View style={styles.attachments}>
             {turn.request.attachments.map((attachment, index) => (
@@ -132,7 +133,11 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
             ))}
           </View>
         )}
-        {(!!by || turn.request.plan) && <Text style={{ color: palette.muted, fontSize: 12 }}>{[by, turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
+        {(!!by || turn.request.plan) && <Text style={{ color: palette.onAccent, opacity: 0.84, fontSize: 12 }}>{[by, turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
+      </View>
+      <View style={styles.byline}>
+        <AgentMark client={turn.route.client} />
+        <Text style={[styles.name, { color: palette.ink }]}>{agentName(turn.route.client)}</Text>
       </View>
       {working
         ? <>
@@ -166,7 +171,9 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
 
 const styles = StyleSheet.create({
   turn: { gap: 10 },
-  request: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },
+  byline: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+  name: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
+  request: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 23, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },
   attachments: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 },
   attachment: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8, paddingVertical: 4, maxWidth: '100%' },
   work: { gap: 8 },

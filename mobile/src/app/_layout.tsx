@@ -15,7 +15,7 @@ export default function RootLayout() {
         headerShadowVisible: false, contentStyle: { backgroundColor: palette.background },
         headerBackButtonDisplayMode: 'minimal',
       }}>
-        <Stack.Screen name="index" options={{ headerShown: false, title: 'Home' }} />
+        <Stack.Screen name="index" options={{ headerShown: false, title: 'Home', statusBarStyle: 'light' }} />
         <Stack.Screen name="welcome" options={{ headerShown: false, title: 'Welcome' }} />
         <Stack.Screen name="pair" options={{ title: 'Connect your computer' }} />
         <Stack.Screen name="new" options={chat} />

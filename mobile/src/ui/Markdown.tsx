@@ -21,7 +21,7 @@ export const Markdown = memo(function Markdown({ text, rootPath, size = 'body', 
   const palette = usePalette()
   const paths = files?.paths
   const tree = useMemo(() => parse(text, rootPath, paths), [text, rootPath, paths])
-  const base: TextStyle = size === 'body' ? { fontSize: 16, lineHeight: 23 } : { fontSize: 14, lineHeight: 20 }
+  const base: TextStyle = size === 'body' ? { fontSize: 17, lineHeight: 24 } : { fontSize: 14, lineHeight: 20 }
   const context: Context = { palette, base: { ...base, color: palette.ink }, rootPath, files }
   return <View style={styles.root}>{tree.children.map((node, index) => block(node, `${index}`, context))}</View>
 })

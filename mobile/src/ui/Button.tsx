@@ -22,6 +22,6 @@ export function Button({ label, onPress, kind = 'primary', disabled, accessibili
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 44, paddingHorizontal: 16, borderRadius: 10, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  label: { fontSize: 16, fontWeight: '600' },
+  button: { minHeight: 44, paddingHorizontal: 16, borderRadius: 24, paddingVertical: 9, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  label: { textAlign: 'center', fontSize: 16, fontWeight: '600' },
 })

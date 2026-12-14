@@ -1,9 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ConnectionStatus } from '@shared/remote/client/remoteClient.ts'
 import { Icon } from './Icon'
-import { usePalette } from './theme'
 
-/** The paired computer and whether the phone can reach it, in a word. */
 export function connectionWord(status: ConnectionStatus): { word: string; live: boolean } {
   switch (status.kind) {
     case 'online': return { word: 'Connected', live: true }
@@ -14,21 +12,21 @@ export function connectionWord(status: ConnectionStatus): { word: string; live: 
 }
 
 export function MachineStatus({ name, status, onPress }: { name: string; status: ConnectionStatus; onPress: () => void }) {
-  const palette = usePalette()
   const { word, live } = connectionWord(status)
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={`${name}, ${word}. Show the computer`} onPress={onPress}
-      style={({ pressed }) => [styles.chip, { backgroundColor: pressed ? palette.accentSoft : palette.surface, borderColor: palette.line }]}>
-      <Icon name="computer" color={palette.muted} size={16} />
-      <Text numberOfLines={1} style={[styles.name, { color: palette.ink }]}>{name}</Text>
-      <View style={[styles.dot, { backgroundColor: live ? palette.success : status.kind === 'connecting' ? palette.warning : palette.danger }]} />
-      <Text style={{ color: palette.muted, fontSize: 13 }}>{word}</Text>
+      style={({ pressed }) => [styles.button, { opacity: pressed ? 0.7 : 1 }]}>
+      <View>
+        <Icon name="computer" color="white" size={22} />
+        <View style={[styles.dot, { backgroundColor: live ? '#80f1be' : status.kind === 'connecting' ? '#ffd090' : '#ffa097' }]} />
+      </View>
+      <Text numberOfLines={1} style={styles.name}>{name}</Text>
     </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', borderWidth: StyleSheet.hairlineWidth, borderRadius: 999, paddingHorizontal: 12, minHeight: 44, maxWidth: '100%' },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  name: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  button: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44, flexShrink: 1 },
+  dot: { position: 'absolute', right: -3, bottom: 0, width: 11, height: 11, borderRadius: 6, borderWidth: 1.5, borderColor: '#183e39' },
+  name: { color: 'white', fontSize: 15, fontWeight: '600', flexShrink: 1 },
 })

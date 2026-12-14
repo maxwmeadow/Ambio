@@ -57,9 +57,10 @@ in the app as "What's New" after updating, so write it for users.
 - The iPhone app's Computer screen shows each agent's usage and the conversations
   waiting for it to reset; a waiting conversation offers Continue now and Don't continue.
 - The iPhone app shows what an agent without access levels may do, such as full access.
-- The iPhone app has a redesigned Sessions screen, a project switcher, and an
-  agent picker with separate Agent, Model and Effort choices. Models and larger
-  project lists can be searched.
+- The iPhone app opens on a project with a day or night lookout illustration.
+  Switch to All projects for a searchable inbox, or answer a permission
+  request from the project screen. Model, access and message options stay
+  visible while you chat.
 - Closing Ambio ends remote access and stops its agents on all desktop platforms.
   Minimize the window to keep Ambio available.
 - On Windows and macOS, Settings > Devices can keep this computer awake while

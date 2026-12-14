@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { StyleSheet, Text, TextInput, View } from 'react-native'
 import type { Attention } from '@shared/remote/changes.ts'
 import { Button } from './Button'
@@ -26,12 +26,13 @@ function waited(milliseconds: number) {
  * someone answers, the turn is stopped or the turn ends (DECISIONS 2026-12-06);
  * only a client with its own bound gives it a deadline.
  */
-export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer }: {
+export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer, heading }: {
   attention: Attention
   canAnswer: boolean
   busy: boolean
   onDecide: (allow: boolean) => void
-  onAnswer: (answers: Record<string, string>) => void
+  heading?: ReactNode
+  onAnswer?: (answers: Record<string, string>) => void
 }) {
   const palette = usePalette()
   const now = useNow(attention.deadline ? 1000 : 30_000)
@@ -40,8 +41,8 @@ export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer }
   const complete = questions.every(question => answers[question.question]?.trim())
   return (
     <View accessibilityLabel={`${attention.kind === 'question' ? 'Question' : 'Permission request'}: ${attention.title}`}
-      style={[styles.card, { backgroundColor: palette.warningSurface, borderColor: palette.warning }]}>
-      <Text style={[styles.kind, { color: palette.warning }]}>{attention.kind === 'question' ? 'The agent asks' : 'The agent wants to'}</Text>
+      style={[styles.card, { backgroundColor: palette.raised, borderColor: palette.line, paddingTop: heading ? 3 : 16 }]}>
+      {heading ?? <Text style={[styles.kind, { color: palette.warning }]}>{attention.kind === 'question' ? 'The agent asks' : 'The agent wants to'}</Text>}
       <Text style={[styles.title, { color: palette.ink }]}>{attention.title}</Text>
       {!!attention.detail && <Text selectable style={[styles.detail, { color: palette.ink, backgroundColor: palette.surface }]}>{attention.detail}</Text>}
       {questions.map(question => (
@@ -61,28 +62,32 @@ export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer }
       ))}
       {canAnswer ? (
         <View style={styles.actions}>
-          {attention.kind === 'question'
-            ? <Button label="Answer" disabled={busy || !complete} onPress={() => onAnswer(answers)} />
-            : <Button label="Allow" disabled={busy} onPress={() => onDecide(true)} />}
-          <Button label={attention.kind === 'question' ? 'Decline' : 'Deny'} kind="danger" disabled={busy} onPress={() => onDecide(false)} />
+          <View style={{ flex: 1 }}>
+            <Button label={attention.kind === 'question' ? 'Decline' : 'Deny'} kind="danger" disabled={busy} onPress={() => onDecide(false)} />
+          </View>
+          <View style={{ flex: 1.45 }}>
+            {attention.kind === 'question'
+              ? <Button label="Answer" disabled={busy || !complete || !onAnswer} onPress={() => onAnswer?.(answers)} />
+              : <Button label="Allow once" disabled={busy} onPress={() => onDecide(true)} />}
+          </View>
         </View>
       ) : <Text style={{ color: palette.muted }}>This phone may not answer requests. Answer it on your computer.</Text>}
-      <Text style={{ color: palette.muted }}>
+      {(!heading || !!attention.deadline) && <Text style={{ color: palette.muted, fontSize: 13 }}>
         {attention.deadline
           ? `Refused automatically in ${(left => `${Math.floor(left / 60_000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`)(Math.max(0, attention.deadline - now))} if nobody answers.`
           : `Waiting for an answer for ${waited(now - attention.askedAt)}.`}
-      </Text>
+      </Text>}
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1, borderRadius: 12, padding: 14, gap: 10 },
-  kind: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 },
-  title: { fontSize: 17, fontWeight: '600' },
+  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 22, paddingHorizontal: 17, paddingBottom: 15, gap: 7 },
+  kind: { fontSize: 15, fontWeight: '600' },
+  title: { fontSize: 19, letterSpacing: -0.45, fontWeight: '600' },
   detail: { fontFamily: 'Menlo', fontSize: 13, padding: 8, borderRadius: 6 },
   question: { gap: 8 },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: { borderWidth: 1, borderRadius: 8, padding: 10, fontSize: 15 },
-  actions: { flexDirection: 'row', gap: 10 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 5 },
 })

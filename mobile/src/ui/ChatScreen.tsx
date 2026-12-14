@@ -10,6 +10,7 @@ import { accessNote, choiceFor, rememberedPatch, startingAgent, type TurnChoice 
 import type { TurnState } from '@shared/remote/projection.ts'
 import { useDraftAttachments } from '../remote/attachments'
 import { useComputers, useConnection, useConversation, useHostParam, useRead, useRequest } from '../remote/connection'
+import { agentName, Lookout } from './Artwork'
 import { AttentionCard } from './AttentionCard'
 import { ChangesCard } from './ChangesCard'
 import { Composer } from './Composer'
@@ -183,11 +184,10 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   }, [remote, online, isNew, conversationId, endedAt])
 
   const title = isNew ? 'New conversation' : state?.summary.title ?? 'New conversation'
-  const where = [project, agent?.label].filter(Boolean).join(' with ')
-  const subtitle = isNew ? host : computers.length > 1 ? `${where} on ${host}` : where
+  const subtitle = isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
 
   return (
-    <KeyboardAvoidingView style={[styles.screen, { backgroundColor: palette.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen options={{ headerTitle: () => <HeaderTitle title={title} subtitle={subtitle} /> }} />
       {!isNew && (
         <Stack.Toolbar placement="right">
@@ -203,17 +203,14 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
         <ConnectionBanner status={status} stale={!isNew && stale} />
         {isNew ? (
           <View style={styles.welcome}>
+            <Lookout miniature />
+            <Text accessibilityRole="header" style={[type.title, styles.prompt, { color: palette.ink }]}>What’s next?</Text>
             <Pressable accessibilityRole={canPickProject ? 'button' : undefined}
               accessibilityLabel={canPickProject ? `Choose project, ${project}` : undefined}
               disabled={!canPickProject} onPress={() => setPickingProject(true)}
-              style={({ pressed }) => [styles.projectCard, { backgroundColor: pressed ? palette.surface : palette.accentSoft, borderColor: palette.line }]}>
-              <View style={[styles.projectIcon, { backgroundColor: palette.raised }]}>
-                <Icon name="folder" color={palette.accent} size={25} />
-              </View>
-              <View style={styles.projectBody}>
-                <Text style={[type.small, { color: palette.muted }]}>Project</Text>
-                <Text style={[type.title, styles.projectTitle, { color: palette.ink }]}>{project}</Text>
-              </View>
+              style={({ pressed }) => [styles.projectCard, { opacity: pressed ? 0.65 : 1 }]}>
+              <Icon name="folder" color={palette.accent} size={19} />
+              <Text numberOfLines={2} style={[type.heading, styles.projectTitle, { color: palette.accent }]}>{project}</Text>
               {canPickProject && <Icon name="down" color={palette.accent} size={16} />}
             </Pressable>
             {!agent && <Text style={[type.body, { color: palette.muted }]}>
@@ -239,7 +236,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
           {showChanges && <ChangesCard review={review.data!} onOpen={openReview}
             onFile={(path, previousPath) => router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { ...hostParam, workspaceId, conversationId: conversationId!, path, ...(previousPath ? { previousPath } : {}) } })} />}
           {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
-            <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online}
+            <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
               onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
               onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
           ))}
@@ -260,7 +257,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               text={text} onText={setText} onSend={sending => { void send(sending) }}
               working={working} onSteer={() => { void steer() }} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
               busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew}
-              placeholder={isNew ? (agent ? `Ask ${agent.label}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : `Work on ${host}`}
+              placeholder={isNew ? (agent ? `Message ${agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agentName(agent.client)}` : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined}
               attachments={workspaceId ? attachments : undefined} commands={commands.data} />
           )}
@@ -276,14 +273,13 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
 const styles = StyleSheet.create({
   resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   screen: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 20 },
+  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 },
   empty: { flexGrow: 1, justifyContent: 'center' },
-  welcome: { gap: 12, width: '100%', maxWidth: 480, alignSelf: 'center' },
-  projectCard: { flexDirection: 'row', gap: 14, alignItems: 'center', borderRadius: 24, padding: 16, borderWidth: StyleSheet.hairlineWidth },
-  projectIcon: { width: 49, height: 49, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  projectBody: { flex: 1, gap: 2 },
-  projectTitle: { fontSize: 23 },
+  welcome: { width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center' },
+  prompt: { marginTop: 16, letterSpacing: -1 },
+  projectCard: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  projectTitle: { flexShrink: 1, textAlign: 'center' },
   loading: { paddingTop: 80, alignItems: 'center' },
   title: { alignItems: 'center', maxWidth: 240 },
-  footer: { paddingHorizontal: 10, paddingTop: 6, gap: 8 },
+  footer: { paddingHorizontal: 14, paddingTop: 6, gap: 8 },
 })

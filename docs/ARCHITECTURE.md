@@ -882,8 +882,12 @@ code's packages from `mobile/node_modules`), and
 `src/shared/remote/portable.test.mjs` keeps every shared module it imports free
 of Node, DOM, Electron and package imports. It uses Expo Router
 (`mobile/src/app/`): pairing by QR (`pair.tsx`); Sessions (`index.tsx`: the
-computer's status, a picker for all or one granted project, and the matching
-attention and conversation lists); the computer (`machine.tsx`: projects, agents,
+current project or All projects, with session search and a computer picker).
+The leading waiting conversation in the focused project has one additional
+subscription for its permission card. Decisions use that computer's original
+conversation ID, attention ID and request hash. Questions open in chat.
+The artwork in `mobile/assets/remote/` is rendered offline with
+`node docs/design-explorations/ios/render.cjs`. Other screens include the computer (`machine.tsx`: projects, agents,
 usage, conversations waiting for usage, what the phone may do, forget, and the
 other paired computers; the phone keeps them all in the Keychain and stays
 connected to every one, `remote/connection.tsx`, merging their feeds on Sessions
@@ -894,9 +898,9 @@ creates the conversation in the selected project. An open chat shows turns, appr
 questions and, under the last answer, what it changed (`ui/ChangesCard.tsx`,
 from `review.open`), with Review and New conversation in the native header
 menu. The review (`review/`) shows architecture claims, the agents' notes, files
-and each file's diff. The composer (`ui/Composer.tsx`) is a pill that grows into
-a box with agent, model and effort in a segmented picker, and separate controls
-for access, Plan first and a worktree. Its paperclip opens the photo library,
+and each file's diff. The composer (`ui/Composer.tsx`) keeps agent and
+model selection, access, message options and the send action in a persistent
+row below the input. The options sheet holds Plan first and a worktree. Its paperclip opens the photo library,
 the camera or Files (`mobile/src/remote/attachments.ts`); each pick uploads at
 once, its preview shows progress, and Send waits until every upload is done.
 Its microphone dictates (`ui/useDictation.ts`, `expo-speech-recognition`) with

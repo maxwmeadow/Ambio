@@ -21,6 +21,7 @@ const icons = {
   retry: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
   search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
   send: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
+  shield: { ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' },
   stop: { ios: 'stop.fill', android: 'stop', web: 'stop' },
   later: { ios: 'clock', android: 'schedule', web: 'schedule' },
   team: { ios: 'person.3', android: 'groups', web: 'groups' },
