@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { router } from 'expo-router'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { setWithoutAccount, type AccountStatus } from '../remote/ambioAccount'
+import { setWithoutAccount, useAmbioAccount, type AccountStatus } from '../remote/ambioAccount'
 import { type, usePalette } from '../ui/theme'
 import { SignIn } from './account'
 
@@ -16,14 +16,15 @@ export default function Welcome() {
   const insets = useSafeAreaInsets()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const { signedIn } = useAmbioAccount()
+  // Only a finished sign-in moves on: sending an email code is a step within it.
+  useEffect(() => { if (signedIn) { void setWithoutAccount(false); router.replace('/pair') } }, [signedIn])
 
   const run = async (work: () => Promise<AccountStatus | undefined | void>) => {
     setBusy(true)
     setProblem('')
     try {
       await work()
-      await setWithoutAccount(false)
-      router.replace('/pair')
     } catch (error) {
       if ((error as { code?: string }).code !== 'ERR_REQUEST_CANCELED') setProblem(error instanceof Error ? error.message : String(error))
     } finally {

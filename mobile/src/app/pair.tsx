@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { router } from 'expo-router'
+import { Redirect, router } from 'expo-router'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { isHostedRelay } from '@shared/remote/accounts.ts'
@@ -17,7 +17,7 @@ const signInInstead = () => { void setWithoutAccount(false).then(() => router.re
  */
 export default function Pair() {
   const { pair } = useConnection()
-  const { signedIn, status } = useAmbioAccount()
+  const { signedIn, status, withoutAccount } = useAmbioAccount()
   const palette = usePalette()
   const [permission, requestPermission] = useCameraPermissions()
   const [scanning, setScanning] = useState(false)
@@ -49,6 +49,8 @@ export default function Pair() {
     }
   }
 
+  // Neither signed in nor set up without an account: sign in first.
+  if (!signedIn && !withoutAccount) return <Redirect href="/welcome" />
   const email = status?.user.email
   return (
     <ScrollView contentContainerStyle={styles.screen}>
