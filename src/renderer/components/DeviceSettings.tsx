@@ -182,8 +182,10 @@ function SignIn({ status, busy, act }: { status: RemoteStatus; busy: boolean; ac
 }
 
 function Connect({ status, mode, busy, act }: { status: RemoteStatus; mode: Mode; busy: boolean; act: Act }) {
-  const trouble = status.problem ?? (status.relay?.state === 'offline' ? status.relay.error ?? 'The relay could not be reached.' : undefined)
-  const connecting = status.enabled && !trouble && (status.relay?.state === 'connecting' || !status.listening)
+  // Not set up for the relay yet: nothing has been tried, whatever remote access says.
+  const untried = mode !== 'tailscale' && !status.relay
+  const trouble = untried ? undefined : status.problem ?? (status.relay?.state === 'offline' ? status.relay.error ?? 'The relay could not be reached.' : undefined)
+  const connecting = !untried && status.enabled && !trouble && (status.relay?.state === 'connecting' || !status.listening)
   return (
     <>
       <div className="ambio-devices__actions">
