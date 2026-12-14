@@ -1,7 +1,7 @@
 <section class="hero wrap">
   <div class="pitch">
     <h1>Draw what <br>your agent <br>should build.</h1>
-    <p>Ambio turns your codebase into a live architecture map. Sketch a change, send it to your coding agent and compare the result with your plan.</p>
+    <p>Ambio builds a live architecture map from your code. Sketch a change for your agent, or ask it to draw a plan you can edit.</p>
     <div class="actions">
       <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
       <a id="watch" href="/media/ambio-demo.mp4"><svg class="icon"><use href="/icons.svg#play"/></svg>Watch demo <span>1:14</span></a>
@@ -15,22 +15,37 @@
     <figcaption>
       <div class="views" role="group" aria-label="Explore the receipt example">
         <button aria-pressed="true" data-view="map">Live map</button>
-        <button aria-pressed="false" data-view="sheet">Proposed change</button>
-        <button aria-pressed="false" data-view="review">Code review</button>
+        <button aria-pressed="false" data-view="sheet">Agent’s plan</button>
       </div>
       <div class="explain" aria-live="polite">
         <p>Checkout sends the email request from the browser. If the customer closes the tab too soon, the receipt never arrives.</p>
-        <p hidden>Move the email request to the Orders API. Now the server can send the receipt as soon as it saves the order.</p>
-        <p hidden><span class="removed">− checkout.tsx</span> <code>sendReceipt(order)</code><br><span class="added">+ orders.ts</span> <code>sendReceipt(order)</code></p>
+        <p hidden>Your agent proposes saving a pending receipt with each order. The email service can pick it up even after the tab closes.</p>
       </div>
     </figcaption>
   </figure>
 </section>
 
+<section class="clients wrap" aria-labelledby="clients-title">
+  <h2 id="clients-title">Supported clients</h2>
+  <div class="client-controls" hidden>
+    <button aria-label="Previous clients" data-step="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+    <button aria-label="Pause scrolling" class="autoplay">
+      <svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14" stroke-width="3"/></svg>
+      <svg class="icon play" aria-hidden="true"><use href="/icons.svg#play"/></svg>
+    </button>
+    <button aria-label="Next clients" data-step="1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+  </div>
+  <div class="client-scroll" tabindex="0" role="group" aria-label="Supported clients, scroll horizontally">
+    <ul>
+      <!-- clients -->
+    </ul>
+  </div>
+</section>
+
 <section class="section wrap" id="product">
   <div class="intro">
     <h2>How it works</h2>
-    <p>Claude Code, Codex, Cursor and other MCP clients can read and edit the map through Ambio’s built-in MCP server. Either of you can propose a change.</p>
+    <p>Ambio’s built-in MCP server lets your agents read and edit the same map you see on your computer.</p>
   </div>
   <div class="walkthrough">
     <div class="steps">
@@ -40,11 +55,11 @@
       </details>
       <details name="step">
         <summary>Draw a proposal</summary>
-        <p>Sketch a change on a sheet and send it as a work order. Or have the agent draw its plan first. You can approve, correct or reject it before the agent edits a file.</p>
+        <p>Use a sheet to try a new design without changing the live map. Or have the agent draw its plan first. You can approve, correct or reject it before the agent edits a file.</p>
       </details>
       <details name="step">
-        <summary>Review an agent’s work</summary>
-        <p>Ambio checks the implementation against the sheet. Open Review Changes for a map and code diff of each turn. Follow a new dependency to the lines that introduced it.</p>
+        <summary>Send a work order</summary>
+        <p>Send the sheet to your agent as a work order. Ambio checks what gets built against your drawing. For a closer look, Review Changes shows the map and code diff for each turn.</p>
       </details>
     </div>
     <div class="shots">
@@ -103,7 +118,7 @@
   </g>
 </svg>
       <span>Example session</span>
-      <p><strong>Claude Code</strong>The API sends the receipt now. Should I test what happens if the customer closes the tab?</p>
+      <p><strong>Claude Code</strong>The email service now picks up pending receipts. Should I test what happens if the customer closes the tab?</p>
       <p><strong>You</strong>Yes. Close it right after checkout and check that exactly one receipt arrives.</p>
     </div>
   </div>

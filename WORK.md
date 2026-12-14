@@ -596,6 +596,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-13 `site-clients` Simplified the storefront example to the live map and agent plan. Added a scrolling strip of supported products with the desktop connector marks. (`codex/useambio`)
+
 - 2026-12-13 `site-model` Replaced the scenic homepage with an illustrated checkout example that connects the live map, proposed change and code review. (`codex/useambio`)
 
 - 2026-12-13 `useambio-site` Replaced the placeholder on useambio.com and www with the static product tour, demo, pricing and shared policy and support pages. (`codex/useambio`)

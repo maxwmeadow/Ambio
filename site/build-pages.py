@@ -2,12 +2,13 @@
 from html import escape
 from pathlib import Path
 import re
+from shutil import copyfile
 
 root = Path(__file__).resolve().parent
 public = root / 'public'
 origin = 'https://useambio.com'
 descriptions = {
-    'index': 'Draw a plan, send it to a coding agent, and check what it built on a live map of your code. Free and open source for Mac, Windows and Linux.',
+    'index': 'Plan changes with your coding agents on a live map of your codebase. Free and open source for Mac, Windows and Linux.',
     'privacy': 'What stays on your computer, what Ambio’s relay can see, and how to manage or delete your account data.',
     'support': 'Get help with Ambio, pair your iPhone, manage Ambio Pro, or report a bug.',
     'terms': 'Terms for Ambio accounts, the hosted relay and Ambio Pro subscriptions through Apple and Paddle.',
@@ -16,6 +17,38 @@ descriptions = {
 }
 shell = (root / 'layout.html').read_text(encoding='utf-8')
 urls = []
+
+
+# Group CLI, editor and desktop integrations by product, as in connectorMarks.ts.
+clients = [
+    ('claudecode', 'Claude Code'),
+    ('codex', 'Codex'),
+    ('cursor', 'Cursor'),
+    ('githubcopilot', 'GitHub Copilot'),
+    ('antigravity', 'Antigravity'),
+    ('windsurf', 'Windsurf'),
+    ('devin', 'Devin CLI'),
+    ('jetbrains', 'JetBrains AI Assistant'),
+    ('zedindustries', 'Zed'),
+    ('claude', 'Claude Desktop'),
+    ('grok', 'Grok Build'),
+    ('meta', 'Muse Code'),
+]
+
+
+def client_list():
+    source = root.parent / 'src/renderer/assets/connectors'
+    dest = public / 'clients'
+    dest.mkdir(exist_ok=True)
+    for notice in ['GITHUB-COPILOT-LICENSE.txt', 'SOURCES.md']:
+        copyfile(source / notice, dest / notice)
+    items = []
+    for mark, label in clients:
+        file = mark + '.svg'
+        copyfile(source / file, dest / file)
+        mono = '' if mark in ('claudecode', 'claude', 'antigravity', 'meta', 'zedindustries') else ' class="mono"'
+        items.append(f'<li><img{mono} src="/clients/{file}" width="30" height="30" alt="">{escape(label)}</li>')
+    return '\n      '.join(items)
 
 
 def document(body):
@@ -39,6 +72,7 @@ for source in sorted((root / 'pages').glob('*.html')):
     body = source.read_text(encoding='utf-8').strip()
     if home:
         title = 'Ambio | Draw what your agent should build'
+        body = body.replace('<!-- clients -->', client_list())
         model = (root / 'model.svg').read_text(encoding='utf-8')
         body = body.replace('<!-- model -->', model.rstrip())
     else:

@@ -47,14 +47,31 @@ async function check(browser, width, colorScheme) {
     await page.keyboard.press('Escape')
     assert(!await page.locator('#navigation').isVisible())
   }
-  for (const view of ['sheet', 'review', 'map']) {
+  assert.equal(await page.locator('[data-view]').count(), 2)
+  for (const view of ['sheet', 'map']) {
     await page.click('[data-view=' + view + ']')
     assert.equal(await page.locator('.canvas').getAttribute('data-state'), view)
     assert.equal(await page.locator('.new-route').isVisible(), view !== 'map')
-    assert.equal(await page.locator('.old-route').isVisible(), view !== 'review')
-    assert.equal(await page.locator('.files').isVisible(), view === 'review')
+    assert.equal(await page.locator('.old-route').isVisible(), view === 'map')
     assert.equal(await page.locator('.explain p:visible').count(), 1)
   }
+  const clients = page.locator('.client-scroll')
+  const logos = clients.locator('ul:not([aria-hidden]) img')
+  assert.equal(await logos.count(), 12)
+  await logos.evaluateAll(images => Promise.all(images.map(image => image.decode())))
+  assert.equal(await page.locator('.autoplay').getAttribute('aria-label'), 'Start scrolling')
+  const offset = () => clients.evaluate(rail => rail.scrollLeft)
+  await page.click('[data-step="-1"]')
+  assert(await offset() > 0)
+  await page.click('[data-step="1"]')
+  assert(await clients.evaluate(rail => Math.abs(rail.scrollLeft - rail.firstElementChild.offsetWidth) <= 1))
+  await page.click('.autoplay')
+  await page.waitForFunction(() => {
+    const rail = document.querySelector('.client-scroll')
+    return rail.scrollLeft > 1 && rail.scrollLeft < rail.firstElementChild.offsetWidth
+  })
+  await page.click('.autoplay')
+  assert.equal(await page.locator('.autoplay').getAttribute('aria-label'), 'Start scrolling')
   for (const i of [1, 2, 0]) {
     await page.locator('summary').nth(i).click()
     await page.locator('.shots a').nth(i).click()

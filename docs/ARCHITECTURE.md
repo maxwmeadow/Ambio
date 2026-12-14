@@ -12,8 +12,9 @@ data flow or a limit named here, update it in the same change.
 `site/build-pages.py` combines `site/pages/` and `site/layout.html` into the
 checked-in pages and sitemap in `site/public/`. The `ambio-site` Worker serves
 that directory as static assets on useambio.com and www.useambio.com. The
-homepage inlines the storefront drawing from `site/model.svg`. Its three views
-switch the dependency route and accompanying explanation locally. The
+homepage inlines the storefront drawing from `site/model.svg`. Switching between
+the live map and agent plan moves the highlighted connection. The build copies
+the desktop connector marks into the scrolling list of supported clients. The
 apps link directly to /privacy, /terms, /refunds and /support. Prices and plan
 limits are static copy and need updating alongside product changes.
 

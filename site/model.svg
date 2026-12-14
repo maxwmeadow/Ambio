@@ -117,8 +117,16 @@
       <circle cx="17" cy="-55" r="3.5" fill="#ed773d"/>
     </g>
     <path id="orders" d="M188 365 440 239 695 366"/>
-    <path id="browser" d="M181 369 441 499"/>
-    <path id="service" d="M440 240 521 281Q535 288 521 295L329 391Q315 398 329 405L461 471"/>
+    <!-- Both connections span one grid interval. Reflect the whole bridge
+         so the platform joints and the direction of travel stay aligned. -->
+    <path id="receipt" d="M180 369 440 499"/>
+    <g id="bridge">
+      <use href="#receipt" stroke="var(--edge)" stroke-width="18" y="8"/>
+      <use href="#receipt" stroke="var(--wall)" stroke-width="18" y="3"/>
+      <use href="#receipt" stroke="var(--sunlit)" stroke-width="17"/>
+      <use href="#receipt" stroke="var(--amber)" stroke-width="10"/>
+      <use href="#receipt" class="packet"/>
+    </g>
   </defs>
   <!-- Three dependencies, drawn on the same 2:1 grid as the floor plates. -->
   <rect x="-200" y="-70" width="1280" height="880" fill="url(#grid)" mask="url(#fade)"/>
@@ -138,19 +146,8 @@
       <use href="#orders" stroke="var(--track)" stroke-width="10"/>
       <use href="#orders" class="packet"/>
     </g>
-    <g class="old-route">
-      <use href="#browser" stroke="var(--edge)" stroke-width="18" y="8"/>
-      <use href="#browser" stroke="var(--wall)" stroke-width="18" y="3"/>
-      <use href="#browser" stroke="var(--sunlit)" stroke-width="17"/>
-      <use href="#browser" stroke="var(--amber)" stroke-width="10"/>
-      <use href="#browser" class="packet"/>
-    </g>
-    <g class="new-route">
-      <use href="#service" stroke="var(--edge)" stroke-width="16" y="5"/>
-      <use href="#service" stroke="var(--sunlit)" stroke-width="15"/>
-      <use href="#service" stroke="var(--amber)" stroke-width="9"/>
-      <use href="#service" class="packet"/>
-    </g>
+    <use class="old-route" href="#bridge"/>
+    <use class="new-route" href="#bridge" transform="translate(880 0) scale(-1 1)"/>
   </g>
 
   <!-- Orders API -->
@@ -235,10 +232,10 @@
     <use href="#fir" transform="translate(44 37) scale(.46)"/>
   </g>
 
-  <!-- The email service receives a different call in the proposed sheet. -->
+  <!-- The proposed email worker reads pending receipts from the database. -->
   <g transform="translate(440 510)">
     <use href="#plot"/>
-    <use href="#grove" transform="translate(89 -14) scale(.87)"/>
+    <use href="#grove" transform="translate(101 2) scale(.63)"/>
     <use href="#slab" y="-10"/>
     <use href="#office" y="-30"/>
     <path d="M-73-82 0-45.5V-13L-73-49.5Z" fill="var(--stone)"/>
@@ -269,11 +266,5 @@
     <text x="34" y="194">Storefront</text>
     <text x="847" y="173" text-anchor="end">Database</text>
     <text x="580" y="556">Email</text>
-  </g>
-  <g class="files">
-    <text x="301" y="71" text-anchor="end">orders.ts</text>
-    <text x="34" y="235">checkout.tsx</text>
-    <text x="847" y="214" text-anchor="end">schema.sql</text>
-    <text x="580" y="597">mail.ts</text>
   </g>
 </svg>

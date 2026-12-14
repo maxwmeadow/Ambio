@@ -118,23 +118,15 @@ h1 {font-size:clamp(50px,5.65vw,91px);line-height:1.005;letter-spacing:-.059em}
 .city {display:block;width:100%;overflow:visible}
 .leaders path {fill:none}
 .leaders {fill:var(--ink);stroke:var(--ink);stroke-width:1.3}
-.files {font:18px Consolas,monospace;fill:var(--teal)}
-.canvas:not([data-state=review]) .files {display:none}
 .labels {font-size:22px;font-weight:540;letter-spacing:-.02em;fill:var(--ink)}
 .packet {stroke:white;stroke-width:4;stroke-linecap:round;stroke-dasharray:9 86}
-[data-state=map] .new-route,[data-state=review] .old-route {display:none}
-[data-state=sheet] .old-route {opacity:.28}
-[data-state=sheet] .new-route use:not(.packet) {stroke-dasharray:12 6}
+[data-state=map] .new-route,[data-state=sheet] .old-route {display:none}
 .example figcaption {position:relative;width:81%;margin:-2% auto 0}
 .views {display:flex;gap:30px;border-bottom:1px solid var(--line)}
 .views button {font-size:16px;font-weight:530;letter-spacing:-.02em;padding:10px 0;color:var(--body);margin-bottom:-1px;border-bottom:2px solid transparent}
-.views button:hover {color:var(--teal);border-color:var(--line)}
+.views button[aria-pressed=false]:hover {color:var(--teal);border-color:var(--line)}
 .views [aria-pressed=true] {color:var(--ink);border-color:var(--ink)}
 .explain {font-size:16px;letter-spacing:-.012em;min-height:3.2em;margin-top:13px}
-.explain code,.removed,.added {font:15px/1.6 Consolas,monospace}
-.removed,.added {display:inline-block;width:15ch;color:var(--teal)}
-.removed {color:#984328}
-[data-theme=dark] .removed {color:#ffad89}
 .remote {display:block;width:100%;max-width:420px;margin:0 auto 12px}
 @media (prefers-reduced-motion:no-preference) {
   html {scroll-behavior:smooth}
@@ -143,8 +135,54 @@ h1 {font-size:clamp(50px,5.65vw,91px);line-height:1.005;letter-spacing:-.059em}
   .phone-grid:hover .letter {animation:travel 3s ease-in-out infinite alternate}
   @keyframes travel {to {transform:translate(31px,-15.5px)}}
   @keyframes deliver {to {stroke-dashoffset:-95}}
-  .new-route,.files,.explain p {animation:reveal .3s ease}
+  .new-route,.old-route,.explain p {animation:reveal .3s ease}
   @keyframes reveal {from {opacity:0}}
+}
+
+/* Keep the original product colors and reverse black marks as in the app. */
+.clients {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;
+  gap:28px;
+  border-top:1px solid var(--line);
+  padding:34px 0;
+}
+.clients h2 {font-size:17px;letter-spacing:-.02em;color:var(--body);font-weight:500}
+.client-controls {grid-column:3;grid-row:1;display:flex;align-items:center}
+.client-controls button {display:grid;place-items:center;width:38px;height:42px;color:var(--body)}
+.client-controls button:hover {color:var(--ink);background:var(--soft)}
+.client-controls .autoplay .icon {width:16px;height:16px}
+.autoplay.paused .pause,.autoplay:not(.paused) .play {display:none}
+.client-scroll {
+  grid-column:2;
+  grid-row:1;
+  display:flex;
+  overflow-x:auto;
+  scrollbar-width:none;
+  mask-image:linear-gradient(90deg,transparent,black 4%,black 96%,transparent);
+}
+.client-scroll:focus-visible {mask-image:none}
+.client-scroll ul {position:relative;display:flex;flex:none;align-items:center;padding:0;margin:0;list-style:none}
+.client-scroll li {
+  display:flex;
+  align-items:center;
+  gap:11px;
+  padding:8px 32px;
+  font-size:21px;
+  font-weight:570;
+  letter-spacing:-.035em;
+  white-space:nowrap;
+}
+.client-scroll img {object-fit:contain}
+[data-theme=dark] .client-scroll :is([src$="zedindustries.svg"],[src$="meta.svg"]) {filter:brightness(1.55)}
+[data-theme=dark] .client-scroll .mono {filter:invert(1)}
+@media (max-width:1000px) {
+  .clients {grid-template-columns:1fr auto;gap:12px;padding:18px 0 28px}
+  .client-controls {grid-column:2}
+  .client-scroll {grid-column:1/-1;grid-row:2}
+  .client-scroll li {font-size:18px;padding:8px 21px;gap:9px}
+  .client-scroll img {width:26px;height:26px}
 }
 
 .section {border-top:1px solid var(--line);padding-block:90px}
@@ -284,10 +322,8 @@ article li {margin-bottom:10px}
   .button {padding:13px 16px}
   .pitch .platforms {font-size:13px;margin-top:13px;max-width:none}
   .city {width:109%;margin-left:-4.5%}
-  .files {font-size:21px}
-  .explain code,.removed,.added {font-size:13px}
   .labels {font-size:27px}
-  .views {gap:0;justify-content:space-between}
+  .views button {flex:1}
   .views button,.explain {font-size:14px}
   .doc {padding-top:44px}
   .section,#phone {padding-block:48px}
@@ -301,5 +337,4 @@ article li {margin-bottom:10px}
   .actions {font-size:14px;gap:14px}
   .button {padding:12px}
   .views button {font-size:13px}
-  .explain code,.removed,.added {font-size:12px}
 }

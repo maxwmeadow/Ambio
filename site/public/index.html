@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ambio | Draw what your agent should build</title>
-<meta name="description" content="Draw a plan, send it to a coding agent, and check what it built on a live map of your code. Free and open source for Mac, Windows and Linux.">
+<meta name="description" content="Plan changes with your coding agents on a live map of your codebase. Free and open source for Mac, Windows and Linux.">
 <link rel="canonical" href="https://useambio.com/">
 <meta property="og:url" content="https://useambio.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Ambio">
 <meta property="og:title" content="Ambio | Draw what your agent should build">
-<meta property="og:description" content="Draw a plan, send it to a coding agent, and check what it built on a live map of your code. Free and open source for Mac, Windows and Linux.">
+<meta property="og:description" content="Plan changes with your coding agents on a live map of your codebase. Free and open source for Mac, Windows and Linux.">
 <meta property="og:image" content="https://useambio.com/media/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -49,7 +49,7 @@
 <section class="hero wrap">
   <div class="pitch">
     <h1>Draw what <br>your agent <br>should build.</h1>
-    <p>Ambio turns your codebase into a live architecture map. Sketch a change, send it to your coding agent and compare the result with your plan.</p>
+    <p>Ambio builds a live architecture map from your code. Sketch a change for your agent, or ask it to draw a plan you can edit.</p>
     <div class="actions">
       <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
       <a id="watch" href="/media/ambio-demo.mp4"><svg class="icon"><use href="/icons.svg#play"/></svg>Watch demo <span>1:14</span></a>
@@ -177,8 +177,16 @@
       <circle cx="17" cy="-55" r="3.5" fill="#ed773d"/>
     </g>
     <path id="orders" d="M188 365 440 239 695 366"/>
-    <path id="browser" d="M181 369 441 499"/>
-    <path id="service" d="M440 240 521 281Q535 288 521 295L329 391Q315 398 329 405L461 471"/>
+    <!-- Both connections span one grid interval. Reflect the whole bridge
+         so the platform joints and the direction of travel stay aligned. -->
+    <path id="receipt" d="M180 369 440 499"/>
+    <g id="bridge">
+      <use href="#receipt" stroke="var(--edge)" stroke-width="18" y="8"/>
+      <use href="#receipt" stroke="var(--wall)" stroke-width="18" y="3"/>
+      <use href="#receipt" stroke="var(--sunlit)" stroke-width="17"/>
+      <use href="#receipt" stroke="var(--amber)" stroke-width="10"/>
+      <use href="#receipt" class="packet"/>
+    </g>
   </defs>
   <!-- Three dependencies, drawn on the same 2:1 grid as the floor plates. -->
   <rect x="-200" y="-70" width="1280" height="880" fill="url(#grid)" mask="url(#fade)"/>
@@ -198,19 +206,8 @@
       <use href="#orders" stroke="var(--track)" stroke-width="10"/>
       <use href="#orders" class="packet"/>
     </g>
-    <g class="old-route">
-      <use href="#browser" stroke="var(--edge)" stroke-width="18" y="8"/>
-      <use href="#browser" stroke="var(--wall)" stroke-width="18" y="3"/>
-      <use href="#browser" stroke="var(--sunlit)" stroke-width="17"/>
-      <use href="#browser" stroke="var(--amber)" stroke-width="10"/>
-      <use href="#browser" class="packet"/>
-    </g>
-    <g class="new-route">
-      <use href="#service" stroke="var(--edge)" stroke-width="16" y="5"/>
-      <use href="#service" stroke="var(--sunlit)" stroke-width="15"/>
-      <use href="#service" stroke="var(--amber)" stroke-width="9"/>
-      <use href="#service" class="packet"/>
-    </g>
+    <use class="old-route" href="#bridge"/>
+    <use class="new-route" href="#bridge" transform="translate(880 0) scale(-1 1)"/>
   </g>
 
   <!-- Orders API -->
@@ -295,10 +292,10 @@
     <use href="#fir" transform="translate(44 37) scale(.46)"/>
   </g>
 
-  <!-- The email service receives a different call in the proposed sheet. -->
+  <!-- The proposed email worker reads pending receipts from the database. -->
   <g transform="translate(440 510)">
     <use href="#plot"/>
-    <use href="#grove" transform="translate(89 -14) scale(.87)"/>
+    <use href="#grove" transform="translate(101 2) scale(.63)"/>
     <use href="#slab" y="-10"/>
     <use href="#office" y="-30"/>
     <path d="M-73-82 0-45.5V-13L-73-49.5Z" fill="var(--stone)"/>
@@ -330,33 +327,53 @@
     <text x="847" y="173" text-anchor="end">Database</text>
     <text x="580" y="556">Email</text>
   </g>
-  <g class="files">
-    <text x="301" y="71" text-anchor="end">orders.ts</text>
-    <text x="34" y="235">checkout.tsx</text>
-    <text x="847" y="214" text-anchor="end">schema.sql</text>
-    <text x="580" y="597">mail.ts</text>
-  </g>
 </svg>
     </div>
     <figcaption>
       <div class="views" role="group" aria-label="Explore the receipt example">
         <button aria-pressed="true" data-view="map">Live map</button>
-        <button aria-pressed="false" data-view="sheet">Proposed change</button>
-        <button aria-pressed="false" data-view="review">Code review</button>
+        <button aria-pressed="false" data-view="sheet">Agent’s plan</button>
       </div>
       <div class="explain" aria-live="polite">
         <p>Checkout sends the email request from the browser. If the customer closes the tab too soon, the receipt never arrives.</p>
-        <p hidden>Move the email request to the Orders API. Now the server can send the receipt as soon as it saves the order.</p>
-        <p hidden><span class="removed">− checkout.tsx</span> <code>sendReceipt(order)</code><br><span class="added">+ orders.ts</span> <code>sendReceipt(order)</code></p>
+        <p hidden>Your agent proposes saving a pending receipt with each order. The email service can pick it up even after the tab closes.</p>
       </div>
     </figcaption>
   </figure>
 </section>
 
+<section class="clients wrap" aria-labelledby="clients-title">
+  <h2 id="clients-title">Supported clients</h2>
+  <div class="client-controls" hidden>
+    <button aria-label="Previous clients" data-step="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+    <button aria-label="Pause scrolling" class="autoplay">
+      <svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14" stroke-width="3"/></svg>
+      <svg class="icon play" aria-hidden="true"><use href="/icons.svg#play"/></svg>
+    </button>
+    <button aria-label="Next clients" data-step="1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+  </div>
+  <div class="client-scroll" tabindex="0" role="group" aria-label="Supported clients, scroll horizontally">
+    <ul>
+      <li><img src="/clients/claudecode.svg" width="30" height="30" alt="">Claude Code</li>
+      <li><img class="mono" src="/clients/codex.svg" width="30" height="30" alt="">Codex</li>
+      <li><img class="mono" src="/clients/cursor.svg" width="30" height="30" alt="">Cursor</li>
+      <li><img class="mono" src="/clients/githubcopilot.svg" width="30" height="30" alt="">GitHub Copilot</li>
+      <li><img src="/clients/antigravity.svg" width="30" height="30" alt="">Antigravity</li>
+      <li><img class="mono" src="/clients/windsurf.svg" width="30" height="30" alt="">Windsurf</li>
+      <li><img class="mono" src="/clients/devin.svg" width="30" height="30" alt="">Devin CLI</li>
+      <li><img class="mono" src="/clients/jetbrains.svg" width="30" height="30" alt="">JetBrains AI Assistant</li>
+      <li><img src="/clients/zedindustries.svg" width="30" height="30" alt="">Zed</li>
+      <li><img src="/clients/claude.svg" width="30" height="30" alt="">Claude Desktop</li>
+      <li><img class="mono" src="/clients/grok.svg" width="30" height="30" alt="">Grok Build</li>
+      <li><img src="/clients/meta.svg" width="30" height="30" alt="">Muse Code</li>
+    </ul>
+  </div>
+</section>
+
 <section class="section wrap" id="product">
   <div class="intro">
     <h2>How it works</h2>
-    <p>Claude Code, Codex, Cursor and other MCP clients can read and edit the map through Ambio’s built-in MCP server. Either of you can propose a change.</p>
+    <p>Ambio’s built-in MCP server lets your agents read and edit the same map you see on your computer.</p>
   </div>
   <div class="walkthrough">
     <div class="steps">
@@ -366,11 +383,11 @@
       </details>
       <details name="step">
         <summary>Draw a proposal</summary>
-        <p>Sketch a change on a sheet and send it as a work order. Or have the agent draw its plan first. You can approve, correct or reject it before the agent edits a file.</p>
+        <p>Use a sheet to try a new design without changing the live map. Or have the agent draw its plan first. You can approve, correct or reject it before the agent edits a file.</p>
       </details>
       <details name="step">
-        <summary>Review an agent’s work</summary>
-        <p>Ambio checks the implementation against the sheet. Open Review Changes for a map and code diff of each turn. Follow a new dependency to the lines that introduced it.</p>
+        <summary>Send a work order</summary>
+        <p>Send the sheet to your agent as a work order. Ambio checks what gets built against your drawing. For a closer look, Review Changes shows the map and code diff for each turn.</p>
       </details>
     </div>
     <div class="shots">
@@ -429,7 +446,7 @@
   </g>
 </svg>
       <span>Example session</span>
-      <p><strong>Claude Code</strong>The API sends the receipt now. Should I test what happens if the customer closes the tab?</p>
+      <p><strong>Claude Code</strong>The email service now picks up pending receipts. Should I test what happens if the customer closes the tab?</p>
       <p><strong>You</strong>Yes. Close it right after checkout and check that exactly one receipt arrives.</p>
     </div>
   </div>

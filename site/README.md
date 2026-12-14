@@ -16,7 +16,8 @@ npx wrangler dev --port 8821
 From a second terminal in `site/`, run `node check.cjs` with the repo's npm
 dependencies and Chrome installed. Set `BROWSER_CHANNEL` to use another installed
 Playwright channel with H.264 support. The checks exercise the four service
-links, error page, navigation, screenshots, player, theme and map example.
+links, error page, navigation, screenshots, player, theme, map example and
+supported client strip.
 
 Deploy with `npx wrangler deploy` in this directory. Only `public/` is served
 by the `ambio-site` Worker on useambio.com and www.useambio.com. Verify with
@@ -32,6 +33,10 @@ by the `ambio-site` Worker on useambio.com and www.useambio.com. Verify with
   `../src/renderer/assets/branding/`. Geist is a self-hosted Latin variable
   font from Fontsource. The license ships with it.
 - `model.svg` is the inline drawing of the storefront project. The phone
-  illustration reuses its symbols. The map, proposal and review controls
-  switch the visible routes, source labels and caption together.
+  illustration reuses its symbols. The live map and agent plan switch the
+  highlighted connection and caption together.
+- The build copies the desktop product marks and notices from
+  `src/renderer/assets/connectors/`. Keep the product list in `build-pages.py`
+  aligned with `src/renderer/components/connectorMarks.ts`. Combine routes
+  for different surfaces of the same product into a single entry.
 - The 1200 by 630 social preview uses the same model, wordmark and headline.
