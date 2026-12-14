@@ -29,6 +29,23 @@ export interface AccountRelayUse {
   reason?: 'allowance' | 'blocked'
 }
 
+/** A notice about the Free plan's relay allowance: at 80%, and when it is used. `key` is shown once. */
+export interface AllowanceNotice { key: string; title: string; body: string }
+
+export function allowanceNotice(view: AccountView): AllowanceNotice | undefined {
+  const relay = view.relay
+  if (!view.signedIn || view.plan === 'pro' || !relay || relay.reason === 'blocked' || relay.allowance <= 0) return undefined
+  const month = new Date(relay.resetsAt).toISOString().slice(0, 7)
+  const resets = new Date(relay.resetsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
+  if (!relay.allowed) {
+    return { key: `${month}:used`, title: 'Ambio relay paused until ' + resets, body: "This month's free relay allowance is used. Your phone still reaches this computer at home and over Tailscale. Ambio Pro lifts the allowance." }
+  }
+  if (relay.used >= relay.allowance * 0.8) {
+    return { key: `${month}:80`, title: "80% of this month's relay used", body: `The relay pauses when the free allowance is used, until ${resets}. Ambio Pro lifts the allowance.` }
+  }
+  return undefined
+}
+
 /** What the desktop shows about its Ambio account. */
 export interface AccountView {
   signedIn: boolean

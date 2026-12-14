@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test:cloudflare": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/accounts.e2e.mjs"
+    "test:cloudflare": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/accounts.e2e.mjs",
+    "check:live": "node --test src/live.check.mjs"
   },
   "engines": {
     "node": ">=22.18"

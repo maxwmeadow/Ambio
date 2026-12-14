@@ -24,7 +24,7 @@ import { RemoteGateway } from './remote/gateway.ts'
 import type { RelayState } from './remote/relayLink.ts'
 import { HostIdentity, type KeyVault } from './remote/identity.ts'
 import { AmbioAccount } from './remote/ambioAccount.ts'
-import { isHostedRelay } from '../src/shared/remote/accounts.ts'
+import { allowanceNotice, isHostedRelay, type AllowanceNotice } from '../src/shared/remote/accounts.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
 import { AgentPreferenceStore } from './preferences/agentPreferences.ts'
@@ -34,6 +34,8 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
   attachmentsDirectory?: (workspaceId: string) => string
   /** Holds host.sqlite. */
   directory: string
+  /** Shows a system notification about the relay allowance; each notice once (allowanceNotice). */
+  notify?: (notice: AllowanceNotice) => void
   /** Holds the audit log. */
   auditDirectory: string
   vault: KeyVault
@@ -280,6 +282,11 @@ export class HostRuntime {
   /** Signed in or out: the hosted relay link starts again with the new account. */
   private accountChanged() {
     this.options.onChange?.()
+    const notice = allowanceNotice(this.account.view())
+    if (notice && this.options.notify && this.store.meta('relay-allowance-notice') !== notice.key) {
+      this.store.setMeta('relay-allowance-notice', notice.key)
+      this.options.notify(notice)
+    }
     const relay = this.relayUrl
     const signedIn = this.account.view().signedIn
     if (signedIn === this.lastSignedIn) return

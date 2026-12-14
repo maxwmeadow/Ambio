@@ -769,8 +769,13 @@ with the date the provider signed it, so older news never overrides newer.
 Paddle (`accounts/src/paddle.ts`) writes the same rows from its signed
 webhooks; the desktop opens the checkout the service creates (custom_data
 names the organization) and Paddle's customer portal. Google Play would be one
-more adapter. `/admin` (`admin.ts`) answers only requests carrying Cloudflare
-Access's signed assertion for its application. Refusals close
+more adapter. Without an active subscription, an organization is Pro for
+`TRIAL_DAYS` (14) after it was made. Deleting a user (Better Auth's
+`delete-user`) also deletes the personal organization's membership, usage,
+purchases and App Store token. `/admin` (`admin.ts`) answers only requests
+carrying Cloudflare Access's signed assertion for its application. The
+website, useambio.com, is static pages in `site/` (Workers static assets);
+the apps link to its `/terms` and `/privacy`. Refusals close
 with codes the client turns into `account-required`, `account-mismatch`,
 `allowance-used` and `relay-busy`. Workers rate limiting caps connections per
 address. `relay/` has its own

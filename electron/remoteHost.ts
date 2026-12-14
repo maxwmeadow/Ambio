@@ -4,7 +4,7 @@
  * from Electron; what only Electron has (the keychain, the window) is passed
  * in from here.
  */
-import { app, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, shell, type BrowserWindow } from 'electron'
+import { Notification, app, ipcMain, powerMonitor, powerSaveBlocker, safeStorage, shell, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { HostRuntime, type HostRuntimeOptions } from '../host/hostRuntime'
 import type { KeyVault } from '../host/remote/identity'
@@ -76,6 +76,12 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
     vault: options.vault ?? keychainVault,
     // The Ambio account's pages open in the browser: the accounts service's sign-in page, and the https checkout and manage pages it returns.
     openUrl: url => { if (url.startsWith(`${ACCOUNTS_ORIGIN}/`) || url.startsWith('https://')) void shell.openExternal(url) },
+    notify: notice => {
+      if (!Notification.isSupported()) return
+      const notification = new Notification({ title: notice.title, body: notice.body })
+      notification.on('click', () => { const window = options.window(); if (window) { if (window.isMinimized()) window.restore(); window.show(); window.focus() } })
+      notification.show()
+    },
     onChange: () => {
       const contents = options.window()?.webContents
       if (contents && !contents.isDestroyed()) contents.send('remote:changed')
