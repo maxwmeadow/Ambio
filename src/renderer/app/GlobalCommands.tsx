@@ -11,7 +11,7 @@ import { AgentConnections } from '../components/AgentConnections'
 import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
-import { AccountSettings } from '../components/AccountSettings'
+import { AccountNavButton, AccountSettings } from '../components/AccountSettings'
 import { DeviceSettings } from '../components/DeviceSettings'
 import { TeamSettings } from '../components/AgentTeams'
 import { AMBIO_CHAT_CLIENT } from '../../shared/agentTeams'
@@ -389,7 +389,6 @@ type SettingsSection = 'account' | 'general' | 'appearance' | 'agents' | 'teams'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
-  { id: 'account', label: 'Account' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'agents', label: 'Agents' },
   { id: 'teams', label: 'Teams' },
@@ -470,6 +469,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
               {item.label}
             </button>
           ))}
+          <AccountNavButton active={section === 'account'} onOpen={() => setSection('account')} />
         </nav>
 
         <div key={section} className="ambio-settings__panel" aria-busy={!loaded}>

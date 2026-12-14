@@ -5,8 +5,8 @@ import path from 'node:path'
 import { appWindow } from './appWindow'
 
 /**
- * Settings, Account: signed out, it offers signing in or creating an account
- * and says Ambio works without one; Devices points to it.
+ * Settings, Account: pinned at the bottom of the sections; signed out, it
+ * offers signing in, which creates the account for someone new.
  */
 test('Account offers signing in or creating an account', async () => {
   test.setTimeout(90_000)
@@ -25,12 +25,11 @@ test('Account offers signing in or creating an account', async () => {
     await page.setViewportSize({ width: 1300, height: 960 })
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma')
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-    await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Account', exact: true }).click()
+    // Account sits at the bottom of the sections, saying who is signed in.
+    await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Account, sign in' }).click()
     const signIn = settings.getByRole('region', { name: 'Sign in' })
-    await expect(signIn.getByRole('heading', { name: 'Sign in or create an account' })).toBeVisible()
-    await expect(signIn).toContainText('Ambio works on this computer without an account.')
-    await expect(signIn.getByRole('button', { name: 'Sign in or create an account' })).toBeVisible()
-    await expect(settings.getByRole('link', { name: 'Privacy policy' })).toBeVisible()
+    await expect(signIn.getByRole('heading', { name: 'Sign in to Ambio' })).toBeVisible()
+    await expect(signIn.getByRole('button', { name: 'Continue in your browser' })).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('account.png') })
   } finally {
     await app.close()

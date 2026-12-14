@@ -278,6 +278,7 @@ test('Pro bought on the computer through Paddle, linking Apple to an email accou
   const { createHmac } = await import('node:crypto')
   // A stand-in for Paddle's API: checkout and portal pages.
   const paddleCalls = []
+  let paddleDown = false
   const paddleApi = createServer((request, response) => {
     let body = ''
     request.on('data', chunk => { body += chunk })
@@ -287,6 +288,10 @@ test('Pro bought on the computer through Paddle, linking Apple to an email accou
       if (request.url === '/customers') return response.end(JSON.stringify({ data: { id: 'ctm_1' } }))
       if (request.url === '/transactions') return response.end(JSON.stringify({ data: { id: 'txn_1', checkout: { url: 'https://pay.example.com/?_ptxn=txn_1' } } }))
       if (request.url?.startsWith('/customers/ctm_1/portal-sessions')) return response.end(JSON.stringify({ data: { urls: { general: { overview: 'https://customer-portal.paddle.com/cpl_1' } } } }))
+      if (request.url === '/subscriptions/sub_2/cancel') {
+        if (paddleDown) { response.statusCode = 503; return response.end(JSON.stringify({ error: { detail: 'Paddle is unavailable' } })) }
+        return response.end(JSON.stringify({ data: { id: 'sub_2', status: 'canceled' } }))
+      }
       response.statusCode = 404
       response.end('{}')
     })
@@ -369,8 +374,24 @@ test('Pro bought on the computer through Paddle, linking Apple to an email accou
   await admin('/admin/api/unblock', { method: 'POST', body: JSON.stringify({ organizationId: before.organizationId }) })
   assert.equal((await me(accounts, session)).relay.allowed, true)
 
-  // Deleting the account removes it and everything kept for it.
+  // Pro bought again on the computer: deleting the account cancels it with Paddle first.
+  assert.equal((await webhook({ event_type: 'subscription.created', occurred_at: new Date(Date.now() + 2000).toISOString(), data: subscription({ id: 'sub_2' }) })).status, 200)
+  assert.equal((await me(accounts, session)).plan, 'pro')
+  // Paddle can't confirm: the account stays, so billing never outlives it.
+  paddleDown = true
+  const refused = await post('/v1/auth/delete-user', {}, { origin: accounts })
+  assert.notEqual(refused.status, 200)
+  assert.match((await refused.json()).message, /could not be cancelled/)
+  assert.equal((await me(accounts, session)).plan, 'pro')
+  paddleDown = false
+
+  // Deleting the account cancels Pro at once, then removes the account and everything kept for it.
   assert.equal((await post('/v1/auth/delete-user', {}, { origin: accounts })).status, 200)
+  const cancels = paddleCalls.filter(call => call.path?.endsWith('/cancel'))
+  assert.deepEqual(cancels.map(call => call.path), ['/subscriptions/sub_2/cancel', '/subscriptions/sub_2/cancel'])
+  assert.deepEqual(cancels.at(-1).body, { effective_from: 'immediately' })
+  // Paddle's own notice of the cancellation, arriving after, is acknowledged and changes nothing.
+  assert.equal((await webhook({ event_type: 'subscription.canceled', occurred_at: new Date(Date.now() + 3000).toISOString(), data: subscription({ id: 'sub_2', status: 'canceled', canceled_at: new Date().toISOString() }) })).status, 200)
   assert.equal((await fetch(`${accounts}/v1/me`, { headers: { authorization: `Bearer ${session}` } })).status, 401)
   assert.deepEqual(await (await admin(`/admin/api/lookup?q=${encodeURIComponent(before.organizationId)}`)).json(), [])
   assert.equal((await admin('/admin/api/comp', { method: 'POST', body: JSON.stringify({ organizationId: before.organizationId, days: 1 }) })).status, 404)

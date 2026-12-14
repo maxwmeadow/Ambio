@@ -68,6 +68,22 @@ export async function paddleCheckout(env: AccountsEnv, organizationId: string, i
   }
 }
 
+/**
+ * Cancels, at once, every Paddle subscription the organization still pays
+ * for, before its account is deleted: nothing would be left to stop the
+ * billing afterwards. Throws when Paddle does not confirm, so the account is
+ * kept and the person can try again.
+ */
+export async function cancelPaddleForDeletion(env: AccountsEnv, organizationId: string, now = Date.now()): Promise<void> {
+  const rows = await env.DB.prepare('SELECT "providerRef" FROM "subscription" WHERE "organizationId" = ? AND "provider" = \'paddle\' AND "revoked" = 0 AND "periodEnd" > ?')
+    .bind(organizationId, now).all<{ providerRef: string }>()
+  if (!rows.results.length) return
+  if (!env.PADDLE_API_KEY) throw new Error('Ambio Pro could not be cancelled. Cancel it under Manage Ambio Pro, then delete the account.')
+  for (const { providerRef } of rows.results) {
+    await paddle(env, `/subscriptions/${encodeURIComponent(providerRef)}/cancel`, { effective_from: 'immediately' })
+  }
+}
+
 /** Paddle's page to change or cancel the organization's subscription. */
 export async function paddlePortal(env: AccountsEnv, organizationId: string): Promise<Response> {
   const row = await env.DB.prepare('SELECT "customerRef", "providerRef" FROM "subscription" WHERE "organizationId" = ? AND "provider" = \'paddle\' ORDER BY "periodEnd" DESC LIMIT 1')
@@ -125,6 +141,8 @@ export async function paddleWebhook(env: AccountsEnv, request: Request): Promise
   const organizationId = sub.custom_data?.organizationId
     ?? (await env.DB.prepare('SELECT "organizationId" FROM "subscription" WHERE "provider" = \'paddle\' AND "providerRef" = ?').bind(sub.id).first<{ organizationId: string }>())?.organizationId
   if (!plan || !organizationId) return json({ ok: true })
+  // An account deleted since: nothing to record (its subscription was cancelled with it).
+  if (!await env.DB.prepare('SELECT 1 FROM "organization" WHERE "id" = ?').bind(organizationId).first()) return json({ ok: true })
   const signedAt = Date.parse(event.occurred_at ?? '') || Date.now()
   // Access lasts to the end of the period paid for; a cancelled or paused subscription ends when it stopped.
   const ended = sub.status === 'canceled' ? Date.parse(sub.canceled_at ?? '') || signedAt : sub.status === 'paused' ? Date.parse(sub.paused_at ?? '') || signedAt : undefined

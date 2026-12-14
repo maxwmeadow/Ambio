@@ -398,33 +398,154 @@
 
 /* ---------- Settings, Account ---------- */
 
-.ambio-account__link {
+.ambio-account {
+  display: grid;
+  gap: 14px;
+  max-width: 560px;
+  padding-top: 10px;
+}
+
+.ambio-account__card {
+  padding: 18px 20px;
+  border: 1px solid light-dark(#d6d3c8, var(--dark-rule));
+  border-radius: 12px;
+  background: light-dark(#fbfaf6, var(--dark-surface));
+}
+
+.ambio-account__welcome h3 { margin: 0 0 4px; font-size: 17px; }
+.ambio-account__welcome p { margin: 0 0 14px; color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); font-size: 13px; }
+
+.ambio-account__profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.ambio-account__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: light-dark(#2f5f56, var(--dark-accent));
+  color: light-dark(#fffef6, #12241e);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.ambio-account__avatar--small {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+}
+
+.ambio-account__who {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ambio-account__who strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-account__who > span { color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+
+.ambio-account__methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ambio-account__methods li {
+  padding: 2px 9px;
+  border: 1px solid light-dark(#d6d3c8, var(--dark-rule));
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: light-dark(#34403c, var(--dark-ink));
+}
+
+.ambio-account__plan { display: grid; gap: 14px; }
+
+.ambio-account__plan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ambio-account__plan-head > div { display: grid; gap: 1px; }
+.ambio-account__plan-head strong { font-size: 16px; }
+.ambio-account__label { font-size: 12px; color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); }
+.ambio-account__plan small,
+.ambio-account__plan-head small { color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); font-size: 12.5px; }
+
+.ambio-account__upgrade {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 14px;
+  border-top: 1px solid light-dark(#e3e0d6, var(--dark-rule));
+}
+
+.ambio-account__upgrade > div:first-child { display: grid; gap: 1px; }
+
+.ambio-account__footer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 4px;
+}
+
+.ambio-account__link,
+.ambio-account__delete {
+  justify-self: start;
   border: 0;
   padding: 0;
   background: none;
-  color: inherit;
   font: inherit;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  font-size: 13px;
   cursor: pointer;
 }
+
+.ambio-account__link { color: light-dark(#2f5f56, var(--dark-accent)); }
+.ambio-account__delete { margin-top: 18px; color: light-dark(#9a3b2e, #e39a8f); }
+.ambio-account__link:hover,
+.ambio-account__delete:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .ambio-account__confirm {
   display: grid;
   gap: 8px;
+  margin-top: 18px;
   padding: 14px 16px;
-  border: 1px solid var(--ambio-danger-border, light-dark(#e3b9b0, #6a3a33));
+  border: 1px solid light-dark(#e3b9b0, #6a3a33);
   border-radius: 10px;
   background: light-dark(#fbf1ee, #2a1c1a);
 }
 
-.ambio-account__confirm small {
-  color: var(--ambio-text-muted, inherit);
+.ambio-account__confirm small { color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); }
+
+/* The account, pinned to the bottom of Settings' sections. */
+.ambio-account__nav {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: auto;
+  padding: 10px 8px;
+  border: 0;
+  border-top: 1px solid light-dark(#cfccc0, var(--dark-rule));
+  background: none;
+  color: light-dark(#34403c, var(--dark-ink));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.ambio-account__legal {
-  display: flex;
-  gap: 18px;
-  margin-top: 4px;
-  font-size: 12.5px;
-}
+.ambio-account__nav:hover { background: light-dark(rgba(47, 95, 86, 0.08), color-mix(in srgb, var(--dark-accent) 8%, transparent)); }
+.ambio-account__nav[data-active] { background: light-dark(#f1efe8, var(--dark-surface-selected)); }
+.ambio-account__nav-text { display: grid; min-width: 0; }
+.ambio-account__nav-text strong { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-account__nav-text small { font-size: 11.5px; color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); }

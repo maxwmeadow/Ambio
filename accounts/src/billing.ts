@@ -41,7 +41,7 @@ export function resetsAt(now = Date.now()): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)
 }
 
-const personalId = (userId: string) => `personal_${userId}`
+export const personalId = (userId: string) => `personal_${userId}`
 
 /**
  * The user's personal organization, made on first use. Teams later add

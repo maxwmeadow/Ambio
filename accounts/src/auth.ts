@@ -13,7 +13,9 @@
  */
 import { betterAuth } from 'better-auth'
 import { bearer, deviceAuthorization, emailOTP, organization } from 'better-auth/plugins'
-import { deletePersonalOrganization } from './billing.ts'
+import { APIError } from 'better-auth/api'
+import { deletePersonalOrganization, personalId } from './billing.ts'
+import { cancelPaddleForDeletion } from './paddle.ts'
 import type { AccountsEnv } from './env.ts'
 
 /** The desktop app's id in the device flow. */
@@ -126,6 +128,12 @@ export function createAuth(env: AccountsEnv, appleSecretValue?: string) {
       deleteUser: {
         enabled: true,
         // Better Auth removes the user, sessions and sign-ins; the personal organization and its records go too.
+        // A Paddle subscription is cancelled first; if Paddle can't confirm, the account stays so billing never outlives it.
+        beforeDelete: async user => {
+          try { await cancelPaddleForDeletion(env, personalId(user.id)) } catch (error) {
+            throw new APIError('BAD_GATEWAY', { message: `Ambio Pro could not be cancelled, so the account was not deleted. ${error instanceof Error ? error.message : ''}`.trim() })
+          }
+        },
         afterDelete: async user => { await deletePersonalOrganization(env.DB, user.id) },
       },
     },
