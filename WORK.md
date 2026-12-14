@@ -595,6 +595,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-14 `mobile-client-picker` Replaced the three tabs with a scrollable, reorderable client strip, a stable model sheet and the desktop's split team marks. Verified browser touch gestures with sample routes and exported the iOS bundle. Physical iPhone testing remains. (`codex/mobile-workbench`)
+
 - 2026-12-14 `mobile-lookout` Built the illustrated workspace, searchable cross-computer inbox, transcript and persistent composer controls on top of the relay, attachments and dictation work. Verified with sample sessions, mobile typecheck, Expo Doctor and iOS export. Physical iPhone testing remains. (`codex/mobile-workbench`)
 
 - 2026-12-10 `remote-noise` (built; review still to book) and the first part of `remote-relay`: phone sessions run end to end over Noise (XXpsk3 to pair, IK after, matching the cacophony vectors), and a self-hostable relay lets the phone reach the computer without Tailscale; tests pair, work and reconnect through the relay alone and find nothing readable on the wire. (`claude/mobile-attachments`)

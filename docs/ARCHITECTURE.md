@@ -900,7 +900,14 @@ from `review.open`), with Review and New conversation in the native header
 menu. The review (`review/`) shows architecture claims, the agents' notes, files
 and each file's diff. The composer (`ui/Composer.tsx`) keeps agent and
 model selection, access, message options and the send action in a persistent
-row below the input. The options sheet holds Plan first and a worktree. Its paperclip opens the photo library,
+row below the input. In `ui/AgentPicker.tsx` the model list scrolls between
+the client strip and the action button. The phone stores client order locally
+in the Keychain, retaining positions for clients missing on another computer.
+The host supplies each team's distinct lead and role client IDs in
+`routes.list` when available. The phone and desktop share the diagonal mark
+geometry in `src/shared/clientBadge.ts`. Confirming another client in an
+existing chat opens a new draft in the same project with the chosen model
+and effort. The options sheet holds Plan first and a worktree. Its paperclip opens the photo library,
 the camera or Files (`mobile/src/remote/attachments.ts`); each pick uploads at
 once, its preview shows progress, and Send waits until every upload is done.
 Its microphone dictates (`ui/useDictation.ts`, `expo-speech-recognition`) with

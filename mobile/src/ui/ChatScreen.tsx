@@ -24,16 +24,20 @@ import { QueuedMessages } from './QueuedMessages'
 import { TeamTasks } from './TeamTasks'
 import { type, usePalette } from './theme'
 
+type InitialModel = Pick<TurnChoice, 'model' | 'thinking'>
+
 /**
  * The turn's choices for one agent: what the screen started from, then what
  * the person changed. A change is remembered on the computer, so the desktop
  * and the next conversation start from it.
  */
-function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | undefined) {
+function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | undefined, initial?: InitialModel) {
   const { preferences, savePreferences } = useConnection()
   const [own, setOwn] = useState<TurnChoice>()
-  const previous = last ? { model: last.model, thinking: last.thinking, access: last.access } : undefined
-  const choice = own && own.client === agent?.client ? own : agent ? choiceFor(agent, preferences, previous) : undefined
+  const previous = last ? { model: last.model, thinking: last.thinking, access: last.access } : initial
+  // A new chat can open before the host saves its model, including an explicit agent default.
+  const defaults = initial?.model === '' ? { ...preferences, models: {} } : preferences
+  const choice = own && own.client === agent?.client ? own : agent ? choiceFor(agent, defaults, previous) : undefined
   const change = (update: Partial<TurnChoice>) => {
     if (!choice) return
     const next = { ...choice, ...update }
@@ -41,7 +45,7 @@ function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | unde
     const patch = rememberedPatch(next, update)
     if (Object.keys(patch).length) void savePreferences(patch).catch(() => { /* kept on this phone for this conversation */ })
   }
-  return { choice, change }
+  return { choice, change, setOwn }
 }
 
 /** The title in the header: the conversation's name over where it runs. */
@@ -60,7 +64,9 @@ function HeaderTitle({ title, subtitle }: { title: string; subtitle: string }) {
  * on, what it changed, and the composer. A new conversation is the same
  * screen with no turns yet; its first message creates it on the computer.
  */
-export function ChatScreen({ workspaceId: initialWorkspace, conversationId, client: wantedClient }: { workspaceId?: string; conversationId?: string; client?: string }) {
+export function ChatScreen({ workspaceId: initialWorkspace, conversationId, client: wantedClient, initialModel }: {
+  workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
+}) {
   const { paired, status, agents, agentsProblem, preferences, savePreferences, refreshPreferences } = useConnection()
   const { state, stale } = useConversation(initialWorkspace ?? '', conversationId ?? '')
   const { run, busy, error } = useRequest()
@@ -96,7 +102,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const last = turns.at(-1)
   const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client
   const agent = agents.find(item => item.client === client)
-  const { choice, change } = useTurnChoice(agent, isNew ? undefined : last)
+  const { choice, change, setOwn } = useTurnChoice(agent, isNew ? undefined : last,
+    isNew && client === wantedClient ? initialModel : undefined)
   const attachments = useDraftAttachments(workspaceId)
   const commands = useRead<AgentCommandView[]>('commands.list', { workspaceId, client, ...(conversationId ? { conversationId } : {}) },
     `${workspaceId}:${client}:${conversationId ?? ''}`, !!workspaceId && !!client && !!paired?.grants.converse)
@@ -128,9 +135,22 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const resume = waiting.data?.find(entry => entry.threadId === conversationId)
   const resumeAct = async (op: 'resume.now' | 'resume.cancel') => { if (resume && await run(op, { id: resume.id })) waiting.reload() }
   const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: conversationId! } })
-  const switchAgent = (next: string) => {
-    if (isNew) { setDraftClient(next); return }
-    router.push({ pathname: '/new', params: { ...hostParam, workspaceId, client: next } })
+  const switchAgent = (next: TurnChoice) => {
+    const target = agents.find(item => item.client === next.client)
+    if (!target) return
+    const same = next.client === choice?.client
+    const before = same ? choice : choiceFor(target, preferences)
+    if (next.model !== before?.model || next.thinking !== before?.thinking) {
+      const patch = rememberedPatch(next, { model: next.model, thinking: next.thinking })
+      void savePreferences(patch).catch(() => { /* keep the selection in the draft */ })
+    }
+    if (isNew || same) {
+      if (isNew) setDraftClient(next.client)
+      setOwn(next)
+      return
+    }
+    router.push({ pathname: '/new', params: { ...hostParam, workspaceId, client: next.client,
+      model: next.model ?? '', thinking: next.thinking ?? '' } })
   }
 
   const send = async (sending: TurnChoice) => {
@@ -257,7 +277,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               text={text} onText={setText} onSend={sending => { void send(sending) }}
               working={working} onSteer={() => { void steer() }} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
               busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew}
-              placeholder={isNew ? (agent ? `Message ${agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agentName(agent.client)}` : `Work on ${host}`}
+              placeholder={isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined}
               attachments={workspaceId ? attachments : undefined} commands={commands.data} />
           )}

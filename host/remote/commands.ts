@@ -441,7 +441,7 @@ export class RemoteCommands {
     const teams = (this.computer.teams?.list() ?? []).flatMap((team): AgentRouteView[] => {
       const levels = team.lead ? this.teamLevels(team.clients, ceiling) : undefined
       if (!levels) return []
-      return [{ client: `team:${team.id}`, label: team.name, models: [], access: [], unset: levels.effective, canSteer: false, team: { lead: team.leadName, roles: team.roles } }]
+      return [{ client: `team:${team.id}`, label: team.name, models: [], access: [], unset: levels.effective, canSteer: false, team: { lead: team.leadName, roles: team.roles, clients: team.clients } }]
     })
     return [...agents, ...teams]
   }

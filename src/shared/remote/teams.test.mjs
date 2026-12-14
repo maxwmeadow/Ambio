@@ -20,4 +20,6 @@ test('a team state keeps the tasks it can read and drops the rest', () => {
 test('a team offered among the agents keeps who leads it', () => {
   const [team] = parseAgentRoutes([{ client: 'team:t1', label: 'Builders', models: [], access: [], unset: 'commands', canSteer: false, team: { lead: 'Claude Code', roles: ['Executor', 7] } }])
   assert.deepEqual(team.team, { lead: 'Claude Code', roles: ['Executor'] })
+  const [marked] = parseAgentRoutes([{ ...team, team: { ...team.team, clients: ['claude-code', 42, 'codex', 'claude-code', 'grok'] } }])
+  assert.deepEqual(marked.team.clients, ['claude-code', 'codex', 'grok'])
 })

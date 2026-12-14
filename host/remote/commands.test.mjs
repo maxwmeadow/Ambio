@@ -325,7 +325,7 @@ test('a phone starts a team within its limit, sent to the lead with each member 
 
   current.grants = { ...current.grants, ceiling: 'commands' }
   const offered = (await remote.run(phone, 'r3', 'routes.list', {})).result.find(view => view.client === 'team:t1')
-  assert.deepEqual(offered, { client: 'team:t1', label: 'Builders', models: [], access: [], unset: 'commands', canSteer: false, team: { lead: 'Claude Code, opus', roles: ['Executor'] } })
+  assert.deepEqual(offered, { client: 'team:t1', label: 'Builders', models: [], access: [], unset: 'commands', canSteer: false, team: { lead: 'Claude Code, opus', roles: ['Executor'], clients: ['claude-code', 'codex'] } })
   const sent = await remote.run(phone, 'r4', 'send', { workspaceId: 'ws1', text: 'Build it', client: 'team:t1' })
   assert.equal(sent.ok, true, JSON.stringify(sent))
   const effect = store.effects().find(item => item.kind === 'save-work-order' && item.input.conversationId === sent.result.conversationId)

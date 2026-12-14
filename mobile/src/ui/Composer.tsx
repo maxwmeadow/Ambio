@@ -6,14 +6,14 @@ import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { fixedAccess, recommendedAccess, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { DraftAttachments, PickSource } from '../remote/attachments'
 import { AttachmentStrip } from './AttachmentStrip'
-import { AgentMark, agentName } from './Artwork'
+import { AgentPicker } from './AgentPicker'
+import { AgentMark, TeamMark, agentName } from './Artwork'
 import { Icon, type IconName } from './Icon'
-import { NoPickerMatches, Sheet, SheetOption, SheetSearch } from './Picker'
+import { Sheet, SheetOption } from './Picker'
 import { usePalette } from './theme'
 import { useDictation } from './useDictation'
 
 type Open = 'model' | 'access' | 'more' | 'attach' | undefined
-type ModelTab = 'agent' | 'model' | 'effort'
 
 function Round({ icon, label, filled, active, disabled, onPress }: {
   icon: IconName; label: string; filled?: boolean; active?: boolean; disabled?: boolean; onPress: () => void
@@ -42,8 +42,8 @@ export function Composer({
   agents: AgentRouteView[]
   choice: TurnChoice | undefined
   onChange: (change: Partial<TurnChoice>) => void
-  /** Another agent was chosen. */
-  onAgent: (client: string) => void
+  /** Apply the selected client, model and effort together. */
+  onAgent: (next: TurnChoice) => void
   /** An open conversation continues with its agent: choosing another starts a new conversation. */
   lockedClient?: string
   text: string
@@ -67,8 +67,6 @@ export function Composer({
 }) {
   const palette = usePalette()
   const [open, setOpen] = useState<Open>()
-  const [modelTab, setModelTab] = useState<ModelTab>('model')
-  const [modelQuery, setModelQuery] = useState('')
   const [sendAfterAccess, setSendAfterAccess] = useState(false)
   // iOS shows a system picker only once the sheet has gone.
   const pickAfterSheet = useRef<PickSource>(undefined)
@@ -122,17 +120,6 @@ export function Composer({
   const attachButton = attachments && !chat ? <Round icon="attach" label="Attach photos or files" disabled={disabled} onPress={() => setOpen('attach')} /> : null
   const optionsButton = <Round icon={choice?.plan ? 'plan' : 'options'} active={!!choice?.plan || (isNew && choice?.where === 'worktree')} label={choice?.plan ? 'Message options, Plan first is on' : 'Message options'}
     onPress={() => setOpen('more')} />
-  const modelOptions = [
-    { id: '', label: 'Agent default', detail: 'Use the default model on your computer' },
-    ...(agent?.models ?? []).map(option => ({ id: option.id, label: option.label, detail: undefined })),
-  ]
-  const tabs: { id: ModelTab; label: string }[] = [{ id: 'agent', label: 'Agent' }, ...(team ? [] : [{ id: 'model' as const, label: 'Model' }])]
-  if (model?.thinkingLevels?.length) tabs.push({ id: 'effort', label: 'Effort' })
-  const pane = tabs.some(tab => tab.id === modelTab) ? modelTab : team ? 'agent' : 'model'
-  const searchable = modelOptions.length > 5
-  const query = searchable ? modelQuery.trim().toLowerCase() : ''
-  const visibleModels = modelOptions.filter(item => item.label.toLowerCase().includes(query) || item.id.toLowerCase().includes(query))
-  const closeModel = () => { setOpen(undefined); setModelQuery('') }
 
   return (
     <View style={[styles.box, { backgroundColor: palette.raised, borderColor: palette.line }]}>
@@ -166,8 +153,8 @@ export function Composer({
           <Pressable accessibilityRole="button"
             accessibilityLabel={`Agent and model: ${agent.label}${model ? `, ${model.label}` : ''}${effort ? `, ${effort.label} effort` : ''}`}
             style={({ pressed }) => [styles.model, { opacity: pressed ? 0.65 : 1 }]}
-            onPress={() => { setModelTab('model'); setOpen('model') }}>
-            {team ? <Icon name="team" color={palette.accent} size={18} /> : <AgentMark client={agent.client} size={18} />}
+            onPress={() => setOpen('model')}>
+            {team ? <TeamMark clients={agent.team?.clients} size={24} /> : <AgentMark client={agent.client} size={18} />}
             <Text numberOfLines={1} style={[styles.pillText, { color: palette.ink }]}>{model?.label ?? (team ? agent.label : agentName(agent.client))}</Text>
             <Icon name="down" color={palette.muted} size={11} />
           </Pressable>
@@ -191,48 +178,9 @@ export function Composer({
         {action}
       </View>
 
-      <Sheet title="Agent and model" subtitle={[agent?.label, model?.label, effort?.label].filter(Boolean).join(' / ')}
-        open={open === 'model'} onClose={closeModel}
-        controls={<>
-          <View style={[styles.tabs, { backgroundColor: palette.surface, borderColor: palette.line }]}>
-            {tabs.map(tab => (
-              <Pressable key={tab.id} accessibilityRole="tab" accessibilityState={{ selected: pane === tab.id }}
-                onPress={() => setModelTab(tab.id)}
-                style={[styles.tab, { backgroundColor: pane === tab.id ? palette.accentSoft : 'transparent' }]}>
-                <Text style={[styles.tabText, { color: pane === tab.id ? palette.accent : palette.muted }]}>{tab.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-          {pane === 'model' && searchable && <SheetSearch label="Search models" value={modelQuery} onChange={setModelQuery} />}
-        </>}>
-        {/* Teams first, as on the desktop: a lead and the agents it hands work to. */}
-        {pane === 'agent' && [...agents.filter(item => item.team), ...agents.filter(item => !item.team)].map(item => {
-          const selected = item.client === choice?.client
-          const startsNew = !!lockedClient && item.client !== lockedClient
-          const about = item.team ? `Led by ${item.team.lead}${item.team.roles.length ? `, with ${item.team.roles.join(', ')}` : ''}` : undefined
-          return <SheetOption key={item.client} icon={item.team ? 'team' : undefined} client={item.team ? undefined : item.client} label={item.label} selected={selected}
-            detail={[about, startsNew ? 'Starts a new conversation in this project' : undefined].filter(Boolean).join('. ') || undefined}
-            onPress={() => {
-              if (startsNew || item.team) closeModel()
-              else { setModelQuery(''); setModelTab('model') }
-              if (!selected) onAgent(item.client)
-            }} />
-        })}
-        {pane === 'model' && visibleModels.map(option => (
-          <SheetOption key={option.id || 'default'} label={option.label} detail={option.detail} selected={(choice?.model ?? '') === option.id}
-            onPress={() => {
-              const next = agent?.models.find(entry => entry.id === option.id)
-              onChange({ model: option.id || undefined, thinking: next?.thinkingLevels?.some(level => level.id === choice?.thinking) ? choice?.thinking : next?.defaultThinking })
-              if (next?.thinkingLevels?.length) setModelTab('effort')
-              else closeModel()
-            }} />
-        ))}
-        {pane === 'model' && !visibleModels.length && <NoPickerMatches />}
-        {pane === 'effort' && model?.thinkingLevels?.map(level => (
-          <SheetOption key={level.id} label={level.label} selected={choice?.thinking === level.id}
-            onPress={() => { onChange({ thinking: level.id }); closeModel() }} />
-        ))}
-      </Sheet>
+      {open === 'model' && choice && (
+        <AgentPicker agents={agents} choice={choice} lockedClient={lockedClient} onApply={onAgent} onClose={() => setOpen(undefined)} />
+      )}
 
       <Sheet title={agent ? `What may ${agent.label} do without asking?` : 'Access'} note={fixed?.detail ?? accessNote} open={open === 'access'} onClose={() => { setOpen(undefined); setSendAfterAccess(false) }}>
         {(agent?.access ?? []).map(level => (
@@ -279,8 +227,4 @@ const styles = StyleSheet.create({
   suggestionName: { fontSize: 15, fontWeight: '600', fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) },
   suggestionDetail: { fontSize: 13 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  tabs: { flexDirection: 'row', gap: 3, marginHorizontal: 16, marginBottom: 12, padding: 4,
-    borderRadius: 15, borderWidth: StyleSheet.hairlineWidth },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 40, borderRadius: 11 },
-  tabText: { fontSize: 14, fontWeight: '600' },
 })

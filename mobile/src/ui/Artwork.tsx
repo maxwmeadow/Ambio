@@ -1,5 +1,7 @@
 import { Image, StyleSheet, useColorScheme, View, type ImageSourcePropType } from 'react-native'
 import { CHAT_DELIVERY, clientLabel } from '@shared/agentDelivery.ts'
+import { AMBIO_CHAT_CLIENT } from '@shared/agentTeams.ts'
+import { BADGE_SIZE, MAX_VISUAL_SLICES, diagonalSlices } from '@shared/clientBadge.ts'
 import { Icon } from './Icon'
 import { usePalette } from './theme'
 
@@ -20,11 +22,41 @@ export const agentName = (client: string) => clientLabel(client).replace(/ CLI$/
 
 export function AgentMark({ client, size = 22 }: { client: string; size?: number }) {
   const palette = usePalette()
+  if (client === AMBIO_CHAT_CLIENT) client = CHAT_DELIVERY
   const source = marks[client]
   if (!source) return <Icon name="model" color={palette.muted} size={size} />
   const monochrome = ['codex', 'copilot-cli', 'cursor-cli', 'grok', 'devin-cli'].includes(client)
   return <Image accessible={false} source={source} resizeMode="contain"
     style={{ width: size, height: size, tintColor: monochrome ? palette.ink : undefined, borderRadius: client === CHAT_DELIVERY ? 5 : 0 }} />
+}
+
+/** The desktop's diagonal team mark. Rotate the bands and counter-rotate their contents. */
+export function TeamMark({ clients, size = 38 }: { clients?: string[]; size?: number }) {
+  const palette = usePalette()
+  const shown = clients?.slice(-MAX_VISUAL_SLICES) ?? []
+  if (!shown.length) return <Icon name="team" size={size * 0.8} color={palette.accent} />
+  if (shown.length === 1) return <AgentMark client={shown[0]} size={size} />
+  const diagonal = size * Math.SQRT2
+  const height = diagonal / shown.length
+  return (
+    <View style={{ width: size, height: size, overflow: 'hidden' }}>
+      <View style={{ position: 'absolute', width: diagonal, height: diagonal, left: (size - diagonal) / 2,
+        top: (size - diagonal) / 2, transform: [{ rotate: '-45deg' }] }}>
+        {diagonalSlices(shown.length).map(({ xPct, sizePx }, i) => {
+          const width = Math.max(6, Math.round(sizePx * size / BADGE_SIZE))
+          return (
+            <View key={shown[i]} style={{ height, overflow: 'hidden', backgroundColor: i % 2 ? palette.surface : 'transparent' }}>
+              <View style={{ position: 'absolute', left: (diagonal - width) / 2, top: diagonal * xPct / 100 - i * height - width / 2,
+                transform: [{ rotate: '45deg' }] }}>
+                <AgentMark client={shown[i]} size={width} />
+              </View>
+              {i > 0 && <View style={{ height: Math.max(1, size / 24), backgroundColor: '#7d8f86' }} />}
+            </View>
+          )
+        })}
+      </View>
+    </View>
+  )
 }
 
 /** Bottom anchoring keeps the lookout above the list regardless of the safe area. */

@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useState, type ReactNode, type Ref } from 'react'
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AgentMark } from './Artwork'
 import { Icon, type IconName } from './Icon'
@@ -8,11 +8,12 @@ import { type, usePalette } from './theme'
 export interface PickerOption<T extends string> { value: T; label: string; detail?: string; badge?: string; icon?: IconName }
 
 /** A sheet from the bottom of the screen; tapping outside closes it. */
-export function Sheet({ title, subtitle, note, open, onClose, onDismiss, controls, children }: {
+export function Sheet({ title, subtitle, note, open, onClose, onDismiss, controls, fixedHeight, footer, listKey, listRef, children }: {
   title: string; subtitle?: string; note?: string; open: boolean; onClose: () => void
   /** The sheet has gone (iOS): only then can another screen, such as a system picker, be shown. */
   onDismiss?: () => void
   controls?: ReactNode; children: ReactNode
+  fixedHeight?: number; footer?: ReactNode; listKey?: string; listRef?: Ref<ScrollViewInstance>
 }) {
   const palette = usePalette()
   const insets = useSafeAreaInsets()
@@ -20,7 +21,7 @@ export function Sheet({ title, subtitle, note, open, onClose, onDismiss, control
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable accessible={false} style={styles.scrim} onPress={onClose} />
-        <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: palette.raised, paddingBottom: Math.max(insets.bottom, 16) }]}>
+        <View accessibilityViewIsModal style={[styles.sheet, fixedHeight ? { height: fixedHeight } : undefined, { backgroundColor: palette.raised, paddingBottom: Math.max(insets.bottom, 16) }]}>
           <View style={[styles.grip, { backgroundColor: palette.line }]} />
           <View style={styles.header}>
             <View style={styles.text}>
@@ -34,22 +35,23 @@ export function Sheet({ title, subtitle, note, open, onClose, onDismiss, control
           </View>
           {!!note && <Text style={[type.small, styles.note, { color: palette.warning, backgroundColor: palette.warningSurface }]}>{note}</Text>}
           {controls}
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.options}
+          <ScrollView ref={listRef} key={listKey} style={fixedHeight ? { flex: 1 } : styles.scroll} contentContainerStyle={styles.options}
             keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             {children}
           </ScrollView>
+          {footer}
         </View>
       </KeyboardAvoidingView>
     </Modal>
   )
 }
 
-export function SheetSearch({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+export function SheetSearch({ label, value, onChange, autoFocus }: { label: string; value: string; onChange: (value: string) => void; autoFocus?: boolean }) {
   const palette = usePalette()
   return (
     <View style={[styles.search, { backgroundColor: palette.surface, borderColor: palette.line }]}>
       <Icon name="search" color={palette.muted} size={16} />
-      <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={palette.faint}
+      <TextInput autoFocus={autoFocus} accessibilityLabel={label} placeholder={label} placeholderTextColor={palette.faint}
         value={value} onChangeText={onChange} autoCorrect={false} returnKeyType="search"
         style={[styles.searchInput, { color: palette.ink }]} />
       {!!value && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => onChange('')}
@@ -61,16 +63,19 @@ export function SheetSearch({ label, value, onChange }: { label: string; value: 
 }
 
 /** One choice in a sheet, checked when it is the current one. */
-export function SheetOption({ label, detail, badge, icon, client, selected, onPress }: {
-  label: string; detail?: string; badge?: string; icon?: IconName; client?: string; selected?: boolean; onPress: () => void
+export function SheetOption({ label, detail, badge, icon, client, mark, selected, onSelectedLayout, onPress }: {
+  label: string; detail?: string; badge?: string; icon?: IconName; client?: string; mark?: ReactNode; selected?: boolean
+  onSelectedLayout?: (y: number) => void; onPress: () => void
 }) {
   const palette = usePalette()
   return (
     <Pressable accessibilityRole="radio" accessibilityState={{ selected: !!selected }} onPress={onPress}
+      onLayout={selected && onSelectedLayout ? event => onSelectedLayout(event.nativeEvent.layout.y) : undefined}
       style={({ pressed }) => [styles.option, {
         backgroundColor: pressed ? palette.accentSoft : palette.raised,
         borderColor: palette.line,
       }]}>
+      {mark}
       {!!client && <AgentMark client={client} />}
       {!!icon && <View style={[styles.optionIcon, { backgroundColor: selected ? palette.raised : palette.accentSoft }]}>
         <Icon name={icon} color={palette.accent} />

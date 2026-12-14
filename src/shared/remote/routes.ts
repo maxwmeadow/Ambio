@@ -125,7 +125,7 @@ export interface AgentRouteView {
    * the person set it, within this device's limit, and `unset` is the most any
    * of them may do.
    */
-  team?: { lead: string; roles: string[] }
+  team?: { lead: string; roles: string[]; clients?: string[] }
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -154,7 +154,11 @@ export function parseAgentRoutes(value: unknown): AgentRouteView[] | undefined {
     })
     const unset = CAPABILITY_ORDER.includes(item.unset as EffectiveCapability) ? item.unset as EffectiveCapability : undefined
     const team = record(item.team) && words(item.team.lead) && Array.isArray(item.team.roles)
-      ? { lead: item.team.lead, roles: item.team.roles.filter(words) } : undefined
+      ? {
+          lead: item.team.lead, roles: item.team.roles.filter(words),
+          // Older computers sent only the lead's display name and the roles.
+          ...(Array.isArray(item.team.clients) ? { clients: [...new Set(item.team.clients.filter(words))] } : {}),
+        } : undefined
     views.push({ client: item.client, label: item.label, models, access, ...(unset ? { unset } : {}), canSteer: item.canSteer === true, ...(team ? { team } : {}) })
   }
   // An agent with no level this device may choose is usable only when it says what it does without one.
