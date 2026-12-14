@@ -50,6 +50,9 @@ export function allowanceNotice(view: AccountView): AllowanceNotice | undefined 
 export interface AccountView {
   signedIn: boolean
   email?: string
+  name?: string
+  /** The sign-in methods on the account: apple, google, github, email-otp. */
+  signIns?: string[]
   plan?: 'free' | 'pro'
   relay?: AccountRelayUse
   /** Whether Ambio Pro can be bought here (Paddle is set up), and who bills the current subscription. */

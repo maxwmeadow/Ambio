@@ -395,3 +395,36 @@
   font-size: 12px;
   font-weight: 600;
 }
+
+/* ---------- Settings, Account ---------- */
+
+.ambio-account__link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.ambio-account__confirm {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--ambio-danger-border, light-dark(#e3b9b0, #6a3a33));
+  border-radius: 10px;
+  background: light-dark(#fbf1ee, #2a1c1a);
+}
+
+.ambio-account__confirm small {
+  color: var(--ambio-text-muted, inherit);
+}
+
+.ambio-account__legal {
+  display: flex;
+  gap: 18px;
+  margin-top: 4px;
+  font-size: 12.5px;
+}

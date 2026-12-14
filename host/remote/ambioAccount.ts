@@ -19,7 +19,9 @@ const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
 const REFRESH_MS = 10 * 60_000
 
 interface Me {
-  user: { email: string }
+  user: { email: string; name?: string }
+  /** The sign-in methods on the account: apple, google, github, email-otp. */
+  signIns?: string[]
   plan: 'free' | 'pro'
   relay: AccountRelayUse
   subscription?: { provider: 'apple' | 'paddle' | 'google' | 'comp' }
@@ -75,6 +77,8 @@ export class AmbioAccount {
     return {
       signedIn: !!this.session,
       ...(this.me ? { email: this.me.user.email, plan: this.me.plan, relay: this.me.relay, canBuy: !!this.me.checkout?.paddle } : {}),
+      ...(this.me?.user.name ? { name: this.me.user.name } : {}),
+      ...(this.me?.signIns ? { signIns: this.me.signIns } : {}),
       ...(this.me?.subscription ? { billedBy: this.me.subscription.provider } : {}),
       ...(this.me?.trialEnds ? { trialEnds: this.me.trialEnds } : {}),
       ...(this.pending ? { pending: { userCode: this.pending.userCode, url: this.pending.url } } : {}),
@@ -137,6 +141,23 @@ export class AmbioAccount {
     const session = this.session
     await this.save(undefined)
     if (session) await this.http(`${this.origin}/v1/auth/sign-out`, { method: 'POST', headers: { authorization: `Bearer ${session}`, 'content-type': 'application/json' }, body: '{}' }).catch(() => {})
+    return this.view()
+  }
+
+  /**
+   * Deletes the account and what the accounts service keeps about it, then
+   * signs out. A subscription is cancelled where it was bought.
+   */
+  async deleteAccount(): Promise<AccountView> {
+    await this.load()
+    if (!this.session) throw new Error('Sign in first.')
+    const response = await this.http(`${this.origin}/v1/auth/delete-user`, { method: 'POST', headers: { authorization: `Bearer ${this.session}`, 'content-type': 'application/json' }, body: '{}' })
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({})) as { message?: string }
+      throw new Error(body.message ?? 'Ambio could not delete the account. Sign out, sign in again, and retry.')
+    }
+    this.cancel()
+    await this.save(undefined)
     return this.view()
   }
 

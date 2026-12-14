@@ -222,6 +222,12 @@ export class HostRuntime {
     return this.status()
   }
 
+  /** Deletes the Ambio account; the hosted relay stops reaching this computer. */
+  async deleteAccount(): Promise<RemoteStatus> {
+    await this.account.deleteAccount()
+    return this.status()
+  }
+
   /** Stops waiting for the browser sign-in. */
   cancelSignIn(): RemoteStatus {
     this.account.cancel()

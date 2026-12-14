@@ -107,6 +107,7 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
   ipcMain.handle('remote:account-refresh', async () => (await ready).refreshAccount())
   ipcMain.handle('remote:account-buy-pro', async (_event, interval: unknown) => (await ready).buyPro(interval === 'yearly' ? 'yearly' : 'monthly'))
   ipcMain.handle('remote:account-manage-pro', async () => (await ready).managePro())
+  ipcMain.handle('remote:account-delete', async () => (await ready).deleteAccount())
   ipcMain.handle('remote:set-keep-awake', async (_event, enabled: unknown) => {
     if (typeof enabled !== 'boolean') throw new Error('Choose whether to keep this computer awake.')
     const status = (await ready).setKeepAwakeWhilePluggedIn(enabled)

@@ -6,7 +6,8 @@ import type { EffectiveCapability } from '../../shared/remote/changes'
 import { CAPABILITY_LIMITS } from '../../shared/remote/routes'
 import { relayUrlProblem, type RemoteDeviceView, type RemotePairing, type RemoteStatus } from '../../shared/remote/settings'
 import { isRelayRoute } from '../../shared/remote/protocol'
-import { HOSTED_RELAY, SITE_ORIGIN, isHostedRelay } from '../../shared/remote/accounts'
+import { HOSTED_RELAY, isHostedRelay } from '../../shared/remote/accounts'
+import { SignIn } from './AccountSettings'
 import '../styles/deviceSettings.css'
 
 /**
@@ -43,7 +44,7 @@ const tailscaleAddresses = (status: RemoteStatus) => status.routes.filter(route 
 /** Whether phones can reach this computer the way it is set up. */
 const reachable = (status: RemoteStatus, mode: Mode) => status.listening && (mode === 'tailscale' ? tailscaleAddresses(status).length > 0 : status.relay?.state === 'online')
 
-export function DeviceSettings() {
+export function DeviceSettings({ onOpenAccount }: { onOpenAccount?: () => void } = {}) {
   const [status, setStatus] = useState<RemoteStatus>()
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
   const [error, setError] = useState('')
@@ -79,7 +80,7 @@ export function DeviceSettings() {
   return (
     <div className="ambio-devices">
       {status.devices.length
-        ? <Overview status={status} mode={mode} projects={projects} busy={busy} act={act} />
+        ? <Overview status={status} mode={mode} projects={projects} busy={busy} act={act} onOpenAccount={onOpenAccount} />
         : <Setup status={status} mode={mode} projects={projects} busy={busy} act={act} />}
       {error && <p className="ambio-devices__error" role="alert">{error}</p>}
       <OtherWays status={status} mode={mode} busy={busy} act={act} />
@@ -157,30 +158,6 @@ function connectedText(status: RemoteStatus, mode: Mode) {
   return mode === 'ambio' ? 'Connected to Ambio’s relay.' : 'Connected to your relay.'
 }
 
-function SignIn({ status, busy, act }: { status: RemoteStatus; busy: boolean; act: Act }) {
-  const { account } = status
-  if (account.pending) {
-    return (
-      <>
-        <p className="ambio-settings__text">Finish in your browser. Check it shows <strong className="ambio-devices__code">{account.pending.userCode}</strong>.</p>
-        <div className="ambio-devices__actions">
-          <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.signIn())}>Open the browser again</button>
-          <button type="button" className="ambio-settings__button ambio-devices__quiet" disabled={busy} onClick={() => void act(async () => window.ambio.remote.cancelSignIn())}>Cancel</button>
-        </div>
-        {account.problem && <small className="ambio-devices__problem">{account.problem}</small>}
-      </>
-    )
-  }
-  return (
-    <>
-      <div className="ambio-devices__actions">
-        <button type="button" className="ambio-settings__button ambio-devices__primary" disabled={busy} onClick={() => void act(() => window.ambio.remote.signIn())}>Continue in your browser</button>
-      </div>
-      {account.problem && <small className="ambio-devices__problem">{account.problem}</small>}
-    </>
-  )
-}
-
 function Connect({ status, mode, busy, act }: { status: RemoteStatus; mode: Mode; busy: boolean; act: Act }) {
   // Not set up for the relay yet: nothing has been tried, whatever remote access says.
   const untried = mode !== 'tailscale' && !status.relay
@@ -249,7 +226,7 @@ function PairingCode({ pairing, onDone, onAgain }: { pairing: RemotePairing; onD
 
 /* ---------- Overview: once a phone is paired ---------- */
 
-function Overview({ status, mode, projects, busy, act }: PageProps) {
+function Overview({ status, mode, projects, busy, act, onOpenAccount }: PageProps & { onOpenAccount?: () => void }) {
   const [pairing, setPairing] = useState(false)
   const names = useMemo(() => new Map(projects.map(project => [project.id, project.name])), [projects])
   return (
@@ -267,11 +244,14 @@ function Overview({ status, mode, projects, busy, act }: PageProps) {
         ))}
       </section>
 
-      {mode === 'ambio' && status.relay && (
-        <section className="ambio-devices__section" aria-label="Ambio account">
-          <h3>Ambio account</h3>
-          <Account status={status} busy={busy} act={act} />
-        </section>
+      {mode === 'ambio' && status.account.signedIn && (
+        <div className="ambio-settings__row">
+          <div>
+            <strong>Ambio account</strong>
+            <small>Signed in{status.account.email ? ` as ${status.account.email}` : ''}. Your plan, relay use and sign-out are in Account.</small>
+          </div>
+          {onOpenAccount && <button type="button" className="ambio-settings__button" onClick={onOpenAccount}>Open Account</button>}
+        </div>
       )}
 
       {(window.ambio.platform === 'win32' || window.ambio.platform === 'darwin') && (
@@ -330,67 +310,6 @@ function DeviceRow({ device, projects, onRevoke }: { device: RemoteDeviceView; p
         <small>{names.join(', ')}.{device.grants.allProjects ? '' : ` Up to ${limitLabel(device.grants.ceiling).toLowerCase()}.`} Last seen {when(device.lastSeenAt)}.</small>
       </div>
       <button type="button" className="ambio-settings__button ambio-settings__button--danger" onClick={onRevoke}>Remove</button>
-    </div>
-  )
-}
-
-const MB = 1024 * 1024
-const size = (bytes: number) => bytes >= 1024 * MB ? `${(bytes / (1024 * MB)).toFixed(1)} GB` : `${Math.round(bytes / MB)} MB`
-
-/** The Ambio account, for Ambio's relay: plan, this month's use, Ambio Pro. */
-function Account({ status, busy, act }: { status: RemoteStatus; busy: boolean; act: Act }) {
-  const { account } = status
-  // The plan and usage are fetched again when Settings opens.
-  useEffect(() => { if (account.signedIn) void window.ambio.remote.refreshAccount() }, [account.signedIn])
-  if (!account.signedIn) return <SignIn status={status} busy={busy} act={act} />
-  const resets = account.relay ? new Date(account.relay.resetsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : ''
-  const trialEnds = account.trialEnds ? new Date(account.trialEnds).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : ''
-  // On the trial the plan is Pro, but Pro can still be bought.
-  const subscribed = account.plan === 'pro' && !account.trialEnds
-  const used = account.relay && account.plan !== 'pro' ? Math.min(1, account.relay.used / Math.max(1, account.relay.allowance)) : undefined
-  return (
-    <div className="ambio-devices__account">
-      <div className="ambio-settings__row">
-        <div>
-          <strong>{account.email ?? 'Signed in'}</strong>
-          <small>{trialEnds ? `Ambio Pro trial until ${trialEnds}, then Free.` : account.plan === 'pro' ? 'Ambio Pro.' : 'Free.'}</small>
-        </div>
-        <div className="ambio-devices__actions">
-          {account.plan === 'pro' && account.billedBy === 'paddle' && (
-            <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.managePro())}>Manage Ambio Pro</button>
-          )}
-          <button type="button" className="ambio-settings__button ambio-devices__quiet" disabled={busy} onClick={() => void act(() => window.ambio.remote.signOut())}>Sign out</button>
-        </div>
-      </div>
-      {account.relay && used !== undefined && (
-        <div className="ambio-devices__usage">
-          <div className="ambio-devices__meter" role="meter" aria-label="Relay used this month" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used * 100)}>
-            <span style={{ width: `${used * 100}%` }} data-full={!account.relay.allowed || undefined} />
-          </div>
-          <small>
-            {account.relay.allowed
-              ? `${size(account.relay.used)} of ${size(account.relay.allowance)} of relay used this month. Resets ${resets}.`
-              : `This month’s free relay is used. It works again ${resets}, or now with Ambio Pro. At home and over Tailscale, everything still works.`}
-          </small>
-        </div>
-      )}
-      {account.relay?.reason === 'blocked' && <small className="ambio-devices__problem">This account can’t use the relay.</small>}
-      {!subscribed && (account.canBuy ? (
-        <div className="ambio-devices__pro">
-          <div>
-            <strong>Ambio Pro</strong>
-            <small>
-              The relay without a monthly limit, on every computer and phone on this account. $3.99 a month or $35.99 a year, renewing until you cancel.
-              Sold by Paddle under Ambio’s <a href={`${SITE_ORIGIN}/terms`} target="_blank" rel="noreferrer">terms</a> and <a href={`${SITE_ORIGIN}/privacy`} target="_blank" rel="noreferrer">privacy policy</a>.
-            </small>
-          </div>
-          <div className="ambio-devices__actions">
-            <button type="button" className="ambio-settings__button ambio-devices__primary" disabled={busy} onClick={() => void act(() => window.ambio.remote.buyPro('yearly'))}>$35.99 a year</button>
-            <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.buyPro('monthly'))}>$3.99 a month</button>
-          </div>
-        </div>
-      ) : <small className="ambio-devices__note">Get Ambio Pro in the iPhone app, under Ambio account.</small>)}
-      {account.problem && <small className="ambio-devices__problem">{account.problem}</small>}
     </div>
   )
 }

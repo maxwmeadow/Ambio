@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Settings has an Account section: sign in or create your Ambio account, see
+  your plan and this month's relay use, get or manage Ambio Pro, see your ways
+  to sign in, sign out, and delete the account.
 - The Ambio app opens on signing in or creating your free account, then walks
   you through connecting your computer step by step. Tailscale or your own
   relay, without an account, is still there at the bottom of the first screen.
