@@ -4,52 +4,85 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Support | Ambio</title>
+<meta name="description" content="Get help with Ambio, pair your iPhone, manage Ambio Pro, or report a bug.">
+<link rel="canonical" href="https://useambio.com/support">
+<meta property="og:url" content="https://useambio.com/support">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ambio">
+<meta property="og:title" content="Support | Ambio">
+<meta property="og:description" content="Get help with Ambio, pair your iPhone, manage Ambio Pro, or report a bug.">
+<meta property="og:image" content="https://useambio.com/media/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ambio, one architecture map for you and your agents">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://useambio.com/media/share.jpg">
+<link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/icon-512.png" sizes="512x512">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/newsreader-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+<script src="/site.js"></script>
 <link rel="stylesheet" href="/style.css">
 </head>
-<body>
-<div class="wrap">
-  <header class="top">
-    <a class="brand" href="/"><img src="/favicon.svg" alt=""><span>Ambio</span></a>
-    <nav aria-label="Site">
-      <a href="/#phone">iPhone</a>
-      <a href="/#pricing">Pricing</a>
-      <a href="https://github.com/maxwmeadow/Ambio">GitHub</a>
-    </nav>
-  </header>
-  <main class="doc">
-    <h1>Support</h1>
+<body class="document">
+<a class="skip" href="#content">Skip to content</a>
+<header class="top wrap">
+  <a class="brand" href="/"><img src="/favicon.svg" width="36" height="36" alt="">Ambio</a>
+  <nav id="navigation" aria-label="Main">
+    <a href="/#product">How it works</a>
+    <a href="/#phone">iPhone</a>
+    <a href="/#pricing">Pricing</a>
+    <a href="/support">Support</a>
+  </nav>
+  <div class="tools">
+    <a href="https://github.com/maxwmeadow/Ambio" aria-label="Ambio on GitHub"><svg class="icon"><use href="/icons.svg#github"/></svg><span>GitHub</span><svg class="icon arrow"><use href="/icons.svg#up"/></svg></a>
+    <button type="button" id="theme" aria-label="Dark mode" hidden>
+      <svg class="icon moon"><use href="/icons.svg#moon"/></svg><svg class="icon sun"><use href="/icons.svg#sun"/></svg>
+    </button>
+    <button type="button" id="menu" aria-label="Menu" aria-controls="navigation" aria-expanded="false" hidden>
+      <svg class="icon"><use href="/icons.svg#menu"/></svg>
+    </button>
+  </div>
+</header>
+<main id="content">
+<div class="doc wrap"><article><h1>Support</h1>
     <p class="updated">Write to <a href="mailto:support@useambio.com">support@useambio.com</a>. We usually answer within two working days.</p>
 
-    <h2>Bugs and ideas</h2>
+    <h2 id="bugs-and-ideas">Bugs and ideas</h2>
     <p>Report bugs and ask for features in <a href="https://github.com/maxwmeadow/Ambio/issues">GitHub Issues</a>, where you can also see what others reported.</p>
 
-    <h2>Connecting your iPhone</h2>
+    <h2 id="connecting-your-iphone">Connecting your iPhone</h2>
     <ul>
       <li>In Ambio on your computer, open Settings, Devices, choose to pair a phone, and follow the steps there.</li>
       <li>At home, your phone reaches your computer directly. Away from home, use Tailscale on both, or sign in to the same Ambio account on both to use Ambio's relay.</li>
       <li>If the phone says the account does not match, sign in to the same account on the computer: Settings, Devices, Sign in.</li>
     </ul>
 
-    <h2>Ambio Pro</h2>
+    <h2 id="ambio-pro">Ambio Pro</h2>
     <ul>
       <li>Bought on iPhone: manage or cancel it in your iPhone's Settings, your name, Subscriptions. To move it to a new phone, use Restore purchases in Ambio account.</li>
       <li>Bought on a computer: manage or cancel it with Manage Ambio Pro in Ambio's Settings, Devices.</li>
       <li>Refunds: see <a href="/refunds">Refunds</a>.</li>
     </ul>
 
-    <h2>Your account</h2>
-    <p>Delete your account in the iPhone app, in Ambio account, Delete account. For anything else about your data, see the <a href="/privacy">Privacy policy</a> or write to <a href="mailto:privacy@useambio.com">privacy@useambio.com</a>.</p>
-  </main>
-  <footer class="bottom">
-    <span>Ambio</span>
+    <h2 id="your-account">Your account</h2>
+    <p>Delete your account in the iPhone app, in Ambio account, Delete account. For anything else about your data, see the <a href="/privacy">Privacy policy</a> or write to <a href="mailto:privacy@useambio.com">privacy@useambio.com</a>.</p></article><nav class="contents" aria-label="On this page"><a href="#bugs-and-ideas">Bugs and ideas</a>
+<a href="#connecting-your-iphone">Connecting your iPhone</a>
+<a href="#ambio-pro">Ambio Pro</a>
+<a href="#your-account">Your account</a></nav></div>
+</main>
+<footer>
+  <div class="wrap">
+    <a class="brand" href="/"><img src="/favicon.svg" width="32" height="32" alt="">Ambio</a>
     <nav aria-label="Legal and help">
       <a href="/support">Support</a>
       <a href="/privacy">Privacy</a>
       <a href="/terms">Terms</a>
       <a href="/refunds">Refunds</a>
+      <a href="https://github.com/maxwmeadow/Ambio">GitHub <svg class="icon arrow"><use href="/icons.svg#up"/></svg></a>
     </nav>
-  </footer>
-</div>
+  </div>
+</footer>
 </body>
 </html>

@@ -295,6 +295,8 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- 👤 `site-review` Max to review the live copy on useambio.com and arrange legal review of the policy drafts. After the iOS redesign, capture a portrait sample session with the agent’s question and composer for the iPhone section. (2026-12-13)
+
 - ⬜ `tutorial-e2e-floor` `tests/e2e/tutorial.spec.ts` "a first launch opens Harbor…" fails on main (87ff9d9f) on Windows: the tour never shows "The Floor". (2026-12-08, agent-setup-installer)
 - ⬜ `mapping-review-hosts-flaky` `canvas.spec.ts:6884` (mapping review systems inside hosts) failed twice beside other journeys, then passed alone and repeated, on main and on agent-setup-installer: the `docker_api` host save is timing-dependent. (2026-12-08)
 - ⬜ `dictation-build-cmake` `npm run build` stops at `build:dictation` on Max's Windows PC (`spawnSync cmake ENOENT`), so the two dictation e2e journeys fail locally. Install CMake there, or say so in the build's error. (2026-12-08)
@@ -593,6 +595,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `expo-58-patches` `npx expo-doctor` now flags six SDK 58 patch updates (expo 58.1.2, expo-router 58.0.35, react-native 0.88.2, react-native-screens 4.31.0, expo-secure-store, expo-status-bar); run `npx expo install --fix` in `mobile/` before the next device build. (2026-12-10, mobile-attachments)
 
 ## Done log
+
+- 2026-12-13 `useambio-site` Replaced the placeholder on useambio.com and www with the static product tour, demo, pricing and shared policy and support pages. (`codex/useambio`)
 
 - 2026-12-10 `remote-noise` (built; review still to book) and the first part of `remote-relay`: phone sessions run end to end over Noise (XXpsk3 to pair, IK after, matching the cacophony vectors), and a self-hostable relay lets the phone reach the computer without Tailscale; tests pair, work and reconnect through the relay alone and find nothing readable on the wire. (`claude/mobile-attachments`)
 - 2026-12-10 `mobile-plan-review` (part of `mobile-review`; device check in `mobile-everyday-loop`) The phone reviews agents' plan sheets: the host reads each granted project's active sheets from archd, lists those with changes waiting, words each change as the desktop's review does, and decides them through the same archd endpoints (additions and relationships together at the reviewed revision, moves and renames one by one), behind the `approve` grant and audited. (`claude/mobile-attachments`)

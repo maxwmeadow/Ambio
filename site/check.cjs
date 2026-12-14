@@ -1,0 +1,83 @@
+// Run against Wrangler or the deployed site. Uses the repo's Playwright dependency.
+const { chromium } = require('@playwright/test')
+const assert = require('node:assert/strict')
+const baseURL = process.argv[2] || 'http://127.0.0.1:8821'
+
+async function check(browser, width, colorScheme) {
+  const page = await browser.newPage({
+    baseURL, viewport: { width, height: 860 }, colorScheme, reducedMotion: 'reduce'
+  })
+  page.setDefaultTimeout(10000)
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('request', request => {
+    if (new URL(request.url()).origin !== new URL(baseURL).origin) errors.push(request.url())
+  })
+  page.on('response', response => {
+    if (response.status() >= 400 && !response.url().endsWith('/missing-page')) errors.push(response.url())
+  })
+
+  for (const path of ['/privacy', '/terms', '/refunds', '/support', '/missing-page', '/']) {
+    const response = await page.goto(path)
+    assert.equal(response.status(), path === '/missing-page' ? 404 : 200, path)
+    const headers = response.headers()
+    assert.match(headers['cache-control'], /no-transform/)
+    assert.equal(headers['x-content-type-options'], 'nosniff')
+    assert.equal(headers['x-frame-options'], 'DENY')
+    assert.match(headers['content-security-policy'], /frame-ancestors 'none'/)
+    await page.evaluate(() => document.fonts.ready)
+    assert.equal(await page.locator('html').getAttribute('data-theme'), colorScheme)
+    assert.equal(await page.locator('h1').count(), 1)
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path)
+    assert(await page.evaluate(() => !document.getAnimations().length))
+    assert(!await page.locator('body').innerText().then(text => text.includes('\u00b7')))
+    await page.keyboard.press('Tab')
+    assert(await page.evaluate(() => document.activeElement.matches(':focus-visible')
+      && getComputedStyle(document.activeElement).outlineStyle !== 'none'), path)
+  }
+
+  assert.match(await page.locator('h1').innerText(), /One architecture map/)
+  if (width < 800) {
+    await page.click('#menu')
+    assert(await page.locator('#navigation').isVisible())
+    await page.keyboard.press('Escape')
+    assert(!await page.locator('#navigation').isVisible())
+  }
+  for (const view of ['sheet', 'review', 'map']) {
+    await page.click('[data-view=' + view + ']')
+    assert.equal(await page.locator('.canvas').getAttribute('data-state'), view)
+    assert.equal(await page.locator('.worker').isVisible(), view !== 'map')
+  }
+  for (const i of [1, 2, 0]) {
+    await page.locator('summary').nth(i).click()
+    await page.locator('.shots a').nth(i).click()
+    await page.locator('dialog img').evaluate(image => image.decode())
+    await page.keyboard.press('Escape')
+  }
+  await page.click('#watch')
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 0)
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.querySelector('video').paused)
+  await page.click('#theme')
+  await page.goto('/support')
+  assert.notEqual(await page.locator('html').getAttribute('data-theme'), colorScheme)
+  assert(await page.locator('a[href="mailto:support@useambio.com"]').count())
+  assert.deepEqual(errors, [])
+  await page.close()
+  console.log('Passed', baseURL, width, colorScheme)
+}
+
+async function main() {
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
+  try {
+    for (const width of [375, 1440]) {
+      for (const theme of ['light', 'dark']) await check(browser, width, theme)
+    }
+  } finally {
+    await browser.close()
+  }
+}
+main().catch(error => {
+  console.error(error)
+  process.exitCode = 1
+})

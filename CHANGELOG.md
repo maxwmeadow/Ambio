@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- [useambio.com](https://useambio.com) now has an interactive map example, a desktop demo, relay pricing and support for pairing your iPhone.
+
 - Phones can reach your computer without Tailscale, through a relay you set in
   Settings, Devices. Sessions between the phone and the computer are now
   encrypted end to end, so the relay cannot read them. The relay can be

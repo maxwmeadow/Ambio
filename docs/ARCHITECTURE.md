@@ -7,6 +7,20 @@ data flow or a limit named here, update it in the same change.
 
 ---
 
+## Public website
+
+`site/build-pages.py` combines `site/pages/` and `site/layout.html` into the
+checked-in pages and sitemap in `site/public/`. The `ambio-site` Worker serves
+that directory as static assets on useambio.com and www.useambio.com. The
+apps link directly to /privacy, /terms, /refunds and /support. Prices and plan
+limits are static copy and need updating alongside product changes.
+
+Scripts, fonts and media use the site's own origin. The theme button stores
+only the chosen appearance locally. `public/_headers` sets the CSP and
+`no-transform` to keep Cloudflare from injecting analytics. No requests to the
+accounts or relay services are needed. See [site/README.md](../site/README.md)
+for the browser checks and deployment.
+
 ## Project workbench chrome
 
 `index.html` paints the startup splash outside the React root. It stays visible
