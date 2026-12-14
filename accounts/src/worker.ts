@@ -21,7 +21,7 @@ import { appAccountToken, verifyAppleJws, type AppleTransaction } from './appsto
 import { DESKTOP_CLIENT, appleWebReady, authFor } from './auth.ts'
 import { addRelayUsage, entitlementFor, organizationFor, organizationStatus, productPlan, recordSubscription, type ProviderSubscription } from './billing.ts'
 import { adminRoute } from './admin.ts'
-import { devicePage } from './devicePage.ts'
+import { appSignInPage, devicePage } from './devicePage.ts'
 import { paddleCheckout, paddlePayPage, paddlePortal, paddleReady, paddleWebhook } from './paddle.ts'
 import { entitlementPublicKey } from './entitlement.ts'
 import type { AccountsEnv } from './env.ts'
@@ -36,6 +36,16 @@ function sameSecret(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
   return diff === 0
 }
+
+/** The sign-ins offered in a browser: Apple's web flow when set up, Google and GitHub when their keys are. */
+const webProviders = (env: AccountsEnv) => [
+  ...(appleWebReady(env) ? ['apple'] : []),
+  ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? ['google'] : []),
+  ...(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET ? ['github'] : []),
+]
+
+/** Only the Ambio app's own link schemes (ambio, ambio-dev) receive a session. */
+const isAppReturn = (value: string) => /^ambio(-[a-z0-9-]+)?:\/\/[\w./-]*$/.test(value)
 
 async function signedIn(env: AccountsEnv, request: Request) {
   const session = await (await authFor(env)).api.getSession({ headers: request.headers })
@@ -101,12 +111,27 @@ export default {
 
     if (path === '/fonts/geist.woff2') return new Response(GEIST, { headers: { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable' } })
 
+    if (path === '/v1/providers' && request.method === 'GET') return Response.json({ providers: webProviders(env) })
+
+    // The phone's Google and GitHub sign-in: a browser sheet signs in here, then hands the session back to the app.
+    if (path === '/app/sign-in' && request.method === 'GET') {
+      const provider = url.searchParams.get('provider') ?? ''
+      const back = url.searchParams.get('return') ?? ''
+      if (!webProviders(env).includes(provider) || !isAppReturn(back)) return new Response('Not found', { status: 404 })
+      return new Response(appSignInPage(provider, `/app/signed-in?return=${encodeURIComponent(back)}`), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'" } })
+    }
+    if (path === '/app/signed-in' && request.method === 'GET') {
+      const back = url.searchParams.get('return') ?? ''
+      if (!isAppReturn(back)) return new Response('Not found', { status: 404 })
+      const session = await (await authFor(env)).api.getSession({ headers: request.headers })
+      const target = new URL(back)
+      if (session) target.searchParams.set('token', session.session.token)
+      else target.searchParams.set('error', url.searchParams.get('error') ?? 'not-signed-in')
+      return new Response(null, { status: 302, headers: { location: target.toString(), 'cache-control': 'no-store' } })
+    }
+
     if (path === '/device' && request.method === 'GET') {
-      return new Response(devicePage({ userCode: url.searchParams.get('user_code') ?? '', providers: [
-        ...(appleWebReady(env) ? ['apple'] : []),
-        ...(env.GOOGLE_CLIENT_ID ? ['google'] : []),
-        ...(env.GITHUB_CLIENT_ID ? ['github'] : []),
-      ] }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" } })
+      return new Response(devicePage({ userCode: url.searchParams.get('user_code') ?? '', providers: webProviders(env) }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" } })
     }
 
     if (path === '/v1/me' && request.method === 'GET') {

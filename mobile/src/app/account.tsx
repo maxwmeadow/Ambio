@@ -4,7 +4,7 @@ import * as AppleAuthentication from 'expo-apple-authentication'
 import { formatBytes } from '@shared/remote/attachments.ts'
 import { useComputers } from '../remote/connection'
 import {
-  PRO_PRODUCTS, buyPro, deleteAccount, linkApple, proPrices, refreshAccount, restorePurchases, sendEmailCode, signInWithApple, signInWithEmailCode, signOut,
+  PRO_PRODUCTS, browserSignIns, buyPro, deleteAccount, signInWithBrowser, linkApple, proPrices, refreshAccount, restorePurchases, sendEmailCode, signInWithApple, signInWithEmailCode, signOut,
   useAmbioAccount, type AccountStatus,
 } from '../remote/ambioAccount'
 import { Button } from '../ui/Button'
@@ -62,6 +62,8 @@ export function SignIn({ busy, run, cta = 'sign-in' }: { busy: boolean; run: Run
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [codeSent, setCodeSent] = useState(false)
+  const [others, setOthers] = useState<('google' | 'github')[]>([])
+  useEffect(() => { void browserSignIns().then(setOthers, () => {}) }, [])
   const input = [styles.input, { color: palette.ink, backgroundColor: palette.surface, borderColor: palette.line }]
   return (
     <View style={styles.group}>
@@ -69,6 +71,10 @@ export function SignIn({ busy, run, cta = 'sign-in' }: { busy: boolean; run: Run
         buttonType={cta === 'continue' ? AppleAuthentication.AppleAuthenticationButtonType.CONTINUE : AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
         buttonStyle={dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
         cornerRadius={12} style={[styles.apple, busy && { opacity: 0.5 }]} onPress={() => { if (!busy) void run(signInWithApple) }} />
+      {!codeSent && others.map(provider => (
+        <Button key={provider} label={`Continue with ${provider === 'google' ? 'Google' : 'GitHub'}`} kind="secondary" disabled={busy}
+          onPress={() => void run(() => signInWithBrowser(provider))} />
+      ))}
       <Text style={[type.small, styles.or, { color: palette.muted }]}>or with email</Text>
       {!codeSent ? (
         <>

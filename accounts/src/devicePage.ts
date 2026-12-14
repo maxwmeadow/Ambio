@@ -174,3 +174,18 @@ start();
 </body>
 </html>`
 }
+
+/** Opens a provider's sign-in for the phone app, in the browser sheet it shows; Better Auth returns to `callbackURL`. */
+export function appSignInPage(provider: string, callbackURL: string): string {
+  const config = JSON.stringify({ provider, callbackURL }).replace(/</g, '\\u003c')
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in to Ambio</title>
+<style>${PAGE_STYLE}</style></head>
+<body>${HEADER}<main><section><h1 id="title">Opening sign-in</h1><p id="text">One moment.</p></section></main>
+<script>
+const config = ${config};
+fetch('/v1/auth/sign-in/social', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: config.provider, callbackURL: config.callbackURL, errorCallbackURL: config.callbackURL }) })
+  .then(response => response.json()).then(result => { if (!result.url) throw new Error(); location.href = result.url; })
+  .catch(() => { document.getElementById('title').textContent = 'Sign-in could not start'; document.getElementById('text').textContent = 'Close this and try again in the Ambio app.'; });
+</script></body></html>`
+}

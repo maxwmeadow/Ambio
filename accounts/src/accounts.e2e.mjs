@@ -375,3 +375,35 @@ test('Pro bought on the computer through Paddle, linking Apple to an email accou
   assert.deepEqual(await (await admin(`/admin/api/lookup?q=${encodeURIComponent(before.organizationId)}`)).json(), [])
   assert.equal((await admin('/admin/api/comp', { method: 'POST', body: JSON.stringify({ organizationId: before.organizationId, days: 1 }) })).status, 404)
 })
+
+test('the phone signs in with Google or GitHub through the browser, and only the Ambio app gets the session', { timeout: 120_000 }, async t => {
+  const accounts = await startAccounts(t, { GITHUB_CLIENT_ID: 'test-github-id', GITHUB_CLIENT_SECRET: 'test-github-secret' })
+  assert.deepEqual((await (await fetch(`${accounts}/v1/providers`)).json()).providers, ['github'])
+
+  // Only offered sign-ins, returning only to the app's own link scheme.
+  assert.equal((await fetch(`${accounts}/app/sign-in?provider=google&return=${encodeURIComponent('ambio://signed-in')}`)).status, 404)
+  assert.equal((await fetch(`${accounts}/app/sign-in?provider=github&return=${encodeURIComponent('https://evil.example/')}`)).status, 404)
+  const page = await fetch(`${accounts}/app/sign-in?provider=github&return=${encodeURIComponent('ambio://signed-in')}`)
+  assert.equal(page.status, 200)
+  assert.match(await page.text(), /sign-in\/social/)
+
+  // Back from the provider without a session: the app hears why, never a token.
+  const failed = await fetch(`${accounts}/app/signed-in?return=${encodeURIComponent('ambio://signed-in')}`, { redirect: 'manual' })
+  assert.equal(failed.status, 302)
+  assert.match(failed.headers.get('location'), /^ambio:\/\/signed-in\?error=/)
+
+  // Signed in (here with an email code), the session goes back to the app and works as its bearer token.
+  const jar = []
+  const email = 'browser@example.com'
+  const headers = { 'content-type': 'application/json', origin: accounts }
+  await fetch(`${accounts}/v1/auth/email-otp/send-verification-otp`, { method: 'POST', headers, body: JSON.stringify({ email, type: 'sign-in' }) })
+  const { otp } = await (await fetch(`${accounts}/v1/test/outbox?email=${encodeURIComponent(email)}`)).json()
+  const signIn = await fetch(`${accounts}/v1/auth/sign-in/email-otp`, { method: 'POST', headers, body: JSON.stringify({ email, otp }) })
+  for (const cookie of signIn.headers.getSetCookie()) jar.push(cookie.split(';')[0])
+  const back = await fetch(`${accounts}/app/signed-in?return=${encodeURIComponent('ambio-dev://signed-in')}`, { redirect: 'manual', headers: { cookie: jar.join('; ') } })
+  const token = new URL(back.headers.get('location')).searchParams.get('token')
+  assert.ok(token)
+  const me = await fetch(`${accounts}/v1/me`, { headers: { authorization: `Bearer ${token}` } })
+  assert.equal(me.status, 200)
+  assert.equal((await me.json()).user.email, email)
+})

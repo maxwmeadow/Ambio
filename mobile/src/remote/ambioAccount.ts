@@ -9,7 +9,9 @@
 import { useEffect, useState } from 'react'
 import { AppState } from 'react-native'
 import * as AppleAuthentication from 'expo-apple-authentication'
+import * as Linking from 'expo-linking'
 import * as SecureStore from 'expo-secure-store'
+import * as WebBrowser from 'expo-web-browser'
 import { ACCOUNTS_ORIGIN, isHostedRelay } from '@shared/remote/accounts.ts'
 import { isRelayRoute } from '@shared/remote/protocol.ts'
 
@@ -119,6 +121,27 @@ export async function linkApple(): Promise<AccountStatus | undefined> {
   const response = await request('/v1/auth/link-social', { method: 'POST', body: JSON.stringify({ provider: 'apple', idToken: { token: credential.identityToken } }) })
   if (response.status === 409) throw new Error('That Apple ID already has its own Ambio account. Delete that account first, or sign in with it instead.')
   if (!response.ok) throw await errorOf(response, 'Could not add Sign in with Apple. Try again.')
+  return refreshAccount()
+}
+
+/** The sign-ins the accounts service offers in a browser (Google, GitHub), besides Apple's own sheet and email. */
+export async function browserSignIns(): Promise<('google' | 'github')[]> {
+  const response = await request('/v1/providers')
+  if (!response.ok) return []
+  const { providers } = await response.json() as { providers: string[] }
+  return providers.filter((provider): provider is 'google' | 'github' => provider === 'google' || provider === 'github')
+}
+
+/** Signs in with Google or GitHub in a private browser sheet, which hands the session back to the app. */
+export async function signInWithBrowser(provider: 'google' | 'github'): Promise<AccountStatus | undefined> {
+  const back = Linking.createURL('signed-in')
+  const result = await WebBrowser.openAuthSessionAsync(
+    `${ACCOUNTS_ORIGIN}/app/sign-in?provider=${provider}&return=${encodeURIComponent(back)}`, back, { preferEphemeralSession: true })
+  if (result.type !== 'success') return undefined
+  const { queryParams } = Linking.parse(result.url)
+  const token = typeof queryParams?.token === 'string' ? queryParams.token : undefined
+  if (!token) throw new Error('Could not sign you in. Try again.')
+  await saveSession(token)
   return refreshAccount()
 }
 
