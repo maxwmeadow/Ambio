@@ -115,6 +115,8 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
   })
   ipcMain.handle('remote:pair', async (_event, projects: unknown, ceiling: unknown) => {
     const runtime = await ready
+    // Without projects: every project, each chat's access chosen on the phone.
+    if (projects === undefined) return runtime.pair()
     if (!isProjects(projects, options.knownProject)) throw new Error('Choose the projects this device may use.')
     if (!isCapability(ceiling)) throw new Error('Choose what agents started from this device may do.')
     return runtime.pair(projects, ceiling)

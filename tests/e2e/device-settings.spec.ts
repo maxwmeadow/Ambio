@@ -39,18 +39,13 @@ test('Devices manages phone access and closing Ambio disconnects a paired phone'
     await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Devices', exact: true }).click()
 
     // Until a phone is paired, a setup: Ambio's relay first, Tailscale under Other ways to connect.
-    await expect(settings.getByRole('region', { name: 'Set up remote access' })).toContainText('Sign in to Ambio')
+    await expect(settings.getByRole('region', { name: 'Set up remote access' })).toContainText('Sign in or create an account')
     await page.screenshot({ path: test.info().outputPath('setup.png') })
     await settings.getByText('Other ways to connect').click()
     await settings.getByRole('button', { name: 'Use Tailscale only' }).click()
     await expect(settings).toContainText(/On, at 127\.0\.0\.1:\d+ on Tailscale\./)
 
-    // Choose the projects and the limit, then show the code.
-    const projectsChoice = settings.getByRole('group', { name: 'Projects it can use' })
-    await expect(projectsChoice.getByRole('checkbox', { name: 'Phone fixture' })).toBeChecked()
-    await expect(projectsChoice.getByRole('checkbox', { name: 'Not shared' })).not.toBeChecked()
-    await settings.getByRole('combobox', { name: 'Most its agents may do' }).click()
-    await page.getByRole('listbox', { name: 'Most its agents may do' }).getByRole('option', { name: 'Read only' }).click()
+    // Pairing asks nothing: the phone gets every project and chooses each chat's access.
     await settings.getByRole('button', { name: 'Show pairing code' }).click()
     await expect(settings.getByRole('img', { name: /Pairing code/ })).toBeVisible()
     await expect(settings).toContainText(/Expires in 4:5\d|Expires in 5:00/)
@@ -79,7 +74,6 @@ test('Devices manages phone access and closing Ambio disconnects a paired phone'
     const device = settings.getByLabel('Device Test iPhone')
     await expect(device).toContainText('Phone fixture')
     await expect(device).toContainText('Up to read only.')
-    await expect(device).toContainText('Can answer permission requests.')
 
     const remote = settings.getByRole('switch', { name: 'Remote access' })
     const supportsKeepAwake = process.platform === 'win32' || process.platform === 'darwin'

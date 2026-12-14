@@ -13,6 +13,8 @@ export type Grant = 'read' | 'converse' | 'approve' | 'git'
 /** What a paired device may do: the projects it may use and, on them, its grants. */
 export interface DeviceGrants {
   projects: string[]
+  /** Every project Ambio knows, now and later: `projects` is then filled in when the device is looked up. */
+  allProjects?: boolean
   read: true
   converse: boolean
   approve: boolean

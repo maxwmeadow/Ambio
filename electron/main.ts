@@ -2822,6 +2822,7 @@ function setupIPC(): void {
     chatSending: id => { ensureChatReady(); if (id) resumeScheduler?.cancelThread(`chat:${id}`) },
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
     knownProject: id => loadRecentProjects().some(project => project.id === id),
+    projects: () => loadRecentProjects().map(project => project.id),
     window: () => mainWindow ?? undefined,
     // Tests pair over loopback with an unsealed key: CI has no Tailscale, and Linux CI no keychain.
     ...(IS_E2E && process.env.AMBIO_E2E_REMOTE_LOOPBACK === '1' ? {

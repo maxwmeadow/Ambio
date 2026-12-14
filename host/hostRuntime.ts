@@ -34,6 +34,8 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
   attachmentsDirectory?: (workspaceId: string) => string
   /** Holds host.sqlite. */
   directory: string
+  /** Every project Ambio knows, for devices paired with all projects. */
+  projects?: () => string[]
   /** Shows a system notification about the relay allowance; each notice once (allowanceNotice). */
   notify?: (notice: AllowanceNotice) => void
   /** Holds the audit log. */
@@ -94,7 +96,7 @@ export class HostRuntime {
     this.engine = new DeliveryEngine(this.service, options)
     this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}), ...(options.chatLead ? { lead: options.chatLead } : {}) }) : undefined
     this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
-    this.devices = new DeviceRegistry(this.store)
+    this.devices = new DeviceRegistry(this.store, Date.now, () => this.options.projects?.() ?? [])
     this.audit = new AuditLog(options.auditDirectory)
     this.preferences = new AgentPreferenceStore(this.store)
     this.account = new AmbioAccount({ store: this.store, vault: options.vault, ...(options.openUrl ? { openUrl: options.openUrl } : {}), onChange: () => this.accountChanged() })
@@ -144,7 +146,7 @@ export class HostRuntime {
       ...(this.relayUrl ? { relay: { url: this.relayUrl, ...relayView(this.gateway?.relayState) } } : {}),
       account: this.account.view(),
       devices: this.devices.list().filter(device => !device.revokedAt && this.devices.active(device.id)).map(device => ({
-        id: device.id, name: device.name, grants: device.grants, pairedAt: device.pairedAt,
+        id: device.id, name: device.name, grants: this.devices.active(device.id)!.grants, pairedAt: device.pairedAt,
         ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}), connected: connected.has(device.id),
       })),
     }
@@ -178,9 +180,16 @@ export class HostRuntime {
   }
 
   /** A one-time pairing link for the QR code. */
-  pair(projects: string[], ceiling: EffectiveCapability): RemotePairing {
+  /**
+   * A one-time pairing link. Without projects, the device may use every
+   * project and choose each chat's access itself, up to full access.
+   */
+  pair(projects?: string[], ceiling: EffectiveCapability = 'full'): RemotePairing {
     if (!this.gateway?.running) throw new Error(this.problem ?? 'Turn remote access on before pairing a device.')
-    const { link, url } = this.gateway.createPairing(projects, { ceiling })
+    const all = !projects
+    const chosen = projects ?? this.options.projects?.() ?? []
+    if (!chosen.length) throw new Error('Open a project in Ambio before pairing a phone.')
+    const { link, url } = this.gateway.createPairing(chosen, { ceiling, ...(all ? { allProjects: true } : {}) })
     return { url, expiresAt: link.expiresAt }
   }
 

@@ -9,7 +9,7 @@ import type { EffectiveCapability } from './changes.ts'
 export interface RemoteDeviceView {
   id: string
   name: string
-  grants: { projects: string[]; read: boolean; converse: boolean; approve: boolean; git: boolean; ceiling: EffectiveCapability }
+  grants: { projects: string[]; allProjects?: boolean; read: boolean; converse: boolean; approve: boolean; git: boolean; ceiling: EffectiveCapability }
   pairedAt: number
   lastSeenAt?: number
   connected: boolean

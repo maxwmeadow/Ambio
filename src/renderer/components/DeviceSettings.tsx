@@ -34,7 +34,11 @@ function when(at: number | undefined) {
   return new Date(at).toLocaleDateString()
 }
 
-const modeOf = (status: RemoteStatus): Mode => status.relay ? (isHostedRelay(status.relay.url) ? 'ambio' : 'custom') : status.enabled ? 'tailscale' : 'ambio'
+/** Set when Tailscale only is chosen under Other ways to connect; Ambio's relay is the default. */
+const TAILSCALE_ONLY = 'ambio.remote.tailscaleOnly'
+const tailscaleChosen = () => { try { return localStorage.getItem(TAILSCALE_ONLY) === '1' } catch { return false } }
+const chooseTailscale = (chosen: boolean) => { try { if (chosen) localStorage.setItem(TAILSCALE_ONLY, '1'); else localStorage.removeItem(TAILSCALE_ONLY) } catch { /* private storage */ } }
+const modeOf = (status: RemoteStatus): Mode => status.relay ? (isHostedRelay(status.relay.url) ? 'ambio' : 'custom') : tailscaleChosen() ? 'tailscale' : 'ambio'
 const tailscaleAddresses = (status: RemoteStatus) => status.routes.filter(route => !isRelayRoute(route)).map(route => route.replace(/^ws:\/\//, ''))
 /** Whether phones can reach this computer the way it is set up. */
 const reachable = (status: RemoteStatus, mode: Mode) => status.listening && (mode === 'tailscale' ? tailscaleAddresses(status).length > 0 : status.relay?.state === 'online')
@@ -89,7 +93,7 @@ interface PageProps { status: RemoteStatus; mode: Mode; projects: Array<{ id: st
 
 /** Turns remote access on, through Ambio's relay unless another way was chosen. */
 const connect = (status: RemoteStatus, mode: Mode) => async () => {
-  if (mode === 'ambio' && !status.relay) await window.ambio.remote.setRelay(HOSTED_RELAY)
+  if (mode === 'ambio' && !status.relay) { chooseTailscale(false); await window.ambio.remote.setRelay(HOSTED_RELAY) }
   return window.ambio.remote.setEnabled(true)
 }
 
@@ -100,8 +104,8 @@ function Setup({ status, mode, projects, busy, act }: PageProps) {
 
   if (mode === 'ambio') {
     steps.push({
-      key: 'account', title: 'Sign in to Ambio', done: signedIn,
-      summary: signedIn ? `Signed in${status.account.email ? ` as ${status.account.email}` : ''}.` : 'Use the same account as the Ambio app on your phone. It’s free.',
+      key: 'account', title: 'Sign in or create an account', done: signedIn,
+      summary: signedIn ? `Signed in${status.account.email ? ` as ${status.account.email}` : ''}.` : 'A free Ambio account lets your phone find this computer. Use Apple, Google, GitHub or your email. Already have one in the Ambio app? Sign in to the same one.',
       body: <SignIn status={status} busy={busy} act={act} />,
     })
   }
@@ -116,8 +120,8 @@ function Setup({ status, mode, projects, busy, act }: PageProps) {
   })
   steps.push({
     key: 'pair', title: 'Pair your phone', done: false,
-    summary: 'Choose what the phone may use, then scan the code with the Ambio app.',
-    body: <PairForm projects={projects} busy={busy} act={act} />,
+    summary: 'Scan a code with the Ambio app. Your phone can use all your projects, and you choose what each chat’s agent may do on the phone.',
+    body: <PairForm busy={busy} act={act} />,
   })
 
   const current = steps.findIndex(step => !step.done)
@@ -170,7 +174,7 @@ function SignIn({ status, busy, act }: { status: RemoteStatus; busy: boolean; ac
   return (
     <>
       <div className="ambio-devices__actions">
-        <button type="button" className="ambio-settings__button ambio-devices__primary" disabled={busy} onClick={() => void act(() => window.ambio.remote.signIn())}>Sign in with your browser</button>
+        <button type="button" className="ambio-settings__button ambio-devices__primary" disabled={busy} onClick={() => void act(() => window.ambio.remote.signIn())}>Continue in your browser</button>
       </div>
       {account.problem && <small className="ambio-devices__problem">{account.problem}</small>}
     </>
@@ -195,45 +199,16 @@ function Connect({ status, mode, busy, act }: { status: RemoteStatus; mode: Mode
 
 /* ---------- Pairing ---------- */
 
-function PairForm({ projects, busy, act, onCancel }: { projects: Array<{ id: string; name: string }>; busy: boolean; act: Act; onCancel?: () => void }) {
-  const [chosen, setChosen] = useState<string[]>([])
-  const [limit, setLimit] = useState<EffectiveCapability>('edits')
+function PairForm({ busy, act, onCancel }: { busy: boolean; act: Act; onCancel?: () => void }) {
   const [pairing, setPairing] = useState<RemotePairing>()
-  useEffect(() => { setChosen(current => current.length ? current : projects.slice(0, 1).map(project => project.id)) }, [projects])
-
-  if (pairing) return <PairingCode pairing={pairing} onDone={() => { setPairing(undefined); onCancel?.() }} onAgain={() => setPairing(undefined)} />
+  if (pairing) return <PairingCode pairing={pairing} onDone={() => { setPairing(undefined); onCancel?.() }} onAgain={() => void act(async () => { setPairing(await window.ambio.remote.pair()) })} />
   return (
-    <div className="ambio-devices__pair">
-      <div className="ambio-devices__field">
-        <strong id="pair-projects">Projects it can use</strong>
-        {projects.length === 0
-          ? <small>Open a project first, then pair.</small>
-          : (
-            <div className="ambio-devices__projects" role="group" aria-labelledby="pair-projects">
-              {projects.map(project => (
-                <label key={project.id}>
-                  <input type="checkbox" checked={chosen.includes(project.id)}
-                    onChange={event => setChosen(current => event.target.checked ? [...current, project.id] : current.filter(id => id !== project.id))} />
-                  {project.name}
-                </label>
-              ))}
-            </div>
-          )}
-      </div>
-      <div className="ambio-devices__field">
-        <strong>Most its agents may do</strong>
-        <div className="ambio-devices__limit">
-          <Select value={limit} label="Most its agents may do" options={LIMITS.map(item => ({ value: item.value, label: item.label }))} onChange={setLimit} />
-          <small>{LIMITS.find(item => item.value === limit)?.detail}</small>
-        </div>
-      </div>
-      <div className="ambio-devices__actions">
-        <button type="button" className="ambio-settings__button ambio-devices__primary" disabled={busy || !chosen.length}
-          onClick={() => void act(async () => { setPairing(await window.ambio.remote.pair(chosen, limit)) })}>
-          Show pairing code
-        </button>
-        {onCancel && <button type="button" className="ambio-settings__button ambio-devices__quiet" onClick={onCancel}>Cancel</button>}
-      </div>
+    <div className="ambio-devices__actions">
+      <button type="button" className="ambio-settings__button ambio-devices__primary" disabled={busy}
+        onClick={() => void act(async () => { setPairing(await window.ambio.remote.pair()) })}>
+        Show pairing code
+      </button>
+      {onCancel && <button type="button" className="ambio-settings__button ambio-devices__quiet" onClick={onCancel}>Cancel</button>}
     </div>
   )
 }
@@ -284,7 +259,7 @@ function Overview({ status, mode, projects, busy, act }: PageProps) {
           <h3>Paired devices</h3>
           {!pairing && <button type="button" className="ambio-settings__button" disabled={busy || !status.listening} onClick={() => setPairing(true)}>Pair another phone</button>}
         </div>
-        {pairing && <PairForm projects={projects} busy={busy} act={act} onCancel={() => setPairing(false)} />}
+        {pairing && <PairForm busy={busy} act={act} onCancel={() => setPairing(false)} />}
         {status.devices.map(device => (
           <DeviceRow key={device.id} device={device} projects={names} onRevoke={() => void act(() => window.ambio.remote.revoke(device.id))} />
         ))}
@@ -345,13 +320,12 @@ function StatusHeader({ status, mode, busy, act }: { status: RemoteStatus; mode:
 }
 
 function DeviceRow({ device, projects, onRevoke }: { device: RemoteDeviceView; projects: Map<string, string>; onRevoke: () => void }) {
-  const names = device.grants.projects.map(id => projects.get(id) ?? 'A removed project')
+  const names = device.grants.allProjects ? ['All projects'] : device.grants.projects.map(id => projects.get(id) ?? 'A removed project')
   return (
     <div className="ambio-settings__row" aria-label={`Device ${device.name}`}>
       <div>
         <strong>{device.name}{device.connected ? <span className="ambio-devices__online">Connected</span> : null}</strong>
-        <small>{names.join(', ')}</small>
-        <small>Up to {limitLabel(device.grants.ceiling).toLowerCase()}. {device.grants.approve ? 'Can answer permission requests.' : 'Can’t answer permission requests.'} Last seen {when(device.lastSeenAt)}.</small>
+        <small>{names.join(', ')}.{device.grants.allProjects ? '' : ` Up to ${limitLabel(device.grants.ceiling).toLowerCase()}.`} Last seen {when(device.lastSeenAt)}.</small>
       </div>
       <button type="button" className="ambio-settings__button ambio-settings__button--danger" onClick={onRevoke}>Remove</button>
     </div>
@@ -440,13 +414,13 @@ function OtherWays({ status, mode, busy, act }: { status: RemoteStatus; mode: Mo
         </div>
         {mode === 'tailscale'
           ? <span className="ambio-devices__chosen">In use</span>
-          : <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(async () => { await window.ambio.remote.setRelay(null); return window.ambio.remote.setEnabled(true) })}>Use Tailscale only</button>}
+          : <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(async () => { chooseTailscale(true); await window.ambio.remote.setRelay(null); return window.ambio.remote.setEnabled(true) })}>Use Tailscale only</button>}
       </div>
       <div className="ambio-settings__row ambio-devices__own-relay">
         <div>
           <strong>Your own relay</strong>
           <small>Run Ambio’s relay on your own server. No Ambio account needed.</small>
-          <form className="ambio-devices__relay-form" onSubmit={event => { event.preventDefault(); if (draft.trim() && !problem) void act(async () => { await window.ambio.remote.setRelay(draft.trim()); return window.ambio.remote.setEnabled(true) }) }}>
+          <form className="ambio-devices__relay-form" onSubmit={event => { event.preventDefault(); if (draft.trim() && !problem) void act(async () => { chooseTailscale(false); await window.ambio.remote.setRelay(draft.trim()); return window.ambio.remote.setEnabled(true) }) }}>
             <input className="ambio-inspector-input" type="url" aria-label="Relay address" placeholder="wss://relay.example.com" value={draft}
               disabled={busy} onChange={event => setDraft(event.target.value)} />
             <button type="submit" className="ambio-settings__button" disabled={busy || !draft.trim() || !!problem || (mode === 'custom' && draft.trim().replace(/\/+$/, '') === status.relay?.url)}>Use this relay</button>
@@ -460,7 +434,7 @@ function OtherWays({ status, mode, busy, act }: { status: RemoteStatus; mode: Mo
             <strong>Ambio’s relay</strong>
             <small>Reach this computer from any network with a free Ambio account.</small>
           </div>
-          <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(async () => { await window.ambio.remote.setRelay(HOSTED_RELAY); return window.ambio.remote.setEnabled(true) })}>Use Ambio’s relay</button>
+          <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(async () => { chooseTailscale(false); await window.ambio.remote.setRelay(HOSTED_RELAY); return window.ambio.remote.setEnabled(true) })}>Use Ambio’s relay</button>
         </div>
       )}
     </details>
