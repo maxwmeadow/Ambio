@@ -3,32 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ambio | One architecture map for you and your agents</title>
+<title>Ambio | Draw what your agent should build</title>
 <meta name="description" content="Draw a plan, send it to a coding agent, and check what it built on a live map of your code. Free and open source for Mac, Windows and Linux.">
 <link rel="canonical" href="https://useambio.com/">
 <meta property="og:url" content="https://useambio.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Ambio">
-<meta property="og:title" content="Ambio | One architecture map for you and your agents">
+<meta property="og:title" content="Ambio | Draw what your agent should build">
 <meta property="og:description" content="Draw a plan, send it to a coding agent, and check what it built on a live map of your code. Free and open source for Mac, Windows and Linux.">
 <meta property="og:image" content="https://useambio.com/media/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Ambio, one architecture map for you and your agents">
+<meta property="og:image:alt" content="Ambio, a live map of a storefront, its orders API, email service and database">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://useambio.com/media/share.jpg">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/icon-512.png" sizes="512x512">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preload" href="/fonts/newsreader-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/site.js"></script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body class="home">
 <a class="skip" href="#content">Skip to content</a>
 <header class="top wrap">
-  <a class="brand" href="/"><img src="/favicon.svg" width="36" height="36" alt="">Ambio</a>
+  <a class="brand" href="/"><img src="/wordmark.svg" width="116" height="33" alt="Ambio"><img src="/wordmark-reversed.svg" width="116" height="33" alt="Ambio"></a>
   <nav id="navigation" aria-label="Main">
     <a href="/#product">How it works</a>
     <a href="/#phone">iPhone</a>
@@ -46,100 +46,331 @@
   </div>
 </header>
 <main id="content">
-<section class="hero">
-  <h1>One architecture map for<br><em>you and your agents.</em></h1>
-  <p>Ambio maps your codebase as it changes. Draw a plan, send it to a coding agent, and check what it built against your design.</p>
-  <div class="actions">
-    <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
-    <a class="button secondary" id="watch" href="/media/ambio-demo.mp4"><svg class="icon"><use href="/icons.svg#play"/></svg>Watch demo</a>
+<section class="hero wrap">
+  <div class="pitch">
+    <h1>Draw what <br>your agent <br>should build.</h1>
+    <p>Ambio turns your codebase into a live architecture map. Sketch a change, send it to your coding agent and compare the result with your plan.</p>
+    <div class="actions">
+      <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
+      <a id="watch" href="/media/ambio-demo.mp4"><svg class="icon"><use href="/icons.svg#play"/></svg>Watch demo <span>1:14</span></a>
+    </div>
+    <p class="platforms">Free for Mac, Windows and Linux. No account needed.</p>
   </div>
-  <small>Free for Mac, Windows and Linux</small>
-</section>
-
-<section class="example wrap" aria-label="Interactive example of a storefront project">
-  <figure class="window">
-    <div class="bar">
-      <span class="lights" aria-hidden="true"></span>
-      <div class="project">storefront <span><svg class="icon"><use href="/icons.svg#branch"/></svg>main</span></div>
-      <div class="views" role="group" aria-label="Example view">
-        <button aria-pressed="true" data-view="map"><svg class="icon"><use href="/icons.svg#map"/></svg>Live map</button>
-        <button aria-pressed="false" data-view="sheet"><svg class="icon"><use href="/icons.svg#sheet"/></svg>Sheet</button>
-        <button aria-pressed="false" data-view="review"><svg class="icon"><use href="/icons.svg#review"/></svg>Review<span> Changes</span></button>
-      </div>
-      <span class="status">Example project</span>
-    </div>
+  <figure class="example" aria-label="Example architecture of an online store">
     <div class="canvas" data-state="map">
-      <div class="diagram">
-        <svg class="edges" viewBox="0 0 1000 420" aria-hidden="true">
-          <defs>
-            <marker id="port" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="5" refY="5"><circle cx="5" cy="5" r="4" fill="var(--paper)" stroke="var(--wire)"/></marker>
-            <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--wire)" stroke-width="1.6"/></marker>
-          </defs>
-          <path d="M269 167C338 167 312 109 389 109"/>
-          <path d="M610 109C685 109 663 167 729 167"/>
-          <path class="before" d="M610 161C701 161 635 316 730 316"/>
-          <path class="after" d="M500 179V267"/>
-          <path class="after" d="M610 316H730"/>
-        </svg>
-        <div class="node web">
-          <strong><svg class="icon"><use href="/icons.svg#web"/></svg>Web app</strong>
-          <code>App.tsx</code><code>Checkout.tsx</code><code>Cart.tsx</code>
-        </div>
-        <div class="node api">
-          <strong><svg class="icon"><use href="/icons.svg#server"/></svg>Orders API</strong>
-          <code>routes.ts</code><code>orders.ts</code><code>checkout.ts</code>
-        </div>
-        <div class="node db">
-          <strong><svg class="icon"><use href="/icons.svg#data"/></svg>Database</strong>
-          <code>schema.ts</code><code>queries.ts</code>
-        </div>
-        <div class="node worker">
-          <strong><svg class="icon"><use href="/icons.svg#sheet"/></svg>Receipt worker</strong>
-          <code>receipts.ts</code>
-        </div>
-        <div class="node email">
-          <strong><svg class="icon"><use href="/icons.svg#mail"/></svg>Email</strong>
-          <code>send.ts</code>
-        </div>
-        <span class="pointer person"><svg class="icon"><use href="/icons.svg#cursor"/></svg>You</span>
-        <span class="pointer agent"><svg class="icon"><use href="/icons.svg#cursor"/></svg>Claude Code</span>
-        <div class="diff"><strong>checkout.ts</strong><code>- sendEmail(order)</code><code>+ queueReceipt(order)</code></div>
-      </div>
+      <svg class="city" viewBox="0 0 880 640" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="concrete" x2=".8" y2="1">
+      <stop stop-color="var(--sunlit)"/><stop offset="1" stop-color="var(--stone)"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="1" y2=".6">
+      <stop stop-color="#173f40"/><stop offset=".4" stop-color="var(--window)"/>
+      <stop offset=".41" stop-color="#457975"/><stop offset=".8" stop-color="#235956"/><stop offset="1" stop-color="#193f3e"/>
+    </linearGradient>
+    <linearGradient id="drum">
+      <stop stop-color="var(--wall)"/><stop offset=".22" stop-color="var(--sunlit)"/>
+      <stop offset=".46" stop-color="var(--stone)"/><stop offset=".63" stop-color="var(--wall)"/>
+      <stop offset=".85" stop-color="var(--shade)"/><stop offset="1" stop-color="var(--edge)"/>
+    </linearGradient>
+    <linearGradient id="leaves" x2="1" y2=".25">
+      <stop stop-color="var(--leaf)"/><stop offset="1" stop-color="var(--pine)"/>
+    </linearGradient>
+    <pattern id="grid" patternUnits="userSpaceOnUse" width="52" height="26" y="3" x="24">
+      <path d="M0 0 52 26M52 0 0 26" stroke="var(--grid)" stroke-width=".8"/>
+    </pattern>
+    <radialGradient id="falloff"><stop offset=".38" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+    <mask id="fade"><ellipse cx="440" cy="347" rx="500" ry="288" fill="url(#falloff)"/></mask>
+    <filter id="contact" x="-60%" y="-70%" width="230%" height="270%"><feGaussianBlur stdDeviation="11"/></filter>
+    <filter id="bloom" x="-70%" y="-70%" width="240%" height="240%"><feGaussianBlur stdDeviation="4"/></filter>
+    <pattern id="tiles" width="20" height="10" patternUnits="userSpaceOnUse">
+      <path d="M0 0 20 10M20 0 0 10" stroke="var(--edge)" stroke-width=".6" opacity=".45"/>
+    </pattern>
+    <g id="plot">
+      <path d="M-136 0 0 68 136 0 136 17 0 85 -136 17Z" fill="var(--edge)" stroke="var(--outline)"/>
+      <path d="M-136 0 0 68V82L-136 14Z" fill="var(--wall)"/>
+      <path d="M-136 0 0 68 136 0V13L0 81 -136 13Z" fill="var(--shade)"/>
+      <path d="M-136 0 0 68V80L-136 12Z" fill="var(--wall)"/>
+      <path d="M-136 5 0 73 136 5" fill="none" stroke="var(--edge)" stroke-width="1"/>
+      <path d="M-136 0 0-68 136 0 0 68Z" fill="url(#concrete)" stroke="var(--sunlit)"/>
+      <path d="M-136 0 0-68 136 0 0 68Z" fill="url(#tiles)"/>
+      <path d="M-127 0 0-63.5 127 0 0 63.5Z" fill="none" stroke="var(--sunlit)" stroke-width="1.3"/>
+      <path d="M-88 0 0-44 123 2 27 52Z" fill="#08201f" opacity=".32"/>
+      <path d="M-38 54v7m6-4v7m6-4v7m6-4v7m6-4v7M95 26v7m6-10v7m6-10v7m6-10v7" stroke="var(--edge)" fill="none"/>
+    </g>
+    <g id="fir">
+      <ellipse cx="5" cy="0" rx="12" ry="4" fill="#0e2827" opacity=".4"/>
+      <path d="M0 0V-16" stroke="var(--edge)" stroke-width="3"/>
+      <path d="M0-55 -8-34 -5-35 -12-22 -7-24 -16-9 -8-11 -12-6 0-3 14-8 8-12 15-12 6-25 12-23 4-36 8-34Z" fill="url(#leaves)"/>
+      <path d="M0-55 0-3 14-8 8-12 15-12 6-25 12-23 4-36 8-34Z" fill="#082d2a" opacity=".48"/>
+      <path d="M-8-34 0-32 6-35M-11-22 0-19 9-23M-12-11 0-8 11-12" fill="none" stroke="#123632" stroke-width="2" opacity=".36"/>
+    </g>
+    <g id="grove">
+      <use href="#fir" transform="translate(-16 -7) scale(.66)"/>
+      <use href="#fir" transform="translate(4 -6) scale(1.18)"/>
+      <use href="#fir" transform="translate(18 2) scale(.68)"/>
+      <use href="#fir" transform="translate(-7 5) scale(.84)"/>
+    </g>
+    <g id="post">
+      <path d="M0 0V-26" stroke="var(--edge)" stroke-width="3"/>
+      <circle cy="-26" r="6" fill="#ffae52" filter="url(#bloom)"/>
+      <circle cy="-26" r="3" fill="#fff3b3"/>
+    </g>
+    <g id="slab">
+      <path d="M-85 0 0 42.5V53L-85 10.5Z" fill="var(--wall)"/>
+      <path d="M85 0 0 42.5V53L85 10.5Z" fill="var(--shade)"/>
+      <path d="M-85 0 0-42.5 85 0 0 42.5Z" fill="url(#concrete)" stroke="var(--sunlit)" stroke-width="1.3"/>
+      <path d="M-85 9 0 51.5 85 9" stroke="var(--edge)" stroke-width="1.5" fill="none"/>
+    </g>
+    <g id="fan">
+      <use href="#slab" transform="scale(.25 .25)"/>
+      <use href="#slab" transform="translate(0 -9) scale(.25 .25)"/>
+      <path d="M-21-9 0 1.5V12L-21 1Z" fill="var(--wall)"/>
+      <path d="M0 1.5 21-9V1L0 12Z" fill="var(--shade)"/>
+      <path d="M2 4 19-4M2 7 19-1" stroke="var(--edge)" stroke-width="1.4"/>
+      <ellipse cy="-9" rx="12" ry="6" fill="var(--edge)"/>
+      <ellipse cy="-9" rx="8" ry="4" stroke="var(--wall)" fill="none"/>
+      <ellipse cy="-9" rx="3" ry="1.5" fill="var(--shade)"/>
+    </g>
+    <g id="module">
+      <rect width="74" height="27" fill="url(#glass)"/>
+      <path d="M1 0V27M13 0V27M25 0V27M37 0V27M49 0V27M61 0V27M73 0V27" stroke="#132f2d" stroke-width="2"/>
+      <path d="M0 3H74" stroke="#102f30" stroke-width="6" opacity=".65"/>
+      <path d="M0 9H74M0 25H74" stroke="#abded0" opacity=".52"/>
+      <path d="M26 11H36V24H26ZM50 11H60V24H50Z" fill="var(--lit)"/>
+      <path d="M4 16H10M40 16H46" stroke="#9ce2c6" stroke-width="2"/>
+    </g>
+    <g id="office">
+      <use href="#module" transform="matrix(1 .5 0 1 -74 0)"/>
+      <use href="#module" transform="matrix(-1 .5 0 1 74 0)"/>
+      <path d="M0 37 74 0V27L0 64Z" fill="#062524" opacity=".32"/>
+      <use href="#slab" y="-13"/>
+      <path d="M-72 5 0 41 72 5" stroke="var(--sunlit)" fill="none"/>
+    </g>
+    <g id="aerial">
+      <path d="M0 0V-54" stroke="var(--edge)" stroke-width="2.4"/>
+      <path d="M-6 3 0-32 6 3M-10-41H10M-7-46H7" fill="none" stroke="var(--edge)" stroke-width="1.6"/>
+      <circle cy="-54" r="5" fill="#ff7736" filter="url(#bloom)"/>
+      <circle cy="-54" r="2.8" fill="#ff7939"/>
+    </g>
+    <g id="disk">
+      <path d="M-64-7V7a64 32 0 0 0 128 0V-7Z" fill="url(#glass)"/>
+      <path d="M-64 2a64 32 0 0 0 128 0" stroke="#92e8cd" stroke-width="2.6" fill="none"/>
+      <path d="M-69-24V-7a69 34.5 0 0 0 138 0V-24Z" fill="url(#drum)" stroke="var(--edge)"/>
+      <ellipse cy="-24" rx="69" ry="34.5" fill="url(#concrete)" stroke="var(--sunlit)"/>
+      <path d="M-69-12a69 34.5 0 0 0 138 0" fill="none" stroke="var(--edge)" opacity=".6"/>
+      <path d="M16 13 45 6" stroke="#1c3c39" stroke-width="5" stroke-linecap="round"/>
+      <path d="M17 12.8 25 11" stroke="var(--lit)" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <g id="awning">
+      <path d="M0 0H10L-3 21H-13Z" fill="currentColor"/>
+      <path d="M-13 21h10v6q-5 6-10 0Z" fill="currentColor"/>
+      <path d="M-13 21h10v6q-5 6-10 0Z" fill="#532b19" opacity=".24"/>
+    </g>
+    <g id="stripe">
+      <use href="#awning" color="#ea7441"/><use href="#awning" x="10" color="#fff1c8"/>
+    </g>
+    <g id="signal">
+      <path d="M-10 0H10M0 0V-33" stroke="var(--edge)" stroke-width="4"/>
+      <path d="M-17-51Q-24-20 18-19Z" fill="var(--wall)" stroke="var(--edge)"/>
+      <ellipse cy="-35" rx="24" ry="8" transform="rotate(41 0 -35)" fill="var(--shade)" stroke="var(--sunlit)" stroke-width="2"/>
+      <path d="M-15-47 17-55 16-21M0-35 17-55" fill="none" stroke="var(--edge)" stroke-width="1.8"/>
+      <circle cx="17" cy="-55" r="3.5" fill="#ed773d"/>
+    </g>
+    <path id="orders" d="M188 365 440 239 695 366"/>
+    <path id="browser" d="M181 369 441 499"/>
+    <path id="service" d="M440 240 521 281Q535 288 521 295L329 391Q315 398 329 405L461 471"/>
+  </defs>
+  <!-- Three dependencies, drawn on the same 2:1 grid as the floor plates. -->
+  <rect x="-200" y="-70" width="1280" height="880" fill="url(#grid)" mask="url(#fade)"/>
+  <g mask="url(#fade)" class="footprint" fill="none" stroke="var(--grid)" stroke-width="1.3">
+    <path d="M16 369 452 151M20 369 463 591M417 151 864 375M865 368 419 591"/>
+    <path d="m82 254 156-78 78 39M556 205l78-39 156 78M595 571l182-91M103 480l182 91" stroke-dasharray="5 6"/>
+  </g>
+  <g fill="#071e1c" opacity=".32" filter="url(#contact)">
+    <path id="shade" d="M310 282 462 206 629 277 476 356Z"/>
+    <use href="#shade" x="-260" y="130"/><use href="#shade" x="260" y="130"/><use href="#shade" y="260"/>
+  </g>
+  <g fill="none" stroke-linejoin="round">
+    <g class="tram">
+      <use href="#orders" stroke="var(--edge)" stroke-width="18" y="8"/>
+      <use href="#orders" stroke="var(--wall)" stroke-width="18" y="3"/>
+      <use href="#orders" stroke="var(--sunlit)" stroke-width="17"/>
+      <use href="#orders" stroke="var(--track)" stroke-width="10"/>
+      <use href="#orders" class="packet"/>
+    </g>
+    <g class="old-route">
+      <use href="#browser" stroke="var(--edge)" stroke-width="18" y="8"/>
+      <use href="#browser" stroke="var(--wall)" stroke-width="18" y="3"/>
+      <use href="#browser" stroke="var(--sunlit)" stroke-width="17"/>
+      <use href="#browser" stroke="var(--amber)" stroke-width="10"/>
+      <use href="#browser" class="packet"/>
+    </g>
+    <g class="new-route">
+      <use href="#service" stroke="var(--edge)" stroke-width="16" y="5"/>
+      <use href="#service" stroke="var(--sunlit)" stroke-width="15"/>
+      <use href="#service" stroke="var(--amber)" stroke-width="9"/>
+      <use href="#service" class="packet"/>
+    </g>
+  </g>
+
+  <!-- Orders API -->
+  <g transform="translate(440 250)">
+    <use href="#plot"/>
+    <use href="#grove" transform="translate(86 -16) scale(.86)"/>
+    <use href="#slab" y="-10"/>
+    <use href="#office" y="-32"/>
+    <use href="#office" y="-70"/>
+    <use href="#office" y="-108"/>
+    <use href="#office" y="-146"/>
+    <path d="M-69-159 0-193.5 69-159 0-124.5Z" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
+    <path d="M-65-157 0-189 65-157" fill="none" stroke="var(--edge)" stroke-width="2"/>
+    <use href="#aerial" x="-15" y="-171"/>
+    <use href="#fan" x="31" y="-168"/>
+    <use href="#fan" x="6" y="-155"/>
+    <path d="M-60-155 -20-135 -8-141 -48-161Z" fill="#285654" stroke="var(--sunlit)"/>
+    <path d="M-49-150l12-6m-2 11 12-6m-2 11 12-6" stroke="var(--shade)"/>
+    <use href="#grove" transform="translate(-94 -2) scale(.9)"/>
+    <use href="#fir" transform="translate(-63 24) scale(.65)"/>
+    <use href="#post" x="36" y="38"/>
+    <use href="#post" x="105" y="5"/>
+  </g>
+
+  <!-- Left facade and striped awning of the storefront -->
+  <g transform="translate(180 380)">
+    <use href="#plot"/>
+    <use href="#grove" transform="translate(89 -14) scale(.8)"/>
+    <use href="#fir" x="-76" y="-18"/>
+    <use href="#slab" y="-11"/>
+    <path d="M-75-91 0-53.5V34L-75-3Z" fill="var(--wall)"/>
+    <path d="M75-91 0-53.5V34L75-3Z" fill="var(--shade)"/>
+    <g transform="matrix(-1 .5 0 1 74 -91)">
+      <use href="#module" transform="translate(4 8) scale(.88 .88)"/>
+      <use href="#module" transform="translate(4 42) scale(.88 1.4)"/>
+      <path d="M6 41H69M4 79H69" stroke="var(--edge)" stroke-width="4"/>
+    </g>
+    <g transform="matrix(1 .5 0 1 -75 -91)">
+      <use href="#module" transform="translate(4 8) scale(.9 .85)"/>
+      <path d="M4 46H70V87H4Z" fill="url(#glass)"/>
+      <path d="M6 60H45V78H6ZM52 60H68V73H52Z" fill="var(--lit)"/>
+      <path d="M19 58V79M33 58V79M49 58V87" fill="none" stroke="var(--edge)" stroke-width="3"/>
+      <path d="M5 79H46" stroke="var(--sunlit)" stroke-width="3"/>
+      <use href="#stripe" x="-2" y="32"/>
+      <use href="#stripe" x="18" y="32"/>
+      <use href="#stripe" x="38" y="32"/>
+      <use href="#stripe" x="58" y="32"/>
+      <path d="M78 32 65 53V63L78 57Z" fill="#a9522c"/>
+    </g>
+    <use href="#slab" y="-104"/>
+    <path d="M-67-104 0-137.5 67-104 0-70.5Z" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
+    <use href="#fan" x="19" y="-120"/>
+    <use href="#fan" x="43" y="-108"/>
+    <g transform="matrix(1 .5 -1 .5 -47 -106)" stroke="var(--edge)" stroke-width="2">
+      <rect width="53" height="14" fill="url(#glass)"/>
+      <rect width="53" height="14" y="18" fill="url(#glass)"/>
+      <path d="M13 0V32M26 0V32M39 0V32" stroke="var(--stone)"/>
+    </g>
+    <use href="#grove" transform="translate(-93 4) scale(.84)"/>
+    <use href="#post" x="-62" y="25"/>
+    <use href="#post" x="30" y="43"/>
+    <use href="#fir" transform="translate(95 5) scale(.7)"/>
+  </g>
+
+  <!-- Cylindrical data store -->
+  <g transform="translate(700 380)">
+    <use href="#plot"/>
+    <use href="#grove" transform="translate(-82 -17) scale(.95)"/>
+    <use href="#disk" y="-11"/>
+    <use href="#disk" y="-43"/>
+    <use href="#disk" y="-75"/>
+    <use href="#disk" y="-107"/>
+    <ellipse cy="-131" rx="56" ry="28" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
+    <ellipse cy="-131" rx="46" ry="23" fill="url(#glass)" stroke="var(--sunlit)" stroke-width="3"/>
+    <ellipse cy="-131" rx="36" ry="18" fill="none" stroke="#a3e0c1" stroke-width="1.5"/>
+    <ellipse cy="-131" rx="23" ry="11.5" fill="var(--stone)"/>
+    <ellipse cy="-131" rx="14" ry="7" fill="var(--shade)"/>
+    <use href="#post" x="-76" y="18"/>
+    <use href="#post" x="-38" y="40"/>
+    <use href="#grove" transform="translate(90 5) scale(1.12)"/>
+    <use href="#fir" transform="translate(56 28) scale(.63)"/>
+    <use href="#fir" transform="translate(44 37) scale(.46)"/>
+  </g>
+
+  <!-- The email service receives a different call in the proposed sheet. -->
+  <g transform="translate(440 510)">
+    <use href="#plot"/>
+    <use href="#grove" transform="translate(89 -14) scale(.87)"/>
+    <use href="#slab" y="-10"/>
+    <use href="#office" y="-30"/>
+    <path d="M-73-82 0-45.5V-13L-73-49.5Z" fill="var(--stone)"/>
+    <path d="M73-82 0-45.5V-13L73-49.5Z" fill="var(--shade)"/>
+    <g transform="matrix(1 .5 0 1 -54 -65)" fill="#2c5a53">
+      <rect width="35" height="21" rx="1.5"/>
+      <path d="M1 1 17.5 14 34 1" stroke="var(--sunlit)" stroke-width="2.5" fill="none"/>
+    </g>
+    <use href="#module" transform="matrix(-.8 .4 0 .76 66 -74)"/>
+    <use href="#slab" y="-94"/>
+    <path d="M-67-94 0-127.5 67-94 0-60.5Z" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
+    <use href="#signal" x="17" y="-101"/>
+    <use href="#fan" x="-30" y="-104"/>
+    <use href="#fan" x="-6" y="-92"/>
+    <use href="#grove" transform="translate(-93 6) scale(.68)"/>
+    <use href="#post" x="-42" y="36"/>
+    <use href="#fir" transform="translate(65 25) scale(.68)"/>
+    <use href="#fir" transform="translate(84 15) scale(.9)"/>
+  </g>
+
+  <g class="leaders">
+    <path d="M425 66 380 36H312M180 259 197 206H35M691 239 690 185H846M501 530 576 568H707"/>
+    <circle cx="425" cy="66" r="4"/><circle cx="180" cy="259" r="4"/>
+    <circle cx="691" cy="239" r="4"/><circle cx="501" cy="530" r="4"/>
+  </g>
+  <g class="labels">
+    <text x="301" y="42" text-anchor="end">Orders API</text>
+    <text x="34" y="194">Storefront</text>
+    <text x="847" y="173" text-anchor="end">Database</text>
+    <text x="580" y="556">Email</text>
+  </g>
+  <g class="files">
+    <text x="301" y="71" text-anchor="end">orders.ts</text>
+    <text x="34" y="235">checkout.tsx</text>
+    <text x="847" y="214" text-anchor="end">schema.sql</text>
+    <text x="580" y="597">mail.ts</text>
+  </g>
+</svg>
     </div>
-    <figcaption aria-live="polite">
-      <span>Checkout sends receipts directly. Open the sheet to see a proposed change.</span>
-      <span hidden>Move email delivery into a worker so checkout doesn’t wait for it. Review the implementation next.</span>
-      <span hidden>Claude Code moved delivery to the receipt worker. The new dependency matches the plan.</span>
+    <figcaption>
+      <div class="views" role="group" aria-label="Explore the receipt example">
+        <button aria-pressed="true" data-view="map">Live map</button>
+        <button aria-pressed="false" data-view="sheet">Proposed change</button>
+        <button aria-pressed="false" data-view="review">Code review</button>
+      </div>
+      <div class="explain" aria-live="polite">
+        <p>Checkout sends the email request from the browser. If the customer closes the tab too soon, the receipt never arrives.</p>
+        <p hidden>Move the email request to the Orders API. Now the server can send the receipt as soon as it saves the order.</p>
+        <p hidden><span class="removed">− checkout.tsx</span> <code>sendReceipt(order)</code><br><span class="added">+ orders.ts</span> <code>sendReceipt(order)</code></p>
+      </div>
     </figcaption>
   </figure>
 </section>
 
-<div class="clients wrap">
-  <span>Works with</span>
-  <strong><img src="/icons/claude.svg" alt="">Claude Code</strong>
-  <strong><img src="/icons/codex.svg" alt="">Codex</strong>
-  <strong><img src="/icons/cursor.svg" alt="">Cursor</strong>
-  <span>and other MCP clients</span>
-</div>
-
 <section class="section wrap" id="product">
   <div class="intro">
-    <h2>From the first sketch<br><em>to the last diff.</em></h2>
-    <p>Ambio runs locally on your computer. Its built-in MCP server lets your agents read and edit the same architecture map you do.</p>
+    <h2>How it works</h2>
+    <p>Claude Code, Codex, Cursor and other MCP clients can read and edit the map through Ambio’s built-in MCP server. Either of you can propose a change.</p>
   </div>
   <div class="walkthrough">
     <div class="steps">
       <details name="step" open>
-        <summary><span>01</span>Map the codebase</summary>
-        <p>Ask an agent to map your systems, files, dependencies and infrastructure. Correct the map together, then zoom in to read the source. Ambio keeps it current as files change.</p>
+        <summary>Start with the code</summary>
+        <p>Ask your agent to map the systems, files, dependencies and infrastructure in your project. Correct the map together. Zoom in to read the source. As files change, Ambio updates the map.</p>
       </details>
       <details name="step">
-        <summary><span>02</span>Agree on a plan</summary>
-        <p>Draw a change on a sheet and send it as a work order. Or ask your agent to sketch its plan first. Approve, correct or reject the proposal before it touches the code.</p>
+        <summary>Draw a proposal</summary>
+        <p>Sketch a change on a sheet and send it as a work order. Or have the agent draw its plan first. You can approve, correct or reject it before the agent edits a file.</p>
       </details>
       <details name="step">
-        <summary><span>03</span>Check the work</summary>
-        <p>Ambio compares the implementation with your sheet. Agents can draw what they changed. In Review Changes, inspect the map and code diff for each turn. Trace a new dependency to the lines that introduced it.</p>
+        <summary>Review an agent’s work</summary>
+        <p>Ambio checks the implementation against the sheet. Open Review Changes for a map and code diff of each turn. Follow a new dependency to the lines that introduced it.</p>
       </details>
     </div>
     <div class="shots">
@@ -149,65 +380,84 @@
       <svg class="icon"><use href="/icons.svg#expand"/></svg>
     </div>
   </div>
-  <div class="notes">
-    <div><h3>Investigate a bug</h3><p>Record a real run. Your agent can check which calls ran and what values changed to find the cause faster, with fewer guesses and fewer tokens.</p></div>
-    <div><h3>Keep your project local</h3><p>Your code, maps and history stay on your computer. No account, no usage analytics. Your chosen agents handle their own model requests. <a href="/privacy">Read the privacy policy</a>.</p></div>
+  <div class="investigate">
+    <h3>What if a receipt still goes missing?</h3>
+    <p>Record a checkout with Investigations. Your agent can check which calls ran and what values changed, right down to the failed email request. A recording helps it find the cause faster and use fewer tokens.</p>
   </div>
 </section>
 
 <section id="phone">
   <div class="wrap phone-grid">
     <div>
-      <span class="eyebrow">Coming soon on iPhone</span>
       <h2>Ambio: Agent Remote</h2>
-      <p>Follow the agents running on your computer. Read what they did, answer questions, attach a photo or dictate the next task.</p>
+      <p>Coming soon on iPhone. Follow the agents on your computer, read their changes and answer questions. Attach a photo or dictate the next task.</p>
       <p>Connect directly at home or through Tailscale. On any network, including cellular, you can use Ambio’s relay with a free account.</p>
       <p class="security"><svg class="icon"><use href="/icons.svg#lock"/></svg>Noise encrypts messages end to end before they leave your device. The relay sees only connection metadata and byte counts.</p>
     </div>
-    <figure class="exchange">
-      <figcaption>Example session</figcaption>
-      <strong><img src="/icons/claude.svg" alt="">Claude Code</strong>
-      <p>Checkout now queues receipts. Should I test what happens when email delivery fails?</p>
-      <p>Yes. Check that the order still goes through.</p>
-    </figure>
+    <div class="exchange">
+      <svg class="remote" viewBox="0 0 440 204" aria-hidden="true" stroke-linejoin="round">
+  <!-- A paired phone, seen from the same angle as the mail service. -->
+  <path d="M6 110 100 63 210 118 116 165Z M235 79 345 24 439 71 329 126Z" fill="url(#grid)" opacity=".55"/>
+  <path d="M98 124 218 184 367 109" fill="none" stroke="var(--shade)" stroke-dasharray="5 5" stroke-width="2"/>
+  <g transform="translate(100 110) scale(.6)">
+    <path d="M-98 25 0 74 150 10 10-38Z" fill="#061f1c" opacity=".25" filter="url(#contact)"/>
+    <use href="#plot"/>
+    <use href="#grove" transform="translate(85 -13) scale(.86)"/>
+    <use href="#slab" y="-10"/>
+    <use href="#office" y="-30"/>
+    <use href="#office" y="-68"/>
+    <use href="#signal" x="17" y="-87"/>
+    <use href="#fan" x="-21" y="-80"/>
+    <use href="#fir" x="-82" y="7"/>
+    <use href="#post" x="45" y="32"/>
+  </g>
+  <g transform="matrix(.92 .46 -.92 .46 345 15)">
+    <rect x="10" y="41" width="83" height="153" rx="14" fill="#0a211e" filter="url(#contact)" opacity=".45"/>
+    <rect x="12" y="11" width="84" height="158" rx="14" fill="var(--edge)" stroke="var(--wall)" stroke-width="2"/>
+    <rect x="7" y="6" width="84" height="158" rx="14" fill="url(#drum)"/>
+    <rect width="84" height="158" rx="14" fill="#0b201c" stroke="var(--sunlit)" stroke-width="2"/>
+    <rect x="4" y="4" width="76" height="150" rx="11" fill="url(#glass)"/>
+    <path d="M32 12H53" stroke="#102a27" stroke-width="6" stroke-linecap="round"/>
+    <image href="/favicon.svg" x="18" y="56" width="48" height="48"/>
+    <path d="M27 147H57" stroke="#f5f3ed" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g class="letter">
+    <path d="M185 73 230 50 264 66 219 89Z" fill="#f59956" stroke="#a74722"/>
+    <path d="M185 73 225 75 230 50Z" fill="#fff3ce" stroke="#a74722"/>
+    <path d="M185 73 219 89 219 93 185 77Z" fill="#da6a35"/>
+    <path d="M219 89 264 66 264 70 219 93Z" fill="#ad4a23"/>
+  </g>
+</svg>
+      <span>Example session</span>
+      <p><strong>Claude Code</strong>The API sends the receipt now. Should I test what happens if the customer closes the tab?</p>
+      <p><strong>You</strong>Yes. Close it right after checkout and check that exactly one receipt arrives.</p>
+    </div>
   </div>
 </section>
 
 <section class="section wrap" id="pricing">
-  <p class="eyebrow">Pricing</p>
-  <div class="intro">
-    <h2>Free on your computer.<br><em>Optional relay.</em></h2>
-    <p>Only Ambio’s hosted relay and buying Pro require an account. Sign in with an email code, Apple, Google or GitHub.</p>
-  </div>
-  <div class="plans">
+  <h2>Pricing</h2>
+  <div class="prices">
     <div>
-      <h3>Free</h3>
-      <p class="price">$0</p>
-      <ul>
-        <li>Full desktop app, no account required</li>
-        <li>Direct connections at home or over Tailscale</li>
-        <li>250 MB of relay a month with a free account</li>
-        <li>14 days of Ambio Pro when you create your account</li>
-      </ul>
-      <p>When you use up your allowance, only the relay stops until next month.</p>
+      <h3>Desktop</h3>
+      <strong>Free</strong>
+      <p>Ambio is <a href="https://github.com/maxwmeadow/Ambio">open source</a> and runs locally. Code, maps and history stay on your computer. No usage analytics. No account needed, even when connecting your phone at home or over Tailscale.</p>
+    </div>
+    <div>
+      <h3>Hosted relay</h3>
+      <strong>Free with an account</strong>
+      <p>250 MB a month, plus 14 days of Ambio Pro when you create your account. If you use your whole allowance, only the relay stops until the next month.</p>
     </div>
     <div>
       <h3>Ambio Pro</h3>
-      <p class="price">$3.99 <small>a month or $35.99 a year</small></p>
-      <ul>
-        <li>Relay without a monthly allowance, within fair use (about 20 GB a month)</li>
-        <li>Every computer and phone on your account</li>
-      </ul>
-      <p>Buy in Ambio on your computer through Paddle, our reseller and merchant of record. In the iPhone app, Apple handles billing.</p>
+      <strong>$3.99 a month or <br>$35.99 a year</strong>
+      <p>Use the relay on every computer and phone on your account without a monthly allowance, within fair use (about 20 GB a month).</p>
     </div>
   </div>
-  <p class="fine">Prices in US dollars. Tax is added where it applies. Subscriptions renew automatically until cancelled. <a href="/terms">Terms</a> and <a href="/refunds">refunds</a>.</p>
-</section>
-
-<section class="get">
-  <h2>Map your project.</h2>
-  <p>Free and open source on <a href="https://github.com/maxwmeadow/Ambio">GitHub</a>.</p>
-  <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
+  <div class="billing">
+    <p>Only the hosted relay and buying Pro require an Ambio account. Sign in with an email code, Apple, Google or GitHub.</p>
+    <p>Buy Pro in Ambio on your computer through Paddle, our reseller and merchant of record. In the iPhone app, Apple handles billing. Prices are in US dollars. Tax is added where it applies. Subscriptions renew until cancelled. See <a href="/terms">terms</a> and <a href="/refunds">refunds</a>.</p>
+  </div>
 </section>
 
 <dialog aria-label="Ambio media viewer">
@@ -218,8 +468,9 @@
 </main>
 <footer>
   <div class="wrap">
-    <a class="brand" href="/"><img src="/favicon.svg" width="32" height="32" alt="">Ambio</a>
+    <a class="brand" href="/"><img src="/wordmark.svg" width="116" height="33" alt="Ambio"><img src="/wordmark-reversed.svg" width="116" height="33" alt="Ambio"></a>
     <nav aria-label="Legal and help">
+      <a href="https://github.com/maxwmeadow/Ambio/releases">Download</a>
       <a href="/support">Support</a>
       <a href="/privacy">Privacy</a>
       <a href="/terms">Terms</a>

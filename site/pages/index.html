@@ -1,97 +1,50 @@
-<section class="hero">
-  <h1>One architecture map for<br><em>you and your agents.</em></h1>
-  <p>Ambio maps your codebase as it changes. Draw a plan, send it to a coding agent, and check what it built against your design.</p>
-  <div class="actions">
-    <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
-    <a class="button secondary" id="watch" href="/media/ambio-demo.mp4"><svg class="icon"><use href="/icons.svg#play"/></svg>Watch demo</a>
+<section class="hero wrap">
+  <div class="pitch">
+    <h1>Draw what <br>your agent <br>should build.</h1>
+    <p>Ambio turns your codebase into a live architecture map. Sketch a change, send it to your coding agent and compare the result with your plan.</p>
+    <div class="actions">
+      <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
+      <a id="watch" href="/media/ambio-demo.mp4"><svg class="icon"><use href="/icons.svg#play"/></svg>Watch demo <span>1:14</span></a>
+    </div>
+    <p class="platforms">Free for Mac, Windows and Linux. No account needed.</p>
   </div>
-  <small>Free for Mac, Windows and Linux</small>
-</section>
-
-<section class="example wrap" aria-label="Interactive example of a storefront project">
-  <figure class="window">
-    <div class="bar">
-      <span class="lights" aria-hidden="true"></span>
-      <div class="project">storefront <span><svg class="icon"><use href="/icons.svg#branch"/></svg>main</span></div>
-      <div class="views" role="group" aria-label="Example view">
-        <button aria-pressed="true" data-view="map"><svg class="icon"><use href="/icons.svg#map"/></svg>Live map</button>
-        <button aria-pressed="false" data-view="sheet"><svg class="icon"><use href="/icons.svg#sheet"/></svg>Sheet</button>
-        <button aria-pressed="false" data-view="review"><svg class="icon"><use href="/icons.svg#review"/></svg>Review<span> Changes</span></button>
-      </div>
-      <span class="status">Example project</span>
-    </div>
+  <figure class="example" aria-label="Example architecture of an online store">
     <div class="canvas" data-state="map">
-      <div class="diagram">
-        <svg class="edges" viewBox="0 0 1000 420" aria-hidden="true">
-          <defs>
-            <marker id="port" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="5" refY="5"><circle cx="5" cy="5" r="4" fill="var(--paper)" stroke="var(--wire)"/></marker>
-            <marker id="tip" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--wire)" stroke-width="1.6"/></marker>
-          </defs>
-          <path d="M269 167C338 167 312 109 389 109"/>
-          <path d="M610 109C685 109 663 167 729 167"/>
-          <path class="before" d="M610 161C701 161 635 316 730 316"/>
-          <path class="after" d="M500 179V267"/>
-          <path class="after" d="M610 316H730"/>
-        </svg>
-        <div class="node web">
-          <strong><svg class="icon"><use href="/icons.svg#web"/></svg>Web app</strong>
-          <code>App.tsx</code><code>Checkout.tsx</code><code>Cart.tsx</code>
-        </div>
-        <div class="node api">
-          <strong><svg class="icon"><use href="/icons.svg#server"/></svg>Orders API</strong>
-          <code>routes.ts</code><code>orders.ts</code><code>checkout.ts</code>
-        </div>
-        <div class="node db">
-          <strong><svg class="icon"><use href="/icons.svg#data"/></svg>Database</strong>
-          <code>schema.ts</code><code>queries.ts</code>
-        </div>
-        <div class="node worker">
-          <strong><svg class="icon"><use href="/icons.svg#sheet"/></svg>Receipt worker</strong>
-          <code>receipts.ts</code>
-        </div>
-        <div class="node email">
-          <strong><svg class="icon"><use href="/icons.svg#mail"/></svg>Email</strong>
-          <code>send.ts</code>
-        </div>
-        <span class="pointer person"><svg class="icon"><use href="/icons.svg#cursor"/></svg>You</span>
-        <span class="pointer agent"><svg class="icon"><use href="/icons.svg#cursor"/></svg>Claude Code</span>
-        <div class="diff"><strong>checkout.ts</strong><code>- sendEmail(order)</code><code>+ queueReceipt(order)</code></div>
-      </div>
+      <!-- model -->
     </div>
-    <figcaption aria-live="polite">
-      <span>Checkout sends receipts directly. Open the sheet to see a proposed change.</span>
-      <span hidden>Move email delivery into a worker so checkout doesn’t wait for it. Review the implementation next.</span>
-      <span hidden>Claude Code moved delivery to the receipt worker. The new dependency matches the plan.</span>
+    <figcaption>
+      <div class="views" role="group" aria-label="Explore the receipt example">
+        <button aria-pressed="true" data-view="map">Live map</button>
+        <button aria-pressed="false" data-view="sheet">Proposed change</button>
+        <button aria-pressed="false" data-view="review">Code review</button>
+      </div>
+      <div class="explain" aria-live="polite">
+        <p>Checkout sends the email request from the browser. If the customer closes the tab too soon, the receipt never arrives.</p>
+        <p hidden>Move the email request to the Orders API. Now the server can send the receipt as soon as it saves the order.</p>
+        <p hidden><span class="removed">− checkout.tsx</span> <code>sendReceipt(order)</code><br><span class="added">+ orders.ts</span> <code>sendReceipt(order)</code></p>
+      </div>
     </figcaption>
   </figure>
 </section>
 
-<div class="clients wrap">
-  <span>Works with</span>
-  <strong><img src="/icons/claude.svg" alt="">Claude Code</strong>
-  <strong><img src="/icons/codex.svg" alt="">Codex</strong>
-  <strong><img src="/icons/cursor.svg" alt="">Cursor</strong>
-  <span>and other MCP clients</span>
-</div>
-
 <section class="section wrap" id="product">
   <div class="intro">
-    <h2>From the first sketch<br><em>to the last diff.</em></h2>
-    <p>Ambio runs locally on your computer. Its built-in MCP server lets your agents read and edit the same architecture map you do.</p>
+    <h2>How it works</h2>
+    <p>Claude Code, Codex, Cursor and other MCP clients can read and edit the map through Ambio’s built-in MCP server. Either of you can propose a change.</p>
   </div>
   <div class="walkthrough">
     <div class="steps">
       <details name="step" open>
-        <summary><span>01</span>Map the codebase</summary>
-        <p>Ask an agent to map your systems, files, dependencies and infrastructure. Correct the map together, then zoom in to read the source. Ambio keeps it current as files change.</p>
+        <summary>Start with the code</summary>
+        <p>Ask your agent to map the systems, files, dependencies and infrastructure in your project. Correct the map together. Zoom in to read the source. As files change, Ambio updates the map.</p>
       </details>
       <details name="step">
-        <summary><span>02</span>Agree on a plan</summary>
-        <p>Draw a change on a sheet and send it as a work order. Or ask your agent to sketch its plan first. Approve, correct or reject the proposal before it touches the code.</p>
+        <summary>Draw a proposal</summary>
+        <p>Sketch a change on a sheet and send it as a work order. Or have the agent draw its plan first. You can approve, correct or reject it before the agent edits a file.</p>
       </details>
       <details name="step">
-        <summary><span>03</span>Check the work</summary>
-        <p>Ambio compares the implementation with your sheet. Agents can draw what they changed. In Review Changes, inspect the map and code diff for each turn. Trace a new dependency to the lines that introduced it.</p>
+        <summary>Review an agent’s work</summary>
+        <p>Ambio checks the implementation against the sheet. Open Review Changes for a map and code diff of each turn. Follow a new dependency to the lines that introduced it.</p>
       </details>
     </div>
     <div class="shots">
@@ -101,65 +54,84 @@
       <svg class="icon"><use href="/icons.svg#expand"/></svg>
     </div>
   </div>
-  <div class="notes">
-    <div><h3>Investigate a bug</h3><p>Record a real run. Your agent can check which calls ran and what values changed to find the cause faster, with fewer guesses and fewer tokens.</p></div>
-    <div><h3>Keep your project local</h3><p>Your code, maps and history stay on your computer. No account, no usage analytics. Your chosen agents handle their own model requests. <a href="/privacy">Read the privacy policy</a>.</p></div>
+  <div class="investigate">
+    <h3>What if a receipt still goes missing?</h3>
+    <p>Record a checkout with Investigations. Your agent can check which calls ran and what values changed, right down to the failed email request. A recording helps it find the cause faster and use fewer tokens.</p>
   </div>
 </section>
 
 <section id="phone">
   <div class="wrap phone-grid">
     <div>
-      <span class="eyebrow">Coming soon on iPhone</span>
       <h2>Ambio: Agent Remote</h2>
-      <p>Follow the agents running on your computer. Read what they did, answer questions, attach a photo or dictate the next task.</p>
+      <p>Coming soon on iPhone. Follow the agents on your computer, read their changes and answer questions. Attach a photo or dictate the next task.</p>
       <p>Connect directly at home or through Tailscale. On any network, including cellular, you can use Ambio’s relay with a free account.</p>
       <p class="security"><svg class="icon"><use href="/icons.svg#lock"/></svg>Noise encrypts messages end to end before they leave your device. The relay sees only connection metadata and byte counts.</p>
     </div>
-    <figure class="exchange">
-      <figcaption>Example session</figcaption>
-      <strong><img src="/icons/claude.svg" alt="">Claude Code</strong>
-      <p>Checkout now queues receipts. Should I test what happens when email delivery fails?</p>
-      <p>Yes. Check that the order still goes through.</p>
-    </figure>
+    <div class="exchange">
+      <svg class="remote" viewBox="0 0 440 204" aria-hidden="true" stroke-linejoin="round">
+  <!-- A paired phone, seen from the same angle as the mail service. -->
+  <path d="M6 110 100 63 210 118 116 165Z M235 79 345 24 439 71 329 126Z" fill="url(#grid)" opacity=".55"/>
+  <path d="M98 124 218 184 367 109" fill="none" stroke="var(--shade)" stroke-dasharray="5 5" stroke-width="2"/>
+  <g transform="translate(100 110) scale(.6)">
+    <path d="M-98 25 0 74 150 10 10-38Z" fill="#061f1c" opacity=".25" filter="url(#contact)"/>
+    <use href="#plot"/>
+    <use href="#grove" transform="translate(85 -13) scale(.86)"/>
+    <use href="#slab" y="-10"/>
+    <use href="#office" y="-30"/>
+    <use href="#office" y="-68"/>
+    <use href="#signal" x="17" y="-87"/>
+    <use href="#fan" x="-21" y="-80"/>
+    <use href="#fir" x="-82" y="7"/>
+    <use href="#post" x="45" y="32"/>
+  </g>
+  <g transform="matrix(.92 .46 -.92 .46 345 15)">
+    <rect x="10" y="41" width="83" height="153" rx="14" fill="#0a211e" filter="url(#contact)" opacity=".45"/>
+    <rect x="12" y="11" width="84" height="158" rx="14" fill="var(--edge)" stroke="var(--wall)" stroke-width="2"/>
+    <rect x="7" y="6" width="84" height="158" rx="14" fill="url(#drum)"/>
+    <rect width="84" height="158" rx="14" fill="#0b201c" stroke="var(--sunlit)" stroke-width="2"/>
+    <rect x="4" y="4" width="76" height="150" rx="11" fill="url(#glass)"/>
+    <path d="M32 12H53" stroke="#102a27" stroke-width="6" stroke-linecap="round"/>
+    <image href="/favicon.svg" x="18" y="56" width="48" height="48"/>
+    <path d="M27 147H57" stroke="#f5f3ed" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g class="letter">
+    <path d="M185 73 230 50 264 66 219 89Z" fill="#f59956" stroke="#a74722"/>
+    <path d="M185 73 225 75 230 50Z" fill="#fff3ce" stroke="#a74722"/>
+    <path d="M185 73 219 89 219 93 185 77Z" fill="#da6a35"/>
+    <path d="M219 89 264 66 264 70 219 93Z" fill="#ad4a23"/>
+  </g>
+</svg>
+      <span>Example session</span>
+      <p><strong>Claude Code</strong>The API sends the receipt now. Should I test what happens if the customer closes the tab?</p>
+      <p><strong>You</strong>Yes. Close it right after checkout and check that exactly one receipt arrives.</p>
+    </div>
   </div>
 </section>
 
 <section class="section wrap" id="pricing">
-  <p class="eyebrow">Pricing</p>
-  <div class="intro">
-    <h2>Free on your computer.<br><em>Optional relay.</em></h2>
-    <p>Only Ambio’s hosted relay and buying Pro require an account. Sign in with an email code, Apple, Google or GitHub.</p>
-  </div>
-  <div class="plans">
+  <h2>Pricing</h2>
+  <div class="prices">
     <div>
-      <h3>Free</h3>
-      <p class="price">$0</p>
-      <ul>
-        <li>Full desktop app, no account required</li>
-        <li>Direct connections at home or over Tailscale</li>
-        <li>250 MB of relay a month with a free account</li>
-        <li>14 days of Ambio Pro when you create your account</li>
-      </ul>
-      <p>When you use up your allowance, only the relay stops until next month.</p>
+      <h3>Desktop</h3>
+      <strong>Free</strong>
+      <p>Ambio is <a href="https://github.com/maxwmeadow/Ambio">open source</a> and runs locally. Code, maps and history stay on your computer. No usage analytics. No account needed, even when connecting your phone at home or over Tailscale.</p>
+    </div>
+    <div>
+      <h3>Hosted relay</h3>
+      <strong>Free with an account</strong>
+      <p>250 MB a month, plus 14 days of Ambio Pro when you create your account. If you use your whole allowance, only the relay stops until the next month.</p>
     </div>
     <div>
       <h3>Ambio Pro</h3>
-      <p class="price">$3.99 <small>a month or $35.99 a year</small></p>
-      <ul>
-        <li>Relay without a monthly allowance, within fair use (about 20 GB a month)</li>
-        <li>Every computer and phone on your account</li>
-      </ul>
-      <p>Buy in Ambio on your computer through Paddle, our reseller and merchant of record. In the iPhone app, Apple handles billing.</p>
+      <strong>$3.99 a month or <br>$35.99 a year</strong>
+      <p>Use the relay on every computer and phone on your account without a monthly allowance, within fair use (about 20 GB a month).</p>
     </div>
   </div>
-  <p class="fine">Prices in US dollars. Tax is added where it applies. Subscriptions renew automatically until cancelled. <a href="/terms">Terms</a> and <a href="/refunds">refunds</a>.</p>
-</section>
-
-<section class="get">
-  <h2>Map your project.</h2>
-  <p>Free and open source on <a href="https://github.com/maxwmeadow/Ambio">GitHub</a>.</p>
-  <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
+  <div class="billing">
+    <p>Only the hosted relay and buying Pro require an Ambio account. Sign in with an email code, Apple, Google or GitHub.</p>
+    <p>Buy Pro in Ambio on your computer through Paddle, our reseller and merchant of record. In the iPhone app, Apple handles billing. Prices are in US dollars. Tax is added where it applies. Subscriptions renew until cancelled. See <a href="/terms">terms</a> and <a href="/refunds">refunds</a>.</p>
+  </div>
 </section>
 
 <dialog aria-label="Ambio media viewer">

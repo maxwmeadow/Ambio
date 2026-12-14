@@ -596,6 +596,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-13 `site-model` Replaced the scenic homepage with an illustrated checkout example that connects the live map, proposed change and code review. (`codex/useambio`)
+
 - 2026-12-13 `useambio-site` Replaced the placeholder on useambio.com and www with the static product tour, demo, pricing and shared policy and support pages. (`codex/useambio`)
 
 - 2026-12-10 `remote-noise` (built; review still to book) and the first part of `remote-relay`: phone sessions run end to end over Noise (XXpsk3 to pair, IK after, matching the cacophony vectors), and a self-hostable relay lets the phone reach the computer without Tailscale; tests pair, work and reconnect through the relay alone and find nothing readable on the wire. (`claude/mobile-attachments`)

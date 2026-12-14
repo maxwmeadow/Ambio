@@ -46,7 +46,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!viewer) return
 
   const buttons = document.querySelectorAll('[data-view]')
-  const captions = document.querySelectorAll('.example figcaption span')
+  const captions = document.querySelectorAll('.explain p')
   buttons.forEach(button => button.addEventListener('click', () => {
     document.querySelector('.canvas').dataset.state = button.dataset.view
     buttons.forEach((item, i) => {

@@ -28,9 +28,10 @@ by the `ambio-site` Worker on useambio.com and www.useambio.com. Verify with
   is a frame from the demo at 17.65 seconds. The storefront example and the
   phone exchange are illustrations. Replace the exchange with a real session
   capture when the redesigned iPhone app is available.
-- Brand icons come from `../resources/branding/`. Client marks match
-  `../src/renderer/assets/connectors/` and its SOURCES.md.
-- Newsreader and Geist are self-hosted Latin variable fonts from Fontsource.
-  The font licenses ship with the files.
-- The two landscapes are original generated illustrations. The social preview
-  uses the light landscape, mark and homepage headline at 1200 by 630 pixels.
+- Icons come from `../resources/branding/` and wordmarks from
+  `../src/renderer/assets/branding/`. Geist is a self-hosted Latin variable
+  font from Fontsource. The license ships with it.
+- `model.svg` is the inline drawing of the storefront project. The phone
+  illustration reuses its symbols. The map, proposal and review controls
+  switch the visible routes, source labels and caption together.
+- The 1200 by 630 social preview uses the same model, wordmark and headline.

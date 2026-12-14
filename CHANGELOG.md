@@ -7,7 +7,7 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- [useambio.com](https://useambio.com) now has an interactive map example, a desktop demo, relay pricing and support for pairing your iPhone.
+- [useambio.com](https://useambio.com) now lets you trace a missing receipt through an interactive map. It also includes a desktop demo, relay pricing and support for pairing your iPhone.
 
 - Phones can reach your computer without Tailscale, through a relay you set in
   Settings, Devices. Sessions between the phone and the computer are now

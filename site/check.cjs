@@ -36,8 +36,12 @@ async function check(browser, width, colorScheme) {
       && getComputedStyle(document.activeElement).outlineStyle !== 'none'), path)
   }
 
-  assert.match(await page.locator('h1').innerText(), /One architecture map/)
-  if (width < 800) {
+  assert.match(await page.locator('h1').innerText(), /Draw what/)
+  assert(await page.locator('h1, h2, h3').evaluateAll(headings =>
+    headings.every(heading => [...heading.querySelectorAll('*'), heading].every(element =>
+      getComputedStyle(element).fontStyle === 'normal'
+      && getComputedStyle(element).color === getComputedStyle(heading).color))))
+  if (width <= 860) {
     await page.click('#menu')
     assert(await page.locator('#navigation').isVisible())
     await page.keyboard.press('Escape')
@@ -46,7 +50,10 @@ async function check(browser, width, colorScheme) {
   for (const view of ['sheet', 'review', 'map']) {
     await page.click('[data-view=' + view + ']')
     assert.equal(await page.locator('.canvas').getAttribute('data-state'), view)
-    assert.equal(await page.locator('.worker').isVisible(), view !== 'map')
+    assert.equal(await page.locator('.new-route').isVisible(), view !== 'map')
+    assert.equal(await page.locator('.old-route').isVisible(), view !== 'review')
+    assert.equal(await page.locator('.files').isVisible(), view === 'review')
+    assert.equal(await page.locator('.explain p:visible').count(), 1)
   }
   for (const i of [1, 2, 0]) {
     await page.locator('summary').nth(i).click()

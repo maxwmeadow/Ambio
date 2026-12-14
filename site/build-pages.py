@@ -38,7 +38,9 @@ for source in sorted((root / 'pages').glob('*.html')):
     url = origin + '/' + ('' if home else name)
     body = source.read_text(encoding='utf-8').strip()
     if home:
-        title = 'Ambio | One architecture map for you and your agents'
+        title = 'Ambio | Draw what your agent should build'
+        model = (root / 'model.svg').read_text(encoding='utf-8')
+        body = body.replace('<!-- model -->', model.rstrip())
     else:
         title = re.search('<h1>(.*?)</h1>', body)[1] + ' | Ambio'
         body = document(body)
