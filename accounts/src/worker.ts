@@ -16,6 +16,7 @@
  *   GET /device                   where the desktop's browser sign-in lands
  *   /admin                        the admin page, behind Cloudflare Access (admin.ts)
  */
+import GEIST from './fonts/geist.woff2'
 import { appAccountToken, verifyAppleJws, type AppleTransaction } from './appstore.ts'
 import { DESKTOP_CLIENT, appleWebReady, authFor } from './auth.ts'
 import { addRelayUsage, entitlementFor, organizationFor, organizationStatus, productPlan, recordSubscription, type ProviderSubscription } from './billing.ts'
@@ -98,12 +99,14 @@ export default {
     if (path === '/admin' || path.startsWith('/admin/')) return adminRoute(env, request, path)
     if (path.startsWith('/v1/auth/')) return (await authFor(env)).handler(request)
 
+    if (path === '/fonts/geist.woff2') return new Response(GEIST, { headers: { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable' } })
+
     if (path === '/device' && request.method === 'GET') {
       return new Response(devicePage({ userCode: url.searchParams.get('user_code') ?? '', providers: [
         ...(appleWebReady(env) ? ['apple'] : []),
         ...(env.GOOGLE_CLIENT_ID ? ['google'] : []),
         ...(env.GITHUB_CLIENT_ID ? ['github'] : []),
-      ] }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" } })
+      ] }), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'" } })
     }
 
     if (path === '/v1/me' && request.method === 'GET') {

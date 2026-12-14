@@ -12,7 +12,7 @@
  */
 import { productPlan, recordSubscription, type ProviderSubscription } from './billing.ts'
 import type { AccountsEnv } from './env.ts'
-import { MARK, PAGE_STYLE } from './brand.ts'
+import { HEADER, PAGE_STYLE, footer } from './brand.ts'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
@@ -153,11 +153,9 @@ export function paddlePayPage(env: AccountsEnv): Response {
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ambio Pro</title>
 <style>${PAGE_STYLE}
-  main { text-align: center; }
-  #text { margin: 0; }
 </style>
 <script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
-</head><body><div class="brand">${MARK}<span>Ambio</span></div><main><h1 id="title">Ambio Pro</h1><p id="text">Opening the checkout.</p></main><footer>Sold by Paddle under Ambio's <a href="https://useambio.com/terms">terms of use</a>, <a href="https://useambio.com/privacy">privacy policy</a> and <a href="https://useambio.com/refunds">refund policy</a>.</footer>
+</head><body>${HEADER}<main><section><h1 id="title">Ambio Pro</h1><p id="text">Opening the checkout.</p></section></main>${footer('Sold by Paddle under Ambio\'s <a href="https://useambio.com/terms">terms of use</a>, <a href="https://useambio.com/privacy">privacy policy</a> and <a href="https://useambio.com/refunds">refund policy</a>.')}
 <script>
 const config = ${config};
 const say = (title, text) => { document.getElementById('title').textContent = title; document.getElementById('text').textContent = text; };
@@ -175,7 +173,7 @@ else {
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'no-store',
-      'content-security-policy': "default-src 'none'; script-src 'unsafe-inline' https://cdn.paddle.com https://*.paddle.com; style-src 'unsafe-inline' https://*.paddle.com; img-src https: data:; connect-src https://*.paddle.com; frame-src https://*.paddle.com; frame-ancestors 'none'",
+      'content-security-policy': "default-src 'none'; script-src 'unsafe-inline' https://cdn.paddle.com https://*.paddle.com; style-src 'unsafe-inline' https://*.paddle.com; font-src 'self'; img-src https: data:; connect-src https://*.paddle.com; frame-src https://*.paddle.com; frame-ancestors 'none'",
     },
   })
 }

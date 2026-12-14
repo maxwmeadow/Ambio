@@ -3,7 +3,7 @@
  * RFC 8628): sign in here, check the code matches the one Ambio shows, and
  * approve. Plain HTML and inline script, served under a strict CSP.
  */
-import { MARK, PAGE_STYLE } from './brand.ts'
+import { HEADER, PAGE_STYLE, footer } from './brand.ts'
 
 const ICONS: Record<string, string> = {
   apple: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.48.83-.72 0-1.82-.81-3-.79-1.54.02-2.97.9-3.76 2.28-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.39-.92-2.41-3.65zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.01.61-2.66 1.37-.58.67-1.1 1.76-.96 2.8 1.01.08 2.05-.52 2.68-1.28z"/></svg>',
@@ -20,48 +20,51 @@ export function devicePage({ userCode, providers }: { userCode: string; provider
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in to Ambio</title>
 <style>${PAGE_STYLE}
-  label { display: block; font-size: 13px; font-weight: 550; color: var(--muted); margin: 0 0 6px; }
+  form, #providers { margin-top: 32px; }
+  #providers { display: grid; gap: 10px; }
+  label { display: block; font-size: 14px; font-weight: 530; margin: 0 0 8px; }
   input {
-    width: 100%; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink);
-    font: inherit; margin: 0 0 12px; outline: none; transition: border-color 0.15s, box-shadow 0.15s;
+    width: 100%; height: 50px; padding: 0 16px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); color: var(--ink);
+    font: inherit; font-size: 17px; margin: 0 0 12px; outline: none;
   }
-  input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-  input.otp { height: 56px; text-align: center; font: 600 26px/1 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace; letter-spacing: 0.4em; padding-left: calc(14px + 0.4em); }
+  input::placeholder { color: var(--body); opacity: 0.7; }
+  input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px var(--soft); }
+  input.otp { height: 64px; text-align: center; font-size: 30px; font-weight: 550; font-variant-numeric: tabular-nums; letter-spacing: 0.32em; padding-left: calc(16px + 0.32em); }
   button {
-    width: 100%; height: 44px; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 14px;
-    border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink);
-    font: inherit; font-weight: 600; cursor: pointer; margin: 0 0 10px; transition: filter 0.15s, background 0.15s;
+    width: 100%; height: 50px; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 20px;
+    border-radius: 7px; border: 1px solid var(--line); background: var(--paper); color: var(--ink);
+    font: inherit; font-weight: 550; letter-spacing: -0.015em; cursor: pointer; margin: 0;
   }
   button svg { width: 18px; height: 18px; flex: none; }
-  button:hover { filter: brightness(0.97); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button:hover { border-color: var(--teal); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on); }
+  button.primary:hover { filter: brightness(1.12); }
   button.apple { background: #000; border-color: #000; color: #fff; }
-  @media (prefers-color-scheme: dark) { button.apple { background: #fff; border-color: #fff; color: #000; } button:hover { filter: brightness(1.08); } }
+  @media (prefers-color-scheme: dark) { button.apple { background: #fff; border-color: #fff; color: #000; } }
   button:disabled { opacity: 0.55; cursor: default; filter: none; }
-  button.link { width: auto; height: auto; display: inline; padding: 0; margin: 0; border: 0; background: none; color: var(--accent); font-weight: 550; font-size: 13px; }
-  .or { display: flex; align-items: center; gap: 12px; font-size: 12.5px; color: var(--faint); margin: 8px 0 16px; }
+  button.link { width: auto; height: auto; display: inline; padding: 0; border: 0; background: none; color: var(--teal); font-weight: 510; font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
+  .or { display: flex; align-items: center; gap: 14px; font-size: 14px; color: var(--body); margin: 24px 0 0; }
   .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .or + form { margin-top: 20px; }
   .code {
-    font: 600 30px/1 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace; letter-spacing: 0.14em; text-align: center;
-    padding: 20px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--ink); margin: 0 0 20px;
+    margin: 32px 0; padding: 22px 24px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper);
+    font-size: 40px; font-weight: 550; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; text-align: center;
   }
-  .who { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin: -8px 0 20px; }
-  .who strong { color: var(--ink); font-weight: 600; }
-  .row { display: flex; justify-content: space-between; gap: 12px; margin: 2px 0 0; }
-  .problem { color: var(--danger); background: var(--danger-soft); font-size: 13px; border-radius: 10px; padding: 10px 12px; margin: 14px 0 0; }
+  .who { margin-top: 10px; font-size: 15px; color: var(--body); }
+  .who strong { color: var(--ink); font-weight: 550; }
+  .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; margin: 16px 0 0; }
+  .problem { color: var(--danger); font-size: 15px; margin-top: 20px; padding-left: 14px; border-left: 3px solid currentColor; }
   .problem:empty { display: none; }
-  .check { width: 48px; height: 48px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; margin: 0 0 16px; }
-  .check svg { width: 24px; height: 24px; }
-  #done p:last-child { margin: 0; }
 </style>
 </head>
 <body>
-<div class="brand">${MARK}<span>Ambio</span></div>
+${HEADER}
 <main>
-  <section id="loading"><p style="margin:0">Loading.</p></section>
+  <section id="loading"><p class="small">Loading.</p></section>
   <section id="signin" hidden>
     <h1>Sign in to Ambio</h1>
-    <p>Your account lets this computer and your phone reach each other through Ambio's relay, on any network.</p>
+    <p>New here? Continue the same way and your free account is made for you. It lets your computer and phone reach each other through Ambio's relay, on any network.</p>
     <div id="providers"></div>
     <div class="or" id="or" hidden>or</div>
     <form id="email-form">
@@ -70,7 +73,7 @@ export function devicePage({ userCode, providers }: { userCode: string; provider
       <button class="primary" type="submit">Continue with email</button>
     </form>
     <form id="otp-form" hidden>
-      <p id="sent" style="margin:-4px 0 16px"></p>
+      <p id="sent" class="small" style="margin:0 0 20px"></p>
       <label for="otp">Sign-in code</label>
       <input id="otp" class="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
       <button class="primary" type="submit">Sign in</button>
@@ -78,21 +81,19 @@ export function devicePage({ userCode, providers }: { userCode: string; provider
     </form>
   </section>
   <section id="approve" hidden>
-    <h1>Sign in Ambio on your computer?</h1>
-    <div class="who" id="who"></div>
-    <p>Make sure this code matches the one Ambio shows on your computer.</p>
+    <h1>Is this your computer?</h1>
+    <p>Approve only if Ambio on your computer shows this same code.</p>
     <div class="code" id="code"></div>
-    <button class="primary" id="yes">Approve</button>
-    <button id="no">Deny</button>
+    <div class="choices"><button class="primary" id="yes">Approve</button><button id="no">Deny</button></div>
+    <p class="who" id="who"></p>
   </section>
   <section id="done" hidden>
-    <div class="check" id="done-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
     <h1 id="done-title"></h1>
     <p id="done-text"></p>
   </section>
   <p class="problem" id="problem" role="alert"></p>
 </main>
-<footer>Ambio works on your computer without an account. The account is only for the relay.<br><a href="https://useambio.com/terms">Terms of use</a>&nbsp;&nbsp;&nbsp;<a href="https://useambio.com/privacy">Privacy policy</a></footer>
+${footer('Ambio works on your computer without an account. The account is only for the relay.')}
 <script>
 const config = ${config};
 const $ = id => document.getElementById(id);
@@ -110,18 +111,18 @@ async function busy(button, work) {
   button.disabled = true; problem();
   try { await work(); } catch (error) { problem(error.message); } finally { button.disabled = false; }
 }
-function finish(title, text, ok = true) { $('done-title').textContent = title; $('done-text').textContent = text; $('done-icon').hidden = !ok; show('done'); }
+function finish(title, text) { $('done-title').textContent = title; $('done-text').textContent = text; show('done'); }
 // Signed in: claim the code for this session (it must still be waiting), then ask.
 async function ask(user) {
   try { await call('/device?user_code=' + encodeURIComponent(config.userCode)); }
-  catch { finish('This sign-in has expired', 'Start again from Ambio on your computer: Settings, Devices, Sign in.', false); return; }
+  catch { finish('This sign-in has expired', 'Start again from Ambio on your computer: Settings, Devices, Sign in.'); return; }
   email = (user && user.email) || email;
-  $('who').innerHTML = email ? 'Signed in as <strong></strong>' : '';
+  $('who').innerHTML = email ? 'Signing in as <strong></strong>' : '';
   if (email) $('who').querySelector('strong').textContent = email;
   show('approve');
 }
 async function start() {
-  if (!config.userCode) { finish('Nothing to sign in', 'Start signing in from Ambio on your computer: Settings, Devices, Sign in.', false); return; }
+  if (!config.userCode) { finish('Nothing to sign in', 'Start signing in from Ambio on your computer: Settings, Devices, Sign in.'); return; }
   $('code').textContent = config.userCode.length === 8 ? config.userCode.slice(0, 4) + '-' + config.userCode.slice(4) : config.userCode;
   const session = await call('/get-session').catch(() => null);
   if (session && session.user) { await ask(session.user); return; }
@@ -162,11 +163,11 @@ $('again').onclick = () => busy($('again'), sendCode);
 $('other').onclick = () => { problem(); $('otp-form').hidden = true; $('email-form').hidden = false; $('providers').hidden = false; $('or').hidden = !config.providers.length; $('email').focus(); };
 $('yes').onclick = () => busy($('yes'), async () => {
   await call('/device/approve', { userCode: config.userCode });
-  finish('Your computer is signed in', (email ? 'Ambio on your computer now uses ' + email + '. ' : '') + 'You can close this tab and go back to Ambio.');
+  finish('Your computer is signed in.', (email ? 'Ambio on your computer now uses ' + email + '. ' : '') + 'Close this tab and go back to Ambio to connect your phone.');
 });
 $('no').onclick = () => busy($('no'), async () => {
   await call('/device/deny', { userCode: config.userCode });
-  finish('Sign-in denied', 'Ambio on that computer was not signed in. You can close this tab.', false);
+  finish('Sign-in denied', 'Ambio on that computer was not signed in. You can close this tab.');
 });
 start();
 </script>
