@@ -32,10 +32,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     bundleIdentifier: bundleId,
     supportsTablet: true,
-    // Only standard algorithms (Ed25519, HMAC, TLS; later Noise with standard
-    // ciphers), so the export-compliance question is answered here, not per build.
+    // Only standard algorithms (Ed25519, HMAC, TLS, Noise with standard ciphers),
+    // so the export-compliance question is answered here, not per build.
     config: { usesNonExemptEncryption: false },
-    // The hosted relay's account (relay/src/cloudflare/accounts.ts).
+    // The Ambio account for the hosted relay (accounts/src/auth.ts).
     usesAppleSignIn: true,
   },
   android: {
@@ -58,7 +58,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-image-picker', { cameraPermission: CAMERA_USE, photosPermission: 'Ambio opens your photos so you can attach them to a message for your agent.', microphonePermission: MICROPHONE_USE }],
     'expo-secure-store',
     'expo-apple-authentication',
-    // The relay subscription (StoreKit 2), relay/src/cloudflare/appstore.ts.
+    // Ambio Pro (StoreKit 2), checked by accounts/src/appstore.ts.
     'expo-iap',
     // Dictation asks for on-device recognition only, so the voice never leaves the phone and nothing is recorded.
     ['expo-speech-recognition', {
