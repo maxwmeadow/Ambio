@@ -141,11 +141,16 @@ function Signedin({ status, busy, run }: { status: AccountStatus; busy: boolean;
         {relay.reason === 'blocked' ? (
           <Text style={[type.small, { color: palette.danger }]}>This account cannot use the relay. Tailscale still works.</Text>
         ) : pro ? (
-          <Text style={[type.small, { color: palette.muted }]}>
-            The relay without a monthly allowance.{status.trialEnds
-              ? ` Until ${new Date(status.trialEnds).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}, then Free with a monthly allowance.`
-              : status.subscription ? ` Renews or ends ${new Date(status.subscription.periodEnd).toLocaleDateString()}.` : ''}
-          </Text>
+          <>
+            <Text style={[type.small, { color: palette.muted }]}>
+              The relay without a monthly allowance.{status.trialEnds
+                ? ` Until ${new Date(status.trialEnds).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}, then Free with a monthly allowance.`
+                : status.subscription ? ` Renews or ends ${new Date(status.subscription.periodEnd).toLocaleDateString()}.` : ''}
+            </Text>
+            <Text style={[type.small, { color: relay.allowed ? palette.muted : palette.danger }]}>
+              {relay.allowed ? `${formatBytes(relay.used)} of relay used this month.` : `The relay is paused until ${resets} after unusually heavy use. At home and over Tailscale, everything still works.`}
+            </Text>
+          </>
         ) : (
           <>
             <Text style={[type.small, { color: relay.allowed ? palette.muted : palette.danger }]}>
