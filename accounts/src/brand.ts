@@ -46,7 +46,8 @@ export const PAGE_STYLE = `
   h1 + p, .lede { margin-top: 18px; font-size: 18px; letter-spacing: -0.012em; line-height: 1.55; color: var(--body); text-wrap: pretty; }
   .small { font-size: 14px; color: var(--body); }
   footer { border-top: 1px solid var(--line); padding: 32px 0 40px; gap: 24px; flex-wrap: wrap; font-size: 14px; }
-  footer p { color: var(--body); max-width: 52ch; }
+  p, li { text-wrap: pretty; }
+  footer p { color: var(--body); flex: 1 1 320px; }
   footer nav { display: flex; gap: 28px; font-weight: 510; }
   footer a { color: inherit; text-decoration: none; }
   footer a:hover { text-decoration: underline; }
