@@ -157,7 +157,7 @@ export function paddlePayPage(env: AccountsEnv): Response {
   #text { margin: 0; }
 </style>
 <script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
-</head><body><div class="brand">${MARK}<span>Ambio</span></div><main><h1 id="title">Ambio Pro</h1><p id="text">Opening the checkout.</p></main>
+</head><body><div class="brand">${MARK}<span>Ambio</span></div><main><h1 id="title">Ambio Pro</h1><p id="text">Opening the checkout.</p></main><footer>Sold by Paddle under Ambio's <a href="https://useambio.com/terms">terms of use</a>, <a href="https://useambio.com/privacy">privacy policy</a> and <a href="https://useambio.com/refunds">refund policy</a>.</footer>
 <script>
 const config = ${config};
 const say = (title, text) => { document.getElementById('title').textContent = title; document.getElementById('text').textContent = text; };

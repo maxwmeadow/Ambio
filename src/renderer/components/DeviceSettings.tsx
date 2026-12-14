@@ -6,7 +6,7 @@ import type { EffectiveCapability } from '../../shared/remote/changes'
 import { CAPABILITY_LIMITS } from '../../shared/remote/routes'
 import { relayUrlProblem, type RemoteDeviceView, type RemotePairing, type RemoteStatus } from '../../shared/remote/settings'
 import { isRelayRoute } from '../../shared/remote/protocol'
-import { HOSTED_RELAY, isHostedRelay } from '../../shared/remote/accounts'
+import { HOSTED_RELAY, SITE_ORIGIN, isHostedRelay } from '../../shared/remote/accounts'
 import '../styles/deviceSettings.css'
 
 /**
@@ -241,6 +241,9 @@ function AccountSetting({ status, busy, act }: { status: RemoteStatus; busy: boo
   // The plan and usage are fetched again when Settings opens.
   useEffect(() => { if (account.signedIn) void window.ambio.remote.refreshAccount() }, [account.signedIn])
   const resets = account.relay ? new Date(account.relay.resetsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : ''
+  const trialEnds = account.trialEnds ? new Date(account.trialEnds).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) : ''
+  // On the trial the plan is Pro, but Pro can still be bought.
+  const subscribed = account.plan === 'pro' && !account.trialEnds
   return (
     <div className="ambio-devices__account">
       {account.pending ? (
@@ -261,15 +264,18 @@ function AccountSetting({ status, busy, act }: { status: RemoteStatus; busy: boo
       ) : (
         <>
           <p className="ambio-settings__text">
-            Signed in{account.email ? ` as ${account.email}` : ''}, {account.plan === 'pro' ? 'Ambio Pro.' : 'Free.'}
+            Signed in{account.email ? ` as ${account.email}` : ''}, {trialEnds ? `Ambio Pro trial until ${trialEnds}, then Free.` : account.plan === 'pro' ? 'Ambio Pro.' : 'Free.'}
             {account.relay && account.plan !== 'pro' && (account.relay.allowed
               ? ` ${size(account.relay.used)} of ${size(account.relay.allowance)} of relay used this month; resets ${resets}.`
               : ` This month's free relay allowance is used. The relay works again ${resets}, or with Ambio Pro. At home and over Tailscale, everything still works.`)}
             {account.relay?.reason === 'blocked' && ' This account cannot use the relay.'}
           </p>
-          {account.plan !== 'pro' && (account.canBuy ? (
+          {!subscribed && (account.canBuy ? (
             <>
-              <p className="ambio-settings__text">Ambio Pro: the relay without a monthly allowance, on every computer and phone signed in to this account. $4 a month or $36 a year.</p>
+              <p className="ambio-settings__text">
+                Ambio Pro: the relay without a monthly allowance, on every computer and phone signed in to this account. $3.99 a month or $35.99 a year,
+                renewing until you cancel. Sold by Paddle under Ambio's <a href={`${SITE_ORIGIN}/terms`} target="_blank" rel="noreferrer">terms</a> and <a href={`${SITE_ORIGIN}/privacy`} target="_blank" rel="noreferrer">privacy policy</a>.
+              </p>
               <div className="ambio-devices__account-actions">
                 <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.buyPro('monthly'))}>Get Pro monthly</button>
                 <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.buyPro('yearly'))}>Get Pro yearly</button>

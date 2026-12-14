@@ -66,13 +66,13 @@ async function startAccounts(t, vars = {}) {
     config: path.join(accountsDir, 'wrangler.jsonc'),
     // Served on its local port, not the production route.
     triggers: [],
-    bindings: bindingsOf({ AUTH_SECRET: 'test-auth-secret-0123456789-abcdefghij', ENTITLEMENT_KEY, USAGE_SECRET, APPLE_JWKS: appleJwks, APPSTORE_TEST_ROOT: chain.root, TEST_MODE: '1', BASE_URL: 'http://placeholder', ...vars }),
+    bindings: bindingsOf({ AUTH_SECRET: 'test-auth-secret-0123456789-abcdefghij', ENTITLEMENT_KEY, USAGE_SECRET, APPLE_JWKS: appleJwks, APPSTORE_TEST_ROOT: chain.root, TEST_MODE: '1', BASE_URL: 'http://placeholder', TRIAL_DAYS: '0', ...vars }),
     dev: { server: { port: 0 }, inspector: false, persist: path.join(accountsDir, '.wrangler', 'state') },
   })
   t.after(() => worker.dispose())
   const origin = (await worker.url).origin
   // Better Auth needs to know where it is served: start again with BASE_URL set to the port it got.
-  await worker.patchConfig({ bindings: bindingsOf({ AUTH_SECRET: 'test-auth-secret-0123456789-abcdefghij', ENTITLEMENT_KEY, USAGE_SECRET, APPLE_JWKS: appleJwks, APPSTORE_TEST_ROOT: chain.root, TEST_MODE: '1', BASE_URL: origin, ...vars }) })
+  await worker.patchConfig({ bindings: bindingsOf({ AUTH_SECRET: 'test-auth-secret-0123456789-abcdefghij', ENTITLEMENT_KEY, USAGE_SECRET, APPLE_JWKS: appleJwks, APPSTORE_TEST_ROOT: chain.root, TEST_MODE: '1', BASE_URL: origin, TRIAL_DAYS: '0', ...vars }) })
   await worker.ready
   return (await worker.url).origin
 }
@@ -177,7 +177,7 @@ async function startComputer(t, relayUrl, token) {
 }
 
 test('the desktop and the phone signed in to one account connect over the hosted relay; anyone else is refused', { timeout: 180_000 }, async t => {
-  const accounts = await startAccounts(t)
+  const accounts = await startAccounts(t, { TRIAL_DAYS: '14' })
   const relay = await startRelay(t, accounts)
 
   // The computer without an account is refused, and told why.
@@ -189,7 +189,9 @@ test('the desktop and the phone signed in to one account connect over the hosted
   const email = `max-${randomUUID()}@example.com`
   const desktop = await desktopSignIn(accounts, email)
   const desktopMe = await me(accounts, desktop)
-  assert.equal(desktopMe.plan, 'free')
+  // A new account starts with 14 days of Pro, then Free.
+  assert.equal(desktopMe.plan, 'pro')
+  assert.ok(Math.abs(desktopMe.trialEnds - (Date.now() + 14 * 86_400_000)) < 120_000)
   assert.equal(desktopMe.relay.allowed, true)
   assert.ok(desktopMe.organizationId.startsWith('personal_'))
 
@@ -304,6 +306,7 @@ test('Pro bought on the computer through Paddle, linking Apple to an email accou
   const post = (route, body, headers = {}) => fetch(`${accounts}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session}`, ...headers }, body: JSON.stringify(body) })
   const before = await me(accounts, session)
   assert.equal(before.checkout.paddle, true)
+  assert.deepEqual(before.signIns, ['email-otp'])
 
   // Checkout: a Paddle transaction naming this organization.
   const checkout = await (await post('/v1/billing/paddle/checkout', { interval: 'yearly' })).json()
@@ -365,4 +368,10 @@ test('Pro bought on the computer through Paddle, linking Apple to an email accou
   assert.equal((await me(accounts, session)).relay.allowed, false)
   await admin('/admin/api/unblock', { method: 'POST', body: JSON.stringify({ organizationId: before.organizationId }) })
   assert.equal((await me(accounts, session)).relay.allowed, true)
+
+  // Deleting the account removes it and everything kept for it.
+  assert.equal((await post('/v1/auth/delete-user', {}, { origin: accounts })).status, 200)
+  assert.equal((await fetch(`${accounts}/v1/me`, { headers: { authorization: `Bearer ${session}` } })).status, 401)
+  assert.deepEqual(await (await admin(`/admin/api/lookup?q=${encodeURIComponent(before.organizationId)}`)).json(), [])
+  assert.equal((await admin('/admin/api/comp', { method: 'POST', body: JSON.stringify({ organizationId: before.organizationId, days: 1 }) })).status, 404)
 })

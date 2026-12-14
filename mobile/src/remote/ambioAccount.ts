@@ -25,6 +25,8 @@ export interface AccountStatus {
   /** Passed to the App Store when buying, so the purchase names this account. */
   appAccountToken: string
   subscription?: { provider: string; periodEnd: number; environment?: string }
+  /** The end of a new account's Pro trial, while it lasts. */
+  trialEnds?: number
   relay: { used: number; allowance: number; resetsAt: number; allowed: boolean; reason?: 'allowance' | 'blocked' }
   entitlement: string
 }

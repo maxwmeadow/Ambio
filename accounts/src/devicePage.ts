@@ -92,7 +92,7 @@ export function devicePage({ userCode, providers }: { userCode: string; provider
   </section>
   <p class="problem" id="problem" role="alert"></p>
 </main>
-<footer>Ambio works on your computer without an account. The account is only for the relay.</footer>
+<footer>Ambio works on your computer without an account. The account is only for the relay.<br><a href="https://useambio.com/terms">Terms of use</a>&nbsp;&nbsp;&nbsp;<a href="https://useambio.com/privacy">Privacy policy</a></footer>
 <script>
 const config = ${config};
 const $ = id => document.getElementById(id);

@@ -1,0 +1,112 @@
+/* useambio.com. Ambio's own colours: cool paper, graphite ink, the mark's deep teal, and amber for what an agent proposes. */
+:root {
+  color-scheme: light dark;
+  --paper: #f1f4f2;
+  --sheet: #f8faf9;
+  --ink: #192723;
+  --muted: #50635c;
+  --line: #d3ddd8;
+  --teal: #244b45;
+  --accent: #196457;
+  --proposal: #a8661a;
+  --proposal-soft: #f6ead2;
+  --measure: 38rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #131817;
+    --sheet: #1b2320;
+    --ink: #ecf2ee;
+    --muted: #a4b4ad;
+    --line: #33423b;
+    --teal: #8dd5c2;
+    --accent: #8dd5c2;
+    --proposal: #e0b35c;
+    --proposal-soft: #34291a;
+  }
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+code { font: 0.9em/1 ui-monospace, "SF Mono", "Cascadia Mono", Menlo, monospace; }
+
+.wrap { width: min(68rem, 100% - 3rem); margin: 0 auto; }
+
+/* Header and footer */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.5rem 0; }
+.brand { display: flex; align-items: center; gap: 0.6rem; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 1.1rem; letter-spacing: -0.01em; }
+.brand img { width: 30px; height: 30px; display: block; }
+.top nav { display: flex; gap: 1.5rem; font-size: 0.95rem; }
+.top nav a { color: var(--muted); text-decoration: none; }
+.top nav a:hover { color: var(--ink); }
+.bottom { border-top: 1px solid var(--line); margin-top: 6rem; padding: 2rem 0 3rem; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; font-size: 0.9rem; color: var(--muted); }
+.bottom nav { display: flex; flex-wrap: wrap; gap: 1.25rem; }
+.bottom a { color: var(--muted); }
+
+/* Home: the hero is a map in which the agent's proposal is the one thing in colour. */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 3rem; align-items: center; padding: 3.5rem 0 4rem; }
+.hero h1 { font-size: clamp(2.4rem, 5.2vw, 4rem); line-height: 1.02; letter-spacing: -0.035em; font-weight: 750; margin: 0 0 1.25rem; max-width: 12ch; }
+.hero p { font-size: 1.2rem; color: var(--muted); margin: 0 0 2rem; max-width: 30rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.button { display: inline-flex; align-items: center; height: 2.9rem; padding: 0 1.3rem; border-radius: 0.6rem; background: var(--teal); color: var(--paper); font-weight: 650; text-decoration: none; }
+.button:hover { text-decoration: none; filter: brightness(1.1); }
+.quiet { color: var(--muted); font-size: 0.95rem; }
+
+.map { width: 100%; height: auto; display: block; }
+.map .system rect { fill: var(--sheet); stroke: var(--line); stroke-width: 1.5; }
+.map .system text, .map .file { fill: var(--ink); font: 600 15px/1 -apple-system, "Segoe UI", system-ui, sans-serif; }
+.map .file { font-weight: 400; font-size: 12px; fill: var(--muted); }
+.map .edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.map .proposed rect { fill: var(--proposal-soft); stroke: var(--proposal); stroke-dasharray: 6 5; stroke-width: 1.75; }
+.map .proposed text { fill: var(--proposal); }
+.map .proposed-edge { stroke: var(--proposal); stroke-dasharray: 6 5; stroke-width: 1.75; fill: none; }
+.map .note { fill: var(--proposal); font: 500 13px/1 -apple-system, "Segoe UI", system-ui, sans-serif; }
+.map .arrive { opacity: 0; animation: arrive 0.9s 0.6s ease-out forwards; }
+@keyframes arrive { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .map .arrive { animation: none; opacity: 1; } }
+
+/* Home sections: plain columns, no cards. */
+.section { padding: 3.5rem 0; border-top: 1px solid var(--line); }
+.section h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); line-height: 1.15; letter-spacing: -0.02em; margin: 0 0 1rem; max-width: 22ch; }
+.section > p { max-width: var(--measure); color: var(--muted); margin: 0 0 1rem; }
+.ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; margin-top: 2rem; }
+.ways h3 { font-size: 1.05rem; margin: 0 0 0.4rem; }
+.ways p { margin: 0; color: var(--muted); font-size: 0.97rem; }
+
+/* Pricing: two columns compared line by line. */
+.plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 2rem; border: 1px solid var(--line); border-radius: 0.9rem; overflow: hidden; background: var(--sheet); }
+.plan { padding: 1.75rem; }
+.plan + .plan { border-left: 1px solid var(--line); }
+.plan h3 { margin: 0; font-size: 1.15rem; }
+.price { font-size: 2.2rem; font-weight: 750; letter-spacing: -0.03em; margin: 0.4rem 0 0.1rem; }
+.price small { font-size: 1rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.plan ul { margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.plan li { padding: 0.55rem 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.97rem; }
+.plan li strong { color: var(--ink); font-weight: 600; }
+
+/* Legal and support pages */
+.doc { max-width: var(--measure); padding: 2.5rem 0 0; }
+.doc h1 { font-size: clamp(2rem, 4vw, 2.6rem); letter-spacing: -0.03em; line-height: 1.1; margin: 0 0 0.5rem; }
+.doc .updated { color: var(--muted); margin: 0 0 2.5rem; }
+.doc h2 { font-size: 1.25rem; letter-spacing: -0.01em; margin: 2.5rem 0 0.6rem; }
+.doc p, .doc li { color: var(--ink); }
+.doc ul { padding-left: 1.2rem; }
+.doc li { margin: 0.35rem 0; }
+
+@media (max-width: 52rem) {
+  .hero { grid-template-columns: 1fr; padding-top: 1.5rem; gap: 2rem; }
+  .ways { grid-template-columns: 1fr; gap: 1.5rem; }
+  .plans { grid-template-columns: 1fr; }
+  .plan + .plan { border-left: 0; border-top: 1px solid var(--line); }
+  .top nav { gap: 1rem; }
+}

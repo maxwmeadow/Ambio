@@ -23,6 +23,7 @@ interface Me {
   plan: 'free' | 'pro'
   relay: AccountRelayUse
   subscription?: { provider: 'apple' | 'paddle' | 'google' | 'comp' }
+  trialEnds?: number
   checkout?: { paddle?: boolean }
   entitlement: string
 }
@@ -75,6 +76,7 @@ export class AmbioAccount {
       signedIn: !!this.session,
       ...(this.me ? { email: this.me.user.email, plan: this.me.plan, relay: this.me.relay, canBuy: !!this.me.checkout?.paddle } : {}),
       ...(this.me?.subscription ? { billedBy: this.me.subscription.provider } : {}),
+      ...(this.me?.trialEnds ? { trialEnds: this.me.trialEnds } : {}),
       ...(this.pending ? { pending: { userCode: this.pending.userCode, url: this.pending.url } } : {}),
       ...(this.problem ? { problem: this.problem } : {}),
     }

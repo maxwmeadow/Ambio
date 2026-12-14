@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambio: the architecture between you and your coding agents</title>
+<meta name="description" content="Ambio keeps you and your coding agents on the same architecture: a live map of your code that both of you can read and change. Free on your computer, with a phone app for your agents on the go.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="/"><img src="/favicon.svg" alt=""><span>Ambio</span></a>
+    <nav aria-label="Site">
+      <a href="#phone">iPhone</a>
+      <a href="#pricing">Pricing</a>
+      <a href="https://github.com/maxwmeadow/Ambio">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Your agents write the code. You keep the architecture.</h1>
+        <p>Ambio draws a live map of your codebase that you and your coding agents both read and change. Agents show what they plan to build before they build it, and you see what they changed after.</p>
+        <div class="actions">
+          <a class="button" href="https://github.com/maxwmeadow/Ambio/releases">Download for Mac, Windows and Linux</a>
+          <span class="quiet">Free, and runs on your computer.</span>
+        </div>
+      </div>
+      <svg class="map" viewBox="0 0 520 400" role="img" aria-label="An architecture map: Accounts, Billing and Email systems, and a dashed Notifications system your agent proposes.">
+        <path class="edge" d="M150 118 C 150 170, 150 190, 150 232"/>
+        <path class="edge" d="M232 82 C 290 82, 300 82, 330 82"/>
+        <g class="system"><rect x="40" y="40" width="190" height="80" rx="14"/><text x="60" y="74">Accounts</text><text class="file" x="60" y="98">auth.ts, session.ts</text></g>
+        <g class="system"><rect x="330" y="40" width="150" height="80" rx="14"/><text x="350" y="74">Email</text><text class="file" x="350" y="98">send.ts</text></g>
+        <g class="system"><rect x="40" y="232" width="190" height="80" rx="14"/><text x="60" y="266">Billing</text><text class="file" x="60" y="290">plans.ts, webhooks.ts</text></g>
+        <g class="arrive">
+          <path class="proposed-edge" d="M230 272 C 290 272, 300 272, 330 272"/>
+          <path class="proposed-edge" d="M405 232 C 405 180, 405 160, 405 120"/>
+          <g class="proposed"><rect x="330" y="232" width="150" height="80" rx="14"/><text x="350" y="266">Notifications</text></g>
+          <text class="note" x="330" y="342">Proposed by your agent.</text>
+          <text class="note" x="330" y="362">Approve it, or redraw it.</text>
+        </g>
+      </svg>
+    </section>
+
+    <section class="section">
+      <h2>One map, written from both sides</h2>
+      <p>Diagrams drawn by hand go stale in a day, and a 40-file diff says little about what really changed. Ambio keeps one picture current, and both you and your agents can draw on it.</p>
+      <div class="ways">
+        <div><h3>You to your agent</h3><p>Draw a new system or move a responsibility, and send it to your agent as a work order. Ambio checks what was built against what you drew.</p></div>
+        <div><h3>Your agent to you</h3><p>Agents draw what they think the architecture is and what they plan to change. You approve, correct or reject it before the code moves.</p></div>
+        <div><h3>The code to both of you</h3><p>The map comes from the real code and updates as files change, so nobody works from a picture of how things used to be.</p></div>
+      </div>
+    </section>
+
+    <section class="section" id="phone">
+      <h2>Your agents, from your phone</h2>
+      <p>Ambio: Agent Remote on iPhone lets you follow and steer the agents on your computer: read what they did, answer their questions, send the next task. Your phone and your computer talk end to end encrypted.</p>
+      <p>At home and over Tailscale it needs nothing more. Anywhere else, on any Wi-Fi or on cellular, it can go through Ambio's relay, which needs a free Ambio account. The relay passes encrypted messages along and cannot read them.</p>
+    </section>
+
+    <section class="section" id="pricing">
+      <h2>Pricing</h2>
+      <p>Ambio on your computer is free and needs no account. The plans are only for Ambio's relay, which connects your phone to your computer from anywhere.</p>
+      <div class="plans">
+        <div class="plan">
+          <h3>Free</h3>
+          <p class="price">$0</p>
+          <ul>
+            <li><strong>250 MB</strong> of relay a month</li>
+            <li><strong>14 days of Pro</strong> when you make an account</li>
+            <li>Everything on your computer, at home and over Tailscale</li>
+          </ul>
+        </div>
+        <div class="plan">
+          <h3>Ambio Pro</h3>
+          <p class="price">$3.99 <small>a month, or $35.99 a year</small></p>
+          <ul>
+            <li><strong>The relay without a monthly allowance</strong>, within fair use</li>
+            <li>Every computer and phone signed in to your account</li>
+            <li>Buy it in the iPhone app or in Ambio on your computer</li>
+          </ul>
+        </div>
+      </div>
+      <p class="quiet">Prices in US dollars. Tax is added where it applies. On a computer, Paddle sells Ambio Pro as our reseller.</p>
+    </section>
+  </main>
+
+  <footer class="bottom">
+    <span>Ambio</span>
+    <nav aria-label="Legal and help">
+      <a href="/support">Support</a>
+      <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
+      <a href="/refunds">Refunds</a>
+    </nav>
+  </footer>
+</div>
+</body>
+</html>

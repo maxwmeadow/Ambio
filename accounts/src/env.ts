@@ -46,6 +46,8 @@ export interface AccountsEnv {
   FREE_RELAY_BYTES?: string
   /** Pro's fair-use ceiling on the relay each month, in bytes. */
   PRO_RELAY_BYTES?: string
+  /** Days of Ambio Pro a new account gets before Free (default 14; 0 turns it off). */
+  TRIAL_DAYS?: string
   /** Comma-separated `provider:product=plan`, e.g. `apple:com.maxwmeadow.ambio.pro.monthly=pro`. */
   PRODUCTS?: string
   /** Paddle Billing (desktop and web): the API key, the notification secret, Ambio Pro's prices, and sandbox or production. */

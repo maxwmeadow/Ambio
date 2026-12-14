@@ -8,6 +8,8 @@
 /** The accounts service. */
 export const ACCOUNTS_ORIGIN = 'https://accounts.useambio.com'
 /** Ambio's hosted relay. */
+/** Ambio's website, with the terms and privacy policy the account and Ambio Pro are under. */
+export const SITE_ORIGIN = 'https://useambio.com'
 export const HOSTED_RELAY = 'wss://relay.useambio.com'
 /** The hosted relay's addresses, the first one's earlier name included. */
 const HOSTED_RELAY_HOSTS = new Set(['relay.useambio.com', 'ambio-relay.maxwmeadow.workers.dev'])
@@ -35,6 +37,8 @@ export interface AccountView {
   relay?: AccountRelayUse
   /** Whether Ambio Pro can be bought here (Paddle is set up), and who bills the current subscription. */
   canBuy?: boolean
+  /** The end of a new account's Pro trial, while it lasts. */
+  trialEnds?: number
   billedBy?: 'apple' | 'paddle' | 'google' | 'comp'
   /** Signing in through the browser: the code to check there, and the page. */
   pending?: { userCode: string; url: string }

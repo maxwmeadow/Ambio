@@ -96,27 +96,31 @@ function Signedin({ status, busy, run }: { status: AccountStatus; busy: boolean;
   const palette = usePalette()
   const [prices, setPrices] = useState<{ monthly?: string; yearly?: string }>({})
   const pro = status.plan === 'pro'
+  // On the trial the plan is Pro, but Pro can still be bought.
+  const subscribed = pro && !status.trialEnds
   const { relay } = status
 
   useEffect(() => {
-    if (pro) return
+    if (subscribed) return
     let current = true
     proPrices().then(next => { if (current) setPrices(next) }, () => {})
     return () => { current = false }
-  }, [pro])
+  }, [subscribed])
 
   const share = Math.min(1, relay.used / relay.allowance)
   const resets = new Date(relay.resetsAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
   return (
     <View style={styles.group}>
       <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.line }]}>
-        <Text style={[type.caption, { color: palette.muted }]}>{pro ? 'Ambio Pro' : 'Free'}</Text>
+        <Text style={[type.caption, { color: palette.muted }]}>{status.trialEnds ? 'Ambio Pro trial' : pro ? 'Ambio Pro' : 'Free'}</Text>
         <Text style={[type.body, { color: palette.ink }]}>{status.user.email}</Text>
         {relay.reason === 'blocked' ? (
           <Text style={[type.small, { color: palette.danger }]}>This account cannot use the relay. Tailscale still works.</Text>
         ) : pro ? (
           <Text style={[type.small, { color: palette.muted }]}>
-            The relay without a monthly allowance.{status.subscription ? ` Renews or ends ${new Date(status.subscription.periodEnd).toLocaleDateString()}.` : ''}
+            The relay without a monthly allowance.{status.trialEnds
+              ? ` Until ${new Date(status.trialEnds).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}, then Free with a monthly allowance.`
+              : status.subscription ? ` Renews or ends ${new Date(status.subscription.periodEnd).toLocaleDateString()}.` : ''}
           </Text>
         ) : (
           <>
@@ -131,7 +135,7 @@ function Signedin({ status, busy, run }: { status: AccountStatus; busy: boolean;
           </>
         )}
       </View>
-      {!pro && relay.reason !== 'blocked' && (
+      {!subscribed && relay.reason !== 'blocked' && (
         <View style={styles.group}>
           <Button label={prices.monthly ? `Ambio Pro, ${prices.monthly} a month` : 'Ambio Pro, monthly'} disabled={busy}
             onPress={() => void run(() => buyPro(PRO_PRODUCTS.monthly, status.appAccountToken))} />
@@ -142,6 +146,10 @@ function Signedin({ status, busy, run }: { status: AccountStatus; busy: boolean;
             cancel, at least a day before it renews, in Settings, your name, Subscriptions. Ambio on your computer,
             Tailscale and your own relay stay free.
           </Text>
+          <View style={styles.links}>
+            <Text style={[type.small, { color: palette.accent }]} accessibilityRole="link" onPress={() => void Linking.openURL('https://useambio.com/terms')}>Terms of use</Text>
+            <Text style={[type.small, { color: palette.accent }]} accessibilityRole="link" onPress={() => void Linking.openURL('https://useambio.com/privacy')}>Privacy policy</Text>
+          </View>
           <Button label="Restore purchases" kind="secondary" disabled={busy} onPress={() => void run(restorePurchases)} />
         </View>
       )}
@@ -176,6 +184,7 @@ function Signedin({ status, busy, run }: { status: AccountStatus; busy: boolean;
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 18, paddingBottom: 48 },
   group: { gap: 10 },
+  links: { flexDirection: 'row', gap: 18 },
   card: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 8 },
   apple: { height: 46 },
   or: { textAlign: 'center' },

@@ -59,6 +59,16 @@ export async function personalOrganization(db: D1Database, user: { id: string; n
   return id
 }
 
+/** Everything kept for a deleted user's personal organization: membership, usage, purchases, its App Store token. */
+export async function deletePersonalOrganization(db: D1Database, userId: string): Promise<void> {
+  const id = personalId(userId)
+  await db.batch([
+    db.prepare('DELETE FROM "member" WHERE "userId" = ?').bind(userId),
+    ...['subscription', 'usage', 'app_account_token', 'blocked', 'invitation'].map(table => db.prepare(`DELETE FROM "${table}" WHERE "organizationId" = ?`).bind(id)),
+    db.prepare('DELETE FROM "organization" WHERE "id" = ?').bind(id),
+  ])
+}
+
 /** The organization a signed-in user is acting for: the active one they belong to, else their personal one. */
 export async function organizationFor(db: D1Database, user: { id: string; name?: string | null }, active?: string | null): Promise<string> {
   if (active) {
@@ -74,20 +84,32 @@ export interface OrganizationStatus {
   /** Passed to the App Store when buying, so the purchase names this organization. */
   appAccountToken: string
   subscription?: { provider: string; periodEnd: number; environment?: string }
+  /** Ambio Pro for a new account's first days, without a subscription: when it ends. */
+  trialEnds?: number
   relay: { used: number; allowance: number; resetsAt: number; allowed: boolean; reason?: 'allowance' | 'blocked' }
+}
+
+/** When a new organization's Pro trial ends (TRIAL_DAYS after it was made), or undefined without one. */
+export function trialEnds(env: AccountsEnv, createdAt: string | number | null | undefined): number | undefined {
+  const days = env.TRIAL_DAYS === undefined ? 14 : Number(env.TRIAL_DAYS)
+  const created = typeof createdAt === 'number' ? createdAt : Date.parse(createdAt ?? '')
+  return days > 0 && Number.isFinite(created) ? created + days * 86_400_000 : undefined
 }
 
 export async function organizationStatus(env: AccountsEnv, organizationId: string, now = Date.now()): Promise<OrganizationStatus> {
   const db = env.DB
   const token = await appAccountToken(organizationId)
-  const [subscription, usage, blocked] = await Promise.all([
+  const [subscription, usage, blocked, , organization] = await Promise.all([
     db.prepare('SELECT "provider", "plan", "periodEnd", "environment" FROM "subscription" WHERE "organizationId" = ? AND "revoked" = 0 AND "periodEnd" > ? ORDER BY "periodEnd" DESC LIMIT 1')
       .bind(organizationId, now).first<{ provider: string; plan: Plan; periodEnd: number; environment: string | null }>(),
     db.prepare('SELECT "relayBytes" FROM "usage" WHERE "organizationId" = ? AND "period" = ?').bind(organizationId, period(now)).first<{ relayBytes: number }>(),
     db.prepare('SELECT 1 FROM "blocked" WHERE "organizationId" = ?').bind(organizationId).first(),
     db.prepare('INSERT OR IGNORE INTO "app_account_token" ("token", "organizationId") VALUES (?, ?)').bind(token, organizationId).run(),
+    db.prepare('SELECT "createdAt" FROM "organization" WHERE "id" = ?').bind(organizationId).first<{ createdAt: string }>(),
   ])
-  const plan: Plan = subscription?.plan ?? 'free'
+  const trialEnd = subscription ? undefined : trialEnds(env, organization?.createdAt)
+  const trial = trialEnd !== undefined && now < trialEnd ? trialEnd : undefined
+  const plan: Plan = subscription?.plan ?? (trial ? 'pro' : 'free')
   const used = usage?.relayBytes ?? 0
   const allowance = relayAllowance(env, plan)
   const reason = blocked ? 'blocked' as const : used >= allowance ? 'allowance' as const : undefined
@@ -96,6 +118,7 @@ export async function organizationStatus(env: AccountsEnv, organizationId: strin
     plan,
     appAccountToken: token,
     ...(subscription ? { subscription: { provider: subscription.provider, periodEnd: subscription.periodEnd, ...(subscription.environment ? { environment: subscription.environment } : {}) } } : {}),
+    ...(trial ? { trialEnds: trial } : {}),
     relay: { used, allowance, resetsAt: resetsAt(now), allowed: !reason, ...(reason ? { reason } : {}) },
   }
 }

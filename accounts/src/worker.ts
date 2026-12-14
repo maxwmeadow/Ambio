@@ -113,7 +113,8 @@ export default {
       const signIns = await env.DB.prepare('SELECT "providerId" FROM "account" WHERE "userId" = ?').bind(session.user.id).all<{ providerId: string }>()
       return json({
         user: { id: session.user.id, name: session.user.name, email: session.user.email },
-        signIns: signIns.results.map(row => row.providerId),
+        // Every account with an email can also sign in with an emailed code.
+        signIns: [...new Set([...signIns.results.map(row => row.providerId), ...(session.user.email ? ['email-otp'] : [])])],
         ...status,
         // Where Pro can be bought: the App Store always, Paddle once it is set up.
         checkout: { paddle: paddleReady(env) },

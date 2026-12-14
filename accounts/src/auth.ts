@@ -13,6 +13,7 @@
  */
 import { betterAuth } from 'better-auth'
 import { bearer, deviceAuthorization, emailOTP, organization } from 'better-auth/plugins'
+import { deletePersonalOrganization } from './billing.ts'
 import type { AccountsEnv } from './env.ts'
 
 /** The desktop app's id in the device flow. */
@@ -121,7 +122,13 @@ export function createAuth(env: AccountsEnv, appleSecretValue?: string) {
       expiresIn: 60 * 60 * 24 * 365,
       updateAge: 60 * 60 * 24,
     },
-    user: { deleteUser: { enabled: true } },
+    user: {
+      deleteUser: {
+        enabled: true,
+        // Better Auth removes the user, sessions and sign-ins; the personal organization and its records go too.
+        afterDelete: async user => { await deletePersonalOrganization(env.DB, user.id) },
+      },
+    },
     account: {
       accountLinking: {
         enabled: true,
