@@ -259,7 +259,7 @@ export class RemoteGateway {
           const now = this.now()
           const offer = [...this.offers.values()].find(candidate => candidate.expiresAt >= now && typeof frame.o === 'string' && pairingTag(nodeNoiseCrypto, candidate.secret) === frame.o)
           if (!offer) {
-            this.failed(connection.address)
+            this.failed(connection.address, 'no current pairing code matches the secure session')
             return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
           }
           connection.offerSecret = offer.secret
@@ -274,8 +274,8 @@ export class RemoteGateway {
       const transport = handshake.transport()
       connection.secure = { transport, unsealer: new Unsealer(transport, MAX_FRAME_BYTES), remoteStatic: toBase64url(transport.remoteStatic) }
       connection.handshake = undefined
-    } catch {
-      this.failed(connection.address)
+    } catch (error) {
+      this.failed(connection.address, `secure session (${frame.p ?? 'continued'}) did not start: ${error instanceof Error ? error.message : String(error)}`)
       connection.socket.close(4003, 'The secure session could not start')
     }
   }
@@ -320,11 +320,11 @@ export class RemoteGateway {
     const transcript = key ? pairingTranscript(connection.nonce!, this.host.key, key, PROTOCOL_VERSION) : ''
     const offer = key ? [...this.offers.values()].find(candidate => equal(hmac(candidate.secret, transcript), frame.proof)) : undefined
     if (!key || !offer || !verifyEd25519(key, transcript, frame.signature)) {
-      this.failed(connection.address)
+      this.failed(connection.address, 'pairing proof or signature did not match a current code')
       return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
     }
     if (connection.offerSecret && connection.offerSecret !== offer.secret) {
-      this.failed(connection.address)
+      this.failed(connection.address, 'pairing used a different code than its secure session')
       return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
     }
     // The secret is consumed: the code works once.
@@ -342,7 +342,7 @@ export class RemoteGateway {
   private authenticate(connection: Connection, frame: Extract<ClientFrame, { t: 'auth' }>) {
     const device = typeof frame.deviceId === 'string' ? this.options.devices.active(frame.deviceId) : undefined
     if (!device || typeof frame.signature !== 'string' || !verifyEd25519(device.keys.pairing, authTranscript(connection.nonce!, this.host.id, device.id, PROTOCOL_VERSION), frame.signature)) {
-      this.failed(connection.address)
+      this.failed(connection.address, 'unknown device or bad sign-in signature')
       return this.fail(connection, 'unauthenticated', 'This device is not paired with this computer. Pair it again.', true)
     }
     if (connection.secure) {
@@ -351,7 +351,7 @@ export class RemoteGateway {
       // signature above, inside a session only the real computer can answer,
       // proves the key is the device's.
       if (device.keys.noise && device.keys.noise !== connection.secure.remoteStatic) {
-        this.failed(connection.address)
+        this.failed(connection.address, 'device signed in with a different Noise key than it paired with')
         return this.fail(connection, 'unauthenticated', 'This device is not paired with this computer. Pair it again.', true)
       }
       this.options.devices.setNoiseKey(device.id, connection.secure.remoteStatic)
@@ -508,7 +508,8 @@ export class RemoteGateway {
     return true
   }
 
-  private failed(address: string) {
+  private failed(address: string, reason: string) {
+    console.warn(`[remote] refused ${address}: ${reason}`)
     const now = this.now()
     this.failures.set(address, [...(this.failures.get(address) ?? []).filter(at => now - at < FAILURE_WINDOW_MS), now])
   }

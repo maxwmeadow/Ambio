@@ -1,8 +1,9 @@
 /**
- * Noise's primitives on the computer, from node:crypto (X25519,
- * ChaCha20-Poly1305, SHA-256): what src/shared/remote/noise.ts takes.
+ * Noise's primitives on the computer: X25519, SHA-256 and HMAC from node:crypto,
+ * ChaCha20-Poly1305 from @noble/ciphers: what src/shared/remote/noise.ts takes.
  */
-import { createCipheriv, createDecipheriv, createHash, createHmac, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, type KeyObject } from 'node:crypto'
+import { chacha20poly1305 } from '@noble/ciphers/chacha.js'
+import { createHash, createHmac, createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, type KeyObject } from 'node:crypto'
 import type { KeyPair, NoiseCrypto } from '../../src/shared/remote/noise.ts'
 
 // DER wrappers for raw X25519 keys (RFC 8410).
@@ -29,18 +30,9 @@ export const nodeNoiseCrypto: NoiseCrypto = {
     if (shared.every(byte => byte === 0)) throw new Error('invalid public key')
     return shared
   },
-  encrypt(key, nonce, ad, plaintext) {
-    const cipher = createCipheriv('chacha20-poly1305', key, nonce, { authTagLength: 16 })
-    cipher.setAAD(ad, { plaintextLength: plaintext.length })
-    return new Uint8Array(Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]))
-  },
-  decrypt(key, nonce, ad, ciphertext) {
-    if (ciphertext.length < 16) throw new Error('too short')
-    const decipher = createDecipheriv('chacha20-poly1305', key, nonce, { authTagLength: 16 })
-    decipher.setAAD(ad, { plaintextLength: ciphertext.length - 16 })
-    decipher.setAuthTag(ciphertext.subarray(ciphertext.length - 16))
-    return new Uint8Array(Buffer.concat([decipher.update(ciphertext.subarray(0, ciphertext.length - 16)), decipher.final()]))
-  },
+  // ChaCha20-Poly1305 in JavaScript: Electron's BoringSSL has no chacha20-poly1305 cipher for node:crypto.
+  encrypt: (key, nonce, ad, plaintext) => chacha20poly1305(key, nonce, ad).encrypt(plaintext),
+  decrypt: (key, nonce, ad, ciphertext) => chacha20poly1305(key, nonce, ad).decrypt(ciphertext),
   sha256: data => new Uint8Array(createHash('sha256').update(data).digest()),
   hmacSha256: (key, data) => new Uint8Array(createHmac('sha256', key).update(data).digest()),
 }
