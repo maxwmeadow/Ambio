@@ -37,15 +37,18 @@ by the `ambio-site` Worker on useambio.com and www.useambio.com. Verify with
   `rules-engine.webp` uses the opening frame. `chapters.webp` stacks five
   240 by 162 detail crops from the recording. Keep the chapter links in
   `pages/index.html` aligned with the cuts and the preview sheet.
-- The storefront example and the phone exchange are illustrations. Replace
+- The Index Daemon and the phone exchange are illustrations. Replace
   the exchange with a real session capture when the redesigned iPhone app
   is available.
 - Icons come from `../resources/branding/` and wordmarks from
   `../src/renderer/assets/branding/`. Geist is a self-hosted Latin variable
   font from Fontsource. The license ships with it.
-- `model.svg` is the inline drawing of the storefront project. The phone
-  illustration reuses its symbols. The live map and agent plan switch the
-  highlighted connection and caption together.
+- `model.svg` groups four buildings on one foundation, matching the systems
+  inside the Index Daemon in the recording. The phone reuses its symbols.
+  Keep the building IDs and `data-system` values aligned with `data-contents`
+  and `data-caption` in `pages/index.html`. File examples come from the Go
+  packages in `archd-go/internal/`. The two proposed filenames come from
+  the sheet in the film.
 - The build copies the desktop product marks and notices from
   `src/renderer/assets/connectors/`. Keep the product list in `build-pages.py`
   aligned with `src/renderer/components/connectorMarks.ts`. Combine routes

@@ -1,25 +1,80 @@
 <section class="hero wrap">
   <div class="pitch">
     <h1>Draw what <br>your agent <br>should build.</h1>
-    <p>Ambio builds a live architecture map from your code. Sketch a change for your agent, or ask it to draw a plan you can edit.</p>
+    <p>In Ambio, you and your coding agents group files into systems by what they do. Sketch changes together on a map that stays in sync with your code.</p>
     <div class="actions">
       <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
       <a id="watch" href="/media/ambio-demo.mp4"><svg class="icon"><use href="/icons.svg#play"/></svg>Watch demo <span>1:14</span></a>
     </div>
     <p class="platforms">Free for Mac, Windows and Linux. No account needed.</p>
   </div>
-  <figure class="example" aria-label="Example architecture of an online store">
+  <figure class="example" aria-label="Illustration of Ambio’s Index Daemon">
     <div class="canvas" data-state="map">
       <!-- model -->
+      <div class="contents-list" hidden>
+        <div data-contents="api" hidden>
+          <span>Index Daemon</span>
+          <h3>Local API</h3>
+          <ul aria-label="Example files">
+            <li>server.go</li>
+            <li>auth.go</li>
+            <li>sheets.go</li>
+          </ul>
+        </div>
+        <div data-contents="parsers" hidden>
+          <span>Index Daemon</span>
+          <h3>Parsers</h3>
+          <ul aria-label="Example files">
+            <li>parser.go</li>
+            <li>packages.go</li>
+            <li>imports_text.go</li>
+          </ul>
+        </div>
+        <div data-contents="store" hidden>
+          <span>Index Daemon</span>
+          <h3>Map Store</h3>
+          <ul aria-label="Example files">
+            <li>layout.go</li>
+            <li>meaning.go</li>
+            <li>journal.go</li>
+          </ul>
+        </div>
+        <div data-contents="infra" hidden>
+          <span>Index Daemon</span>
+          <h3>Infra Detection</h3>
+          <ul aria-label="Example files">
+            <li>analyze.go</li>
+            <li>config.go</li>
+            <li>hosting.go</li>
+          </ul>
+        </div>
+        <div data-contents="rules" hidden>
+          <span>Proposed system</span>
+          <h3>Rules Engine</h3>
+          <ul aria-label="Proposed files">
+            <li>engine.go</li>
+            <li>handler.go</li>
+          </ul>
+        </div>
+        <div class="turn" role="group" aria-label="Browse systems">
+          <button aria-label="Previous system"><svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+          <button aria-label="Next system"><svg class="icon" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+        </div>
+      </div>
     </div>
     <figcaption>
-      <div class="views" role="group" aria-label="Explore the receipt example">
-        <button aria-pressed="true" data-view="map">Live map</button>
+      <div class="views" role="group" aria-label="Explore the Index Daemon">
+        <button aria-pressed="true" data-view="map">Systems</button>
+        <button aria-pressed="false" data-view="files">Files</button>
         <button aria-pressed="false" data-view="sheet">Agent’s plan</button>
       </div>
-      <div class="explain" aria-live="polite">
-        <p>Checkout sends the email request from the browser. If the customer closes the tab too soon, the receipt never arrives.</p>
-        <p hidden>Your agent proposes saving a pending receipt with each order. The email service can pick it up even after the tab closes.</p>
+      <div class="explain" aria-live="polite" aria-atomic="true">
+        <p data-caption="map">Open a building to explore Ambio’s Index Daemon. A system can group files from different folders without moving them.</p>
+        <p data-caption="api" hidden>The Local API checks access and handles requests to open or edit a sheet.</p>
+        <p data-caption="parsers" hidden>Parsers read source code to find the symbols a file defines and the packages it imports.</p>
+        <p data-caption="store" hidden>The Map Store saves where systems sit, which files belong to them and how the map has changed.</p>
+        <p data-caption="infra" hidden>Infra Detection reads the code and configuration to identify the services a project uses.</p>
+        <p data-caption="rules" hidden>You draw a Rules Engine inside the Index Daemon. Claude proposes two files on the same sheet. You can edit the plan before coding starts.</p>
       </div>
     </figcaption>
   </figure>
@@ -43,9 +98,9 @@
 </section>
 
 <section class="section wrap" id="product">
-<div class="intro">
+  <div class="intro">
     <h2>How it works</h2>
-    <p>We sketched a rules engine on Ambio’s own map. This staged demo shows how Claude Code and Codex can share that map through Ambio’s built-in MCP server.</p>
+    <p>Watch us add a Rules Engine to the Index Daemon. In this staged demo, Claude Code and Codex share Ambio’s map through its built-in MCP server.</p>
   </div>
   <div class="walkthrough">
     <div class="player">
@@ -68,11 +123,11 @@
     <div id="chapters" role="group" aria-label="Walkthrough chapters">
       <a href="/media/rules-engine.mp4#t=0" aria-current="step">
         <span class="frame"><span>0:00</span></span>
-        <span><strong>Explore the map</strong>Zoom from a whole system down to its files.</span>
+        <span><strong>Explore the map</strong>Zoom into the Index Daemon to see its systems and their files.</span>
       </a>
       <a href="/media/rules-engine.mp4#t=7">
         <span class="frame"><span>0:07</span></span>
-        <span><strong>Draw on a sheet</strong>Sketch the engine beside the local API. The live map stays intact.</span>
+        <span><strong>Draw on a sheet</strong>Sketch the Rules Engine beside the Local API. The live map stays intact.</span>
       </a>
       <a href="/media/rules-engine.mp4#t=14">
         <span class="frame"><span>0:14</span></span>
@@ -80,7 +135,7 @@
       </a>
       <a href="/media/rules-engine.mp4#t=19">
         <span class="frame"><span>0:19</span></span>
-        <span><strong>See the agent’s plan</strong>Claude proposes two new files. Edit the plan or approve it as drawn.</span>
+        <span><strong>See the agent’s plan</strong>Claude proposes engine.go and handler.go. You can edit the plan before accepting it.</span>
       </a>
       <a href="/media/rules-engine.mp4#t=24">
         <span class="frame"><span>0:24</span></span>
@@ -89,8 +144,8 @@
     </div>
   </div>
   <div class="investigate">
-    <h3>What if a receipt still goes missing?</h3>
-    <p>Record a checkout with Investigations. Your agent can check which calls ran and what values changed, right down to the failed email request. A recording helps it find the cause faster and use fewer tokens.</p>
+    <h3>Trace a bug with Investigations</h3>
+    <p>If a rule runs twice at the start of a turn, record the turn. You and your agent can trace both calls back to their source and compare the values they passed.</p>
   </div>
 </section>
 
@@ -104,7 +159,7 @@
     </div>
     <div class="exchange">
       <svg class="remote" viewBox="0 0 440 204" aria-hidden="true" stroke-linejoin="round">
-  <!-- A paired phone, seen from the same angle as the mail service. -->
+  <!-- A paired phone and the desktop app. -->
   <path d="M6 110 100 63 210 118 116 165Z M235 79 345 24 439 71 329 126Z" fill="url(#grid)" opacity=".55"/>
   <path d="M98 124 218 184 367 109" fill="none" stroke="var(--shade)" stroke-dasharray="5 5" stroke-width="2"/>
   <g transform="translate(100 110) scale(.6)">
@@ -137,8 +192,8 @@
   </g>
 </svg>
       <span>Example session</span>
-      <p><strong>Claude Code</strong>The email service now picks up pending receipts. Should I test what happens if the customer closes the tab?</p>
-      <p><strong>You</strong>Yes. Close it right after checkout and check that exactly one receipt arrives.</p>
+      <p><strong>Claude Code</strong>The Rules Engine ran the same check again after a retry. Should a retry count as a new turn?</p>
+      <p><strong>You</strong>No. Check once at the start and once at the end. Add a test for retries.</p>
     </div>
   </div>
 </section>

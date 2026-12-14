@@ -14,7 +14,7 @@
 <meta property="og:image" content="https://useambio.com/media/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Ambio, a live map of a storefront, its orders API, email service and database">
+<meta property="og:image:alt" content="Four buildings represent the systems inside Ambio’s Index Daemon">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://useambio.com/media/share.jpg">
 <link rel="icon" href="/favicon.ico" sizes="any">
@@ -49,16 +49,16 @@
 <section class="hero wrap">
   <div class="pitch">
     <h1>Draw what <br>your agent <br>should build.</h1>
-    <p>Ambio builds a live architecture map from your code. Sketch a change for your agent, or ask it to draw a plan you can edit.</p>
+    <p>In Ambio, you and your coding agents group files into systems by what they do. Sketch changes together on a map that stays in sync with your code.</p>
     <div class="actions">
       <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
       <a id="watch" href="/media/ambio-demo.mp4"><svg class="icon"><use href="/icons.svg#play"/></svg>Watch demo <span>1:14</span></a>
     </div>
     <p class="platforms">Free for Mac, Windows and Linux. No account needed.</p>
   </div>
-  <figure class="example" aria-label="Example architecture of an online store">
+  <figure class="example" aria-label="Illustration of Ambio’s Index Daemon">
     <div class="canvas" data-state="map">
-      <svg class="city" viewBox="0 0 880 640" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" stroke-linejoin="round">
+      <svg class="city" viewBox="0 0 880 640" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Systems in Ambio’s Index Daemon" stroke-linejoin="round">
   <defs>
     <linearGradient id="concrete" x2=".8" y2="1">
       <stop stop-color="var(--sunlit)"/><stop offset="1" stop-color="var(--stone)"/>
@@ -161,14 +161,6 @@
       <path d="M16 13 45 6" stroke="#1c3c39" stroke-width="5" stroke-linecap="round"/>
       <path d="M17 12.8 25 11" stroke="var(--lit)" stroke-width="3" stroke-linecap="round"/>
     </g>
-    <g id="awning">
-      <path d="M0 0H10L-3 21H-13Z" fill="currentColor"/>
-      <path d="M-13 21h10v6q-5 6-10 0Z" fill="currentColor"/>
-      <path d="M-13 21h10v6q-5 6-10 0Z" fill="#532b19" opacity=".24"/>
-    </g>
-    <g id="stripe">
-      <use href="#awning" color="#ea7441"/><use href="#awning" x="10" color="#fff1c8"/>
-    </g>
     <g id="signal">
       <path d="M-10 0H10M0 0V-33" stroke="var(--edge)" stroke-width="4"/>
       <path d="M-17-51Q-24-20 18-19Z" fill="var(--wall)" stroke="var(--edge)"/>
@@ -176,167 +168,229 @@
       <path d="M-15-47 17-55 16-21M0-35 17-55" fill="none" stroke="var(--edge)" stroke-width="1.8"/>
       <circle cx="17" cy="-55" r="3.5" fill="#ed773d"/>
     </g>
-    <path id="orders" d="M188 365 440 239 695 366"/>
-    <!-- Both connections span one grid interval. Reflect the whole bridge
-         so the platform joints and the direction of travel stay aligned. -->
-    <path id="receipt" d="M180 369 440 499"/>
-    <g id="bridge">
-      <use href="#receipt" stroke="var(--edge)" stroke-width="18" y="8"/>
-      <use href="#receipt" stroke="var(--wall)" stroke-width="18" y="3"/>
-      <use href="#receipt" stroke="var(--sunlit)" stroke-width="17"/>
-      <use href="#receipt" stroke="var(--amber)" stroke-width="10"/>
-      <use href="#receipt" class="packet"/>
+    <g id="building-api">
+      <use href="#plot" transform="scale(1.4 1.4)"/>
+      <use href="#grove" transform="translate(86 -16) scale(.86)"/>
+      <use href="#slab" y="-10"/>
+      <use href="#office" y="-32"/>
+      <use href="#office" y="-70"/>
+      <use href="#office" y="-108"/>
+      <use href="#office" y="-146"/>
+      <path d="M-69-159 0-193.5 69-159 0-124.5Z" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
+      <path d="M-65-157 0-189 65-157" fill="none" stroke="var(--edge)" stroke-width="2"/>
+      <use href="#aerial" x="-15" y="-171"/>
+      <use href="#fan" x="31" y="-168"/>
+      <use href="#fan" x="6" y="-155"/>
+      <path d="M-60-155 -20-135 -8-141 -48-161Z" fill="#285654" stroke="var(--sunlit)"/>
+      <path d="M-49-150l12-6m-2 11 12-6m-2 11 12-6" stroke="var(--shade)"/>
+      <use href="#grove" transform="translate(-94 -2) scale(.9)"/>
+      <use href="#fir" transform="translate(-63 24) scale(.65)"/>
+      <use href="#post" x="36" y="38"/>
+      <use href="#post" x="105" y="5"/>
+    </g>
+    <g id="building-parsers">
+      <use href="#plot" transform="scale(1.4 1.4)"/>
+      <use href="#grove" transform="translate(89 -14) scale(.8)"/>
+      <use href="#fir" x="-76" y="-18"/>
+      <use href="#slab" y="-11"/>
+      <path d="M-75-91 0-53.5V34L-75-3Z" fill="var(--wall)"/>
+      <path d="M75-91 0-53.5V34L75-3Z" fill="var(--shade)"/>
+      <g transform="matrix(-1 .5 0 1 74 -91)">
+        <use href="#module" transform="translate(4 8) scale(.88 .88)"/>
+        <use href="#module" transform="translate(4 42) scale(.88 1.4)"/>
+        <path d="M6 41H69M4 79H69" stroke="var(--edge)" stroke-width="4"/>
+      </g>
+      <g transform="matrix(1 .5 0 1 -75 -91)">
+        <use href="#module" transform="translate(4 8) scale(.9 .85)"/>
+        <path d="M4 46H70V87H4Z" fill="url(#glass)"/>
+        <path d="M6 60H45V78H6ZM52 60H68V73H52Z" fill="var(--lit)"/>
+        <path d="M19 58V79M33 58V79M49 58V87" fill="none" stroke="var(--edge)" stroke-width="3"/>
+        <path d="M5 79H46" stroke="var(--sunlit)" stroke-width="3"/>
+        <rect x="0" y="30" width="75" height="20" fill="#ca5c2a" stroke="#793f23"/>
+        <path d="M29 34 22 40 29 46M42 34 35 46M48 34 55 40 48 46" stroke="#fff6ce" fill="none" stroke-width="2.4"/>
+      </g>
+      <use href="#slab" y="-104"/>
+      <path d="M-67-104 0-137.5 67-104 0-70.5Z" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
+      <use href="#fan" x="19" y="-120"/>
+      <use href="#fan" x="43" y="-108"/>
+      <g transform="matrix(1 .5 -1 .5 -47 -106)" stroke="var(--edge)" stroke-width="2">
+        <rect width="53" height="14" fill="url(#glass)"/>
+        <rect width="53" height="14" y="18" fill="url(#glass)"/>
+        <path d="M13 0V32M26 0V32M39 0V32" stroke="var(--stone)"/>
+      </g>
+      <use href="#grove" transform="translate(-93 4) scale(.84)"/>
+      <use href="#post" x="-62" y="25"/>
+      <use href="#post" x="30" y="43"/>
+      <use href="#fir" transform="translate(95 5) scale(.7)"/>
+    </g>
+    <g id="building-store">
+      <use href="#plot" transform="scale(1.4 1.4)"/>
+      <use href="#grove" transform="translate(-82 -17) scale(.95)"/>
+      <use href="#disk" y="-11"/>
+      <use href="#disk" y="-43"/>
+      <use href="#disk" y="-75"/>
+      <use href="#disk" y="-107"/>
+      <ellipse cy="-131" rx="56" ry="28" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
+      <ellipse cy="-131" rx="46" ry="23" fill="url(#glass)" stroke="var(--sunlit)" stroke-width="3"/>
+      <ellipse cy="-131" rx="36" ry="18" fill="none" stroke="#a3e0c1" stroke-width="1.5"/>
+      <ellipse cy="-131" rx="23" ry="11.5" fill="var(--stone)"/>
+      <ellipse cy="-131" rx="14" ry="7" fill="var(--shade)"/>
+      <use href="#post" x="-76" y="18"/>
+      <use href="#post" x="-38" y="40"/>
+      <use href="#grove" transform="translate(90 5) scale(1.12)"/>
+      <use href="#fir" transform="translate(56 28) scale(.63)"/>
+      <use href="#fir" transform="translate(44 37) scale(.46)"/>
+    </g>
+    <g id="building-infra">
+      <use href="#plot" transform="scale(1.4 1.4)"/>
+      <use href="#grove" transform="translate(101 2) scale(.63)"/>
+      <use href="#slab" y="-10"/>
+      <use href="#office" y="-30"/>
+      <path d="M-73-82 0-45.5V-13L-73-49.5Z" fill="var(--stone)"/>
+      <path d="M73-82 0-45.5V-13L73-49.5Z" fill="var(--shade)"/>
+      <g transform="matrix(1 .5 0 1 -54 -65)" fill="#2c5a53">
+        <rect width="35" height="21" rx="1.5"/>
+        <path d="M7 17a11 11 0 0 1 22 0M12 17a6 6 0 0 1 12 0M18 17V15" stroke="var(--sunlit)" stroke-width="2.5" fill="none"/>
+      </g>
+      <use href="#module" transform="matrix(-.8 .4 0 .76 66 -74)"/>
+      <use href="#slab" y="-94"/>
+      <path d="M-67-94 0-127.5 67-94 0-60.5Z" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
+      <use href="#signal" x="17" y="-101"/>
+      <use href="#fan" x="-30" y="-104"/>
+      <use href="#fan" x="-6" y="-92"/>
+      <use href="#grove" transform="translate(-93 6) scale(.68)"/>
+      <use href="#post" x="-42" y="36"/>
+      <use href="#fir" transform="translate(65 25) scale(.68)"/>
+      <use href="#fir" transform="translate(84 15) scale(.9)"/>
+    </g>
+    <!-- A new system on a planning sheet. The upper floors are still outlines. -->
+    <g id="building-rules">
+      <use href="#plot" transform="scale(1.4 1.4)"/>
+      <use href="#grove" transform="translate(-108 -9) scale(.98)"/>
+      <use href="#slab" y="-10"/>
+      <use href="#office" y="-32"/>
+      <use href="#office" y="-70"/>
+      <use href="#post" x="-68" y="41"/>
+      <use href="#post" x="88" y="24"/>
+      <use href="#fir" x="108" y="3"/>
+      <use href="#fir" transform="translate(129 1) scale(.7)"/>
+      <g stroke="var(--draft)" stroke-width="1.5" fill="none">
+        <path d="M-85-83V-159L0-201.5 85-159V-83L0-40.5Z" fill="var(--paper)" fill-opacity=".48"/>
+        <path d="M-85-159 0-116.5 85-159M0-116.5V-40.5M-85-121 0-78.5 85-121"/>
+        <path d="M-85-83 0-125.5 85-83M-85-121 0-163.5 85-121M0-201.5V-125.5M-43-138V-62M43-138V-62" stroke-dasharray="4 4"/>
+        <path d="M-104-168.5 19-107M-104-149.5 19-211M-19-107 104-168.5M-19-211 104-149.5" opacity=".65"/>
+        <path d="M-191 0 0-95.5 191 0 0 95.5Z" stroke-dasharray="6 5"/>
+        <path d="M-94-159h14m-7-7v14m166-7h14m-7-7v14" stroke-width="2"/>
+      </g>
+    </g>
+    <g id="inspect">
+      <circle r="31" fill="transparent"/>
+      <circle r="13" fill="var(--bg)" stroke="var(--teal)" stroke-width="1.6"/>
+      <path d="M-6 0H6M0-6V6" stroke="var(--teal)" stroke-width="2"/>
     </g>
   </defs>
-  <!-- Three dependencies, drawn on the same 2:1 grid as the floor plates. -->
-  <rect x="-200" y="-70" width="1280" height="880" fill="url(#grid)" mask="url(#fade)"/>
-  <g mask="url(#fade)" class="footprint" fill="none" stroke="var(--grid)" stroke-width="1.3">
-    <path d="M16 369 452 151M20 369 463 591M417 151 864 375M865 368 419 591"/>
-    <path d="m82 254 156-78 78 39M556 205l78-39 156 78M595 571l182-91M103 480l182 91" stroke-dasharray="5 6"/>
-  </g>
-  <g fill="#071e1c" opacity=".32" filter="url(#contact)">
-    <path id="shade" d="M310 282 462 206 629 277 476 356Z"/>
-    <use href="#shade" x="-260" y="130"/><use href="#shade" x="260" y="130"/><use href="#shade" y="260"/>
-  </g>
-  <g fill="none" stroke-linejoin="round">
-    <g class="tram">
-      <use href="#orders" stroke="var(--edge)" stroke-width="18" y="8"/>
-      <use href="#orders" stroke="var(--wall)" stroke-width="18" y="3"/>
-      <use href="#orders" stroke="var(--sunlit)" stroke-width="17"/>
-      <use href="#orders" stroke="var(--track)" stroke-width="10"/>
-      <use href="#orders" class="packet"/>
+  <rect class="ground" x="-200" y="-70" width="1280" height="880" fill="url(#grid)" mask="url(#fade)"/>
+  <g class="campus">
+    <!-- Four adjacent lots share a foundation inside the Index Daemon. -->
+    <path d="M52 393 440 199 828 393 440 587Z" fill="#071e1c" opacity=".42" filter="url(#contact)"/>
+    <path d="M59 365 440 174.5 821 365V397L440 587.5 59 397Z" fill="var(--edge)" stroke="var(--outline)"/>
+    <path d="M59 392 440 582.5 821 392" stroke="var(--shade)" stroke-width="3" fill="none"/>
+    <g data-system="api" role="button" aria-label="Explore Local API files" tabindex="0">
+      <use class="structure" href="#building-api" x="440" y="270"/>
+      <g class="leaders"><path d="M425 86 386 60H331"/><circle cx="425" cy="86" r="4"/></g>
+      <text class="labels" x="316" y="68" text-anchor="end">Local API</text>
+      <use href="#inspect" x="193" y="60"/>
     </g>
-    <use class="old-route" href="#bridge"/>
-    <use class="new-route" href="#bridge" transform="translate(880 0) scale(-1 1)"/>
-  </g>
-
-  <!-- Orders API -->
-  <g transform="translate(440 250)">
-    <use href="#plot"/>
-    <use href="#grove" transform="translate(86 -16) scale(.86)"/>
-    <use href="#slab" y="-10"/>
-    <use href="#office" y="-32"/>
-    <use href="#office" y="-70"/>
-    <use href="#office" y="-108"/>
-    <use href="#office" y="-146"/>
-    <path d="M-69-159 0-193.5 69-159 0-124.5Z" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
-    <path d="M-65-157 0-189 65-157" fill="none" stroke="var(--edge)" stroke-width="2"/>
-    <use href="#aerial" x="-15" y="-171"/>
-    <use href="#fan" x="31" y="-168"/>
-    <use href="#fan" x="6" y="-155"/>
-    <path d="M-60-155 -20-135 -8-141 -48-161Z" fill="#285654" stroke="var(--sunlit)"/>
-    <path d="M-49-150l12-6m-2 11 12-6m-2 11 12-6" stroke="var(--shade)"/>
-    <use href="#grove" transform="translate(-94 -2) scale(.9)"/>
-    <use href="#fir" transform="translate(-63 24) scale(.65)"/>
-    <use href="#post" x="36" y="38"/>
-    <use href="#post" x="105" y="5"/>
-  </g>
-
-  <!-- Left facade and striped awning of the storefront -->
-  <g transform="translate(180 380)">
-    <use href="#plot"/>
-    <use href="#grove" transform="translate(89 -14) scale(.8)"/>
-    <use href="#fir" x="-76" y="-18"/>
-    <use href="#slab" y="-11"/>
-    <path d="M-75-91 0-53.5V34L-75-3Z" fill="var(--wall)"/>
-    <path d="M75-91 0-53.5V34L75-3Z" fill="var(--shade)"/>
-    <g transform="matrix(-1 .5 0 1 74 -91)">
-      <use href="#module" transform="translate(4 8) scale(.88 .88)"/>
-      <use href="#module" transform="translate(4 42) scale(.88 1.4)"/>
-      <path d="M6 41H69M4 79H69" stroke="var(--edge)" stroke-width="4"/>
+    <g data-system="parsers" role="button" aria-label="Explore Parsers files" tabindex="0">
+      <use class="structure" href="#building-parsers" x="250" y="365"/>
+      <g class="leaders"><path d="M217 244 191 196H48"/><circle cx="217" cy="244" r="4"/></g>
+      <text class="labels" x="48" y="181">Parsers</text>
+      <use href="#inspect" x="154" y="173"/>
     </g>
-    <g transform="matrix(1 .5 0 1 -75 -91)">
-      <use href="#module" transform="translate(4 8) scale(.9 .85)"/>
-      <path d="M4 46H70V87H4Z" fill="url(#glass)"/>
-      <path d="M6 60H45V78H6ZM52 60H68V73H52Z" fill="var(--lit)"/>
-      <path d="M19 58V79M33 58V79M49 58V87" fill="none" stroke="var(--edge)" stroke-width="3"/>
-      <path d="M5 79H46" stroke="var(--sunlit)" stroke-width="3"/>
-      <use href="#stripe" x="-2" y="32"/>
-      <use href="#stripe" x="18" y="32"/>
-      <use href="#stripe" x="38" y="32"/>
-      <use href="#stripe" x="58" y="32"/>
-      <path d="M78 32 65 53V63L78 57Z" fill="#a9522c"/>
+    <g data-system="store" role="button" aria-label="Explore Map Store files" tabindex="0">
+      <use class="structure" href="#building-store" x="630" y="365"/>
+      <g class="leaders"><path d="M637 226 659 183H837"/><circle cx="637" cy="226" r="4"/></g>
+      <text class="labels" x="837" y="168" text-anchor="end">Map Store</text>
+      <use href="#inspect" x="705" y="160"/>
     </g>
-    <use href="#slab" y="-104"/>
-    <path d="M-67-104 0-137.5 67-104 0-70.5Z" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
-    <use href="#fan" x="19" y="-120"/>
-    <use href="#fan" x="43" y="-108"/>
-    <g transform="matrix(1 .5 -1 .5 -47 -106)" stroke="var(--edge)" stroke-width="2">
-      <rect width="53" height="14" fill="url(#glass)"/>
-      <rect width="53" height="14" y="18" fill="url(#glass)"/>
-      <path d="M13 0V32M26 0V32M39 0V32" stroke="var(--stone)"/>
+    <g data-system="infra" role="button" aria-label="Explore Infra Detection files" tabindex="0">
+      <use class="structure" href="#building-infra" x="440" y="460"/>
+      <g class="leaders"><path d="M520 506 599 585H844"/><circle cx="520" cy="506" r="4"/></g>
+      <text class="labels" x="844" y="570" text-anchor="end">Infra Detection</text>
+      <use href="#inspect" x="666" y="562"/>
     </g>
-    <use href="#grove" transform="translate(-93 4) scale(.84)"/>
-    <use href="#post" x="-62" y="25"/>
-    <use href="#post" x="30" y="43"/>
-    <use href="#fir" transform="translate(95 5) scale(.7)"/>
   </g>
-
-  <!-- Cylindrical data store -->
-  <g transform="translate(700 380)">
-    <use href="#plot"/>
-    <use href="#grove" transform="translate(-82 -17) scale(.95)"/>
-    <use href="#disk" y="-11"/>
-    <use href="#disk" y="-43"/>
-    <use href="#disk" y="-75"/>
-    <use href="#disk" y="-107"/>
-    <ellipse cy="-131" rx="56" ry="28" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
-    <ellipse cy="-131" rx="46" ry="23" fill="url(#glass)" stroke="var(--sunlit)" stroke-width="3"/>
-    <ellipse cy="-131" rx="36" ry="18" fill="none" stroke="#a3e0c1" stroke-width="1.5"/>
-    <ellipse cy="-131" rx="23" ry="11.5" fill="var(--stone)"/>
-    <ellipse cy="-131" rx="14" ry="7" fill="var(--shade)"/>
-    <use href="#post" x="-76" y="18"/>
-    <use href="#post" x="-38" y="40"/>
-    <use href="#grove" transform="translate(90 5) scale(1.12)"/>
-    <use href="#fir" transform="translate(56 28) scale(.63)"/>
-    <use href="#fir" transform="translate(44 37) scale(.46)"/>
-  </g>
-
-  <!-- The proposed email worker reads pending receipts from the database. -->
-  <g transform="translate(440 510)">
-    <use href="#plot"/>
-    <use href="#grove" transform="translate(101 2) scale(.63)"/>
-    <use href="#slab" y="-10"/>
-    <use href="#office" y="-30"/>
-    <path d="M-73-82 0-45.5V-13L-73-49.5Z" fill="var(--stone)"/>
-    <path d="M73-82 0-45.5V-13L73-49.5Z" fill="var(--shade)"/>
-    <g transform="matrix(1 .5 0 1 -54 -65)" fill="#2c5a53">
-      <rect width="35" height="21" rx="1.5"/>
-      <path d="M1 1 17.5 14 34 1" stroke="var(--sunlit)" stroke-width="2.5" fill="none"/>
+  <g class="closeup" hidden="" aria-hidden="true">
+    <g class="detail" transform="translate(236 390) scale(1.14)">
+      <path d="M-184 30 0-65 202 28 15 130Z" fill="#071e1c" opacity=".32" filter="url(#contact)"/>
+      <use class="selected" href="#building-api"/>
     </g>
-    <use href="#module" transform="matrix(-.8 .4 0 .76 66 -74)"/>
-    <use href="#slab" y="-94"/>
-    <path d="M-67-94 0-127.5 67-94 0-60.5Z" fill="var(--wall)" stroke="var(--shade)" stroke-width="2"/>
-    <use href="#signal" x="17" y="-101"/>
-    <use href="#fan" x="-30" y="-104"/>
-    <use href="#fan" x="-6" y="-92"/>
-    <use href="#grove" transform="translate(-93 6) scale(.68)"/>
-    <use href="#post" x="-42" y="36"/>
-    <use href="#fir" transform="translate(65 25) scale(.68)"/>
-    <use href="#fir" transform="translate(84 15) scale(.9)"/>
-  </g>
-
-  <g class="leaders">
-    <path d="M425 66 380 36H312M180 259 197 206H35M691 239 690 185H846M501 530 576 568H707"/>
-    <circle cx="425" cy="66" r="4"/><circle cx="180" cy="259" r="4"/>
-    <circle cx="691" cy="239" r="4"/><circle cx="501" cy="530" r="4"/>
-  </g>
-  <g class="labels">
-    <text x="301" y="42" text-anchor="end">Orders API</text>
-    <text x="34" y="194">Storefront</text>
-    <text x="847" y="173" text-anchor="end">Database</text>
-    <text x="580" y="556">Email</text>
   </g>
 </svg>
+      <div class="contents-list" hidden>
+        <div data-contents="api" hidden>
+          <span>Index Daemon</span>
+          <h3>Local API</h3>
+          <ul aria-label="Example files">
+            <li>server.go</li>
+            <li>auth.go</li>
+            <li>sheets.go</li>
+          </ul>
+        </div>
+        <div data-contents="parsers" hidden>
+          <span>Index Daemon</span>
+          <h3>Parsers</h3>
+          <ul aria-label="Example files">
+            <li>parser.go</li>
+            <li>packages.go</li>
+            <li>imports_text.go</li>
+          </ul>
+        </div>
+        <div data-contents="store" hidden>
+          <span>Index Daemon</span>
+          <h3>Map Store</h3>
+          <ul aria-label="Example files">
+            <li>layout.go</li>
+            <li>meaning.go</li>
+            <li>journal.go</li>
+          </ul>
+        </div>
+        <div data-contents="infra" hidden>
+          <span>Index Daemon</span>
+          <h3>Infra Detection</h3>
+          <ul aria-label="Example files">
+            <li>analyze.go</li>
+            <li>config.go</li>
+            <li>hosting.go</li>
+          </ul>
+        </div>
+        <div data-contents="rules" hidden>
+          <span>Proposed system</span>
+          <h3>Rules Engine</h3>
+          <ul aria-label="Proposed files">
+            <li>engine.go</li>
+            <li>handler.go</li>
+          </ul>
+        </div>
+        <div class="turn" role="group" aria-label="Browse systems">
+          <button aria-label="Previous system"><svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+          <button aria-label="Next system"><svg class="icon" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+        </div>
+      </div>
     </div>
     <figcaption>
-      <div class="views" role="group" aria-label="Explore the receipt example">
-        <button aria-pressed="true" data-view="map">Live map</button>
+      <div class="views" role="group" aria-label="Explore the Index Daemon">
+        <button aria-pressed="true" data-view="map">Systems</button>
+        <button aria-pressed="false" data-view="files">Files</button>
         <button aria-pressed="false" data-view="sheet">Agent’s plan</button>
       </div>
-      <div class="explain" aria-live="polite">
-        <p>Checkout sends the email request from the browser. If the customer closes the tab too soon, the receipt never arrives.</p>
-        <p hidden>Your agent proposes saving a pending receipt with each order. The email service can pick it up even after the tab closes.</p>
+      <div class="explain" aria-live="polite" aria-atomic="true">
+        <p data-caption="map">Open a building to explore Ambio’s Index Daemon. A system can group files from different folders without moving them.</p>
+        <p data-caption="api" hidden>The Local API checks access and handles requests to open or edit a sheet.</p>
+        <p data-caption="parsers" hidden>Parsers read source code to find the symbols a file defines and the packages it imports.</p>
+        <p data-caption="store" hidden>The Map Store saves where systems sit, which files belong to them and how the map has changed.</p>
+        <p data-caption="infra" hidden>Infra Detection reads the code and configuration to identify the services a project uses.</p>
+        <p data-caption="rules" hidden>You draw a Rules Engine inside the Index Daemon. Claude proposes two files on the same sheet. You can edit the plan before coding starts.</p>
       </div>
     </figcaption>
   </figure>
@@ -371,9 +425,9 @@
 </section>
 
 <section class="section wrap" id="product">
-<div class="intro">
+  <div class="intro">
     <h2>How it works</h2>
-    <p>We sketched a rules engine on Ambio’s own map. This staged demo shows how Claude Code and Codex can share that map through Ambio’s built-in MCP server.</p>
+    <p>Watch us add a Rules Engine to the Index Daemon. In this staged demo, Claude Code and Codex share Ambio’s map through its built-in MCP server.</p>
   </div>
   <div class="walkthrough">
     <div class="player">
@@ -396,11 +450,11 @@
     <div id="chapters" role="group" aria-label="Walkthrough chapters">
       <a href="/media/rules-engine.mp4#t=0" aria-current="step">
         <span class="frame"><span>0:00</span></span>
-        <span><strong>Explore the map</strong>Zoom from a whole system down to its files.</span>
+        <span><strong>Explore the map</strong>Zoom into the Index Daemon to see its systems and their files.</span>
       </a>
       <a href="/media/rules-engine.mp4#t=7">
         <span class="frame"><span>0:07</span></span>
-        <span><strong>Draw on a sheet</strong>Sketch the engine beside the local API. The live map stays intact.</span>
+        <span><strong>Draw on a sheet</strong>Sketch the Rules Engine beside the Local API. The live map stays intact.</span>
       </a>
       <a href="/media/rules-engine.mp4#t=14">
         <span class="frame"><span>0:14</span></span>
@@ -408,7 +462,7 @@
       </a>
       <a href="/media/rules-engine.mp4#t=19">
         <span class="frame"><span>0:19</span></span>
-        <span><strong>See the agent’s plan</strong>Claude proposes two new files. Edit the plan or approve it as drawn.</span>
+        <span><strong>See the agent’s plan</strong>Claude proposes engine.go and handler.go. You can edit the plan before accepting it.</span>
       </a>
       <a href="/media/rules-engine.mp4#t=24">
         <span class="frame"><span>0:24</span></span>
@@ -417,8 +471,8 @@
     </div>
   </div>
   <div class="investigate">
-    <h3>What if a receipt still goes missing?</h3>
-    <p>Record a checkout with Investigations. Your agent can check which calls ran and what values changed, right down to the failed email request. A recording helps it find the cause faster and use fewer tokens.</p>
+    <h3>Trace a bug with Investigations</h3>
+    <p>If a rule runs twice at the start of a turn, record the turn. You and your agent can trace both calls back to their source and compare the values they passed.</p>
   </div>
 </section>
 
@@ -432,7 +486,7 @@
     </div>
     <div class="exchange">
       <svg class="remote" viewBox="0 0 440 204" aria-hidden="true" stroke-linejoin="round">
-  <!-- A paired phone, seen from the same angle as the mail service. -->
+  <!-- A paired phone and the desktop app. -->
   <path d="M6 110 100 63 210 118 116 165Z M235 79 345 24 439 71 329 126Z" fill="url(#grid)" opacity=".55"/>
   <path d="M98 124 218 184 367 109" fill="none" stroke="var(--shade)" stroke-dasharray="5 5" stroke-width="2"/>
   <g transform="translate(100 110) scale(.6)">
@@ -465,8 +519,8 @@
   </g>
 </svg>
       <span>Example session</span>
-      <p><strong>Claude Code</strong>The email service now picks up pending receipts. Should I test what happens if the customer closes the tab?</p>
-      <p><strong>You</strong>Yes. Close it right after checkout and check that exactly one receipt arrives.</p>
+      <p><strong>Claude Code</strong>The Rules Engine ran the same check again after a retry. Should a retry count as a new turn?</p>
+      <p><strong>You</strong>No. Check once at the start and once at the end. Add a test for retries.</p>
     </div>
   </div>
 </section>

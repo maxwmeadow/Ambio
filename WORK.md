@@ -596,6 +596,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-13 `site-systems` Replaced the storefront with four explorable systems inside the Index Daemon and followed the Rules Engine example through the walkthrough, Investigations and phone exchange. (`codex/useambio`)
+
 - 2026-12-13 `site-walkthrough` Replaced the screenshot accordion with a 30-second desktop walkthrough, five chapter links and timeline previews. (`codex/useambio`)
 
 - 2026-12-13 `site-tab-title` Shortened the homepage tab title to Ambio and kept the existing link preview. (`codex/useambio`)

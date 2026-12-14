@@ -84,6 +84,73 @@ function setupClients() {
   update()
 }
 
+// Each building is a system within the Index Daemon. Keep the last system
+// selected when returning from the proposed addition on the sheet.
+function setupModel() {
+  const canvas = document.querySelector('.canvas')
+  const views = document.querySelectorAll('[data-view]')
+  const systems = Array.from(canvas.querySelectorAll('[data-system]'))
+  const turn = canvas.querySelector('.turn')
+  const detail = canvas.querySelector('.detail')
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  let index = 0
+
+  function show(view) {
+    const overview = view === 'map'
+    const item = view === 'sheet' ? 'rules' : systems[index].dataset.system
+    // Carry the selected building from its lot into the file view.
+    if (view === 'files' && canvas.dataset.state === 'map' && !reduced.matches) {
+      const { x, y } = systems[index].querySelector('.structure')
+      detail.animate([
+        { transform: `translate(${x.baseVal.value}px, ${y.baseVal.value}px)` },
+        { transform: 'translate(236px, 390px) scale(1.14)' }
+      ], { duration: 420, easing: 'cubic-bezier(.2,.78,.25,1)' })
+    }
+    canvas.dataset.state = view
+    canvas.querySelector('.campus').toggleAttribute('hidden', !overview)
+    canvas.querySelector('.closeup').toggleAttribute('hidden', overview)
+    canvas.querySelector('.selected').setAttribute('href', '#building-' + item)
+    canvas.querySelector('.contents-list').hidden = overview
+    turn.hidden = view !== 'files'
+    for (const list of canvas.querySelectorAll('[data-contents]')) {
+      list.hidden = list.dataset.contents !== item
+    }
+    for (const button of views) {
+      button.setAttribute('aria-pressed', String(button.dataset.view === view))
+    }
+    for (const text of document.querySelectorAll('[data-caption]')) {
+      text.hidden = text.dataset.caption !== (overview ? 'map' : item)
+    }
+  }
+
+  systems.forEach((group, i) => {
+    function open() {
+      index = i
+      show('files')
+      turn.querySelector('button').focus({ preventScroll: true })
+    }
+    group.addEventListener('click', open)
+    group.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        open()
+      }
+    })
+  })
+  turn.querySelectorAll('button').forEach((button, i) => {
+    button.addEventListener('click', () => {
+      index = (index + (i ? 1 : -1) + systems.length) % systems.length
+      show('files')
+    })
+  })
+  for (const button of views) button.addEventListener('click', () => show(button.dataset.view))
+  document.querySelector('.example').addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || canvas.dataset.state === 'map') return
+    show('map')
+    systems[index].focus({ preventScroll: true })
+  })
+}
+
 function setupWalkthrough(viewer) {
   const player = document.querySelector('.player')
   const video = player.querySelector('video')
@@ -304,15 +371,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!viewer) return
 
   setupClients()
-  const buttons = document.querySelectorAll('[data-view]')
-  const captions = document.querySelectorAll('.explain p')
-  buttons.forEach(button => button.addEventListener('click', () => {
-    document.querySelector('.canvas').dataset.state = button.dataset.view
-    buttons.forEach((item, i) => {
-      item.setAttribute('aria-pressed', String(item === button))
-      captions[i].hidden = item !== button
-    })
-  }))
+  setupModel()
 
   const video = viewer.querySelector('video')
   const pauseWalkthrough = setupWalkthrough(viewer)

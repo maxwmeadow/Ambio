@@ -82,8 +82,7 @@ h1 {font-size:clamp(50px,5.65vw,91px);line-height:1.005;letter-spacing:-.059em}
 #watch:hover {text-decoration:underline}
 .pitch .platforms {font-size:14px;margin-top:18px;max-width:none}
 
-/* A single architectural model. Shared paint values change the materials
-   with the time of day while the highlighted route tracks the proposal. */
+/* The campus and individual systems share the same building drawings. */
 .example {width:104%}
 .home {
   --grid:#bed0c6;
@@ -97,8 +96,7 @@ h1 {font-size:clamp(50px,5.65vw,91px);line-height:1.005;letter-spacing:-.059em}
   --pine:#195a4a;
   --lit:#ffd27e;
   --window:#84bdb3;
-  --track:#1a7167;
-  --amber:#e76620;
+  --draft:#215b87;
 }
 [data-theme=dark] .home {
   --grid:#2d5047;
@@ -112,30 +110,58 @@ h1 {font-size:clamp(50px,5.65vw,91px);line-height:1.005;letter-spacing:-.059em}
   --pine:#184439;
   --lit:#ffcb78;
   --window:#418479;
-  --track:#2c9585;
-  --amber:#f49043;
+  --draft:#92cefc;
 }
 .city {display:block;width:100%;overflow:visible}
 .leaders path {fill:none}
 .leaders {fill:var(--ink);stroke:var(--ink);stroke-width:1.3}
-.labels {font-size:22px;font-weight:540;letter-spacing:-.02em;fill:var(--ink)}
-.packet {stroke:white;stroke-width:4;stroke-linecap:round;stroke-dasharray:9 86}
-[data-state=map] .new-route,[data-state=sheet] .old-route {display:none}
+.labels {font-size:23px;font-weight:550;letter-spacing:-.02em;fill:var(--ink)}
+.canvas {position:relative}
+[data-system] {cursor:pointer}
+[data-system]:is(:hover,:focus-visible) .labels {fill:var(--teal);text-decoration:underline;text-underline-offset:5px}
+[data-system]:is(:hover,:focus-visible) .structure {transform:translateY(-7px);filter:brightness(1.08)}
+[data-system]:focus-visible {outline:0;box-shadow:none}
+[data-system]:focus-visible .leaders {stroke-width:3}
+.contents-list {
+  position:absolute;top:50%;left:55%;width:44%;transform:translateY(-50%);
+  font-size:clamp(15px,1.5vw,23px);letter-spacing:-.02em
+}
+.contents-list span {color:var(--body);font-size:.86em}
+.contents-list h3 {font-size:1.6em;margin:0 0 .5em}
+.contents-list ul {padding:0;margin:0;list-style:none}
+.contents-list li {position:relative;padding:.32em 0 .32em 1.9em;font:.95em/1.5 ui-monospace,Consolas,monospace}
+.contents-list li::before {content:"";position:absolute;left:.35em;top:-1.09em;height:2.14em;width:1em;border:solid var(--teal);border-width:0 0 1px 1px}
+.contents-list li:first-child::before {top:0;height:1.05em}
+.turn {display:flex;gap:4px;margin-top:.75em}
+.turn button {width:42px;height:40px;color:var(--teal);border:1px solid var(--line);border-radius:4px}
+.turn button:hover {background:var(--soft)}
+[data-state=sheet] .city {--lit:#95dcfc}
+[data-state=sheet] .ground {--grid:var(--draft);opacity:.45}
+.canvas:not([data-state=map]) .ground {transform:translateX(-18%)}
+[data-state=sheet] .contents-list span {color:var(--draft);font-weight:550}
+@media (max-width:860px) {
+  .contents-list {font-size:clamp(13px,3vw,21px)}
+}
+@media (max-width:560px) {
+  .contents-list {left:54%;width:48%}
+  .contents-list h3 {font-size:1.35em}
+  .turn {margin-top:.3em}
+  .turn button {height:36px}
+}
 .example figcaption {position:relative;width:81%;margin:-2% auto 0}
 .views {display:flex;gap:30px;border-bottom:1px solid var(--line)}
 .views button {font-size:16px;font-weight:530;letter-spacing:-.02em;padding:10px 0;color:var(--body);margin-bottom:-1px;border-bottom:2px solid transparent}
 .views button[aria-pressed=false]:hover {color:var(--teal);border-color:var(--line)}
 .views [aria-pressed=true] {color:var(--ink);border-color:var(--ink)}
-.explain {font-size:16px;letter-spacing:-.012em;min-height:3.2em;margin-top:13px}
+.explain {font-size:16px;letter-spacing:-.012em;min-height:4.8em;margin-top:13px}
 .remote {display:block;width:100%;max-width:420px;margin:0 auto 12px}
 @media (prefers-reduced-motion:no-preference) {
   html {scroll-behavior:smooth}
-  .packet {animation:deliver 2.4s linear 2}
-  .example:hover .packet {animation-iteration-count:infinite}
+  .structure {transition:transform .25s ease-out,filter .25s ease-out}
+  .contents-list>div,.campus,.explain p {animation:reveal .32s ease}
+  [data-state=sheet] .detail {animation:reveal .32s ease}
   .phone-grid:hover .letter {animation:travel 3s ease-in-out infinite alternate}
   @keyframes travel {to {transform:translate(31px,-15.5px)}}
-  @keyframes deliver {to {stroke-dashoffset:-95}}
-  .new-route,.old-route,.explain p {animation:reveal .3s ease}
   @keyframes reveal {from {opacity:0}}
 }
 
@@ -372,7 +398,12 @@ article li {margin-bottom:10px}
   .pitch .platforms {font-size:13px;margin-top:13px;max-width:none}
   .city {width:109%;margin-left:-4.5%}
   .labels {font-size:27px}
-  .views button {flex:1}
+  [data-system=api] use[href="#inspect"] {transform:translateX(-18px)}
+  [data-system=parsers] use[href="#inspect"] {transform:translateX(15px)}
+  [data-system=store] use[href="#inspect"] {transform:translateX(-22px)}
+  [data-system=infra] use[href="#inspect"] {transform:translateX(-32px)}
+  .contents-list li {letter-spacing:-.04em}
+  .views button {flex:1;white-space:nowrap}
   .views button,.explain {font-size:14px}
   .doc {padding-top:44px}
   .section,#phone {padding-block:48px}
