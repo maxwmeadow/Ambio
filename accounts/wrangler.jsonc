@@ -24,7 +24,7 @@
     // The app bundle ids (native Sign in with Apple and App Store purchases).
     "APPLE_AUDIENCES": "com.maxwmeadow.ambio,com.maxwmeadow.ambio.preview,com.maxwmeadow.ambio.dev",
     // Ambio Pro in the App Store; Paddle's prices join here.
-    "PRODUCTS": "apple:com.maxwmeadow.ambio.pro.monthly=pro,apple:com.maxwmeadow.ambio.pro.yearly=pro",
+    "PRODUCTS": "apple:com.maxwmeadow.ambio.subscription.monthly=pro,apple:com.maxwmeadow.ambio.subscription.yearly=pro,apple:com.maxwmeadow.ambio.pro.monthly=pro,apple:com.maxwmeadow.ambio.pro.yearly=pro",
     "EMAIL_FROM": "Ambio <signin@useambio.com>",
     // Sign in with Apple on the web: the key (APPLE_PRIVATE_KEY, a secret) and its team. APPLE_SERVICES_ID turns it on.
     "APPLE_TEAM_ID": "649HW5K49J",

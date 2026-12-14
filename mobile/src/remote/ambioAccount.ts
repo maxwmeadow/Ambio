@@ -152,7 +152,7 @@ export function useAmbioAccount(): { signedIn: boolean; status: AccountStatus | 
 }
 
 /** Ambio Pro in the App Store (accounts/wrangler.jsonc PRODUCTS). */
-export const PRO_PRODUCTS = { monthly: 'com.maxwmeadow.ambio.pro.monthly', yearly: 'com.maxwmeadow.ambio.pro.yearly' } as const
+export const PRO_PRODUCTS = { monthly: 'com.maxwmeadow.ambio.subscription.monthly', yearly: 'com.maxwmeadow.ambio.subscription.yearly' } as const
 const PRO_SKUS: string[] = Object.values(PRO_PRODUCTS)
 
 let storeReady: Promise<void> | undefined
