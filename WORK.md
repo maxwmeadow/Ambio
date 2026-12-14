@@ -596,6 +596,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-13 `site-walkthrough` Replaced the screenshot accordion with a 30-second desktop walkthrough, five chapter links and timeline previews. (`codex/useambio`)
+
 - 2026-12-13 `site-tab-title` Shortened the homepage tab title to Ambio and kept the existing link preview. (`codex/useambio`)
 
 - 2026-12-13 `site-clients` Simplified the storefront example to the live map and agent plan. Added a scrolling strip of supported products with the desktop connector marks. (`codex/useambio`)

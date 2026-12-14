@@ -9,7 +9,7 @@ in the app as "What's New" after updating, so write it for users.
 
 - The homepage browser tab now shows just “Ambio”.
 
-- [useambio.com](https://useambio.com) now shows how an agent can propose a change on your map. Browse supported clients, watch the desktop demo or check relay pricing and iPhone pairing help.
+- [useambio.com](https://useambio.com) now shows how an agent can propose a change on your map. Jump to any of five chapters in a 30-second desktop walkthrough, browse supported clients or check relay pricing and iPhone pairing help.
 
 - Phones can reach your computer without Tailscale, through a relay you set in
   Settings, Devices. Sessions between the phone and the computer are now

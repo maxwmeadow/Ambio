@@ -16,8 +16,8 @@ npx wrangler dev --port 8821
 From a second terminal in `site/`, run `node check.cjs` with the repo's npm
 dependencies and Chrome installed. Set `BROWSER_CHANNEL` to use another installed
 Playwright channel with H.264 support. The checks exercise the four service
-links, error page, navigation, screenshots, player, theme, map example and
-supported client strip.
+links, error page, navigation, demo, walkthrough chapters and playback, theme,
+map example and supported client strip.
 
 Deploy with `npx wrangler deploy` in this directory. Only `public/` is served
 by the `ambio-site` Worker on useambio.com and www.useambio.com. Verify with
@@ -25,10 +25,21 @@ by the `ambio-site` Worker on useambio.com and www.useambio.com. Verify with
 
 ## Assets
 
-- The demo, sheet and review images are from `../docs/media/`. The map capture
-  is a frame from the demo at 17.65 seconds. The storefront example and the
-  phone exchange are illustrations. Replace the exchange with a real session
-  capture when the redesigned iPhone app is available.
+- The full demo comes from `../docs/media/ambio-demo.mp4`. The silent walkthrough
+  uses seconds 17 to 47 of that film. It shows the desktop app on Ambio’s own
+  repository with a staged agent run. To extract it from the site directory:
+
+  ```sh
+  ffmpeg -ss 17 -t 30 -i public/media/ambio-demo.mp4 -vf "crop=1536:864:192:178,scale=1280:720:flags=bicubic" -an -c:v libx264 -crf 25 -preset slow -pix_fmt yuv420p -force_key_frames "0,7,14,19,24" -movflags +faststart public/media/rules-engine.mp4
+  ffmpeg -i public/media/rules-engine.mp4 -vf "fps=1,scale=256:144,tile=6x5" -frames:v 1 -quality 74 public/media/timeline.webp
+  ```
+
+  `rules-engine.webp` uses the opening frame. `chapters.webp` stacks five
+  240 by 162 detail crops from the recording. Keep the chapter links in
+  `pages/index.html` aligned with the cuts and the preview sheet.
+- The storefront example and the phone exchange are illustrations. Replace
+  the exchange with a real session capture when the redesigned iPhone app
+  is available.
 - Icons come from `../resources/branding/` and wordmarks from
   `../src/renderer/assets/branding/`. Geist is a self-hosted Latin variable
   font from Fontsource. The license ships with it.

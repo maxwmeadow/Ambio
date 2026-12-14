@@ -14,8 +14,15 @@ checked-in pages and sitemap in `site/public/`. The `ambio-site` Worker serves
 that directory as static assets on useambio.com and www.useambio.com. The
 homepage inlines the storefront drawing from `site/model.svg`. Switching between
 the live map and agent plan moves the highlighted connection. The build copies
-the desktop connector marks into the scrolling list of supported clients. The
-apps link directly to /privacy, /terms, /refunds and /support. Prices and plan
+the desktop connector marks into the scrolling list of supported clients.
+
+The inline walkthrough loads a silent clip from the launch film near the
+viewport. Reduced motion and data saver users start playback manually. The
+static host returns the whole MP4 for byte range requests, so `site.js` fetches
+it once and plays it from a local blob URL for chapter seeking. The full film
+remains a separate on-demand video with native controls.
+
+The apps link directly to /privacy, /terms, /refunds and /support. Prices and plan
 limits are static copy and need updating alongside product changes.
 
 Scripts, fonts and media use the site's own origin. The theme button stores

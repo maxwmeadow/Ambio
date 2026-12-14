@@ -43,30 +43,49 @@
 </section>
 
 <section class="section wrap" id="product">
-  <div class="intro">
+<div class="intro">
     <h2>How it works</h2>
-    <p>Ambio’s built-in MCP server lets your agents read and edit the same map you see on your computer.</p>
+    <p>We sketched a rules engine on Ambio’s own map. This staged demo shows how Claude Code and Codex can share that map through Ambio’s built-in MCP server.</p>
   </div>
   <div class="walkthrough">
-    <div class="steps">
-      <details name="step" open>
-        <summary>Start with the code</summary>
-        <p>Ask your agent to map the systems, files, dependencies and infrastructure in your project. Correct the map together. Zoom in to read the source. As files change, Ambio updates the map.</p>
-      </details>
-      <details name="step">
-        <summary>Draw a proposal</summary>
-        <p>Use a sheet to try a new design without changing the live map. Or have the agent draw its plan first. You can approve, correct or reject it before the agent edits a file.</p>
-      </details>
-      <details name="step">
-        <summary>Send a work order</summary>
-        <p>Send the sheet to your agent as a work order. Ambio checks what gets built against your drawing. For a closer look, Review Changes shows the map and code diff for each turn.</p>
-      </details>
+    <div class="player">
+      <video controls muted playsinline preload="none" poster="/media/rules-engine.webp" src="/media/rules-engine.mp4" aria-label="Adding a rules engine in Ambio, silent desktop walkthrough" aria-describedby="chapters"></video>
+      <div class="transport" hidden>
+        <button class="playback" aria-label="Play walkthrough">
+          <svg class="icon play"><use href="/icons.svg#play"/></svg>
+          <svg class="icon pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></svg>
+          <svg class="icon replay" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
+        </button>
+        <span class="elapsed">0:00</span>
+        <div class="timeline">
+          <input type="range" aria-label="Walkthrough position" min="0" max="30" step="0.1" value="0">
+          <span class="preview" aria-hidden="true" hidden></span>
+        </div>
+        <span>0:30</span>
+        <button class="expand" aria-label="Full screen"><svg class="icon"><use href="/icons.svg#expand"/></svg></button>
+      </div>
     </div>
-    <div class="shots">
-      <a href="/media/ambio-map.webp"><img loading="lazy" src="/media/ambio-map.webp" alt="Ambio’s own systems on the live map. Enlarge screenshot."></a>
-      <a href="/media/ambio-sheet.webp"><img loading="lazy" src="/media/ambio-sheet.webp" alt="A new color policy proposed on a sheet. Enlarge screenshot."></a>
-      <a href="/media/ambio-review.webp"><img loading="lazy" src="/media/ambio-review.webp" alt="Review Changes open beside the live map. Enlarge screenshot."></a>
-      <svg class="icon"><use href="/icons.svg#expand"/></svg>
+    <div id="chapters" role="group" aria-label="Walkthrough chapters">
+      <a href="/media/rules-engine.mp4#t=0" aria-current="step">
+        <span class="frame"><span>0:00</span></span>
+        <span><strong>Explore the map</strong>Zoom from a whole system down to its files.</span>
+      </a>
+      <a href="/media/rules-engine.mp4#t=7">
+        <span class="frame"><span>0:07</span></span>
+        <span><strong>Draw on a sheet</strong>Sketch the engine beside the local API. The live map stays intact.</span>
+      </a>
+      <a href="/media/rules-engine.mp4#t=14">
+        <span class="frame"><span>0:14</span></span>
+        <span><strong>Send the sheet</strong>Ask Claude Code to check the rules before and after each turn.</span>
+      </a>
+      <a href="/media/rules-engine.mp4#t=19">
+        <span class="frame"><span>0:19</span></span>
+        <span><strong>See the agent’s plan</strong>Claude proposes two new files. Edit the plan or approve it as drawn.</span>
+      </a>
+      <a href="/media/rules-engine.mp4#t=24">
+        <span class="frame"><span>0:24</span></span>
+        <span><strong>Follow both agents</strong>Claude writes the engine as Codex finds where turns start and end.</span>
+      </a>
     </div>
   </div>
   <div class="investigate">
@@ -149,8 +168,7 @@
   </div>
 </section>
 
-<dialog aria-label="Ambio media viewer">
+<dialog aria-label="Ambio demo">
   <button aria-label="Close" autofocus><svg class="icon"><use href="/icons.svg#close"/></svg></button>
-  <video controls playsinline preload="none" src="/media/ambio-demo.mp4" hidden></video>
-  <img alt="" hidden>
+  <video controls playsinline preload="none" src="/media/ambio-demo.mp4"></video>
 </dialog>

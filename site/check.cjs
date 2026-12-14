@@ -73,16 +73,45 @@ async function check(browser, width, colorScheme) {
   })
   await page.click('.autoplay')
   assert.equal(await page.locator('.autoplay').getAttribute('aria-label'), 'Start scrolling')
-  for (const i of [1, 2, 0]) {
-    await page.locator('summary').nth(i).click()
-    await page.locator('.shots a').nth(i).click()
-    await page.locator('dialog img').evaluate(image => image.decode())
-    await page.keyboard.press('Escape')
+  const tour = page.locator('.player video')
+  const chapters = page.locator('#chapters a')
+  const toggle = page.locator('.playback')
+  await tour.scrollIntoViewIfNeeded()
+  assert(await tour.evaluate(video => video.muted && video.paused && !video.currentTime))
+  assert.equal(await chapters.count(), 5)
+  for (const i of [2, 4, 1, 0, 3]) {
+    await chapters.nth(i).click()
+    await page.waitForFunction(start => {
+      const video = document.querySelector('.player video')
+      return !video.paused && video.currentTime > start && video.currentTime < start + 5
+    }, [0, 7, 14, 19, 24][i])
+    assert.equal(await chapters.nth(i).getAttribute('aria-current'), 'step')
   }
+  await toggle.click()
+  assert(await tour.evaluate(video => video.paused))
+  const timeline = page.locator('.transport input')
+  await timeline.hover()
+  assert(await page.locator('.preview').isVisible())
+  assert.equal(await chapters.nth(3).getAttribute('aria-current'), 'step')
+  await timeline.press('Home')
+  assert.equal(await tour.evaluate(video => video.currentTime), 0)
+  await page.click('.expand')
+  await page.waitForFunction(() => document.fullscreenElement?.matches('.player'))
+  await page.click('.expand')
+  await page.waitForFunction(() => !document.fullscreenElement)
+  await tour.evaluate(video => { video.currentTime = 29.8 })
+  await toggle.click()
+  await page.waitForSelector('[aria-label="Replay walkthrough"]')
+  await toggle.click()
+  await page.waitForFunction(() => {
+    const video = document.querySelector('.player video')
+    return !video.paused && video.currentTime < 2
+  })
   await page.click('#watch')
-  await page.waitForFunction(() => document.querySelector('video').currentTime > 0)
+  await page.waitForFunction(() => document.querySelector('dialog video').currentTime > 0)
+  assert(await tour.evaluate(video => video.paused))
   await page.keyboard.press('Escape')
-  await page.waitForFunction(() => document.querySelector('video').paused)
+  await page.waitForFunction(() => document.querySelector('dialog video').paused)
   await page.click('#theme')
   await page.goto('/support')
   assert.notEqual(await page.locator('html').getAttribute('data-theme'), colorScheme)
@@ -92,9 +121,37 @@ async function check(browser, width, colorScheme) {
   console.log('Passed', baseURL, width, colorScheme)
 }
 
+async function checkAutoplay(browser) {
+  const page = await browser.newPage({
+    baseURL, viewport: { width: 1366, height: 768 }, reducedMotion: 'no-preference'
+  })
+  page.setDefaultTimeout(10000)
+  let requests = 0
+  page.on('request', request => {
+    if (request.url().endsWith('/rules-engine.mp4')) requests++
+  })
+  await page.goto('/')
+  const tour = page.locator('.player video')
+  assert.equal(requests, 0)
+  await page.click('nav a[href="/#product"]')
+  await page.waitForFunction(() => document.querySelector('.player video').currentTime > 0)
+  assert.equal(requests, 1)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForFunction(() => document.querySelector('.player video').paused)
+  await page.click('nav a[href="/#product"]')
+  await page.waitForFunction(() => !document.querySelector('.player video').paused)
+  await page.click('.playback')
+  await page.locator('#phone').evaluate(section => section.scrollIntoView())
+  await tour.scrollIntoViewIfNeeded()
+  assert(await tour.evaluate(video => video.paused))
+  await page.close()
+  console.log('Passed', baseURL, 'walkthrough playback')
+}
+
 async function main() {
   const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
   try {
+    await checkAutoplay(browser)
     for (const width of [375, 1440]) {
       for (const theme of ['light', 'dark']) await check(browser, width, theme)
     }
