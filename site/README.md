@@ -17,7 +17,7 @@ From a second terminal in `site/`, run `node check.cjs` with the repo's npm
 dependencies and Chrome installed. Set `BROWSER_CHANNEL` to use another installed
 Playwright channel with H.264 support. The checks exercise the four service
 links, error page, navigation, demo, walkthrough chapters and playback, theme,
-map example and supported client strip.
+map, supported client strip and the desktop investigation replay.
 
 Deploy with `npx wrangler deploy` in this directory. Only `public/` is served
 by the `ambio-site` Worker on useambio.com and www.useambio.com. Verify with
@@ -37,14 +37,13 @@ by the `ambio-site` Worker on useambio.com and www.useambio.com. Verify with
   `rules-engine.webp` uses the opening frame. `chapters.webp` stacks five
   240 by 162 detail crops from the recording. Keep the chapter links in
   `pages/index.html` aligned with the cuts and the preview sheet.
-- The Index Daemon and the phone exchange are illustrations. Replace
-  the exchange with a real session capture when the redesigned iPhone app
-  is available.
+- Agent Remote uses a single envelope travelling along the path between
+  the devices. With reduced motion it stays at the midpoint.
 - Icons come from `../resources/branding/` and wordmarks from
   `../src/renderer/assets/branding/`. Geist is a self-hosted Latin variable
   font from Fontsource. The license ships with it.
-- `model.svg` groups four buildings on one foundation, matching the systems
-  inside the Index Daemon in the recording. The phone reuses its symbols.
+- `model.svg` has four live systems inside the Index Daemon and a wireframe
+  Rules Engine beside the Local API. The phone reuses the map’s materials.
   Keep the building IDs and `data-system` values aligned with `data-contents`
   and `data-caption` in `pages/index.html`. File examples come from the Go
   packages in `archd-go/internal/`. The two proposed filenames come from
@@ -54,3 +53,27 @@ by the `ambio-site` Worker on useambio.com and www.useambio.com. Verify with
   aligned with `src/renderer/components/connectorMarks.ts`. Combine routes
   for different surfaces of the same product into a single entry.
 - The 1200 by 630 social preview uses the same model, wordmark and headline.
+
+## Desktop investigation replay
+
+After changing the panel, its styles or the example, run `node replay/build.cjs`
+from `site/` with the root npm dependencies installed. Commit the generated
+`public/replay/` files. The build imports the desktop `CasePanel`, disclosures,
+case reducer and styles. The small browser store plays one case. A source
+link opens the sample file at the selected step. There is no workspace access.
+
+`replay/runs.json` contains the two reports from archd's `RunExperiment`
+and `analyzeRun`, limited to panel fields. The case narrative and timing in
+`session.jsx` are written for the walkthrough. To reproduce the reports, use
+the two versions of `search.py` in `panel.jsx`, watch `visible_files` and run
+`python test_search.py` with the following test. Keep machine-specific paths
+out of the public fixture, including those in tracebacks.
+
+```python
+from search import visible_files
+
+files = ["app.py", "design.md", "search.py"]
+assert visible_files(files, ".py") == ["app.py", "search.py"]
+assert visible_files(files, "") == ["app.py", "design.md", "search.py"], "Clearing the filter should restore all three files"
+print("OK: all three files restored")
+```

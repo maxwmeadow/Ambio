@@ -84,34 +84,26 @@ function setupClients() {
   update()
 }
 
-// Each building is a system within the Index Daemon. Keep the last system
-// selected when returning from the proposed addition on the sheet.
+// The proposal and the live systems share one map. The tabs change the
+// emphasis and the file list without replacing the buildings.
 function setupModel() {
   const canvas = document.querySelector('.canvas')
   const views = document.querySelectorAll('[data-view]')
   const systems = Array.from(canvas.querySelectorAll('[data-system]'))
+  const proposal = canvas.querySelector('[data-plan]')
   const turn = canvas.querySelector('.turn')
-  const detail = canvas.querySelector('.detail')
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let index = 0
 
   function show(view) {
     const overview = view === 'map'
     const item = view === 'sheet' ? 'rules' : systems[index].dataset.system
-    // Carry the selected building from its lot into the file view.
-    if (view === 'files' && canvas.dataset.state === 'map' && !reduced.matches) {
-      const { x, y } = systems[index].querySelector('.structure')
-      detail.animate([
-        { transform: `translate(${x.baseVal.value}px, ${y.baseVal.value}px)` },
-        { transform: 'translate(236px, 390px) scale(1.14)' }
-      ], { duration: 420, easing: 'cubic-bezier(.2,.78,.25,1)' })
-    }
     canvas.dataset.state = view
-    canvas.querySelector('.campus').toggleAttribute('hidden', !overview)
-    canvas.querySelector('.closeup').toggleAttribute('hidden', overview)
-    canvas.querySelector('.selected').setAttribute('href', '#building-' + item)
     canvas.querySelector('.contents-list').hidden = overview
     turn.hidden = view !== 'files'
+    proposal.setAttribute('aria-pressed', String(view === 'sheet'))
+    systems.forEach((group, i) => {
+      group.setAttribute('aria-pressed', String(view === 'files' && i === index))
+    })
     for (const list of canvas.querySelectorAll('[data-contents]')) {
       list.hidden = list.dataset.contents !== item
     }
@@ -123,20 +115,20 @@ function setupModel() {
     }
   }
 
-  systems.forEach((group, i) => {
+  for (const group of [...systems, proposal]) {
     function open() {
-      index = i
-      show('files')
-      turn.querySelector('button').focus({ preventScroll: true })
+      if (group !== proposal) index = systems.indexOf(group)
+      if (group.getAttribute('aria-pressed') === 'true') show('map')
+      else show(group === proposal ? 'sheet' : 'files')
     }
     group.addEventListener('click', open)
     group.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
-        open()
+        if (!event.repeat) open()
       }
     })
-  })
+  }
   turn.querySelectorAll('button').forEach((button, i) => {
     button.addEventListener('click', () => {
       index = (index + (i ? 1 : -1) + systems.length) % systems.length
@@ -146,9 +138,65 @@ function setupModel() {
   for (const button of views) button.addEventListener('click', () => show(button.dataset.view))
   document.querySelector('.example').addEventListener('keydown', event => {
     if (event.key !== 'Escape' || canvas.dataset.state === 'map') return
+    const target = canvas.dataset.state === 'sheet' ? proposal : systems[index]
     show('map')
-    systems[index].focus({ preventScroll: true })
+    target.focus({ preventScroll: true })
   })
+  show('map')
+}
+
+// Keep the React reader out of the homepage's initial download.
+function setupInvestigation() {
+  const host = document.querySelector('ambio-replay')
+  const nearby = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return
+    nearby.disconnect()
+    const fonts = document.createElement('link')
+    fonts.rel = 'stylesheet'
+    fonts.href = '/replay/fonts.css'
+    document.head.append(fonts)
+    import('/replay/panel.js')
+  }, { rootMargin: '600px' })
+  nearby.observe(host)
+}
+
+// One continuous round trip. Sample the same quadratic as the dotted path,
+// with eased stops at the devices. Keep the letter readable in both directions.
+function setupDelivery() {
+  const remote = document.querySelector('.remote')
+  const letter = remote.querySelector('.message')
+  const path = remote.querySelector('.flight')
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const length = path.getTotalLength()
+  const rest = path.getPointAtLength(length / 2)
+  letter.style.transform = `translate(${rest.x}px, ${rest.y}px)`
+  let flight
+  function deliver() {
+    if (reduced.matches || flight?.playState === 'running') return
+    const poses = []
+    const stops = [[0, .5], [.26, 1], [.38, 1], [.75, 0], [.85, 0], [1, .5]]
+    for (let i = 1; i < stops.length; i++) {
+      const [start, from] = stops[i - 1]
+      const [end, to] = stops[i]
+      for (let n = i === 1 ? 0 : 1; n <= 40; n++) {
+        const t = n / 40
+        const fraction = from + (to - from) * t * t * (3 - 2 * t)
+        const { x, y } = path.getPointAtLength(fraction * length)
+        const scale = Math.min(1, Math.sin(Math.PI * fraction) * 1.55)
+        const bank = 14 * Math.sin(Math.PI * t) * Math.sign(to - from)
+        poses.push({ offset: start + t * (end - start), opacity: Math.min(1, scale * 3),
+          transform: `translate(${x}px, ${y}px) rotate(${bank}deg) scale(${scale})` })
+      }
+    }
+    remote.classList.add('delivering')
+    flight = letter.animate(poses, 4400)
+    flight.onfinish = flight.oncancel = () => remote.classList.remove('delivering')
+  }
+  new IntersectionObserver(([entry]) => {
+    if (entry.intersectionRatio >= .65) deliver()
+  }, { threshold: .65 }).observe(remote)
+  remote.addEventListener('pointerenter', deliver)
+  reduced.addEventListener('change', () => { if (reduced.matches) flight?.cancel() })
 }
 
 function setupWalkthrough(viewer) {
@@ -372,6 +420,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   setupClients()
   setupModel()
+  setupInvestigation()
+  setupDelivery()
 
   const video = viewer.querySelector('video')
   const pauseWalkthrough = setupWalkthrough(viewer)

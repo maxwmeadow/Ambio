@@ -1,0 +1,121 @@
+[
+  {
+    "id": "ddb7e9c7",
+    "n": 1,
+    "command": "python test_search.py",
+    "exitCode": 1,
+    "durationMs": 192,
+    "hypothesisId": "H1",
+    "headline": "Uncaught AssertionError: Clearing the filter should restore all three files",
+    "findings": [
+      {
+        "kind": "crash",
+        "severity": "high",
+        "anchor": {},
+        "text": "Uncaught `AssertionError: Clearing the filter should restore all three files`"
+      },
+      {
+        "kind": "mutation",
+        "severity": "medium",
+        "anchor": {
+          "fileId": "search",
+          "relPath": "search.py",
+          "symbol": "visible_files",
+          "line": 1
+        },
+        "text": "`visible_files` changes the size of its argument `files` on 1 of 2 calls (size 3 → 2) - and it receives the same `files` object again on 1 of 2 calls, so each change carries into the next call"
+      }
+    ],
+    "watched": [
+      {
+        "anchor": {
+          "fileId": "search",
+          "relPath": "search.py",
+          "symbol": "visible_files",
+          "line": 1
+        },
+        "calls": 2,
+        "errors": 0,
+        "avgMs": 2.115,
+        "findings": [
+          {
+            "kind": "mutation",
+            "severity": "medium",
+            "anchor": {
+              "fileId": "search",
+              "relPath": "search.py",
+              "symbol": "visible_files",
+              "line": 1
+            },
+            "text": "`visible_files` changes the size of its argument `files` on 1 of 2 calls (size 3 → 2) - and it receives the same `files` object again on 1 of 2 calls, so each change carries into the next call"
+          }
+        ],
+        "returns": "always [\"app.py\", \"search.py\"]",
+        "samples": [
+          {
+            "call": 1,
+            "args": "{\"files\": [\"app.py\", \"design.md\", \"search.py\"], \"query\": \".py\"}",
+            "returned": "[\"app.py\", \"search.py\"]",
+            "mutated": [
+              "files.length: 3 → 2",
+              "files[1]: \"design.md\" → \"search.py\"",
+              "files[2]: \"search.py\" → (absent)"
+            ],
+            "ms": 4.188
+          },
+          {
+            "call": 2,
+            "args": "{\"files\": [\"app.py\", \"search.py\"], \"query\": \"\"}",
+            "returned": "[\"app.py\", \"search.py\"]",
+            "ms": 0.042
+          }
+        ]
+      }
+    ],
+    "functionsRun": 3,
+    "filesRun": 2,
+    "outputTail": "Traceback (most recent call last):\r\n  File \"test_search.py\", line 5, in <module>\r\n    assert visible_files(files, \"\") == [\"app.py\", \"design.md\", \"search.py\"], \"Clearing the filter should restore all three files\"\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\nAssertionError: Clearing the filter should restore all three files\r"
+  },
+  {
+    "id": "28b65a5f",
+    "n": 2,
+    "command": "python test_search.py",
+    "exitCode": 0,
+    "durationMs": 110,
+    "hypothesisId": "H1",
+    "headline": "Ran 3 functions in 2 files",
+    "findings": null,
+    "watched": [
+      {
+        "anchor": {
+          "fileId": "search",
+          "relPath": "search.py",
+          "symbol": "visible_files",
+          "line": 1
+        },
+        "calls": 2,
+        "errors": 0,
+        "avgMs": 1.868,
+        "findings": null,
+        "returns": "[\"app.py\", \"search.py\"] ×1, [\"app.py\", \"design.md\", \"search.py\"] ×1",
+        "samples": [
+          {
+            "call": 1,
+            "args": "{\"files\": [\"app.py\", \"design.md\", \"search.py\"], \"query\": \".py\"}",
+            "returned": "[\"app.py\", \"search.py\"]",
+            "ms": 3.691
+          },
+          {
+            "call": 2,
+            "args": "{\"files\": [\"app.py\", \"design.md\", \"search.py\"], \"query\": \"\"}",
+            "returned": "[\"app.py\", \"design.md\", \"search.py\"]",
+            "ms": 0.045
+          }
+        ]
+      }
+    ],
+    "functionsRun": 3,
+    "filesRun": 2,
+    "outputTail": "OK: all three files restored\r"
+  }
+]

@@ -13,9 +13,11 @@ data flow or a limit named here, update it in the same change.
 checked-in pages and sitemap in `site/public/`. The `ambio-site` Worker serves
 that directory as static assets on useambio.com and www.useambio.com. The
 homepage inlines the Index Daemon illustration from `site/model.svg`. Selecting
-a building shows example files from that system. The plan shows the proposed
-Rules Engine and its two files from the walkthrough. These examples are static
-and independent of the desktop daemon. The build copies the desktop connector
+a building opens its files alongside the same map. A wireframe opens the
+proposed Rules Engine from the walkthrough. The Investigations section lazy-loads the desktop
+`CasePanel` and case reducer in a shadow root. `site/replay/` supplies recorded
+experiments and a local replay store instead of a connected workspace. Source
+links show the example’s Python file. The build copies desktop connector
 marks into the scrolling list of supported clients.
 
 The inline walkthrough loads a silent clip from the launch film near the

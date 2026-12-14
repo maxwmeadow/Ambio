@@ -295,7 +295,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
-- 👤 `site-review` Max to review the live copy on useambio.com and arrange legal review of the policy drafts. After the iOS redesign, capture a portrait sample session with the agent’s question and composer for the iPhone section. (2026-12-13)
+- 👤 `site-review` Max to review the live copy on useambio.com and arrange legal review of the policy drafts. (2026-12-13)
 
 - ⬜ `tutorial-e2e-floor` `tests/e2e/tutorial.spec.ts` "a first launch opens Harbor…" fails on main (87ff9d9f) on Windows: the tour never shows "The Floor". (2026-12-08, agent-setup-installer)
 - ⬜ `mapping-review-hosts-flaky` `canvas.spec.ts:6884` (mapping review systems inside hosts) failed twice beside other journeys, then passed alone and repeated, on main and on agent-setup-installer: the `docker_api` host save is timing-dependent. (2026-12-08)
@@ -595,6 +595,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `expo-58-patches` `npx expo-doctor` now flags six SDK 58 patch updates (expo 58.1.2, expo-router 58.0.35, react-native 0.88.2, react-native-screens 4.31.0, expo-secure-store, expo-status-bar); run `npx expo install --fix` in `mobile/` before the next device build. (2026-12-10, mobile-attachments)
 
 ## Done log
+
+- 2026-12-14 `site-investigations` Integrated the agent’s plan into the map, embedded the desktop Investigations panel with two recorded Python experiments and replaced the phone transcript with an animated device illustration. (`codex/useambio`)
 
 - 2026-12-13 `site-systems` Replaced the storefront with four explorable systems inside the Index Daemon and followed the Rules Engine example through the walkthrough, Investigations and phone exchange. (`codex/useambio`)
 
