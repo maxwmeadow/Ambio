@@ -5283,6 +5283,10 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await reply.hover()
   await expect(reply.getByRole('button', { name: 'Copy reply' })).toBeVisible()
   await expect(reply.locator('.ambio-turn__time')).toBeVisible()
+  // The tools float in the space under the reply: hidden, they leave no gap.
+  const tools = reply.locator('.ambio-message-tools')
+  expect(await tools.evaluate(element => element.getBoundingClientRect().top >= element.parentElement!.getBoundingClientRect().bottom - 1)).toBe(true)
+  await inbox.screenshot({ path: 'test-results/message-tools.png' })
   await expect(inbox.locator('.ambio-inbox__user').getByRole('button', { name: 'Copy message' })).toHaveCount(1)
   await reply.getByRole('button', { name: 'Fork from here' }).click()
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(0)
