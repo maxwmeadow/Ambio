@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { forkedRequest } from '@shared/conversationFork.ts'
+import { messagesOf, messageKey, splitReply } from '@shared/remote/messages.ts'
+import { MessageBody, type MessageActions } from './MessageTools'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { activityBlocks } from '@shared/agentActivity.ts'
 import { normalizeThinkingText } from '@shared/agentChat.ts'
@@ -90,7 +93,9 @@ function useReplyFiles(conversationId: string | undefined, turnId: string, answe
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export function TurnView({ turn, conversationId, files: links, resume }: {
+export const TurnView = memo(function TurnView({ turn, conversationId, files: links, resume, actions, record }: {
+  actions: MessageActions
+  record: (id: string, y: number) => void
   turn: TurnState
   conversationId?: string
   /** Which files open, and how: the conversation's changed files open their change in review. */
@@ -99,6 +104,9 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
   resume?: ResumeEntry
 }) {
   const palette = usePalette()
+  const [prompt, response] = messagesOf(turn, agentName(turn.route.client))
+  const { body, quote } = splitReply(prompt.text)
+  const forked = forkedRequest(turn.request.text).forked
   const working = !turn.ended
   // A clock, so a long turn reads as alive rather than as nothing.
   const [now, setNow] = useState(Date.now())
@@ -119,25 +127,34 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
   const signedOut = !working && !answer && (turn.ended?.failure?.class === 'auth' || turn.items.some(item => item.signIn))
   const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''
   return (
-    <View style={styles.turn}>
-      <View style={[styles.request, { backgroundColor: palette.accent }]}>
-        <Text selectable style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{turn.request.text}</Text>
-        {!!turn.request.attachments?.length && (
-          <View style={styles.attachments}>
-            {turn.request.attachments.map((attachment, index) => (
-              <View key={`${index}:${attachment.label}`} accessibilityLabel={`Attached ${attachment.kind === 'image' ? 'photo' : 'file'}, ${attachment.label}`}
-                style={[styles.attachment, { backgroundColor: palette.surface, borderColor: palette.line }]}>
-                <Icon name={attachment.kind === 'image' ? 'photo' : 'document'} color={palette.accent} size={13} />
-                <Text numberOfLines={1} style={{ color: palette.ink, fontSize: 13, flexShrink: 1 }}>{attachment.label}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-        {(!!by || turn.request.plan) && <Text style={{ color: palette.onAccent, opacity: 0.84, fontSize: 12 }}>{[by, turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
-      </View>
+    <View style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
+      <MessageBody message={prompt} actions={actions}>
+        <View style={[styles.request, { backgroundColor: palette.accent }]}>
+          {quote && <View style={[styles.quote, { borderColor: palette.onAccent }]}>
+            <Text style={{ color: palette.onAccent, fontWeight: '600', fontSize: 13 }}>{quote.author}</Text>
+            <Text numberOfLines={3} style={{ color: palette.onAccent, fontSize: 14 }}>{quote.text}</Text>
+          </View>}
+          <Text accessibilityActions={[{ name: 'actions', label: 'Message actions' }]} onAccessibilityAction={() => actions.menu(prompt)}
+            style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{body}</Text>
+          {!!turn.request.attachments?.length && (
+            <View style={styles.attachments}>
+              {turn.request.attachments.map((attachment, index) => (
+                <View key={`${index}:${attachment.label}`} accessibilityLabel={`Attached ${attachment.kind === 'image' ? 'photo' : 'file'}, ${attachment.label}`}
+                  style={[styles.attachment, { backgroundColor: palette.surface, borderColor: palette.line }]}>
+                  <Icon name={attachment.kind === 'image' ? 'photo' : 'document'} color={palette.accent} size={13} />
+                  <Text numberOfLines={1} style={{ color: palette.ink, fontSize: 13, flexShrink: 1 }}>{attachment.label}</Text>
+                </View>
+              ))}
+            </View>
+          )}
+          {(!!by || turn.request.plan || forked) && <Text style={{ color: palette.onAccent, opacity: 0.84, fontSize: 12 }}>{[by, forked ? 'Forked' : '', turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
+        </View>
+      </MessageBody>
       <View style={styles.byline}>
         <AgentMark client={turn.route.client} />
-        <Text style={[styles.name, { color: palette.ink }]}>{agentName(turn.route.client)}</Text>
+        <Text accessibilityActions={response ? [{ name: 'actions', label: 'Reply actions' }] : undefined}
+          onAccessibilityAction={() => { if (response) actions.menu(response) }}
+          style={[styles.name, { color: palette.ink }]}>{agentName(turn.route.client)}</Text>
       </View>
       {working
         ? <>
@@ -151,7 +168,11 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
                   <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
                 </Disclosure>
               )}
-              <Markdown text={answer} rootPath={turn.rootPath} files={files} />
+              <View onLayout={event => record(messageKey(response), event.nativeEvent.layout.y)}>
+                <MessageBody message={response} actions={actions}>
+                  <Markdown selectable={false} text={answer} rootPath={turn.rootPath} files={files} />
+                </MessageBody>
+              </View>
             </>
           : <>
               <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
@@ -167,10 +188,11 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
             </>}
     </View>
   )
-}
+})
 
 const styles = StyleSheet.create({
   turn: { gap: 10 },
+  quote: { borderLeftWidth: 2, paddingLeft: 9, gap: 2, opacity: 0.82, marginBottom: 3 },
   byline: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
   name: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
   request: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 23, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },

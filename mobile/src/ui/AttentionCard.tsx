@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { StyleSheet, Text, TextInput, View } from 'react-native'
 import type { Attention } from '@shared/remote/changes.ts'
+import { tap } from './feedback'
 import { Button } from './Button'
 import { usePalette } from './theme'
 
@@ -68,7 +69,7 @@ export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer, 
           <View style={{ flex: 1.45 }}>
             {attention.kind === 'question'
               ? <Button label="Answer" disabled={busy || !complete || !onAnswer} onPress={() => onAnswer?.(answers)} />
-              : <Button label="Allow once" disabled={busy} onPress={() => onDecide(true)} />}
+              : <Button label="Allow once" disabled={busy} onPress={() => { tap(); onDecide(true) }} />}
           </View>
         </View>
       ) : <Text style={{ color: palette.muted }}>This phone may not answer requests. Answer it on your computer.</Text>}

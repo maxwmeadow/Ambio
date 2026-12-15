@@ -677,6 +677,15 @@ what the host inferred (`unknown`, stopped before starting). Once the agent
 starts, `turn.launched` records the folder it works in (`TurnState.rootPath`),
 so the phone shortens the project's paths as the desktop does.
 
+The phone keeps unsent text and quoted replies in the same per-computer
+cache, keyed by workspace and conversation or fork point. A successful
+send clears that draft. Search reads the conversation projection locally.
+Fork navigation carries only the source IDs. The phone builds a new first
+message with `src/shared/conversationFork.ts`, as desktop does, using only
+completed replies through the selected point. A fork from a prompt puts
+that prompt in the editor and excludes its reply. No host operation edits
+the original conversation.
+
 Electron main opens the host at startup (`electron/remoteHost.ts`, store in
 `~/.ambio/host/host.sqlite`) through `HostRuntime` (`host/hostRuntime.ts`).
 `DeliveryEngine` (`host/engines/`) carries out a host turn as an ordinary

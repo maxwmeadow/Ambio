@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, type TextInputInstance, View } from 'react-native'
 import { matchCommands, type AgentCommandView } from '@shared/agentCommands.ts'
 import { AGENT_ACCESS, CHAT_DELIVERY, agentAccessDescriptions } from '@shared/agentDelivery.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
@@ -56,8 +56,9 @@ function SettingSwitch({ icon, label, detail, value, onChange }: { icon: IconNam
  * from it too.
  */
 export function Composer({
-  agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, onSteer, onQueue, busy, disabled, placeholder, isNew, accessNote, attachments, commands,
+  inputRef, agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, onSteer, onQueue, busy, disabled, placeholder, isNew, accessNote, attachments, commands,
 }: {
+  inputRef?: React.Ref<TextInputInstance>
   agents: AgentRouteView[]
   choice: TurnChoice | undefined
   onChange: (change: Partial<TurnChoice>) => void
@@ -170,8 +171,8 @@ export function Composer({
       )}
       {attached.length > 0 && <AttachmentStrip items={attached} onRemove={id => attachments!.remove(id)} onRetry={id => attachments!.retry(id)} />}
       <View style={styles.row}>
-        <TextInput multiline placeholder={placeholder} placeholderTextColor={palette.faint} value={text} onChangeText={onText}
-          accessibilityLabel={placeholder} editable={!disabled && !dictation.listening}
+        <TextInput ref={inputRef} multiline placeholder={placeholder} placeholderTextColor={palette.faint} value={text} onChangeText={onText}
+          accessibilityLabel={placeholder} editable={!busy && !dictation.listening}
           onSelectionChange={event => dictation.select(event.nativeEvent.selection.start, event.nativeEvent.selection.end)}
           style={[styles.input, { color: palette.ink }]} />
       </View>

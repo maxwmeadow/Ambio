@@ -2,6 +2,11 @@ import { SymbolView } from 'expo-symbols'
 import type { ComponentProps } from 'react'
 
 const icons = {
+  copy: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
+  reply: { ios: 'arrowshape.turn.up.left', android: 'reply', web: 'reply' },
+  fork: { ios: 'arrow.triangle.branch', android: 'fork_right', web: 'fork_right' },
+  expand: { ios: 'arrow.up.left.and.arrow.down.right', android: 'open_in_full', web: 'open_in_full' },
+  latest: { ios: 'arrow.down', android: 'arrow_downward', web: 'arrow_downward' },
   back: { ios: 'chevron.left', android: 'arrow_back_ios_new', web: 'arrow_back_ios_new' },
   more: { ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' },
   attach: { ios: 'paperclip', android: 'attach_file', web: 'attach_file' },

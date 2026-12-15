@@ -295,6 +295,8 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `ios-animation-versions` Expo Doctor expects Reanimated 4.7.1 and Worklets 0.13.0 for SDK 58. Check the current 4.8.1 and 0.14.1 pair against the keyboard animation on a device before changing them. (2026-12-15)
+
 - ⬜ `terminal-dark-color-e2e` The PTY test at `tests/e2e/terminal.spec.ts:93` expects rgb(23, 23, 25) in dark mode. The terminal renders #181818. An isolated run with that expectation passed. (2026-12-14)
 
 - ⬜ `tutorial-e2e-floor` `tests/e2e/tutorial.spec.ts` "a first launch opens Harbor…" fails on main (87ff9d9f) on Windows: the tour never shows "The Floor". (2026-12-08, agent-setup-installer)
@@ -595,6 +597,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `expo-58-patches` `npx expo-doctor` now flags six SDK 58 patch updates (expo 58.1.2, expo-router 58.0.35, react-native 0.88.2, react-native-screens 4.31.0, expo-secure-store, expo-status-bar); run `npx expo install --fix` in `mobile/` before the next device build. (2026-12-10, mobile-attachments)
 
 ## Done log
+
+- 2026-12-15 `phone-conversations` Added reading in place, scoped drafts, message search, reply and fork actions, a code reader and haptics. (`claude/mobile-attachments`)
 
 - 2026-12-14 `map-rail-grip` Removed the gray grip below Drawings while keeping the full rail draggable. (`claude/mobile-attachments`)
 

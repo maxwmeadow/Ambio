@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, typ
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { choiceFor, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import { useConnection } from '../remote/connection'
+import { tick } from './feedback'
 import { TeamMark } from './Artwork'
 import { ClientStrip } from './ClientStrip'
 import { Icon } from './Icon'
@@ -67,6 +68,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   }
   const apply = () => {
     onClose()
+    if (choice.client !== draft.client || choice.model !== draft.model || choice.thinking !== draft.thinking) tick()
     onApply(draft)
   }
   const effortWidth = Math.min(512, width - 48) / Math.max(1, levels.length)

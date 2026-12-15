@@ -87,6 +87,30 @@ export function keepConversation(hostId: string, conversationId: string, state: 
   })
 }
 
+/** Text drafts share the computer's private cache and its forget lifecycle.
+ * Flush synchronously on navigation/background so an immediate reopen sees the edit. */
+export function readDraft(host: string, key: string): string | undefined {
+  try {
+    const file = fileOf(host, key)
+    if (file.exists) return file.textSync()
+  } catch { /* unavailable cache */ }
+  return undefined
+}
+
+export function writeDraft(host: string, key: string, text: string | undefined) {
+  try {
+    const dir = folder(host)
+    const file = fileOf(host, key)
+    if (text === undefined) {
+      if (file.exists) file.delete()
+      return
+    }
+    if (!dir.exists) dir.create({ intermediates: true, idempotent: true })
+    if (!file.exists) file.create()
+    file.writeSync(text)
+  } catch { /* keep the draft on screen when storage is unavailable */ }
+}
+
 /** Forgetting a computer drops what was kept from it. */
 export function dropKept(hostId: string) {
   feeds.delete(hostId)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
+import { tick, tap } from './feedback'
 import { AgentMark } from './Artwork'
 import { clientOrder, dragSlot, edgeStep, moveClient, SLOT } from './clientOrder'
 import { usePalette } from './theme'
@@ -74,6 +75,7 @@ export function ClientStrip({ clients, selected, choose }: {
   const move = (id: string, to: number) => {
     const next = moveClient(order, visible, id, to)
     if (next === order) return
+    tick()
     remember(next)
     setSaved(next)
   }
@@ -83,6 +85,7 @@ export function ClientStrip({ clients, selected, choose }: {
     press.current = gesture
     if (visible.length < 2) return
     gesture.timer = setTimeout(() => {
+      tap()
       gesture.lifted = true
       setDrag({ id, x: center, to: slot })
     }, 400)

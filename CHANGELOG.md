@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, scroll back while an agent works and tap the down arrow to catch
+  up. Search within a conversation, swipe left to reply, or hold a message
+  to copy, reuse or fork it. Text drafts stay on your phone. Code snippets
+  now have syntax highlighting, a copy button and a full-screen view.
+
 - Make an agent team from your phone: in the agent picker, open Teams and
   tap New team, name it, choose who leads and who does each role, and it is
   saved on your computer for the phone and desktop alike.

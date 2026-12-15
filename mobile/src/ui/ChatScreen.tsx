@@ -1,7 +1,14 @@
+import { STEER_MAX } from '@shared/remote/changes.ts'
+import { forkedNote } from '@shared/conversationFork.ts'
+import { useDraft } from '../remote/useDraft'
+import { messageKey, withReply, type Fork, type Message } from '@shared/remote/messages.ts'
+import { ConversationSearch, MessageMenu, type MessageAction } from './MessageTools'
+import { useTranscript } from './useTranscript'
+import { tap } from './feedback'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated'
 import { router } from 'expo-router'
-import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ReviewView } from '@shared/remote/review.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
@@ -55,7 +62,8 @@ function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | unde
  * on, what it changed, and the composer. A new conversation is the same
  * screen with no turns yet; its first message creates it on the computer.
  */
-export function ChatScreen({ workspaceId: initialWorkspace, conversationId, client: wantedClient, initialModel }: {
+export function ChatScreen({ workspaceId: initialWorkspace, conversationId, client: wantedClient, initialModel, fork }: {
+  fork?: Fork & { source: string; title?: string }
   workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
 }) {
   const { client: remote, paired, status, agents, agentsProblem, routesLoaded, preferences, savePreferences, refreshPreferences } = useConnection()
@@ -64,17 +72,44 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const hostParam = useHostParam()
   const palette = usePalette()
   const insets = useSafeAreaInsets()
-  const scroll = useRef<ScrollViewInstance>(null)
+  const transcript = useTranscript()
+  const [selected, setSelected] = useState<Message>()
+  const [search, setSearch] = useState(false)
+  const input = useRef<TextInputInstance>(null)
   const projects = paired?.grants.projects ?? []
   const [draftProject, setDraftProject] = useState(initialWorkspace ?? projects[0]?.id)
   const [pickingProject, setPickingProject] = useState(false)
   const [draftClient, setDraftClient] = useState(wantedClient)
-  const [text, setText] = useState('')
   const [renaming, setRenaming] = useState(false)
   const [space, setSpace] = useState(500)
   const isNew = !conversationId
   const requestedProject = draftProject ?? projects[0]?.id
   const workspaceId = isNew ? projects.find(item => item.id === requestedProject)?.id ?? '' : initialWorkspace ?? ''
+  const draft = useDraft(paired?.host.id ?? '', workspaceId, conversationId,
+    fork && { id: fork.source + ':' + messageKey(fork.point), initial: fork.initial })
+  const { text, setText, reply } = draft
+  const outgoing = useMemo(() => withReply(text, reply), [text, reply])
+  const focus = () => requestAnimationFrame(() => input.current?.focus())
+  const respond = ({ text: quoted, author }: Message) => {
+    draft.update({ text, reply: { author, text: quoted } })
+    focus()
+  }
+  // Keep the turn props stable while the composer is edited. A later swipe
+  // must still preserve the very latest text.
+  const response = useRef(respond)
+  response.current = respond
+  const messageActions = useMemo(() => ({
+    menu: setSelected, reply: paired?.grants.converse && !busy ? (message: Message) => response.current(message) : undefined, target: transcript.target,
+  }), [paired?.grants.converse, busy, transcript.target])
+  const act = (message: Message, action: MessageAction) => {
+    if (action === 'fork') {
+      router.push({ pathname: '/new', params: { ...hostParam, workspaceId, source: conversationId, point: messageKey(message) } })
+    } else if (action === 'reply') respond(message)
+    else {
+      setText(text ? text + '\n\n' + message.text : message.text)
+      focus()
+    }
+  }
   // A new conversation may start in any computer's project; choosing one elsewhere moves the screen to that computer.
   const { computers, setActive } = useComputers()
   const elsewhere = computers.filter(item => item.paired.host.id !== paired?.host.id && item.paired.grants.converse)
@@ -82,7 +117,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
     value: `${computer.host.id}/${item.id}`, label: item.name,
     ...(elsewhere.length ? { detail: computer.host.name } : {}),
   })) : [])
-  const canPickProject = projectOptions.length > 1 || (!workspaceId && projectOptions.length === 1)
+  const canPickProject = !fork && (projectOptions.length > 1 || (!workspaceId && projectOptions.length === 1))
   const chooseProject = (value: string) => {
     const at = value.indexOf('/')
     const hostId = value.slice(0, at)
@@ -146,18 +181,28 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
       model: next.model ?? '', thinking: next.thinking ?? '' } })
   }
 
+  const sent = () => {
+    draft.sent()
+    tap()
+    transcript.latest()
+  }
   const send = async (sending: TurnChoice) => {
     const { model, thinking, access, plan, where } = sending
-    const command = remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    const command = fork || reply ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    const body = fork ? forkedNote(fork.transcript, outgoing) : outgoing
+    if (body.length > 100_000) {
+      Alert.alert('Message too long', fork ? 'This fork exceeds the message limit. Try an earlier message or quote just the part you need.' : 'Shorten your message or quote before sending.')
+      return
+    }
     const result = await run<{ conversationId: string }>('send', {
-      workspaceId, text: text.trim(), client: sending.client, plan,
+      workspaceId, text: body, client: sending.client, plan,
       ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
       ...(command ? { command } : {}),
       ...(conversationId ? { conversationId } : {}),
       ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}), ...(isNew && where ? { where } : {}),
     })
     if (!result) return
-    setText('')
+    sent()
     attachments.clear()
     change({ plan: false })
     if (isNew) {
@@ -170,19 +215,19 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
 
   // While the agent works: into the turn, or for when it ends.
   const steer = async () => {
-    if (await run('steer', { conversationId, text: text.trim() })) setText('')
+    if (await run('steer', { conversationId, text: outgoing })) sent()
   }
   const queue = async (sending: TurnChoice) => {
     const { model, thinking, access, plan } = sending
-    const command = remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    const command = fork || reply ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
     const result = await run('queue', {
-      workspaceId, conversationId, text: text.trim(), client: sending.client, plan,
+      workspaceId, conversationId, text: outgoing, client: sending.client, plan,
       ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
       ...(command ? { command } : {}),
       ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}),
     })
     if (!result) return
-    setText('')
+    sent()
     attachments.clear()
     change({ plan: false })
   }
@@ -196,7 +241,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   }, [remote, online, isNew, conversationId, endedAt])
 
   const summary = state?.summary ?? (conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined)
-  const title = isNew ? 'New conversation' : summary?.title || 'Conversation'
+  const title = fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
   const loading = !isNew && !state && online
   const loadingAgents = online && !routesLoaded && !agents.length && !agentsProblem
   // The message box rides the keyboard frame by frame, on the UI thread, instead of catching up after it.
@@ -205,10 +250,11 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const footerRoom = useAnimatedStyle(() => ({ paddingBottom: Math.max(Math.max(insets.bottom, 10) - keyboard.height.value, 10) }))
   const actions: MenuAction[] = [
     { label: 'New conversation', icon: 'new', onPress: () => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } }) },
+    ...(turns.length ? [{ label: 'Find in conversation', icon: 'search' as const, onPress: () => setSearch(true) }] : []),
     ...(canConverse && online && state ? [{ label: 'Rename', icon: 'rename' as const, onPress: () => setRenaming(true) }] : []),
     ...(ended ? [{ label: 'Review changes', icon: 'changes' as const, onPress: openReview }] : []),
   ]
-  const subtitle = isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
+  const subtitle = fork ? project : isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
 
   return (
     <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
@@ -217,16 +263,33 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
         <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
           <ConnectionBanner status={status} />
           <View style={styles.welcome}>
-            {space >= 290 && <Lookout miniature />}
-            {space >= 138 && <Text accessibilityRole="header" style={[type.title, styles.prompt, { color: palette.ink }]}>What’s next?</Text>}
-            <Pressable accessibilityRole={canPickProject ? 'button' : undefined}
-              accessibilityLabel={canPickProject ? `Choose project, ${project}` : undefined}
-              disabled={!canPickProject} onPress={() => setPickingProject(true)}
-              style={({ pressed }) => [styles.projectCard, { opacity: pressed ? 0.65 : 1 }]}>
-              <Icon name="folder" color={palette.accent} size={19} />
-              <Text numberOfLines={2} style={[type.heading, styles.projectTitle, { color: palette.accent }]}>{project}</Text>
-              {canPickProject && <Icon name="down" color={palette.accent} size={16} />}
-            </Pressable>
+            {fork ? <>
+              {space >= 205 && <View style={[styles.origin, { borderColor: palette.line }]}>
+                <View style={styles.originLabel}>
+                  <Icon name="thread" color={palette.muted} size={15} />
+                  <Text numberOfLines={1} style={[type.small, { flex: 1, color: palette.muted }]}>{fork.title || 'Original conversation'}</Text>
+                </View>
+                <Text numberOfLines={space >= 290 ? 3 : 1} style={[type.body, { color: palette.ink }]}>{fork.point.text}</Text>
+              </View>}
+              <View style={styles.branch}>
+                <Icon name="fork" color={palette.accent} size={20} />
+                <Text style={[type.heading, { color: palette.accent }]}>{fork.point.side === 'prompt' ? 'Edit your prompt' : 'Continue from this reply'}</Text>
+              </View>
+              {space >= 130 && <Text style={[type.small, styles.excerpt, { color: palette.muted }]}>{!fork.transcript
+                ? 'Sending starts a new conversation.'
+                : fork.point.side === 'prompt' ? 'Your new conversation keeps the messages before this prompt.' : 'Your new conversation includes everything through this reply.'}</Text>}
+            </> : <>
+              {space >= 290 && <Lookout miniature />}
+              {space >= 138 && <Text accessibilityRole="header" style={[type.title, styles.prompt, { color: palette.ink }]}>What’s next?</Text>}
+              <Pressable accessibilityRole={canPickProject ? 'button' : undefined}
+                accessibilityLabel={canPickProject ? `Choose project, ${project}` : undefined}
+                disabled={!canPickProject} onPress={() => setPickingProject(true)}
+                style={({ pressed }) => [styles.projectCard, { opacity: pressed ? 0.65 : 1 }]}>
+                <Icon name="folder" color={palette.accent} size={19} />
+                <Text numberOfLines={2} style={[type.heading, styles.projectTitle, { color: palette.accent }]}>{project}</Text>
+                {canPickProject && <Icon name="down" color={palette.accent} size={16} />}
+              </Pressable>
+            </>}
             {!agent && online && !loadingAgents && <Text style={[type.body, { color: palette.muted, textAlign: 'center' }]}>
               {agentsProblem ?? 'No agents are available on this computer.'}
             </Text>}
@@ -234,32 +297,41 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
           <View style={styles.balance} />
         </View>
       ) : (
-        <ScrollView ref={scroll} style={styles.screen} contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.content} onContentSizeChange={() => { if (state) scroll.current?.scrollToEnd({ animated: false }) }}>
-          <ConnectionBanner status={status} stale={!!state && stale} />
-          {loading && <ChatSkeleton />}
-          {state && <>
-            {turns.map(turn => <TurnView key={turn.id} turn={turn} conversationId={conversationId} files={fileLinks}
-              resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
-            {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
-              <View style={styles.resume}>
-                <Button label="Continue now" kind="secondary" disabled={busy || !online || !!paused} onPress={() => { void resumeAct('resume.now') }} />
-                {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
-              </View>
-            )}
-            {!isNew && !!conversationId && (
-              <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
-                canStop={!!paired?.grants.converse && online}
-                onStop={task => { void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
-            )}
-            {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
-              <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
-                onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
-                onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
-            ))}
-          </>}
-        </ScrollView>
+        <View style={styles.screen}>
+          <ScrollView {...transcript.props} style={styles.screen} contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.content}>
+            <ConnectionBanner status={status} stale={!!state && stale} />
+            {loading && <ChatSkeleton />}
+            {state && <>
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} record={transcript.record}
+                actions={messageActions} conversationId={conversationId} files={fileLinks}
+                resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
+              {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
+                <View style={styles.resume}>
+                  <Button label="Continue now" kind="secondary" disabled={busy || !online || !!paused} onPress={() => { void resumeAct('resume.now') }} />
+                  {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
+                </View>
+              )}
+              {!isNew && !!conversationId && (
+                <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
+                  canStop={!!paired?.grants.converse && online}
+                  onStop={task => { void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
+              )}
+              {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
+                <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
+                  onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
+                  onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
+              ))}
+            </>}
+          </ScrollView>
+          {transcript.away && <Pressable accessibilityRole="button" accessibilityLabel="Jump to latest" onPress={() => transcript.latest()}
+            style={({ pressed }) => [styles.latest, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
+            <Icon name="latest" color={palette.accent} size={19} />
+          </Pressable>}
+        </View>
       )}
+      {selected && <MessageMenu message={selected} canWrite={canConverse && !busy} onClose={() => setSelected(undefined)} choose={action => act(selected, action)} />}
+      {search && <ConversationSearch turns={turns} onClose={() => setSearch(false)} jump={transcript.jump} />}
       <Animated.View style={[styles.footer, footerRoom]}>
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
         {!isNew && canConverse && (
@@ -268,17 +340,26 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
             onSendNow={item => { void run('queue.send', { conversationId, queueId: item.id }) }}
             onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
         )}
+        {reply && canConverse && <View style={[styles.reply, { borderColor: palette.accent }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[type.small, { color: palette.accent }]}>{reply.author === 'You' ? 'Replying to yourself' : 'Replying to ' + reply.author}</Text>
+            <Text numberOfLines={1} style={[type.small, { color: palette.muted }]}>{reply.text}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Remove reply" disabled={busy} onPress={() => draft.update({ text })} style={styles.cancel}>
+            <Icon name="close" size={14} color={palette.muted} />
+          </Pressable>
+        </View>}
         {!canConverse ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This phone may follow conversations but not send to them.</Text>
           : loading || loadingAgents ? <ChatSkeleton composer />
           : !isNew && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
           : (
-            <Composer agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
+            <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
               text={text} onText={setText} onSend={sending => { void send(sending) }}
-              working={working} onSteer={() => { void steer() }} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
+              working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
               busy={busy} disabled={!online || !!paused || !agent || !workspaceId} isNew={isNew}
               placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined}
-              attachments={workspaceId ? attachments : undefined} commands={commands.data} />
+              attachments={workspaceId ? attachments : undefined} commands={fork || reply ? undefined : commands.data} />
           )}
       </Animated.View>
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}
@@ -290,6 +371,13 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
 }
 
 const styles = StyleSheet.create({
+  latest: { position: 'absolute', alignSelf: 'center', bottom: 10, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1, boxShadow: '0 3px 10px #0002' },
+  reply: { flexDirection: 'row', marginLeft: 8, alignItems: 'center', borderLeftWidth: 3, paddingLeft: 10 },
+  cancel: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  origin: { width: '100%', maxWidth: 360, borderLeftWidth: 2, paddingLeft: 17, paddingBottom: 16, marginBottom: 10, gap: 7 },
+  originLabel: { flexDirection: 'row', gap: 7, alignItems: 'center' },
+  branch: { width: '100%', maxWidth: 360, flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: -10 },
+  excerpt: { width: '100%', maxWidth: 360, paddingLeft: 25, marginTop: 6 },
   resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   screen: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 },
