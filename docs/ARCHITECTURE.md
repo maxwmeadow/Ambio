@@ -667,7 +667,10 @@ reached the agent ends its turn as `unknown`, and is never sent again. It
 reruns other cut-off effects under their idempotency keys, and ends turns
 whose agent is gone as interrupted. Readers use `open(conversation, afterRev)`,
 which returns the changes since a cursor, or a snapshot when the cursor is
-outside the window. The shared fold (`src/shared/remote/projection.ts`) gives
+outside the window. Over the gateway, a tail ends with a `current` frame
+(capability `resume`), so a reader whose cursor is already current is told
+so; the phone keeps its recent conversations and the feed on the device
+(`mobile/src/remote/cache.ts`) and subscribes from the kept rev. The shared fold (`src/shared/remote/projection.ts`) gives
 the same state as the store's snapshot, and a test checks it. A turn that did
 not start ends with its reason as `failure`, like a run's own; `detail` is only
 what the host inferred (`unknown`, stopped before starting). Once the agent
