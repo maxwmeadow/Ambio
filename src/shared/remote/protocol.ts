@@ -47,6 +47,8 @@ export type ErrorCode =
   | 'account-mismatch'
   /** The hosted relay is at its daily limit, or this address connected too often. */
   | 'relay-busy'
+  /** The relay allowance is used and the running turns have finished: the computer is online, but nothing crosses the relay until the reset (4416). */
+  | 'relay-paused'
 
 export interface HostInfo {
   /** The host's id: a hash of its identity key. */
@@ -95,10 +97,11 @@ export type HostFrame =
   | { t: 'pong'; at: number }
   /**
    * What this connection may do. `paused`: the Ambio account's relay allowance
-   * is used, so the computer refuses new messages until `until` (reading and
-   * deciding still work). Sent after welcome when paused, and when it changes.
+   * is used until `until`. `finishing`: the turns running when it ran out still
+   * stream here until they end (then the computer closes the relay link with
+   * 4416); nothing new starts. Sent after welcome when paused, and when it changes.
    */
-  | { t: 'limits'; paused?: { reason: 'allowance-used'; until: number } }
+  | { t: 'limits'; paused?: { reason: 'allowance-used'; until: number; finishing?: boolean } }
 
 /** The attention feed: summaries of the conversations a device may see. It may be partial (plan §7.4). */
 export interface FeedState {

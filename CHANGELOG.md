@@ -7,10 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- Running out of this month's free relay no longer cuts your phone off. It
-  stays connected and everything stays readable; only sending is paused
-  until the reset. The phone tells you once, in an alert, instead of a
-  banner that stays.
+- Running out of this month's free relay no longer cuts your phone off
+  mid-turn. What your computer is working on keeps streaming to the phone
+  until it finishes; then the relay pauses until the reset, and the phone
+  still shows your computer as connected. The phone tells you once, in an
+  alert, instead of a banner that stays.
 - On iPhone, swipe through your agents and hold a logo to drag it into
   place. Choose a model and its reasoning effort in one sheet. Teams show
   the same split logos as on your computer.

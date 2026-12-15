@@ -68,7 +68,7 @@ export interface PairedHost {
 export type ConnectionStatus =
   | { kind: 'connecting'; attempt: number }
   /** `paused`: the account's relay allowance is used; reading works, the computer refuses new messages until `until`. */
-  | { kind: 'online'; route: string; grants: DeviceGrantsView; paused?: { reason: 'allowance-used'; until: number } }
+  | { kind: 'online'; route: string; grants: DeviceGrantsView; paused?: { reason: 'allowance-used'; until: number; finishing?: boolean } }
   | { kind: 'offline'; retryAt?: number; error?: { code: ErrorCode; message: string } }
   /** The host refused this device: it must pair again. No retries. */
   | { kind: 'unpaired'; message: string }
@@ -91,6 +91,7 @@ interface Follower<T> { stream: StreamRef; view: T; listeners: Set<(view: T) => 
 const OPEN = 1
 const BACKOFF_MIN_MS = 500
 const BACKOFF_MAX_MS = 30_000
+const PAUSED_RETRY_MS = 10 * 60_000
 const STABLE_MS = 30_000
 const PROBE_MS = 3_000
 const REQUEST_TIMEOUT_MS = 30_000
@@ -249,8 +250,8 @@ export class RemoteClient {
    * relay allows it again (Ambio Pro bought, or a new month).
    */
   renew() {
-    if (this.closed || this.status.kind !== 'online' || !this.status.paused) return
-    this.reconnectNow()
+    if (this.closed) return
+    if ((this.status.kind === 'online' && this.status.paused) || this.relayProblem?.code === 'relay-paused') this.reconnectNow()
   }
 
   /** Runs an operation on the host. Pass the same `id` to retry a command safely. */
@@ -396,7 +397,7 @@ export class RemoteClient {
       case 'limits': {
         if (this.status.kind !== 'online') return
         const { paused: _, ...online } = this.status
-        const paused = frame.paused && typeof frame.paused.until === 'number' ? { reason: 'allowance-used' as const, until: frame.paused.until } : undefined
+        const paused = frame.paused && typeof frame.paused.until === 'number' ? { reason: 'allowance-used' as const, until: frame.paused.until, ...(frame.paused.finishing ? { finishing: true } : {}) } : undefined
         this.setStatus(paused ? { ...online, paused } : online)
         return
       }
@@ -487,7 +488,8 @@ export class RemoteClient {
   private scheduleRetry() {
     if (this.closed) return
     this.triedThisRound = 0
-    const ceiling = Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(this.attempt, 10))
+    // Paused relay: the computer is there, but nothing will cross until the reset. Look in now and then, to keep showing it is online.
+    const ceiling = this.relayProblem?.code === 'relay-paused' ? PAUSED_RETRY_MS : Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(this.attempt, 10))
     const delay = Math.round(ceiling / 2 + (this.platform.random ?? Math.random)() * (ceiling / 2))
     const retryAt = this.now() + delay
     this.setStatus({ kind: 'offline', retryAt, ...(this.relayProblem ? { error: this.relayProblem } : {}) })
@@ -532,5 +534,5 @@ function parse(data: unknown): HostFrame | undefined {
 
 /** The hosted relay's close codes (relay/src/relay.ts CLOSE) as errors the app can explain. */
 function relayRefusal(code: number | undefined): ErrorCode | undefined {
-  return code === 4410 ? 'account-required' : code === 4412 ? 'allowance-used' : code === 4413 ? 'account-mismatch' : code === 4503 || code === 4429 ? 'relay-busy' : undefined
+  return code === 4410 ? 'account-required' : code === 4412 ? 'allowance-used' : code === 4413 ? 'account-mismatch' : code === 4416 ? 'relay-paused' : code === 4503 || code === 4429 ? 'relay-busy' : undefined
 }

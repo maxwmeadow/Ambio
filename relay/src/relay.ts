@@ -100,6 +100,8 @@ export const CLOSE = {
   accountRequired: 4410,
   /** The account's relay allowance for the month is used, or it is blocked. */
   allowanceUsed: 4412,
+  /** Sent by the computer, not the relay: past the allowance, the running turns finished. The computer is online. */
+  relayPaused: 4416,
   /** The phone and the computer are signed in to different Ambio accounts. */
   accountMismatch: 4413,
   /** The relay reached its daily spending limit; new sessions wait for tomorrow. */

@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import type { ConnectionStatus } from '@shared/remote/client/remoteClient.ts'
 import { usePalette } from './theme'
 
-const ACCOUNT_PROBLEMS = new Set(['account-required', 'allowance-used', 'account-mismatch'])
+const ACCOUNT_PROBLEMS = new Set(['account-required', 'allowance-used', 'account-mismatch', 'relay-paused'])
 
 /** Says when the phone is not connected, and so what it shows may be out of date. */
 export function ConnectionBanner({ status, stale }: { status: ConnectionStatus; stale?: boolean }) {

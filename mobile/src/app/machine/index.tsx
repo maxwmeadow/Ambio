@@ -9,7 +9,7 @@ import { ComputerScope, useComputers, useConnection, useRead } from '../../remot
 import { useAmbioAccount } from '../../remote/ambioAccount'
 import { Button } from '../../ui/Button'
 import { Group, Row } from '../../ui/List'
-import { connectionWord } from '../../ui/MachineStatus'
+import { connectionWord, relayPaused } from '../../ui/MachineStatus'
 import { type, usePalette } from '../../ui/theme'
 
 /**
@@ -31,7 +31,10 @@ function MachineScreen() {
   const limit = CAPABILITY_LIMITS.find(item => item.value === grants.ceiling)
   const { word, live } = connectionWord(status)
   const relayed = status.kind === 'online' && isRelayRoute(status.route)
-  const line = live ? (relayed ? `${word} through the relay` : `${word} directly`)
+  const resets = () => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) }
+  const line = relayPaused(status) ? `Connected, relay paused until ${resets()}`
+    : status.kind === 'online' && status.paused ? `Connected, relay paused after this turn`
+    : live ? (relayed ? `${word} through the relay` : `${word} directly`)
     : paired.lastSeen ? `${word}, last connected ${ago(paired.lastSeen, Date.now())}` : word
 
   // The agent nearest its limit stands for all of them.

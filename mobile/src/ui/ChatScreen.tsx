@@ -279,7 +279,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               text={text} onText={setText} onSend={sending => { void send(sending) }}
               working={working} onSteer={() => { void steer() }} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
               busy={busy} disabled={!online || !!paused || !agent || !workspaceId} isNew={isNew}
-              placeholder={paused ? `Sending is paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
+              placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined}
               attachments={workspaceId ? attachments : undefined} commands={commands.data} />
           )}

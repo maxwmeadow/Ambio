@@ -173,7 +173,12 @@ async function startComputer(t, relayUrl, token) {
   const gateway = new RemoteGateway({ service, commands, devices, identity, hostName: 'PC', projectName: id => `Project ${id}`, addresses: [], relay: relayUrl, relayToken: token })
   await gateway.start()
   t.after(async () => { effects.close(); await gateway.stop(); store.close(); fs.rmSync(auditDir, { recursive: true, force: true }) })
-  return gateway
+  // The stand-in agent never ends a turn by itself: this ends it, as an agent finishing would.
+  const agentEnds = conversationId => {
+    const turnId = service.store.summary(conversationId)?.activeTurnId
+    if (turnId) service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'stopped' })
+  }
+  return Object.assign(gateway, { agentEnds })
 }
 
 test('the desktop and the phone signed in to one account connect over the hosted relay; anyone else is refused', { timeout: 180_000 }, async t => {
@@ -239,25 +244,28 @@ test('running out of the monthly allowance stops only the relay, and Ambio Pro b
   await waitFor(() => client.connection.kind === 'online', 'online')
   const { conversationId } = await client.request('send', { workspaceId: 'ws1', text: 'Hi', client: 'claude-code', access: 'edits' })
   await client.request('send', { workspaceId: 'ws1', conversationId, text: 'y'.repeat(200_000), client: 'claude-code', access: 'edits' }).catch(() => {})
-  // Past the allowance the phone stays connected: it reads, and only new messages are refused.
-  await waitFor(() => client.connection.kind === 'online' && client.connection.paused?.reason === 'allowance-used', 'sending paused at the allowance', 30_000)
+  // Past the allowance the turn under way keeps streaming and can be stopped, but nothing new starts.
+  await waitFor(() => client.connection.kind === 'online' && client.connection.paused?.finishing, 'finishing the running turn', 30_000)
   assert.ok(client.connection.paused.until > Date.now())
+  await assert.rejects(client.request('send', { workspaceId: 'ws1', text: 'More', client: 'claude-code', access: 'edits' }), error => error.code === 'allowance-used')
+  await assert.rejects(client.request('conversations.list', { workspaceId: 'ws1' }), error => error.code === 'allowance-used')
+  await client.request('stop', { conversationId })
+  gateway.agentEnds(conversationId)
+  // Once it has ended, nothing more crosses the relay, and the phone knows the computer is still there.
+  await waitFor(() => client.connection.kind === 'offline' && client.connection.error?.code === 'relay-paused', 'the relay paused once the turn ended', 60_000)
   const used = await me(accounts, session)
   assert.equal(used.relay.allowed, false)
   assert.equal(used.relay.reason, 'allowance')
   assert.ok(used.relay.used >= 150000)
   assert.ok(used.relay.resetsAt > Date.now())
-  assert.ok(Array.isArray(await client.request('conversations.list', { workspaceId: 'ws1' })))
-  await assert.rejects(client.request('send', { workspaceId: 'ws1', conversationId, text: 'More', client: 'claude-code', access: 'edits' }), error => error.code === 'allowance-used')
-  assert.equal(client.connection.kind, 'online')
   // The computer's own link stays up.
   assert.equal(gateway.relayState.kind, 'online')
-  // A phone connecting afresh while over the allowance is let in the same way.
+  // A phone connecting afresh while over the allowance gets nothing either.
   entitlement.token = (await me(accounts, session)).entitlement
   const again = new RemoteClient(platform, paired)
   t.after(() => again.close())
   again.connect()
-  await waitFor(() => again.connection.kind === 'online' && again.connection.paused, 'a new connection is paused too', 30_000)
+  await waitFor(() => again.connection.kind === 'offline' && again.connection.error?.code === 'relay-paused', 'a new connection is paused too', 30_000)
   again.close()
 
   // Ambio Pro, bought in the app: someone else's purchase, another product or a forgery is refused.

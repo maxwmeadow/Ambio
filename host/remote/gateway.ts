@@ -70,8 +70,14 @@ interface PairingOffer { secret: string; grants: DeviceGrants; expiresAt: number
 
 interface Subscription { stream: StreamRef; feedRev: number }
 
-/** What a phone cannot do through the hosted relay once the account's allowance is used: anything that starts new agent work. Reading, stopping and deciding still work. */
-const PAUSED_OPS = new Set(['send', 'steer', 'queue', 'queue.send', 'attachment.put', 'resume.now'])
+/**
+ * What a phone may still do through the hosted relay once the account's
+ * allowance is used, while the turns running then finish: follow them, stop
+ * them and answer their requests. Nothing new starts, and nothing else is read.
+ */
+const FINISHING_OPS = new Set(['stop', 'decide', 'answer', 'conversation.read'])
+/** The relay link closed after the last running turn ended: nothing more crosses the relay until the reset. The computer is still online. */
+const RELAY_PAUSED = { code: 4416, reason: 'The relay is paused until next month. Home Wi-Fi and Tailscale still work.' }
 
 interface Connection {
   socket: GatewaySocket
@@ -99,6 +105,10 @@ interface Connection {
 const streamKey = (stream: StreamRef) => (stream.kind === 'feed' ? 'feed' : `conversation:${stream.conversationId}`)
 
 export class RemoteGateway {
+  /** Past the relay allowance: the conversations whose turns were running then, still streaming until they end. */
+  private finishing: Set<string> | undefined
+  /** Past the relay allowance with no turn left running: limited relay links are closed until the reset. */
+  private relayPaused = false
   readonly options: GatewayOptions
   private readonly servers: WebSocketServer[] = []
   private readonly connections = new Set<Connection>()
@@ -224,11 +234,17 @@ export class RemoteGateway {
       socket.close(4029, 'Too many failed attempts. Try again later.')
       return
     }
+    if (relayed && socket.limited && this.relayPaused) {
+      socket.close(RELAY_PAUSED.code, RELAY_PAUSED.reason)
+      return
+    }
+    // A relayed phone the allowance does not limit (Ambio Pro, a new month): the pause is over.
+    if (relayed && !socket.limited) { this.relayPaused = false; this.finishing = undefined }
     const connection: Connection = { socket, address, relayed, subscriptions: new Map(), tokens: 20, refilledAt: this.now(), uploadTokens: UPLOAD_BURST, uploadRefilledAt: this.now(), alive: true }
     this.connections.add(connection)
     const helloTimer = setTimeout(() => { if (!connection.nonce) socket.close(4000, 'No hello') }, HELLO_TIMEOUT_MS)
     socket.on('pong', () => { connection.alive = true })
-    socket.on('limited', () => { if (connection.principal) this.sendLimits(connection) })
+    socket.on('limited', () => { if (connection.principal) this.limit(connection) })
     socket.on('close', () => { clearTimeout(helloTimer); this.connections.delete(connection) })
     socket.on('error', () => socket.close())
     socket.on('message', (data, isBinary) => {
@@ -373,13 +389,37 @@ export class RemoteGateway {
   private welcome(connection: Connection) {
     const device = this.options.devices.active(connection.deviceId!)!
     this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions'], routes: this.routes })
-    if (connection.socket.limited) this.sendLimits(connection)
+    if (connection.socket.limited) this.limit(connection)
   }
 
-  /** The relay allowance is used: say so, and from now on refuse new messages (PAUSED_OPS). */
-  private sendLimits(connection: Connection) {
+  /**
+   * The account's relay allowance is used. The turns running at that moment
+   * keep streaming to the phone until they end (FINISHING_OPS); then every
+   * limited relay link closes, and nothing more crosses the relay until the
+   * reset. Without a running turn that happens at once.
+   */
+  private limit(connection: Connection) {
+    if (this.relayPaused) return connection.socket.close(RELAY_PAUSED.code, RELAY_PAUSED.reason)
+    if (!this.finishing) {
+      const device = this.options.devices.active(connection.deviceId!)
+      const running = (device?.grants.projects ?? []).flatMap(workspaceId => this.options.service.store.listConversations(workspaceId)).filter(summary => summary.status !== 'idle')
+      this.finishing = new Set(running.map(summary => summary.id))
+    }
+    if (!this.finishing.size) return this.pauseRelay()
     const now = new Date(this.now())
-    this.send(connection, { t: 'limits', paused: { reason: 'allowance-used', until: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) } })
+    this.send(connection, { t: 'limits', paused: { reason: 'allowance-used', until: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1), finishing: true } })
+  }
+
+  /** The last running turn has ended: limited relay links close until the reset. */
+  private pauseRelay() {
+    this.finishing = undefined
+    this.relayPaused = true
+    for (const connection of this.connections) if (connection.socket.limited) connection.socket.close(RELAY_PAUSED.code, RELAY_PAUSED.reason)
+  }
+
+  /** While limited, only the conversations finishing their turns cross the relay. */
+  private carries(connection: Connection, conversationId: string) {
+    return !connection.socket.limited || !!this.finishing?.has(conversationId)
   }
 
   private grantsView(grants: DeviceGrants): DeviceGrantsView {
@@ -392,8 +432,8 @@ export class RemoteGateway {
   private request(connection: Connection, frame: Extract<ClientFrame, { t: 'req' }>) {
     if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 128 || typeof frame.op !== 'string') return this.fail(connection, 'invalid', 'A request needs an id and an op')
     if (!(frame.op === 'attachment.put' ? this.takeUpload(connection) : this.take(connection))) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
-    if (connection.socket.limited && PAUSED_OPS.has(frame.op)) {
-      return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'allowance-used', message: 'This month’s free relay is used, so sending from this phone is paused. At home or over Tailscale, it works.' } })
+    if (connection.socket.limited && !FINISHING_OPS.has(frame.op)) {
+      return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'allowance-used', message: 'This month’s relay is used up, so this phone can only follow the turn under way. At home or over Tailscale, everything works.' } })
     }
     const answer = (result: RemoteResult) => this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
     // Reads that ask the computer answer later; a closed connection just drops the answer.
@@ -413,9 +453,11 @@ export class RemoteGateway {
     if (!stream || (stream.kind !== 'feed' && stream.kind !== 'conversation')) return this.fail(connection, 'invalid', 'Unknown stream')
     if (stream.kind === 'feed') {
       const conversations = this.options.commands.withUnread(connection.principal!, device.grants.projects.flatMap(workspaceId => this.options.service.store.listConversations(workspaceId)))
+        .filter(summary => this.carries(connection, summary.id))
       connection.subscriptions.set('feed', { stream, feedRev: 0 })
       return this.send(connection, { t: 'snapshot', stream, rev: 0, state: { conversations } })
     }
+    if (!this.carries(connection, String(stream.conversationId))) return this.send(connection, { t: 'error', error: { code: 'allowance-used', message: 'This month’s relay is used up.' } })
     const opened = this.options.commands.open(connection.principal!, String(stream.conversationId), afterRev)
     if (!opened.ok) return this.send(connection, { t: 'error', error: opened.error })
     const result = opened.result as OpenResult
@@ -452,6 +494,7 @@ export class RemoteGateway {
           connection.subscriptions.delete(`conversation:${conversationId}`)
           continue
         }
+        if (!this.carries(connection, conversationId)) continue
         const sub = connection.subscriptions.get(`conversation:${conversationId}`)
         if (sub) for (const change of list) this.send(connection, { t: 'change', stream: sub.stream, rev: change.rev, change })
         const feed = connection.subscriptions.get('feed')
@@ -462,6 +505,11 @@ export class RemoteGateway {
           if (lead) this.sendFeed(connection, feed, lead)
         }
       }
+    }
+    // A finishing turn that has ended is the last of it; when none is left, the relay pauses.
+    if (this.finishing) {
+      for (const id of [...this.finishing]) if ((this.options.service.store.summary(id)?.status ?? 'idle') === 'idle') this.finishing.delete(id)
+      if (!this.finishing.size) this.pauseRelay()
     }
   }
 

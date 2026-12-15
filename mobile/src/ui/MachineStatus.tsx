@@ -2,7 +2,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ConnectionStatus } from '@shared/remote/client/remoteClient.ts'
 import { Icon } from './Icon'
 
+/** Past the relay allowance with the running turns finished: the computer is online, but nothing crosses the relay. */
+export const relayPaused = (status: ConnectionStatus) => status.kind === 'offline' && status.error?.code === 'relay-paused'
+
 export function connectionWord(status: ConnectionStatus): { word: string; live: boolean } {
+  if (relayPaused(status)) return { word: 'Connected', live: true }
   switch (status.kind) {
     case 'online': return { word: 'Connected', live: true }
     case 'connecting': return { word: status.attempt > 1 ? 'Reconnecting' : 'Connecting', live: false }
