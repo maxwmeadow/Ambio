@@ -2,7 +2,7 @@ import { STEER_MAX } from '@shared/remote/changes.ts'
 import { forkedNote } from '@shared/conversationFork.ts'
 import { useDraft } from '../remote/useDraft'
 import { messageKey, withReply, type Fork, type Message } from '@shared/remote/messages.ts'
-import { ConversationSearch, MessageMenu, type MessageAction } from './MessageTools'
+import { ConversationSearch, MessageMenu, type MessageAction, type MessageSelection } from './MessageTools'
 import { useTranscript } from './useTranscript'
 import { tap } from './feedback'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -73,7 +73,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const palette = usePalette()
   const insets = useSafeAreaInsets()
   const transcript = useTranscript()
-  const [selected, setSelected] = useState<Message>()
+  const [selected, setSelected] = useState<MessageSelection>()
   const [search, setSearch] = useState(false)
   const input = useRef<TextInputInstance>(null)
   const projects = paired?.grants.projects ?? []
@@ -330,7 +330,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
           </Pressable>}
         </View>
       )}
-      {selected && <MessageMenu message={selected} canWrite={canConverse && !busy} onClose={() => setSelected(undefined)} choose={action => act(selected, action)} />}
+      {selected && <MessageMenu selection={selected} canWrite={canConverse && !busy} onClose={() => setSelected(undefined)} choose={action => act(selected.message, action)} />}
       {search && <ConversationSearch turns={turns} onClose={() => setSearch(false)} jump={transcript.jump} />}
       <Animated.View style={[styles.footer, footerRoom]}>
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}

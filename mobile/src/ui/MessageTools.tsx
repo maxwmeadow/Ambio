@@ -1,15 +1,18 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { Animated, Keyboard, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Animated, Keyboard, PanResponder, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native'
 import { agentName } from './Artwork'
 import { copyText, tick } from './feedback'
-import { Icon, type IconName } from './Icon'
+import { Icon } from './Icon'
+import { ActionMenu, type MenuAction, type MenuAnchor } from './NavigationBar'
 import { Sheet, SheetSearch } from './Picker'
 import { type, usePalette } from './theme'
 import { findMessages, messageKey, messagesOf, type Message } from '@shared/remote/messages.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 
+export interface MessageSelection { message: Message; anchor?: MenuAnchor }
+
 export interface MessageActions {
-  menu: (message: Message) => void
+  menu: (selection: MessageSelection) => void
   reply?: (message: Message) => void
   target?: string
 }
@@ -36,14 +39,31 @@ export function MessageBody({ message, actions, children }: { message: Message; 
     },
     onPanResponderTerminate: reset,
   }), [actions.reply, message.id, message.side, message.text, message.author])
-  const open = () => { Keyboard.dismiss(); tick(); actions.menu(message) }
+  const bubble = useRef<ViewInstance>(null)
+  const open = (touch: number) => {
+    tick()
+    const measure = () => bubble.current?.measureInWindow((_x, y, _width, height) => {
+      actions.menu({ message, anchor: { top: y, bottom: y + height, touch, edge: message.side === 'prompt' ? 'right' : 'left' } })
+    })
+    // The transcript moves as the keyboard retracts. Measure at its resting position.
+    if (Keyboard.isVisible?.()) {
+      const ready = () => {
+        hidden.remove()
+        clearTimeout(fallback)
+        requestAnimationFrame(measure)
+      }
+      const hidden = Keyboard.addListener('keyboardDidHide', ready)
+      const fallback = setTimeout(ready, 400)
+      Keyboard.dismiss()
+    } else measure()
+  }
   return (
     <View {...(actions.reply ? pan.panHandlers : {})}>
       {actions.reply && <Animated.View pointerEvents="none" style={[styles.arrow, { opacity: offset.interpolate({ inputRange: [-48, 0], outputRange: [1, 0], extrapolate: 'clamp' }) }]}>
         <Icon name="reply" color={palette.accent} />
       </Animated.View>}
       <Animated.View style={{ transform: [{ translateX: offset }] }}>
-        <Pressable onLongPress={open} delayLongPress={390} accessible={false}
+        <Pressable ref={bubble} collapsable={false} onLongPress={event => open(event.nativeEvent.pageY)} delayLongPress={390} accessible={false}
           style={({ pressed }) => pressed && { opacity: 0.85 }}>
           {actions.target === messageKey(message) && <View pointerEvents="none" style={[styles.match, { backgroundColor: palette.accent }]} />}
           {children}
@@ -55,41 +75,30 @@ export function MessageBody({ message, actions, children }: { message: Message; 
 
 export type MessageAction = 'reply' | 'reuse' | 'fork'
 
-export function MessageMenu({ message, canWrite, onClose, choose }: {
-  message: Message; canWrite: boolean; onClose: () => void; choose: (action: MessageAction) => void
+export function MessageMenu({ selection, canWrite, onClose, choose }: {
+  selection: MessageSelection; canWrite: boolean; onClose: () => void; choose: (action: MessageAction) => void
 }) {
   const palette = usePalette()
+  const { message, anchor } = selection
   const [select, setSelect] = useState(false)
-  const [open, setOpen] = useState(true)
-  const pending = useRef<MessageAction>(undefined)
-  const finish = () => {
-    onClose()
-    if (pending.current) choose(pending.current)
-  }
-  const close = (action?: MessageAction) => {
-    pending.current = action
-    setOpen(false)
-    if (Platform.OS !== 'ios') finish()
-  }
-  const row = (label: string, icon: IconName, run: () => void) => (
-    <Pressable accessibilityRole="button" onPress={run}
-      style={({ pressed }) => [styles.row, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
-      <Icon name={icon} color={palette.accent} size={19} />
-      <Text style={[type.body, { color: palette.ink }]}>{label}</Text>
-    </Pressable>
-  )
-  return (
-    <Sheet open={open} title={select ? 'Select text' : message.author} onClose={() => close()} onDismiss={finish}>
-      <Text selectable={select} numberOfLines={select ? undefined : 3} style={[select ? type.body : type.small, styles.preview, { color: select ? palette.ink : palette.muted }]}>{message.text}</Text>
-      {!select && <>
-        {canWrite && row('Reply', 'reply', () => close('reply'))}
-        {row('Copy', 'copy', () => { close(); void copyText(message.text) })}
-        {row('Select text', 'document', () => setSelect(true))}
-        {canWrite && message.side === 'prompt' && row('Reuse prompt', 'rename', () => close('reuse'))}
-        {canWrite && row('Fork from here', 'fork', () => close('fork'))}
-      </>}
+  if (select) return (
+    <Sheet open title="Select text" onClose={onClose}>
+      <Text selectable style={[type.body, styles.preview, { color: palette.ink }]}>{message.text}</Text>
     </Sheet>
   )
+  const selectText: MenuAction = { label: 'Select text', icon: 'document', onPress: () => setSelect(true) }
+  const actions: MenuAction[] = []
+  if (canWrite) actions.push({ label: 'Reply', icon: 'reply', onPress: () => choose('reply') })
+  actions.push(
+    { label: 'Copy', icon: 'copy', onPress: () => { void copyText(message.text) } },
+    selectText,
+  )
+  if (canWrite && message.side === 'prompt') actions.push({ label: 'Reuse prompt', icon: 'rename', onPress: () => choose('reuse') })
+  if (canWrite) actions.push({ label: 'Fork from here', icon: 'fork', onPress: () => choose('fork') })
+  return <ActionMenu anchor={anchor} actions={actions} onDismiss={action => {
+    if (action !== selectText) onClose()
+    action?.onPress()
+  }} />
 }
 
 export function ConversationSearch({ turns, onClose, jump }: {
@@ -120,6 +129,5 @@ const styles = StyleSheet.create({
   arrow: { position: 'absolute', right: 12, alignSelf: 'center', top: '50%', marginTop: -9 },
   match: { position: 'absolute', top: 0, bottom: 0, left: -10, width: 3, borderRadius: 2 },
   preview: { paddingBottom: 18, paddingTop: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 53, borderTopWidth: StyleSheet.hairlineWidth },
   result: { gap: 6, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },
 })

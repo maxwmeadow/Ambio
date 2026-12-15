@@ -598,6 +598,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-15 `phone-message-origin` Replaced device captions with a laptop beside desktop prompts and anchored the long-press menu above or below the message. VoiceOver retains the source. (`claude/mobile-attachments`)
+
 - 2026-12-15 `phone-conversations` Added reading in place, scoped drafts, message search, reply and fork actions, a code reader and haptics. (`claude/mobile-attachments`)
 
 - 2026-12-14 `map-rail-grip` Removed the gray grip below Drawings while keeping the full rail draggable. (`claude/mobile-attachments`)

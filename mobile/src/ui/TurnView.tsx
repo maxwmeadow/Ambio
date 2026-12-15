@@ -130,11 +130,17 @@ export const TurnView = memo(function TurnView({ turn, conversationId, files: li
     <View style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
       <MessageBody message={prompt} actions={actions}>
         <View style={[styles.request, { backgroundColor: palette.accent }]}>
+          {turn.by.kind === 'desktop' && (
+            <View style={styles.origin} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Icon name="computer" color={palette.faint} size={15} />
+            </View>
+          )}
           {quote && <View style={[styles.quote, { borderColor: palette.onAccent }]}>
             <Text style={{ color: palette.onAccent, fontWeight: '600', fontSize: 13 }}>{quote.author}</Text>
             <Text numberOfLines={3} style={{ color: palette.onAccent, fontSize: 14 }}>{quote.text}</Text>
           </View>}
-          <Text accessibilityActions={[{ name: 'actions', label: 'Message actions' }]} onAccessibilityAction={() => actions.menu(prompt)}
+          <Text accessibilityLabel={by ? `${body}. ${by}` : undefined}
+            accessibilityActions={[{ name: 'actions', label: 'Message actions' }]} onAccessibilityAction={() => actions.menu({ message: prompt })}
             style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{body}</Text>
           {!!turn.request.attachments?.length && (
             <View style={styles.attachments}>
@@ -147,13 +153,13 @@ export const TurnView = memo(function TurnView({ turn, conversationId, files: li
               ))}
             </View>
           )}
-          {(!!by || turn.request.plan || forked) && <Text style={{ color: palette.onAccent, opacity: 0.84, fontSize: 12 }}>{[by, forked ? 'Forked' : '', turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
+          {(turn.request.plan || forked) && <Text style={{ color: palette.onAccent, opacity: 0.84, fontSize: 12 }}>{[forked ? 'Forked' : '', turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
         </View>
       </MessageBody>
       <View style={styles.byline}>
         <AgentMark client={turn.route.client} />
         <Text accessibilityActions={response ? [{ name: 'actions', label: 'Reply actions' }] : undefined}
-          onAccessibilityAction={() => { if (response) actions.menu(response) }}
+          onAccessibilityAction={() => { if (response) actions.menu({ message: response }) }}
           style={[styles.name, { color: palette.ink }]}>{agentName(turn.route.client)}</Text>
       </View>
       {working
@@ -195,6 +201,7 @@ const styles = StyleSheet.create({
   quote: { borderLeftWidth: 2, paddingLeft: 9, gap: 2, opacity: 0.82, marginBottom: 3 },
   byline: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
   name: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
+  origin: { position: 'absolute', right: '100%', marginRight: 8, bottom: 7 },
   request: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 23, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },
   attachments: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 },
   attachment: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8, paddingVertical: 4, maxWidth: '100%' },
