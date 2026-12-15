@@ -19,7 +19,10 @@ export default function RootLayout() {
         <Stack.Screen name="welcome" options={{ headerShown: false, title: 'Welcome' }} />
         <Stack.Screen name="pair" options={{ title: 'Connect your computer' }} />
         <Stack.Screen name="new" options={chat} />
-        <Stack.Screen name="machine" options={{ title: 'Computer' }} />
+        <Stack.Screen name="machine/index" options={{ title: '' }} />
+        <Stack.Screen name="machine/projects" options={{ title: 'Projects' }} />
+        <Stack.Screen name="machine/usage" options={{ title: 'Agent usage' }} />
+        <Stack.Screen name="machine/permissions" options={{ title: 'This phone may' }} />
         <Stack.Screen name="account" options={{ title: 'Ambio account' }} />
         <Stack.Screen name="conversation/[workspaceId]/[conversationId]" options={chat} />
         <Stack.Screen name="plan/[workspaceId]/[sheetId]" options={{ title: 'Plan' }} />
