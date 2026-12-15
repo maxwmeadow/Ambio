@@ -111,6 +111,12 @@ test('pair, start a turn, follow it, answer its approval and stop it from the ph
   await host.worker.drain()
   await waitFor(() => view?.state?.summary.status === 'running', 'running')
   await waitFor(() => feed.conversations.some(item => item.id === conversationId && item.status === 'running'), 'feed update')
+  const previous = feed
+  const refreshed = client.refreshFeed()
+  assert.equal(feed, previous)
+  await refreshed
+  assert.notEqual(feed, previous)
+  assert.ok(feed.conversations.some(item => item.id === conversationId))
 
   host.service.report({ kind: 'engine.item', conversationId, turnId, item: { id: 'i1', kind: 'tool', text: 'npm test', tool: { name: 'Bash', status: 'running' } } })
   host.service.report({ kind: 'engine.attention', conversationId, attention: { id: 'p1', kind: 'permission', workspaceId: 'ws1', conversationId, title: 'Run npm test', requestHash: 'h1', askedAt: 1 } })

@@ -62,6 +62,7 @@ interface HostState {
   status: ConnectionStatus
   /** The agents this phone may start there, with their models and the levels within its limit. */
   agents: AgentRouteView[]
+  routesLoaded?: boolean
   /** Why the phone cannot offer agents, when the computer's answer could not be used. */
   agentsProblem?: string
   /** The person's agent choices, kept by that computer and shared with its desktop. */
@@ -95,11 +96,12 @@ interface Connection {
   status: ConnectionStatus
   client?: RemoteClient
   agents: AgentRouteView[]
+  routesLoaded?: boolean
   agentsProblem?: string
   preferences: AgentPreferences
   /** Remembers a choice on the computer; its desktop shows it too. */
   savePreferences(patch: PreferencesPatch): Promise<void>
-  /** Reads the choices again: the desktop may have changed them. */
+  /** Refresh available agents, teams and remembered model choices together. */
   refreshPreferences(): void
   /** Pairs with a computer, which becomes the one used last; pairing again with one already paired replaces it. */
   pair(link: PairingLink): Promise<void>
@@ -163,7 +165,7 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
     // A new pairing with the same computer is a new device id.
   }, [platform, hostId, paired.deviceId])
 
-  // Asked again on every connection: the computer's agents, models and this phone's limit can change while away.
+  // Recheck routes when a conversation or the picker opens, including while connected.
   useEffect(() => {
     if (!client || !online) return
     let current = true
@@ -171,12 +173,16 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
       if (!current) return
       const parsed = parseAgentRoutes(result)
       report(hostId, state => ({
-        ...state, agents: parsed ?? [],
+        ...state, agents: parsed ?? [], routesLoaded: true,
         agentsProblem: parsed ? undefined : 'This computer runs an older Ambio. Update it, or restart it, to start conversations from this phone.',
       }))
-    }, () => { /* kept from the last answer */ })
+    }, () => {
+      if (current) report(hostId, state => state.agents.length ? state : {
+        ...state, routesLoaded: true, agentsProblem: 'Couldn’t load agents. Reopen the conversation to retry.',
+      })
+    })
     return () => { current = false }
-  }, [client, online, ceiling, hostId, report])
+  }, [client, online, ceiling, round, hostId, report])
 
   useEffect(() => {
     if (!client || !online) return
@@ -301,11 +307,11 @@ export function useConnection(): Connection {
   const state = (hostId && hub.states[hostId]) || EMPTY_HOST
   const client = hostId ? hub.clients[hostId] : undefined
   const savePreferences = useCallback((patch: PreferencesPatch) => (hostId ? hub.savePreferences(hostId, patch) : Promise.reject(new Error('Not connected to your computer.'))), [hub, hostId])
-  const refreshPreferences = useCallback(() => { if (hostId) hub.refreshPreferences(hostId) }, [hub, hostId])
+  const refreshPreferences = useCallback(() => { if (hostId) hub.refreshPreferences(hostId) }, [hub.refreshPreferences, hostId])
   const forget = useCallback(async () => { if (hostId) hub.forget(hostId) }, [hub, hostId])
   return useMemo(() => ({
     loading: hub.loading, paired, computers: hub.computers, switchTo: hub.setActive,
-    status: state.status, client, agents: state.agents, ...(state.agentsProblem ? { agentsProblem: state.agentsProblem } : {}), preferences: state.preferences,
+    status: state.status, client, agents: state.agents, routesLoaded: state.routesLoaded, ...(state.agentsProblem ? { agentsProblem: state.agentsProblem } : {}), preferences: state.preferences,
     savePreferences, refreshPreferences, pair: hub.pair, forget,
   }), [hub.loading, paired, hub.computers, hub.setActive, state, client, savePreferences, refreshPreferences, hub.pair, forget])
 }

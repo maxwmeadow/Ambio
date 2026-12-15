@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { router, Stack } from 'expo-router'
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import { router } from 'expo-router'
+import { ActionSheetIOS, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ReviewView } from '@shared/remote/review.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
@@ -12,11 +12,12 @@ import { useDraftAttachments } from '../remote/attachments'
 import { useComputers, useConnection, useConversation, useHostParam, useRead, useRequest } from '../remote/connection'
 import { agentName, Lookout } from './Artwork'
 import { AttentionCard } from './AttentionCard'
-import { ChangesCard } from './ChangesCard'
+import { ChatSkeleton } from './ChatSkeleton'
+import { NavigationBar } from './NavigationBar'
 import { Composer } from './Composer'
 import { ConnectionBanner } from './ConnectionBanner'
 import { Icon } from './Icon'
-import { Picker } from './Picker'
+import { ProjectPicker } from './ProjectPicker'
 import { RenameSheet } from './RenameSheet'
 import { Button } from './Button'
 import { TurnView } from './TurnView'
@@ -48,17 +49,6 @@ function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | unde
   return { choice, change, setOwn }
 }
 
-/** The title in the header: the conversation's name over where it runs. */
-function HeaderTitle({ title, subtitle }: { title: string; subtitle: string }) {
-  const palette = usePalette()
-  return (
-    <View accessibilityRole="header" style={styles.title}>
-      <Text numberOfLines={1} style={{ color: palette.ink, fontSize: 16, fontWeight: '600' }}>{title}</Text>
-      <Text numberOfLines={1} style={{ color: palette.muted, fontSize: 12 }}>{subtitle}</Text>
-    </View>
-  )
-}
-
 /**
  * One conversation as a chat, new or open: the turns, what the agent waits
  * on, what it changed, and the composer. A new conversation is the same
@@ -67,7 +57,7 @@ function HeaderTitle({ title, subtitle }: { title: string; subtitle: string }) {
 export function ChatScreen({ workspaceId: initialWorkspace, conversationId, client: wantedClient, initialModel }: {
   workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
 }) {
-  const { paired, status, agents, agentsProblem, preferences, savePreferences, refreshPreferences } = useConnection()
+  const { client: remote, paired, status, agents, agentsProblem, routesLoaded, preferences, savePreferences, refreshPreferences } = useConnection()
   const { state, stale } = useConversation(initialWorkspace ?? '', conversationId ?? '')
   const { run, busy, error } = useRequest()
   const hostParam = useHostParam()
@@ -80,6 +70,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const [draftClient, setDraftClient] = useState(wantedClient)
   const [text, setText] = useState('')
   const [renaming, setRenaming] = useState(false)
+  const [space, setSpace] = useState(500)
   const isNew = !conversationId
   const requestedProject = draftProject ?? projects[0]?.id
   const workspaceId = isNew ? projects.find(item => item.id === requestedProject)?.id ?? '' : initialWorkspace ?? ''
@@ -87,7 +78,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const { computers, setActive } = useComputers()
   const elsewhere = computers.filter(item => item.paired.host.id !== paired?.host.id && item.paired.grants.converse)
   const projectOptions = [paired, ...elsewhere.map(item => item.paired)].flatMap(computer => computer ? computer.grants.projects.map(item => ({
-    value: `${computer.host.id}/${item.id}`, label: item.name, icon: 'folder' as const,
+    value: `${computer.host.id}/${item.id}`, label: item.name,
     ...(elsewhere.length ? { detail: computer.host.name } : {}),
   })) : [])
   const canPickProject = projectOptions.length > 1 || (!workspaceId && projectOptions.length === 1)
@@ -115,13 +106,12 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const project = projects.find(item => item.id === workspaceId)?.name ?? (isNew && canPickProject ? 'Choose a project' : 'Project unavailable')
   const host = paired?.host.name ?? 'your computer'
 
-  // The desktop may have changed a choice since the phone last asked.
+  // Both agent settings and the desktop's list of available teams may change.
   useEffect(() => { refreshPreferences() }, [refreshPreferences])
 
   // What the conversation changed, read again whenever a turn ends.
   const ended = turns.filter(turn => turn.ended).length
   const review = useRead<ReviewView>('review.open', { conversationId }, `${conversationId}:${ended}`, !isNew && ended > 0)
-  const showChanges = !isNew && !working && ended > 0 && !!review.data
 
   // A file a reply names opens its change when this conversation changed it.
   const changed = review.data?.files
@@ -198,35 +188,39 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const queued = state?.summary.queued ?? []
 
   // Open on this phone: what has ended here is seen.
-  const { client: remote } = useConnection()
   const endedAt = state?.summary.lastEndedAt
   useEffect(() => {
     if (!remote || !online || isNew || !conversationId || !endedAt) return
     remote.request('conversation.read', { conversationId }).catch(() => {})
   }, [remote, online, isNew, conversationId, endedAt])
 
-  const title = isNew ? 'New conversation' : state?.summary.title ?? 'New conversation'
+  const summary = state?.summary ?? (conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined)
+  const title = isNew ? 'New conversation' : summary?.title || 'Conversation'
+  const loading = !isNew && !state && online
+  const loadingAgents = online && !routesLoaded && !agents.length && !agentsProblem
+  const actions = () => {
+    const items = [
+      { text: 'New conversation', onPress: () => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } }) },
+      ...(canConverse && online && state ? [{ text: 'Rename', onPress: () => setRenaming(true) }] : []),
+      ...(ended ? [{ text: 'Review changes', onPress: openReview }] : []),
+    ]
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions({
+        options: [...items.map(item => item.text), 'Cancel'], cancelButtonIndex: items.length, tintColor: palette.accent,
+      }, index => items[index]?.onPress())
+    } else Alert.alert('Conversation actions', undefined, items, { cancelable: true })
+  }
   const subtitle = isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
 
   return (
     <KeyboardAvoidingView style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Stack.Screen options={{ headerTitle: () => <HeaderTitle title={title} subtitle={subtitle} /> }} />
-      {!isNew && (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Conversation actions">
-            <Stack.Toolbar.MenuAction icon="doc.text.magnifyingglass" disabled={!ended} onPress={openReview}>Review changes</Stack.Toolbar.MenuAction>
-            {canConverse && <Stack.Toolbar.MenuAction icon="pencil" disabled={!online} onPress={() => setRenaming(true)}>Rename</Stack.Toolbar.MenuAction>}
-            <Stack.Toolbar.MenuAction icon="square.and.pencil" onPress={() => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } })}>New conversation</Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
-        </Stack.Toolbar>
-      )}
-      <ScrollView ref={scroll} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.content, isNew && styles.empty]} onContentSizeChange={() => { if (!isNew) scroll.current?.scrollToEnd({ animated: false }) }}>
-        <ConnectionBanner status={status} stale={!isNew && stale} />
-        {isNew ? (
+      <NavigationBar title={title} subtitle={subtitle} onMore={isNew ? undefined : actions} />
+      {isNew ? (
+        <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
+          <ConnectionBanner status={status} />
           <View style={styles.welcome}>
-            <Lookout miniature />
-            <Text accessibilityRole="header" style={[type.title, styles.prompt, { color: palette.ink }]}>What’s next?</Text>
+            {space >= 290 && <Lookout miniature />}
+            {space >= 138 && <Text accessibilityRole="header" style={[type.title, styles.prompt, { color: palette.ink }]}>What’s next?</Text>}
             <Pressable accessibilityRole={canPickProject ? 'button' : undefined}
               accessibilityLabel={canPickProject ? `Choose project, ${project}` : undefined}
               disabled={!canPickProject} onPress={() => setPickingProject(true)}
@@ -235,37 +229,41 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               <Text numberOfLines={2} style={[type.heading, styles.projectTitle, { color: palette.accent }]}>{project}</Text>
               {canPickProject && <Icon name="down" color={palette.accent} size={16} />}
             </Pressable>
-            {!agent && <Text style={[type.body, { color: palette.muted }]}>
-              {agentsProblem ?? (online ? 'Asking your computer which agents this phone may start.' : `Connect to ${host} to start a conversation.`)}
+            {!agent && online && !loadingAgents && <Text style={[type.body, { color: palette.muted, textAlign: 'center' }]}>
+              {agentsProblem ?? 'No agents are available on this computer.'}
             </Text>}
           </View>
-        ) : !state ? (
-          <View style={styles.loading}>{online && <ActivityIndicator />}</View>
-        ) : <>
-          {turns.map(turn => <TurnView key={turn.id} turn={turn} conversationId={conversationId} files={fileLinks}
-            resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
-          {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
-            <View style={styles.resume}>
-              <Button label="Continue now" kind="secondary" disabled={busy || !online || !!paused} onPress={() => { void resumeAct('resume.now') }} />
-              {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
-            </View>
-          )}
-          {!isNew && !!conversationId && (
-            <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
-              canStop={!!paired?.grants.converse && online}
-              onStop={task => { void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
-          )}
-          {showChanges && <ChangesCard review={review.data!} onOpen={openReview}
-            onFile={(path, previousPath) => router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { ...hostParam, workspaceId, conversationId: conversationId!, path, ...(previousPath ? { previousPath } : {}) } })} />}
-          {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
-            <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
-              onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
-              onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
-          ))}
-        </>}
-        {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
-      </ScrollView>
+          <View style={styles.balance} />
+        </View>
+      ) : (
+        <ScrollView ref={scroll} style={styles.screen} contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content} onContentSizeChange={() => { if (state) scroll.current?.scrollToEnd({ animated: false }) }}>
+          <ConnectionBanner status={status} stale={!!state && stale} />
+          {loading && <ChatSkeleton />}
+          {state && <>
+            {turns.map(turn => <TurnView key={turn.id} turn={turn} conversationId={conversationId} files={fileLinks}
+              resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
+            {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
+              <View style={styles.resume}>
+                <Button label="Continue now" kind="secondary" disabled={busy || !online || !!paused} onPress={() => { void resumeAct('resume.now') }} />
+                {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
+              </View>
+            )}
+            {!isNew && !!conversationId && (
+              <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
+                canStop={!!paired?.grants.converse && online}
+                onStop={task => { void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
+            )}
+            {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
+              <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
+                onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
+                onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
+            ))}
+          </>}
+        </ScrollView>
+      )}
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
         {!isNew && canConverse && (
           <QueuedMessages queued={queued} busy={busy || !online}
             canSendNow={item => !working || (!!agent?.canSteer && !item.attachments?.length && state?.summary.status === 'running')}
@@ -273,6 +271,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
             onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
         )}
         {!canConverse ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This phone may follow conversations but not send to them.</Text>
+          : loading || loadingAgents ? <ChatSkeleton composer />
           : !isNew && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
           : (
             <Composer agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
@@ -286,7 +285,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
       </View>
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}
         onRename={async name => { if (await run('conversation.rename', { conversationId, title: name })) setRenaming(false) }} />}
-      {isNew && <Picker title="Choose a project" open={pickingProject} value={`${paired?.host.id}/${workspaceId}`} searchLabel="Search projects"
+      {isNew && <ProjectPicker open={pickingProject} value={`${paired?.host.id}/${workspaceId}`}
         options={projectOptions} onChoose={chooseProject} onClose={() => setPickingProject(false)} />}
     </KeyboardAvoidingView>
   )
@@ -296,12 +295,11 @@ const styles = StyleSheet.create({
   resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   screen: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 },
-  empty: { flexGrow: 1, justifyContent: 'center' },
-  welcome: { width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center' },
+  empty: { flex: 1, paddingHorizontal: 20 },
+  balance: { flex: 0.24 },
+  welcome: { flex: 1, justifyContent: 'center', width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center' },
   prompt: { marginTop: 16, letterSpacing: -1 },
   projectCard: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   projectTitle: { flexShrink: 1, textAlign: 'center' },
-  loading: { paddingTop: 80, alignItems: 'center' },
-  title: { alignItems: 'center', maxWidth: 240 },
   footer: { paddingHorizontal: 14, paddingTop: 6, gap: 8 },
 })

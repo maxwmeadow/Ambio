@@ -110,7 +110,7 @@ export function Composer({
 
   const descriptions = agent ? agentAccessDescriptions(agent.client) : undefined
   const recommended = agent ? recommendedAccess(agent) : undefined
-  const fixed = agent ? fixedAccess(agent) : undefined
+  const fixed = agent && !agent.team ? fixedAccess(agent) : undefined
   // While the agent works, a written message goes into the turn (agents that take one; not with attachments) or waits for its end.
   const steers = !!onSteer && !!agent?.canSteer && !attached.length
   const later = <Round icon="later" label="Queue for when the agent finishes" filled={!steers} disabled={!canSend || !onQueue} onPress={() => { if (choice) onQueue?.(choice) }} />

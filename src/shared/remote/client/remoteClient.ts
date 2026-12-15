@@ -176,6 +176,7 @@ export class RemoteClient {
   private readonly pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: unknown }>()
   private readonly conversations = new Map<string, Follower<ConversationView>>()
   private feed?: Follower<FeedView>
+  private finishRefresh?: () => void
   private attempt = 0
   private retryTimer?: unknown
   private stableTimer?: unknown
@@ -192,6 +193,11 @@ export class RemoteClient {
     this.now = platform.now ?? Date.now
     this.setTimer = platform.setTimeout ?? ((fn, ms) => setTimeout(fn, ms))
     this.clearTimer = platform.clearTimeout ?? (handle => clearTimeout(handle as ReturnType<typeof setTimeout>))
+  }
+
+  /** The inbox already has the title before the first turn snapshot arrives. */
+  feedSummary(workspaceId: string, conversationId: string) {
+    return this.feed?.view.conversations.find(item => item.workspaceId === workspaceId && item.id === conversationId)
   }
 
   get connection(): ConnectionStatus { return this.status }
@@ -221,6 +227,7 @@ export class RemoteClient {
 
   close() {
     this.closed = true
+    this.finishRefresh?.()
     for (const timer of [this.retryTimer, this.stableTimer, this.probeTimer, this.connectTimer]) if (timer) this.clearTimer(timer)
     this.socket?.close(1000, 'Closed')
     this.socket = undefined
@@ -286,6 +293,25 @@ export class RemoteClient {
     }
   }
 
+  /** Replace the feed subscription in place. Keep the current rows until the
+   * host sends its new, permission-filtered snapshot. */
+  refreshFeed(): Promise<void> {
+    this.finishRefresh?.()
+    if (!this.feed || this.closed) return Promise.resolve()
+    const stream = this.feed.stream
+    return new Promise(resolve => {
+      const done = () => {
+        this.clearTimer(timer)
+        this.finishRefresh = undefined
+        resolve()
+      }
+      const timer = this.setTimer(done, 8000)
+      this.finishRefresh = done
+      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream })
+      else this.probe() // A reconnect subscribes to the feed automatically.
+    })
+  }
+
   /** Follows the list of conversations this device may see. */
   followFeed(listener: (view: FeedView) => void): () => void {
     if (!this.feed) {
@@ -298,6 +324,7 @@ export class RemoteClient {
     return () => {
       feed.listeners.delete(listener)
       if (feed.listeners.size) return
+      this.finishRefresh?.()
       this.feed = undefined
       if (this.status.kind === 'online') this.sendFrame({ t: 'unsub', stream: feed.stream })
     }
@@ -408,6 +435,7 @@ export class RemoteClient {
       case 'error':
         if (frame.error.code === 'unauthenticated') {
           this.closed = true
+          this.finishRefresh?.()
           this.setStatus({ kind: 'unpaired', message: frame.error.message })
         } else if (this.status.kind === 'online') {
           // A refused subscription; the stream stays stale.
@@ -430,6 +458,7 @@ export class RemoteClient {
         feed.view = { conversations: [summary, ...feed.view.conversations.filter(item => item.id !== summary.id)], stale: false }
       } else return
       for (const listener of feed.listeners) listener(feed.view)
+      if (frame.t === 'snapshot') this.finishRefresh?.()
       return
     }
     const follower = this.conversations.get(frame.stream.conversationId)
@@ -458,6 +487,7 @@ export class RemoteClient {
     this.markStale()
     if (code === 4001 || code === 4003) {
       this.closed = true
+      this.finishRefresh?.()
       this.setStatus({ kind: 'unpaired', message: reason || 'This device is no longer paired. Pair it again.' })
       return
     }

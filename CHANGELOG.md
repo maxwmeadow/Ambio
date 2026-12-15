@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On the phone, agent teams set up on your computer show up in the agent
+  picker. Pull down on a project to check for new chats. The project menu
+  shows recent projects first, a conversation opens with placeholders
+  while it loads, and the review cards and session count are gone.
 - Drag Message Agent or Terminal all the way left to tuck the map into a
   narrow rail. The Drawings and Infrastructure tabs stay in place as
   the map snaps closed. Use either panel alone or split the space between

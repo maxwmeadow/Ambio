@@ -2,6 +2,8 @@ import { SymbolView } from 'expo-symbols'
 import type { ComponentProps } from 'react'
 
 const icons = {
+  back: { ios: 'chevron.left', android: 'arrow_back_ios_new', web: 'arrow_back_ios_new' },
+  more: { ios: 'ellipsis', android: 'more_horiz', web: 'more_horiz' },
   attach: { ios: 'paperclip', android: 'attach_file', web: 'attach_file' },
   camera: { ios: 'camera', android: 'photo_camera', web: 'photo_camera' },
   check: { ios: 'checkmark', android: 'check', web: 'check' },

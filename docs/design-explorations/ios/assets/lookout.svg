@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -96 393 330" width="393" height="330" id="night">
   <title>Lookout at sundown</title>
   <style>
-    .stars, .moon { display:none }
-    :target .stars, :target .moon { display:inline }
+    .stars { display:none }
+    :target .stars { display:inline }
     :target .day { display:none }
     :target #sky stop:nth-child(1) { stop-color:#071e28 }
     :target #sky stop:nth-child(2) { stop-color:#0b2f37 }
@@ -60,7 +60,6 @@
     <circle cx="249" cy="96" r=".55"/><circle cx="204" cy="104" r=".55"/>
     <path d="M290 64l.6 2.5 2.4.5-2.4.6-.6 2.4-.6-2.4-2.4-.6 2.4-.5Z"/>
   </g>
-  <path class="moon" fill="#fff0c2" d="M251 106A17 17 0 1 0 280 116 20 20 0 0 1 251 106Z"/>
   <g class="day">
   <circle cx="267" cy="135" r="86" fill="url(#glow)"/>
   <circle cx="267" cy="132" r="28" fill="url(#light)"/>

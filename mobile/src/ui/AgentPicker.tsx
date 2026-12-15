@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { choiceFor, type TurnChoice } from '@shared/remote/turnChoice.ts'
@@ -23,7 +23,9 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   const reveal = (y: number) => {
     if (y > 112) list.current?.scrollTo({ y: y - 56, animated: false })
   }
-  const { preferences } = useConnection()
+  const { preferences, refreshPreferences } = useConnection()
+  // A team can be created or edited on desktop while this chat stays open.
+  useEffect(() => { refreshPreferences() }, [refreshPreferences])
   const { height, width, fontScale } = useWindowDimensions()
   const [client, setClient] = useState(choice.client)
   const [drafts, setDrafts] = useState<Record<string, TurnChoice>>({ [choice.client]: choice })
@@ -121,7 +123,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
         accessibilityLabel={startsNew ? `Start a new chat with ${agent.label} in this project` : team ? `Use ${agent.label}` : 'Done'}
         style={({ pressed }) => [styles.apply, { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }]}>
         <Text numberOfLines={1} style={[type.heading, { color: palette.onAccent }]}>
-          {startsNew ? 'Start new chat' : team ? `Use ${agent.label}` : 'Done'}
+          {startsNew ? 'Start new chat' : team ? 'Use this team' : 'Done'}
         </Text>
       </Pressable>
     </View>
@@ -133,7 +135,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
       {team ? teams.map(item => (
         <SheetOption key={item.client} label={item.label} selected={item.client === agent.client} onSelectedLayout={reveal}
           mark={<TeamMark clients={item.team?.clients} size={42} />}
-          detail={[`Led by ${item.team!.lead}`, item.team!.roles.join(', ')].filter(Boolean).join('\n')}
+          detail={[`Led by ${item.team!.lead}`, item.team!.roles.length ? `Roles: ${item.team!.roles.join(', ')}` : ''].filter(Boolean).join('\n')}
           onPress={() => choose(item.client)} />
       )) : models.map(option => (
         <SheetOption key={option.id} label={option.label} detail={!agent.models.length ? 'Uses the model configured on your computer.' : undefined} selected={(draft.model ?? '') === option.id}
