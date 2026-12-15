@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- In conversations on the desktop, each reply shows when it came, and hovering
+  a message or reply shows Copy under it. Fork from here, under a reply,
+  starts a new conversation that carries the old one up to that reply. Token
+  counts and Show output are gone.
 - On iPhone, dictating shows a live waveform that moves with your voice,
   with a Done button. The message box is one row under what you type: a plus
   for photos, files, access, Plan first and worktrees, then the model,

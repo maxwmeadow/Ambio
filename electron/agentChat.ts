@@ -15,6 +15,7 @@ import type { MappingBinding } from '../src/shared/agentDelivery.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { nativeFileTargets, patchFileTargets, scopedFileTargets } from './agentFileTargets.ts'
 import { hideTitle, TITLE_INSTRUCTION } from '../src/shared/conversationTitle.ts'
+import { forkedRequest } from '../src/shared/conversationFork.ts'
 
 type Json = Record<string, any>
 const MONITOR_INTERVAL = 1000
@@ -710,7 +711,8 @@ export class AgentChat {
     this.sending.add(conversation.id)
     // A new conversation is titled by its first request until the agent names it in its reply.
     const naming = conversation.title === 'New conversation' && !conversation.titled && !conversation.mappingAttemptId
-    conversation.title = conversation.title === 'New conversation' ? input.text.trim().slice(0, 70) : conversation.title
+    // A forked conversation is titled by what the person wrote, not the conversation it carries.
+    conversation.title = conversation.title === 'New conversation' ? forkedRequest(input.text).text.trim().slice(0, 70) : conversation.title
     this.persist()
     let submitted = false
     try {

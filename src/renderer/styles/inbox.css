@@ -162,7 +162,6 @@
 .ambio-inbox__code button { display: flex; gap: 4px; align-items: center; font: 10px var(--font-ui, sans-serif); }
 .ambio-inbox__code pre { margin: 0; padding: 11px; overflow-x: auto; font: 11px/1.6 var(--font-mono, monospace); }
 .ambio-inbox__code pre code { padding: 0; border: 0; background: transparent; }
-.ambio-inbox .ambio-inbox__copy-reply { display: inline-flex; gap: 5px; align-items: center; margin-top: 2px; color: light-dark(#607266, var(--dark-ink-muted)); font: 8px var(--font-mono, monospace); text-transform: uppercase; }
 .ambio-inbox__notice { margin: 0; color: light-dark(#858e86, var(--dark-ink-muted)); font-size: 11px; }
 .ambio-inbox .ambio-inbox__latest { position: absolute; bottom: 11px; left: 50%; transform: translateX(-50%); border: 1px solid light-dark(#627d6b, var(--dark-stroke)); background: linear-gradient(light-dark(#f8f7ef, var(--dark-surface)), light-dark(#dbe4d8, var(--dark-surface))); padding: 5px 10px; color: light-dark(#31584e, var(--dark-accent)); box-shadow: 2px 2px 0 light-dark(#243d2c3b, rgb(7 12 9 / 0.28)); font: 700 9px var(--font-mono, monospace); text-transform: uppercase; white-space: nowrap; }
 .ambio-inbox__bottom { position: relative; flex: none; padding: 12px 12px 12px; background: linear-gradient(light-dark(#dcdcd4, var(--dark-surface)), light-dark(#d5d8cf, var(--dark-surface))); border-top: 1px solid light-dark(#8a9990, var(--dark-stroke)); box-shadow: inset 0 1px light-dark(#f9f7ed, var(--dark-rule)); }
@@ -604,9 +603,6 @@
 .ambio-inbox .ambio-agent-menu--field .ambio-agent-menu__trigger { height: 30px; border: 1px solid light-dark(#a9b8ab, var(--dark-rule)); background: light-dark(#fbfaf5, var(--dark-surface)); font-size: 13px; }
 .ambio-inbox .ambio-agent-menu__list [role='menuitemradio'] { padding: 6px 9px; }
 /* Copy sits in the reply's byline, top right, quiet until hovered or focused. */
-.ambio-inbox .ambio-inbox__reply-heading .ambio-inbox__copy-reply { margin: 0 0 0 auto; padding: 3px 6px; border-radius: 4px; opacity: .58; transition: opacity .12s ease, background .12s ease; }
-.ambio-inbox__reply:is(:hover, :focus-within) .ambio-inbox__copy-reply { opacity: 1; }
-.ambio-inbox .ambio-inbox__reply-heading .ambio-inbox__copy-reply:hover:not(:disabled) { background: light-dark(rgba(45, 98, 92, .09), color-mix(in srgb, var(--dark-accent) 9%, transparent)); color: light-dark(#2b6258, var(--dark-accent)); }
 .ambio-sheet-rail__review-label em { color: var(--rail-muted); font-size: 10.5px; font-style: normal; line-height: 1.25; overflow-wrap: anywhere; }
 /* The agent's own summary of its reasoning, quieter than what it does. */
 .ambio-inbox [data-kind='thinking'] { color: var(--inbox-muted); font-style: italic; }
@@ -814,3 +810,15 @@
 .ambio-usage__text { margin: 0 0 6px; padding: 6px 8px; max-height: 180px; overflow: auto; background: light-dark(#ecede5, var(--dark-surface)); color: light-dark(#26332e, var(--dark-ink)); white-space: pre-wrap; font: 10.5px/1.5 var(--font-mono, monospace); }
 .ambio-usage__note { margin: 0; color: light-dark(#5f6f67, var(--dark-ink-muted)); font: 10.5px/1.45 var(--font-ui, sans-serif); }
 .ambio-usage > .ambio-usage__note { padding: 10px 12px; }
+
+/* The time a reply arrived, where the heading ends, as on the person's own messages. */
+.ambio-inbox__reply-heading .ambio-turn__time { margin-left: auto; color: light-dark(#6c7b72, var(--dark-ink-muted)); font: 500 9.5px var(--font-mono, monospace); letter-spacing: 0; text-transform: none; }
+
+/* Copy, and Fork from here on replies: under each message, shown while it is hovered or focused. */
+.ambio-message-tools { display: flex; gap: 2px; margin-top: 6px; opacity: 0; transition: opacity .12s ease; }
+.ambio-inbox__user .ambio-message-tools { justify-content: flex-end; margin: 4px -6px -6px 0; }
+:is(.ambio-inbox__user, .ambio-turn):is(:hover, :focus-within) > .ambio-message-tools,
+.ambio-message-tools[data-copied] { opacity: 1; }
+.ambio-inbox .ambio-message-tools button { display: inline-grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: light-dark(#607266, var(--dark-ink-muted)); cursor: pointer; }
+.ambio-inbox .ambio-message-tools button:hover { background: light-dark(rgba(45, 98, 92, .09), color-mix(in srgb, var(--dark-accent) 9%, transparent)); color: light-dark(#2d625c, var(--dark-accent)); }
+.ambio-inbox .ambio-message-tools button:focus-visible { outline: 1px solid light-dark(#2d625c, var(--dark-focus)); outline-offset: -1px; }

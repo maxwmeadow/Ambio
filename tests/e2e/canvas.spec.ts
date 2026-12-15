@@ -5275,6 +5275,24 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
   await expect.poll(() => sent?.note).toBe('Something unrelated')
   expect(sent?.threadId).toBeUndefined()
+
+  // Each message can be copied, a reply shows when it came, and Fork from here starts a new conversation that carries the old one.
+  await inbox.getByRole('button', { name: /^Conversation:/ }).click()
+  await inbox.getByRole('menu', { name: 'Conversations' }).getByRole('menuitemradio', { name: /Add 2 and 3/ }).click()
+  const reply = inbox.locator('.ambio-turn').filter({ hasText: 'The sum is 5.' })
+  await reply.hover()
+  await expect(reply.getByRole('button', { name: 'Copy reply' })).toBeVisible()
+  await expect(reply.locator('.ambio-turn__time')).toBeVisible()
+  await expect(inbox.locator('.ambio-inbox__user').getByRole('button', { name: 'Copy message' })).toHaveCount(1)
+  await reply.getByRole('button', { name: 'Fork from here' }).click()
+  await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(0)
+  await expect(inbox.getByText('Forked conversation, sent with your message')).toBeVisible()
+  sent = undefined
+  await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Now multiply them')
+  await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
+  await expect.poll(() => sent?.note).toContain('You: Add 2 and 3\n\nCodex: The sum is 5.')
+  expect(sent?.note?.endsWith('Now multiply them')).toBe(true)
+  expect(sent?.threadId).toBeUndefined()
 })
 
 test('an agent\'s question appears on the turn it is working on and is answered in one press', async () => {

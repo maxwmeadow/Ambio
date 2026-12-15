@@ -66,3 +66,14 @@ test('answered turns are complete, plans and builds with changes', async () => {
   assert.equal(inboxStatus(answered), 'Answered')
   assert.equal(inboxStatus(built), 'Answered')
 })
+
+test('a forked conversation carries the old one to the agent and shows only what was written', async () => {
+  const { forkedNote, forkTranscript, turnRequest, requestText } = await import('./inboxModel.ts')
+  const transcript = forkTranscript([{ you: 'Add 2 and 3', agent: 'Codex', reply: 'The sum is 5.' }, { you: 'Still there?' }])
+  assert.equal(transcript, 'You: Add 2 and 3\n\nCodex: The sum is 5.\n\nYou: Still there?')
+  const note = forkedNote(transcript, 'Now multiply them')
+  assert.ok(note.includes(transcript))
+  assert.deepEqual(turnRequest({ note }), { plan: false, text: 'Now multiply them', forked: true })
+  assert.equal(requestText(note), 'Now multiply them')
+  assert.deepEqual(turnRequest({ note: 'Plain' }), { plan: false, text: 'Plain' })
+})

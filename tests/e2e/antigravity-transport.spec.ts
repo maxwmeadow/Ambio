@@ -308,7 +308,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect(finished.locator('.ambio-turn__step-list').first()).toBeHidden()
     await expect(finished.locator('.ambio-turn__fold')).toHaveJSProperty('open', true)
     await expect(finished.getByText('Corrected fixture reply.')).toHaveCount(1)
-    await expect(panel.getByText('300 input, 21 output tokens')).toBeVisible()
+    await expect(panel).not.toContainText('output tokens')
     const server = captured().find(item => item.mcpServers)?.mcpServers[0]
     // The project and the conversation whose cursor its calls move; no team or mapping credentials.
     expect(server.env).toEqual([{ name: 'AMBIO_WORKSPACE_ID', value: 'demo' }, { name: 'AMBIO_THREAD_ID', value: expect.any(String) }])

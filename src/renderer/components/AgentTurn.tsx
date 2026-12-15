@@ -9,6 +9,7 @@ import { AgentMessageContent } from './AgentMessageContent'
 import { ConnectorLogo } from './ConnectorLogo'
 import { hasConnectorLogo, isAmbioClientId } from './connectorMarks'
 import { InboxIcon } from './InboxIcon'
+import { MessageTools } from './MessageTools'
 import { activityBlocks, isLiveStep } from '../../shared/agentActivity'
 import { deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import '../styles/agentTurn.css'
@@ -160,7 +161,7 @@ export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientI
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks }: {
+export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork }: {
   agent: string
   /** The client, shown by its logo. */
   clientId?: string
@@ -179,7 +180,11 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
   /** Setup renders turns before there is a canvas to link to. */
   mapLinks?: boolean
   /** The agent's answer; its work folds away above it. */
-  answer?: { text: string; onCopy?: () => void; copied?: boolean }
+  answer?: { text: string }
+  /** When the agent answered, shown where the heading ends. */
+  answeredAt?: number
+  /** Start a new conversation from this one, up to this answer. */
+  onFork?: () => void
   /** How a turn without an answer ended (turnPresentation.turnEnding); its error is not repeated in the work. */
   ending?: TurnEnding
   /** Said in place of the ending, where it needs more than words (Continue now). */
@@ -242,7 +247,7 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
     {!bare && <div className="ambio-inbox__reply-heading">
       <TurnLogo clientId={clientId} /><strong>{agent}</strong>
       {(working || stopped) && <span className="ambio-turn__working" role="status" title={waitingForUpdate ? `Last update ${elapsed(quietFor)} ago` : undefined}>{stopped ? 'Stopped' : stopping ? 'Stopping…' : waitingForUpdate ? 'Waiting for an update' : took ? `Working for ${took}` : 'Working'}</span>}
-      {answer?.onCopy && !working && answerMode !== 'pending' && <button type="button" className="ambio-inbox__copy-reply" aria-label={answer.copied ? 'Reply copied' : 'Copy reply'} onClick={answer.onCopy}><InboxIcon name={answer.copied ? 'check' : 'copy'} size={13} />{answer.copied ? 'Copied' : 'Copy'}</button>}
+      {!working && !stopped && !!answeredAt && <time className="ambio-turn__time" title={new Date(answeredAt).toLocaleString()} dateTime={new Date(answeredAt).toISOString()}>{new Date(answeredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
     </div>}
     {showDisclosure ? <details ref={fold} className="ambio-turn__fold">
       <DisclosureSummary>{working ? <span className="ambio-turn__working-summary" data-live="true">Working…</span> : summary}</DisclosureSummary>
@@ -256,6 +261,7 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
     {(actions || footer && !showDisclosure) && <div className="ambio-turn__footer">{actions}{!showDisclosure && footer}</div>}
     {signIn && <AgentSignIn hostId={signIn} surface="turn" />}
     {answer && !working && answerMode !== 'pending' && <TurnAnswer text={answer.text} reveal={answerMode === 'reveal'} mapLinks={mapLinks} />}
+    {answer && !working && answerMode !== 'pending' && <MessageTools text={answer.text} what="reply" onFork={onFork} />}
   </section>
 }
 
@@ -264,11 +270,11 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
  * it works, then folded above the reply. Without a run (an agent outside
  * Ambio replied) it is just the reply.
  */
-export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, onCopy, copied, details, bare }: {
+export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, onFork, details, bare }: {
   run?: DeliveryRun; hosts: DeliveryHost[]; events?: DeliveryEvent[]
   opening?: { hostId: string; startedAt: number }
-  reply?: { agent: string; body: string }
-  onRetry?: () => void; onCopy?: () => void; copied?: boolean
+  reply?: { agent: string; body: string; createdAt?: number }
+  onRetry?: () => void; onFork?: () => void
   details?: ReactNode
   bare?: boolean
 }) {
@@ -292,12 +298,7 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   // Try again would return this failed run (WORK.md agent-turn-retry-receipt); after
   // signing in, the person sends the message again from the composer.
   const retry = onRetry && !signInHost && !outOfUsage && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button>
-  const footer = run && <>
-    {run.usage && <small>{run.usage.scope === 'thread' ? 'Thread total: ' : ''}{run.usage.inputTokens.toLocaleString()} input, {run.usage.outputTokens.toLocaleString()} output tokens{run.usage.cachedInputTokens ? `, ${run.usage.cachedInputTokens.toLocaleString()} cached` : ''}</small>}
-    {/* The raw log is for after the fact; while it works, the stream is the output. */}
-    {!working && <button type="button" className="ambio-inbox__turn-link" onClick={() => window.ambio.showInFolder(run.logPath)}>Show output</button>}
-  </>
   return <AgentTurnCard agent={label} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={items} rootPath={run?.rootPath}
-    answer={reply ? { text: reply.body, onCopy, copied } : undefined} ending={ending} status={usage || undefined} footer={details ? <>{footer}{details}</> : footer}
+    answer={reply ? { text: reply.body } : undefined} answeredAt={reply?.createdAt} onFork={reply ? onFork : undefined} ending={ending} status={usage || undefined} footer={details || undefined}
     actions={!working && !reply && !wasStopped ? retry : undefined} />
 }
