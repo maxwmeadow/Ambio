@@ -621,6 +621,8 @@
 .ambio-inbox__conversation-entry small[data-attention='true'] { color: light-dark(#236456, var(--dark-accent)); }
 .ambio-inbox__conversation-actions { position: absolute; top: 8px; right: 3px; z-index: 1; background: light-dark(#e9e8e0, var(--dark-surface)); }
 .ambio-inbox__conversation-actions summary { list-style: none; padding: 3px 6px; cursor: pointer; font-size: 16px; color: var(--inbox-ink); }
+/* Each row's ⋯ is its own layer; the open one rises above the others so its menu is not covered. */
+.ambio-inbox__conversation-actions[open] { z-index: 3; }
 .ambio-inbox__conversation-actions-menu { position: fixed; z-index: 10002; display: flex; flex-direction: column; min-width: 150px; padding: 3px; border: 1px solid light-dark(#8b9b90, var(--dark-stroke)); background: light-dark(#e9e8e0, var(--dark-surface-overlay)); box-shadow: 2px 3px 10px light-dark(#182b1e33, var(--dark-shadow)); }
 .ambio-inbox .ambio-inbox__conversation-actions-menu button { text-align: left; }
 .ambio-inbox .ambio-inbox__conversation-actions button { width: auto; white-space: nowrap; }

@@ -5242,11 +5242,15 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   const title = inbox.getByRole('button', { name: /^Conversation:/ }).locator('h2')
   expect(await title.evaluate(element => getComputedStyle(element).color)).toBe('rgb(244, 247, 242)')
   // A conversation's actions float over the list rather than scrolling inside it.
-  const more = menu.locator('.ambio-inbox__conversation-actions summary').nth(1)
+  // The first row's menu opens over the second row's ⋯, and nothing covers it.
+  const more = menu.locator('.ambio-inbox__conversation-actions summary').nth(0)
   await more.click()
   const rename = menu.getByRole('button', { name: 'Rename' })
   await expect(rename).toBeVisible()
-  expect(await rename.evaluate(button => { const box = button.getBoundingClientRect(); return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button })).toBe(true)
+  expect(await rename.evaluate(button => [...button.parentElement!.querySelectorAll('button')].every(item => {
+    const box = item.getBoundingClientRect()
+    return [box.x + 4, box.x + box.width / 2, box.right - 4].every(x => item.contains(document.elementFromPoint(x, box.y + box.height / 2)))
+  }))).toBe(true)
   expect(await menu.evaluate(list => list.scrollHeight <= list.clientHeight + 1)).toBe(true)
   await page.screenshot({ path: 'test-results/conversation-menu.png' })
   await more.click()
