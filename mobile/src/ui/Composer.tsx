@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { matchCommands, type AgentCommandView } from '@shared/agentCommands.ts'
 import { AGENT_ACCESS, CHAT_DELIVERY, agentAccessDescriptions } from '@shared/agentDelivery.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
@@ -11,6 +11,7 @@ import { AgentMark, TeamMark, agentName } from './Artwork'
 import { Icon, type IconName } from './Icon'
 import { Sheet, SheetOption } from './Picker'
 import { usePalette } from './theme'
+import { DictationWaveform } from './DictationWaveform'
 import { useDictation } from './useDictation'
 
 type Open = 'model' | 'access' | 'more' | 'attach' | undefined
@@ -76,6 +77,16 @@ export function Composer({
   const access = AGENT_ACCESS.find(level => level.id === choice?.access)
   const attached = attachments?.items ?? []
   const dictation = useDictation(text, onText)
+  // Problems are an alert you dismiss, not a line of coloured text that stays.
+  useEffect(() => { if (dictation.problem) Alert.alert('Dictation', dictation.problem, [{ text: 'OK', onPress: dictation.dismiss }]) }, [dictation.problem])
+  const shownNotice = useRef('')
+  useEffect(() => {
+    const notice = attachments?.notice ?? ''
+    if (notice && notice !== shownNotice.current) Alert.alert('Attachment', notice)
+    shownNotice.current = notice
+  }, [attachments?.notice])
+  // Access is one of the message's options; picking it closes that sheet first (iOS shows one sheet at a time).
+  const accessAfterSheet = useRef(false)
   // Uploads finish before the message goes; a failed one is retried or removed first.
   const canSend = !busy && !disabled && !!text.trim() && !!choice && !!agent && !attachments?.uploading && !attachments?.failed && !dictation.listening
 
@@ -110,15 +121,17 @@ export function Composer({
       : steers
         ? <Round icon="send" label="Send now, while the agent works" filled disabled={!canSend} onPress={() => onSteer?.()} />
         : later
-  const micButton = dictation.available && !working
-    ? <Round icon={dictation.listening ? 'waveform' : 'mic'} active={dictation.listening} label={dictation.listening ? 'Stop dictation' : 'Dictate'} disabled={disabled} onPress={dictation.toggle} />
+  const micButton = dictation.available && !working && !dictation.listening
+    ? <Round icon="mic" label="Dictate" disabled={disabled} onPress={dictation.toggle} />
     : null
   // Ambio chat runs on the computer's own connection: no attachments from the phone, and no worktree of its own.
   const chat = agent?.client === CHAT_DELIVERY
   // A team runs each member as the person set it on the computer: no model to choose here, and its own worktrees.
   const team = !!agent?.team
   const attachButton = attachments && !chat ? <Round icon="attach" label="Attach photos or files" disabled={disabled} onPress={() => setOpen('attach')} /> : null
-  const optionsButton = <Round icon={choice?.plan ? 'plan' : 'options'} active={!!choice?.plan || (isNew && choice?.where === 'worktree')} label={choice?.plan ? 'Message options, Plan first is on' : 'Message options'}
+  const accessLabel = fixed?.label ?? access?.label
+  const optionsButton = <Round icon={choice?.plan ? 'plan' : 'options'} active={!!choice?.plan || (isNew && choice?.where === 'worktree')}
+    label={`Message options${accessLabel ? `, ${accessLabel}` : ''}${choice?.plan ? ', Plan first is on' : ''}`}
     onPress={() => setOpen('more')} />
 
   return (
@@ -136,9 +149,6 @@ export function Composer({
         </ScrollView>
       )}
       {attached.length > 0 && <AttachmentStrip items={attached} onRemove={id => attachments!.remove(id)} onRetry={id => attachments!.retry(id)} />}
-      {!!attachments?.notice && <Text accessibilityRole="alert" style={[styles.notice, { color: palette.warning }]}>{attachments.notice}</Text>}
-      {!!dictation.problem && <Text accessibilityRole="alert" style={[styles.notice, { color: palette.warning }]}>{dictation.problem}</Text>}
-      {dictation.listening && <Text accessibilityLiveRegion="polite" style={[styles.notice, { color: palette.accent }]}>Listening. Transcribed on this iPhone; tap the waveform to stop.</Text>}
       <View style={styles.row}>
         {attachButton}
         <TextInput multiline placeholder={placeholder} placeholderTextColor={palette.faint} value={text} onChangeText={onText}
@@ -148,35 +158,28 @@ export function Composer({
         {micButton}
         {working && steers && !!text.trim() && later}
       </View>
-      <View style={styles.toolbar}>
-        {!!agent && (
-          <Pressable accessibilityRole="button"
-            accessibilityLabel={`Agent and model: ${agent.label}${model ? `, ${model.label}` : ''}${effort ? `, ${effort.label} effort` : ''}`}
-            style={({ pressed }) => [styles.model, { opacity: pressed ? 0.65 : 1 }]}
-            onPress={() => setOpen('model')}>
-            {team ? <TeamMark clients={agent.team?.clients} size={24} /> : <AgentMark client={agent.client} size={18} />}
-            <Text numberOfLines={1} style={[styles.pillText, { color: palette.ink }]}>{model?.label ?? (team ? agent.label : agentName(agent.client))}</Text>
-            <Icon name="down" color={palette.muted} size={11} />
-          </Pressable>
-        )}
-        <View style={styles.spacer} />
-        {!!agent?.access.length && (
-          <Pressable accessibilityRole="button" accessibilityLabel={`What the agent may do: ${access?.label ?? 'not chosen yet'}`}
-            onPress={() => setOpen('access')} style={({ pressed }) => [styles.access, { opacity: pressed ? 0.65 : 1 }]}>
-            <Icon name="shield" size={16} color={access ? palette.ink : palette.warning} />
-            <Text numberOfLines={1} style={[styles.pillText, { color: access ? palette.ink : palette.warning }]}>{access?.label ?? 'Access'}</Text>
-          </Pressable>
-        )}
-        {!!fixed && (
-          <Pressable accessibilityRole="button" accessibilityLabel={`What the agent may do: ${fixed.label}, set by the agent`}
-            onPress={() => setOpen('access')} style={styles.access}>
-            <Icon name="shield" size={16} color={fixed.warn ? palette.warning : palette.ink} />
-            <Text numberOfLines={1} style={[styles.pillText, { color: fixed.warn ? palette.warning : palette.ink }]}>{fixed.label}</Text>
-          </Pressable>
-        )}
-        {optionsButton}
-        {action}
-      </View>
+      {dictation.listening ? (
+        <View style={styles.toolbar}>
+          <DictationWaveform />
+          <Round icon="check" label="Done dictating" filled onPress={dictation.stop} />
+        </View>
+      ) : (
+        <View style={styles.toolbar}>
+          {!!agent && (
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={`Agent and model: ${agent.label}${model ? `, ${model.label}` : ''}${effort ? `, ${effort.label} effort` : ''}`}
+              style={({ pressed }) => [styles.model, { opacity: pressed ? 0.65 : 1 }]}
+              onPress={() => setOpen('model')}>
+              {team ? <TeamMark clients={agent.team?.clients} size={24} /> : <AgentMark client={agent.client} size={18} />}
+              <Text numberOfLines={1} style={[styles.pillText, { color: palette.ink }]}>{model?.label ?? (team ? agent.label : agentName(agent.client))}</Text>
+              <Icon name="down" color={palette.muted} size={11} />
+            </Pressable>
+          )}
+          <View style={styles.spacer} />
+          {optionsButton}
+          {action}
+        </View>
+      )}
 
       {open === 'model' && choice && (
         <AgentPicker agents={agents} choice={choice} lockedClient={lockedClient} onApply={onAgent} onClose={() => setOpen(undefined)} />
@@ -201,7 +204,10 @@ export function Composer({
         ))}
       </Sheet>
 
-      <Sheet title="Choices for this message" open={open === 'more'} onClose={() => setOpen(undefined)}>
+      <Sheet title="Choices for this message" open={open === 'more'} onClose={() => setOpen(undefined)}
+        onDismiss={() => { if (accessAfterSheet.current) { accessAfterSheet.current = false; setOpen('access') } }}>
+        {(!!agent?.access.length || !!fixed) && <SheetOption icon="shield" label={accessLabel ?? 'Access'} detail="What the agent may do without asking"
+          onPress={() => { if (Platform.OS === 'ios') { accessAfterSheet.current = true; setOpen(undefined) } else setOpen('access') }} />}
         <SheetOption icon="plan" label="Plan first" detail="The agent plans without changing anything, and you approve the plan." selected={!!choice?.plan}
           onPress={() => { onChange({ plan: !choice?.plan }); setOpen(undefined) }} />
         {isNew && !chat && !team && <SheetOption icon="folders" label="Own worktree" detail="The agent works in a copy of the project, apart from your checkout." selected={choice?.where === 'worktree'}
@@ -219,9 +225,7 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   spacer: { flexGrow: 1 },
   model: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, minWidth: 76, paddingLeft: 8, flexShrink: 1 },
-  access: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, flexShrink: 1, minWidth: 81, paddingHorizontal: 4 },
   pillText: { fontSize: 14, fontWeight: '600', flexShrink: 1, letterSpacing: -0.2 },
-  notice: { fontSize: 13, paddingHorizontal: 6 },
   suggestions: { maxHeight: 240 },
   suggestion: { paddingHorizontal: 8, paddingVertical: 8, borderRadius: 12, gap: 2 },
   suggestionName: { fontSize: 15, fontWeight: '600', fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) },

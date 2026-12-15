@@ -89,6 +89,7 @@ export function useDictation(text: string, onText: (text: string) => void) {
       ExpoSpeechRecognitionModule.start({
         lang: phoneLanguage(), interimResults: true, continuous: true, addsPunctuation: true,
         requiresOnDeviceRecognition: true, iosTaskHint: 'dictation', recordingOptions: { persist: false },
+        volumeChangeEventOptions: { enabled: true, intervalMillis: 70 },
       })
     } catch (failure) {
       session.current = undefined
@@ -102,6 +103,8 @@ export function useDictation(text: string, onText: (text: string) => void) {
 
   return {
     available, listening, problem,
+    /** The problem has been shown. */
+    dismiss: () => setProblem(''),
     toggle: () => { if (listening) stop(); else void start() },
     stop,
     /** The draft's cursor, where dictation puts its words. */
