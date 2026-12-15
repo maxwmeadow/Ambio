@@ -156,7 +156,8 @@ function Signedin({ status, busy, run }: { status: AccountStatus; busy: boolean;
             <Text style={[type.small, { color: relay.allowed ? palette.muted : palette.danger }]}>
               {relay.allowed
                 ? `${formatBytes(relay.used)} of ${formatBytes(relay.allowance)} of relay used this month. Resets ${resets}.`
-                : `This month's free relay allowance is used. The relay works again ${resets}, or with Ambio Pro. At home and over Tailscale, everything still works.`}
+                : relay.reason === 'allowance' ? `This month's free relay is used up. You can still read, but sending is paused until ${resets}, or until you get Ambio Pro. At home and over Tailscale, everything works.`
+                : `The relay is stopped until ${resets}. At home and over Tailscale, everything works.`}
             </Text>
             <View style={[styles.track, { backgroundColor: palette.line }]}>
               <View style={[styles.fill, { width: `${Math.round(share * 100)}%`, backgroundColor: share >= 0.8 ? palette.danger : palette.accent }]} />

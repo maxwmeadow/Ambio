@@ -93,6 +93,12 @@ export type HostFrame =
   | { t: 'reset'; stream: StreamRef; reason: 'cursor-expired' | 'gap' | 'budget' }
   | { t: 'error'; error: { code: ErrorCode; message: string } }
   | { t: 'pong'; at: number }
+  /**
+   * What this connection may do. `paused`: the Ambio account's relay allowance
+   * is used, so the computer refuses new messages until `until` (reading and
+   * deciding still work). Sent after welcome when paused, and when it changes.
+   */
+  | { t: 'limits'; paused?: { reason: 'allowance-used'; until: number } }
 
 /** The attention feed: summaries of the conversations a device may see. It may be partial (plan §7.4). */
 export interface FeedState {

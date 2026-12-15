@@ -241,7 +241,7 @@ export default {
       if (!sameSecret(auth.replace(/^Bearer /, ''), env.USAGE_SECRET ?? '')) return json({ error: 'Unauthorized' }, 401)
       let body: { usage?: Record<string, number> }
       try { body = await request.json() } catch { return json({ error: 'Malformed' }, 400) }
-      return json({ stopped: await addRelayUsage(env, body.usage ?? {}) })
+      return json(await addRelayUsage(env, body.usage ?? {}))
     }
 
     if (path === '/v1/entitlements/key' && request.method === 'GET') return json({ alg: 'Ed25519', key: await entitlementPublicKey(env.ENTITLEMENT_KEY) })

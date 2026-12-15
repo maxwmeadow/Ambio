@@ -21,6 +21,14 @@ export function relayAllowance(env: AccountsEnv, plan: Plan): number {
   return plan === 'pro' ? pro : free
 }
 
+/**
+ * How far past the allowance the relay still carries a phone, read-only. It
+ * keeps reading cheap to allow while a runaway account still stops.
+ */
+export function relayCeiling(env: AccountsEnv, plan: Plan): number {
+  return relayAllowance(env, plan) * (Number(env.RELAY_CEILING_FACTOR) || 4)
+}
+
 /** The plan a provider's product grants, from PRODUCTS (`apple:<product>=pro,...`). */
 export function productPlan(env: AccountsEnv, provider: string, product: string): Plan | undefined {
   // Paddle's Ambio Pro prices are set on their own (PADDLE_PRICE_MONTHLY, PADDLE_PRICE_YEARLY).
@@ -86,7 +94,8 @@ export interface OrganizationStatus {
   subscription?: { provider: string; periodEnd: number; environment?: string }
   /** Ambio Pro for a new account's first days, without a subscription: when it ends. */
   trialEnds?: number
-  relay: { used: number; allowance: number; resetsAt: number; allowed: boolean; reason?: 'allowance' | 'blocked' }
+  /** `allowance`: sending is paused but the phone still reads; `ceiling` and `blocked`: the relay carries nothing. */
+  relay: { used: number; allowance: number; resetsAt: number; allowed: boolean; reason?: 'allowance' | 'ceiling' | 'blocked' }
 }
 
 /** When a new organization's Pro trial ends (TRIAL_DAYS after it was made), or undefined without one. */
@@ -112,7 +121,7 @@ export async function organizationStatus(env: AccountsEnv, organizationId: strin
   const plan: Plan = subscription?.plan ?? (trial ? 'pro' : 'free')
   const used = usage?.relayBytes ?? 0
   const allowance = relayAllowance(env, plan)
-  const reason = blocked ? 'blocked' as const : used >= allowance ? 'allowance' as const : undefined
+  const reason = blocked ? 'blocked' as const : used >= relayCeiling(env, plan) ? 'ceiling' as const : used >= allowance ? 'allowance' as const : undefined
   return {
     organizationId,
     plan,
@@ -167,18 +176,21 @@ export async function recordSubscription(env: AccountsEnv, organizationId: strin
  * returns the organizations that may no longer use the relay, so it ends
  * their sessions.
  */
-export async function addRelayUsage(env: AccountsEnv, usage: Record<string, number>, now = Date.now()): Promise<string[]> {
+export async function addRelayUsage(env: AccountsEnv, usage: Record<string, number>, now = Date.now()): Promise<{ stopped: string[]; limited: string[] }> {
   const entries = Object.entries(usage).filter(([org, bytes]) => typeof org === 'string' && Number.isFinite(bytes) && bytes > 0)
-  if (!entries.length) return []
+  if (!entries.length) return { stopped: [], limited: [] }
   const month = period(now)
   // Usage for an organization that no longer exists (deleted) is dropped by the foreign key check.
   await env.DB.batch(entries.map(([org, bytes]) => env.DB.prepare(
     'INSERT INTO "usage" ("organizationId", "period", "relayBytes") SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM "organization" WHERE "id" = ?) ON CONFLICT ("organizationId", "period") DO UPDATE SET "relayBytes" = "relayBytes" + excluded."relayBytes"',
   ).bind(org, month, Math.round(bytes), org)))
+  // Limited: the phone keeps reading, the computer refuses new messages. Stopped: the relay carries nothing.
   const stopped: string[] = []
+  const limited: string[] = []
   for (const [org] of entries) {
-    const status = await organizationStatus(env, org, now)
-    if (!status.relay.allowed) stopped.push(org)
+    const { relay } = await organizationStatus(env, org, now)
+    if (relay.reason === 'allowance') limited.push(org)
+    else if (relay.reason) stopped.push(org)
   }
-  return stopped
+  return { stopped, limited }
 }

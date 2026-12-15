@@ -70,6 +70,9 @@ interface PairingOffer { secret: string; grants: DeviceGrants; expiresAt: number
 
 interface Subscription { stream: StreamRef; feedRev: number }
 
+/** What a phone cannot do through the hosted relay once the account's allowance is used: anything that starts new agent work. Reading, stopping and deciding still work. */
+const PAUSED_OPS = new Set(['send', 'steer', 'queue', 'queue.send', 'attachment.put', 'resume.now'])
+
 interface Connection {
   socket: GatewaySocket
   address: string
@@ -225,6 +228,7 @@ export class RemoteGateway {
     this.connections.add(connection)
     const helloTimer = setTimeout(() => { if (!connection.nonce) socket.close(4000, 'No hello') }, HELLO_TIMEOUT_MS)
     socket.on('pong', () => { connection.alive = true })
+    socket.on('limited', () => { if (connection.principal) this.sendLimits(connection) })
     socket.on('close', () => { clearTimeout(helloTimer); this.connections.delete(connection) })
     socket.on('error', () => socket.close())
     socket.on('message', (data, isBinary) => {
@@ -369,6 +373,13 @@ export class RemoteGateway {
   private welcome(connection: Connection) {
     const device = this.options.devices.active(connection.deviceId!)!
     this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions'], routes: this.routes })
+    if (connection.socket.limited) this.sendLimits(connection)
+  }
+
+  /** The relay allowance is used: say so, and from now on refuse new messages (PAUSED_OPS). */
+  private sendLimits(connection: Connection) {
+    const now = new Date(this.now())
+    this.send(connection, { t: 'limits', paused: { reason: 'allowance-used', until: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1) } })
   }
 
   private grantsView(grants: DeviceGrants): DeviceGrantsView {
@@ -381,6 +392,9 @@ export class RemoteGateway {
   private request(connection: Connection, frame: Extract<ClientFrame, { t: 'req' }>) {
     if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 128 || typeof frame.op !== 'string') return this.fail(connection, 'invalid', 'A request needs an id and an op')
     if (!(frame.op === 'attachment.put' ? this.takeUpload(connection) : this.take(connection))) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
+    if (connection.socket.limited && PAUSED_OPS.has(frame.op)) {
+      return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'allowance-used', message: 'This month’s free relay is used, so sending from this phone is paused. At home or over Tailscale, it works.' } })
+    }
     const answer = (result: RemoteResult) => this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
     // Reads that ask the computer answer later; a closed connection just drops the answer.
     // Seen on one connection is seen on every connection of the device: their lists update.

@@ -239,14 +239,26 @@ test('running out of the monthly allowance stops only the relay, and Ambio Pro b
   await waitFor(() => client.connection.kind === 'online', 'online')
   const { conversationId } = await client.request('send', { workspaceId: 'ws1', text: 'Hi', client: 'claude-code', access: 'edits' })
   await client.request('send', { workspaceId: 'ws1', conversationId, text: 'y'.repeat(200_000), client: 'claude-code', access: 'edits' }).catch(() => {})
-  await waitFor(() => client.connection.kind === 'offline' && client.connection.error?.code === 'allowance-used', 'cut off at the allowance', 30_000)
+  // Past the allowance the phone stays connected: it reads, and only new messages are refused.
+  await waitFor(() => client.connection.kind === 'online' && client.connection.paused?.reason === 'allowance-used', 'sending paused at the allowance', 30_000)
+  assert.ok(client.connection.paused.until > Date.now())
   const used = await me(accounts, session)
   assert.equal(used.relay.allowed, false)
   assert.equal(used.relay.reason, 'allowance')
   assert.ok(used.relay.used >= 150000)
   assert.ok(used.relay.resetsAt > Date.now())
-  // The computer's own link stays up: only the phone's sessions stop.
+  assert.ok(Array.isArray(await client.request('conversations.list', { workspaceId: 'ws1' })))
+  await assert.rejects(client.request('send', { workspaceId: 'ws1', conversationId, text: 'More', client: 'claude-code', access: 'edits' }), error => error.code === 'allowance-used')
+  assert.equal(client.connection.kind, 'online')
+  // The computer's own link stays up.
   assert.equal(gateway.relayState.kind, 'online')
+  // A phone connecting afresh while over the allowance is let in the same way.
+  entitlement.token = (await me(accounts, session)).entitlement
+  const again = new RemoteClient(platform, paired)
+  t.after(() => again.close())
+  again.connect()
+  await waitFor(() => again.connection.kind === 'online' && again.connection.paused, 'a new connection is paused too', 30_000)
+  again.close()
 
   // Ambio Pro, bought in the app: someone else's purchase, another product or a forgery is refused.
   const post = (route, body, auth = session) => fetch(`${accounts}${route}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(auth ? { authorization: `Bearer ${auth}` } : {}) }, body: JSON.stringify(body) })
@@ -261,7 +273,10 @@ test('running out of the monthly allowance stops only the relay, and Ambio Pro b
   assert.equal(bought.plan, 'pro')
   assert.equal(bought.relay.allowed, true)
   entitlement.token = bought.entitlement
-  await waitFor(() => client.connection.kind === 'online', 'back online on Pro', 60_000)
+  // The phone connects again with its new token, and sending works.
+  client.renew()
+  await waitFor(() => client.connection.kind === 'online' && !client.connection.paused, 'sending again on Pro', 60_000)
+  assert.ok((await client.request('send', { workspaceId: 'ws1', text: 'Back', client: 'claude-code', access: 'edits' })).conversationId)
 
   // Apple's refund notice ends it, even without the app; older news arriving late does not bring it back.
   assert.equal((await post('/v1/appstore/notifications', { signedPayload: appleSigned({ notificationType: 'REFUND', data: { signedTransactionInfo: transaction({ revocationDate: Date.now() - 1000, signedDate: Date.now() + 5 }) } }) }, null)).status, 200)
@@ -271,6 +286,10 @@ test('running out of the monthly allowance stops only the relay, and Ambio Pro b
 
   // Usage reports need the relay's secret.
   assert.equal((await post('/v1/usage', { usage: { [used.organizationId]: 1 } }, 'wrong')).status, 401)
+  // Far past the allowance (four times it) the relay stops altogether.
+  const report = await (await post('/v1/usage', { usage: { [used.organizationId]: 600_000 } }, USAGE_SECRET)).json()
+  assert.deepEqual(report, { stopped: [used.organizationId], limited: [] })
+  assert.equal((await me(accounts, session)).relay.reason, 'ceiling')
 })
 
 test('Pro bought on the computer through Paddle, linking Apple to an email account, and the admin page', { timeout: 180_000 }, async t => {

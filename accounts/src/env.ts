@@ -44,6 +44,8 @@ export interface AccountsEnv {
   EMAIL_FROM?: string
   /** Free's monthly relay allowance, in bytes. */
   FREE_RELAY_BYTES?: string
+  /** Past the allowance the phone can still read, up to this many times the allowance (4 unless set); then the relay stops. */
+  RELAY_CEILING_FACTOR?: string
   /** Pro's fair-use ceiling on the relay each month, in bytes. */
   PRO_RELAY_BYTES?: string
   /** Days of Ambio Pro a new account gets before Free (default 14; 0 turns it off). */

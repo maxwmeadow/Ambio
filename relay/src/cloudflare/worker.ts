@@ -73,7 +73,7 @@ const AUTH_MS = DEFAULT_LIMITS.authSeconds * 1000
 /** Usage not yet written. Kept on the sockets: an object's memory is lost when it hibernates, their attachments are not. */
 interface Unflushed { framesIn: number; framesOut: number; bytesIn: number; bytesOut: number }
 type HostAttachment = { role: 'host'; hostId: string; nonce: string; since: number; authed: boolean; sessions?: number; account?: string }
-type DeviceAttachment = { role: 'device'; c: number; a: string; account?: string; usage?: Unflushed }
+type DeviceAttachment = { role: 'device'; c: number; a: string; account?: string; usage?: Unflushed; limited?: boolean }
 type Attachment = HostAttachment | DeviceAttachment
 
 interface DayUsage { day: string; sessions: number; framesIn: number; framesOut: number; bytesIn: number; bytesOut: number }
@@ -136,27 +136,33 @@ export class HostRelay {
     const max = Number(this.env.MAX_CHANNELS) || DEFAULT_LIMITS.maxChannelsPerHost
     if (this.ctx.getWebSockets('device').length >= max) return this.refuse(server, client, CLOSE.busy, 'Too many connections to this computer')
     const account = request.headers.get('X-Ambio-Account') ?? undefined
+    let limited = false
     const hostAccount = ((host as CloudflareSocket).deserializeAttachment() as HostAttachment).account
     if (account || hostAccount || this.env.REQUIRE_ACCOUNT === '1') {
       if (!account) return this.refuse(server, client, CLOSE.accountRequired, 'Sign in to Ambio on this phone to use the relay.')
       if (account !== hostAccount) return this.refuse(server, client, CLOSE.accountMismatch, 'This phone and the computer are signed in to different Ambio accounts.')
       const relay = request.headers.get('X-Ambio-Relay')
-      // An account this relay stopped stays stopped until a token newer than the stop says otherwise (Pro, or next month).
+      const issued = Number(request.headers.get('X-Ambio-Issued'))
+      // An account this relay stopped or limited stays so until a token newer than that says otherwise (Pro, or next month).
       const stoppedAt = await this.ctx.storage.get<number>(`stopped:${account}`)
-      if (stoppedAt && Number(request.headers.get('X-Ambio-Issued')) <= stoppedAt) return this.refuse(server, client, CLOSE.allowanceUsed, ALLOWANCE_USED)
-      if (relay !== 'allowed') return this.refuse(server, client, CLOSE.allowanceUsed, relay === 'blocked' ? 'This account cannot use the relay.' : ALLOWANCE_USED)
+      if (stoppedAt && issued <= stoppedAt) return this.refuse(server, client, CLOSE.allowanceUsed, RELAY_STOPPED)
+      if (relay === 'blocked') return this.refuse(server, client, CLOSE.allowanceUsed, 'This account cannot use the relay.')
+      if (relay !== 'allowed' && relay !== 'allowance') return this.refuse(server, client, CLOSE.allowanceUsed, RELAY_STOPPED)
+      const limitedAt = await this.ctx.storage.get<number>(`limited:${account}`)
+      // Past the allowance the phone still reads: the computer refuses its new messages.
+      limited = relay === 'allowance' || (!!limitedAt && issued <= limitedAt)
     }
     // The relay's own daily spending limit, with or without accounts.
     if (!await this.relayOpen()) return this.refuse(server, client, CLOSE.capacity, 'The relay is at capacity today. Try again tomorrow, or use Tailscale.')
     const c = this.freeChannel()
     const a = await addressTag(request, hostId!)
     this.ctx.acceptWebSocket(server, ['device', `c:${c}`, ...(account ? [`a:${account}`] : [])])
-    server.serializeAttachment({ role: 'device', c, a, ...(account ? { account } : {}) } satisfies DeviceAttachment)
+    server.serializeAttachment({ role: 'device', c, a, ...(account ? { account } : {}), ...(limited ? { limited } : {}) } satisfies DeviceAttachment)
     const alarm = await this.ctx.storage.getAlarm()
     if (!alarm || alarm > Date.now() + this.flushMs) await this.ctx.storage.setAlarm(Date.now() + this.flushMs)
     const hostAttachment = (host as CloudflareSocket).deserializeAttachment() as HostAttachment
     ;(host as CloudflareSocket).serializeAttachment({ ...hostAttachment, sessions: (hostAttachment.sessions ?? 0) + 1 } satisfies HostAttachment)
-    host.send(JSON.stringify({ t: 'open', c, a } satisfies RelayToHost))
+    host.send(JSON.stringify({ t: 'open', c, a, ...(limited ? { limited } : {}) } satisfies RelayToHost))
     return new Response(null, { status: 101, webSocket: client } as ResponseInit)
   }
 
@@ -246,14 +252,15 @@ export class HostRelay {
   }
 
   /** Sends a batch of bytes per account to the accounts service; returns the accounts that may no longer use the relay. */
-  private async reportUsage(usage: Record<string, number>): Promise<string[]> {
+  private async reportUsage(usage: Record<string, number>): Promise<{ stopped: string[]; limited: string[] }> {
     const init = { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${this.env.USAGE_SECRET ?? ''}` }, body: JSON.stringify({ usage }) }
     const response = this.env.ACCOUNTS
       ? await this.env.ACCOUNTS.fetch('https://accounts/v1/usage', init)
       : this.env.ACCOUNTS_URL ? await fetch(`${this.env.ACCOUNTS_URL}/v1/usage`, init) : undefined
-    if (!response) return []
+    if (!response) return { stopped: [], limited: [] }
     if (!response.ok) throw new Error(`Usage report refused: ${response.status}`)
-    return ((await response.json()) as { stopped?: string[] }).stopped ?? []
+    const result = (await response.json()) as { stopped?: string[]; limited?: string[] }
+    return { stopped: result.stopped ?? [], limited: result.limited ?? [] }
   }
 
   /**
@@ -294,11 +301,22 @@ export class HostRelay {
         const pending = await this.ctx.storage.get<Record<string, number>>('unreported') ?? {}
         for (const [account, bytes] of charges) pending[account] = (pending[account] ?? 0) + bytes
         try {
-          const stopped = await this.reportUsage(pending)
+          const { stopped, limited } = await this.reportUsage(pending)
           await this.ctx.storage.put('unreported', {})
           for (const account of stopped) {
             await this.ctx.storage.put(`stopped:${account}`, Date.now())
-            for (const device of this.ctx.getWebSockets(`a:${account}`)) device.close(CLOSE.allowanceUsed, ALLOWANCE_USED)
+            for (const device of this.ctx.getWebSockets(`a:${account}`)) device.close(CLOSE.allowanceUsed, RELAY_STOPPED)
+          }
+          // Over the allowance: the phones stay, and the computer is told to refuse their new messages.
+          const host = this.host()
+          for (const account of limited) {
+            await this.ctx.storage.put(`limited:${account}`, Date.now())
+            for (const device of this.ctx.getWebSockets(`a:${account}`)) {
+              const attachment = (device as CloudflareSocket).deserializeAttachment() as DeviceAttachment
+              if (attachment.limited) continue
+              ;(device as CloudflareSocket).serializeAttachment({ ...attachment, limited: true } satisfies DeviceAttachment)
+              host?.send(JSON.stringify({ t: 'limit', c: attachment.c } satisfies RelayToHost))
+            }
           }
         } catch {
           await this.ctx.storage.put('unreported', pending)
@@ -338,7 +356,7 @@ export class HostRelay {
   }
 }
 
-const ALLOWANCE_USED = 'This month\'s free relay allowance is used. Upgrade to Ambio Pro, or connect at home or over Tailscale.'
+const RELAY_STOPPED = 'This account used far more relay than its plan this month, so the relay is stopped until next month. Home Wi-Fi and Tailscale still work.'
 
 async function verifyHost(hostId: string, nonce: string, key: string, signature: string): Promise<boolean> {
   try {

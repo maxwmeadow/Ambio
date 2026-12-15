@@ -24,6 +24,9 @@ export interface GatewaySocket {
   ping(): void
   on(event: 'message', listener: (data: unknown, isBinary: boolean) => void): unknown
   on(event: 'close' | 'pong' | 'error', listener: () => void): unknown
+  /** Through the hosted relay, when the account's allowance is used: the phone reads, but sends nothing new. */
+  readonly limited?: boolean
+  on(event: 'limited', listener: () => void): unknown
 }
 
 /** One phone's session through the relay, as a socket. */
@@ -32,10 +35,17 @@ class RelayedSocket extends EventEmitter implements GatewaySocket {
   readyState = 1
   private readonly link: RelayLink
   readonly c: number
-  constructor(link: RelayLink, c: number) {
+  limited: boolean
+  constructor(link: RelayLink, c: number, limited = false) {
     super()
     this.link = link
     this.c = c
+    this.limited = limited
+  }
+  limit() {
+    if (this.limited) return
+    this.limited = true
+    this.emit('limited')
   }
   get bufferedAmount() { return this.link.bufferedAmount }
   send(text: string) { if (this.readyState === this.OPEN) this.link.send({ t: 'data', c: this.c, d: text }) }
@@ -136,11 +146,12 @@ export class RelayLink {
           return
         case 'open': {
           if (!ready || this.channels.has(frame.c)) return
-          const channel = new RelayedSocket(this, frame.c)
+          const channel = new RelayedSocket(this, frame.c, frame.limited === true)
           this.channels.set(frame.c, channel)
           channel.on('close', () => this.channels.delete(frame.c))
           return this.options.accept(channel, `relay:${typeof frame.a === 'string' ? frame.a : 'unknown'}`)
         }
+        case 'limit': return this.channels.get(frame.c)?.limit()
         case 'data': return this.channels.get(frame.c)?.receive(frame.d)
         case 'close': return this.channels.get(frame.c)?.ended()
       }

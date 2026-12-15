@@ -178,7 +178,8 @@ function Plan({ status, busy, act }: { status: RemoteStatus; busy: boolean; act:
           <small>
             {!account.relay.allowed
               ? pro ? `Relay paused until ${day(account.relay.resetsAt)} after unusually heavy use. Home Wi-Fi and Tailscale still work.`
-                : `Relay used up until ${day(account.relay.resetsAt)}. Home Wi-Fi and Tailscale still work.`
+                : account.relay.reason === 'allowance' ? `Relay used up. Your phone can still read, but sending is paused until ${day(account.relay.resetsAt)}.`
+                : `Relay stopped until ${day(account.relay.resetsAt)}. Home Wi-Fi and Tailscale still work.`
               : pro ? `${size(account.relay.used)} relay used this month`
                 : `${size(account.relay.used)} of ${size(account.relay.allowance)} relay this month, resets ${day(account.relay.resetsAt)}`}
           </small>

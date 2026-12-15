@@ -14,8 +14,12 @@ export interface Entitlement {
   plan: 'free' | 'pro'
   /** Whether the hosted relay may carry this organization's sessions now. */
   relay: boolean
-  /** Why not, when `relay` is false. */
-  reason?: 'allowance' | 'blocked'
+  /**
+   * Why not, when `relay` is false. `allowance`: the month's allowance is used,
+   * and the relay still carries the phone read-only (the computer refuses new
+   * messages). `ceiling` and `blocked`: the relay carries nothing.
+   */
+  reason?: 'allowance' | 'ceiling' | 'blocked'
   /** Milliseconds since the epoch: a relay compares when a token was issued with when it stopped an account. */
   iat: number
   exp: number

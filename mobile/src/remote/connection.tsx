@@ -22,6 +22,8 @@ import type { DeviceGrantsView, PairingLink } from '@shared/remote/protocol.ts'
 import { parseAgentRoutes, type AgentRouteView } from '@shared/remote/routes.ts'
 import { EMPTY_PREFERENCES, readPreferences, type AgentPreferences, type PreferencesPatch } from '@shared/remote/preferences.ts'
 import { createPlatform } from './platform'
+import { tellRelayProblem } from './relayNotice'
+import { useAmbioAccount } from './ambioAccount'
 
 /** The single pairing kept before several computers: read once, then moved into the list. */
 const PAIRED_ITEM = 'ambio.paired-host'
@@ -128,6 +130,10 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
   const hostId = paired.host.id
   const [client, setClient] = useState<RemoteClient>()
   const [online, setOnline] = useState(false)
+  const { status: account } = useAmbioAccount()
+  // Ambio Pro bought, or the new month: sending was paused on this connection, so connect again.
+  const relayAllowed = account?.relay.allowed
+  useEffect(() => { if (relayAllowed) client?.renew() }, [client, relayAllowed])
   const [ceiling, setCeiling] = useState<string>()
 
   useEffect(() => {
@@ -137,6 +143,7 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
     const offKey = next.onLearned(update => touch(hostId, update))
     const off = next.onStatus(current => {
       report(hostId, state => ({ ...state, status: current }))
+      tellRelayProblem(current)
       setOnline(current.kind === 'online')
       // Last seen: when it connected, and when it stopped being connected.
       if (current.kind === 'online') { wasOnline = true; setCeiling(current.grants.ceiling); touch(hostId, { grants: current.grants, lastSeen: Date.now() }) }

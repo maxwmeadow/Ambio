@@ -29,7 +29,7 @@ export interface AccountStatus {
   subscription?: { provider: string; periodEnd: number; environment?: string }
   /** The end of a new account's Pro trial, while it lasts. */
   trialEnds?: number
-  relay: { used: number; allowance: number; resetsAt: number; allowed: boolean; reason?: 'allowance' | 'blocked' }
+  relay: { used: number; allowance: number; resetsAt: number; allowed: boolean; reason?: 'allowance' | 'ceiling' | 'blocked' }
   entitlement: string
 }
 

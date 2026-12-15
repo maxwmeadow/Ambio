@@ -67,7 +67,8 @@ export interface PairedHost {
 
 export type ConnectionStatus =
   | { kind: 'connecting'; attempt: number }
-  | { kind: 'online'; route: string; grants: DeviceGrantsView }
+  /** `paused`: the account's relay allowance is used; reading works, the computer refuses new messages until `until`. */
+  | { kind: 'online'; route: string; grants: DeviceGrantsView; paused?: { reason: 'allowance-used'; until: number } }
   | { kind: 'offline'; retryAt?: number; error?: { code: ErrorCode; message: string } }
   /** The host refused this device: it must pair again. No retries. */
   | { kind: 'unpaired'; message: string }
@@ -243,6 +244,15 @@ export class RemoteClient {
     this.probeTimer = this.setTimer(() => this.reconnectNow(), PROBE_MS)
   }
 
+  /**
+   * Connects again with a fresh account token, so sending resumes once the
+   * relay allows it again (Ambio Pro bought, or a new month).
+   */
+  renew() {
+    if (this.closed || this.status.kind !== 'online' || !this.status.paused) return
+    this.reconnectNow()
+  }
+
   /** Runs an operation on the host. Pass the same `id` to retry a command safely. */
   request<T = unknown>(op: string, args: unknown, id = this.platform.newId()): Promise<T> {
     if (this.status.kind !== 'online') return Promise.reject(new RemoteError('unavailable', 'Not connected to the computer', id))
@@ -383,6 +393,13 @@ export class RemoteClient {
       case 'change':
       case 'reset':
         return this.streamFrame(frame)
+      case 'limits': {
+        if (this.status.kind !== 'online') return
+        const { paused: _, ...online } = this.status
+        const paused = frame.paused && typeof frame.paused.until === 'number' ? { reason: 'allowance-used' as const, until: frame.paused.until } : undefined
+        this.setStatus(paused ? { ...online, paused } : online)
+        return
+      }
       case 'pong':
         if (this.probeTimer) this.clearTimer(this.probeTimer)
         this.probeTimer = undefined

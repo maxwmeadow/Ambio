@@ -109,6 +109,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
     `${workspaceId}:${client}:${conversationId ?? ''}`, !!workspaceId && !!client && !!paired?.grants.converse)
   const working = !!state && state.summary.status !== 'idle'
   const online = status.kind === 'online'
+  // Past the relay allowance: reading, stopping and deciding still work; new messages wait.
+  const paused = status.kind === 'online' ? status.paused : undefined
   const canConverse = !!paired?.grants.converse
   const project = projects.find(item => item.id === workspaceId)?.name ?? (isNew && canPickProject ? 'Choose a project' : 'Project unavailable')
   const host = paired?.host.name ?? 'your computer'
@@ -244,7 +246,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
             resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
           {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
             <View style={styles.resume}>
-              <Button label="Continue now" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.now') }} />
+              <Button label="Continue now" kind="secondary" disabled={busy || !online || !!paused} onPress={() => { void resumeAct('resume.now') }} />
               {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
             </View>
           )}
@@ -276,8 +278,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
             <Composer agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
               text={text} onText={setText} onSend={sending => { void send(sending) }}
               working={working} onSteer={() => { void steer() }} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
-              busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew}
-              placeholder={isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
+              busy={busy} disabled={!online || !!paused || !agent || !workspaceId} isNew={isNew}
+              placeholder={paused ? `Sending is paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined}
               attachments={workspaceId ? attachments : undefined} commands={commands.data} />
           )}

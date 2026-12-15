@@ -57,7 +57,10 @@ export const DEFAULT_LIMITS: RelayLimits = { maxFrame: 256 * 1024, maxChannelsPe
 export type RelayToHost =
   | { t: 'challenge'; v: number; nonce: string }
   | { t: 'ready' }
-  | { t: 'open'; c: number; a: string }
+  /** `limited`: the account's relay allowance is used; the computer refuses new messages on this channel. */
+  | { t: 'open'; c: number; a: string; limited?: boolean }
+  /** The account ran out while this channel was open: from now on it is limited. */
+  | { t: 'limit'; c: number }
   | { t: 'data'; c: number; d: string }
   | { t: 'close'; c: number }
 

@@ -26,7 +26,7 @@ export interface AccountRelayUse {
   allowance: number
   resetsAt: number
   allowed: boolean
-  reason?: 'allowance' | 'blocked'
+  reason?: 'allowance' | 'ceiling' | 'blocked'
 }
 
 /** A notice about the Free plan's relay allowance: at 80%, and when it is used. `key` is shown once. */
