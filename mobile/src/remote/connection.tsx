@@ -24,6 +24,7 @@ import { EMPTY_PREFERENCES, readPreferences, type AgentPreferences, type Prefere
 import { createPlatform } from './platform'
 import { tellRelayProblem } from './relayNotice'
 import { useAmbioAccount } from './ambioAccount'
+import { dropKept, keepConversation, keepFeed, keptConversation, keptFeed, loadKeptFeeds } from './cache'
 
 /** The single pairing kept before several computers: read once, then moved into the list. */
 const PAIRED_ITEM = 'ambio.paired-host'
@@ -134,8 +135,10 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
   const [online, setOnline] = useState(false)
   const { status: account } = useAmbioAccount()
   // Ambio Pro bought, or the new month: sending was paused on this connection, so connect again.
+  // A fresh token: a relay refused before it arrived is tried again.
   const relayAllowed = account?.relay.allowed
-  useEffect(() => { if (relayAllowed) client?.renew() }, [client, relayAllowed])
+  const entitlement = account?.entitlement
+  useEffect(() => { if (relayAllowed) client?.renew() }, [client, relayAllowed, entitlement])
   const [ceiling, setCeiling] = useState<string>()
 
   useEffect(() => {
@@ -206,7 +209,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void (async () => {
       setPlatform(await createPlatform())
-      setComputers(await readComputers())
+      const kept = await readComputers()
+      await loadKeptFeeds(kept.hosts.map(item => item.host.id))
+      setComputers(kept)
       setLoading(false)
     })()
   }, [])
@@ -242,6 +247,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   }, [platform, update])
 
   const forget = useCallback((hostId: string) => update(current => {
+    dropKept(hostId)
     const hosts = current.hosts.filter(item => item.host.id !== hostId)
     return { active: current.active === hostId ? hosts[0]?.host.id : current.active, hosts }
   }), [update])
@@ -327,17 +333,34 @@ export function useFeeds(): Array<{ hostId: string; view: FeedView }> {
   const hub = useHub()
   const [views, setViews] = useState<Record<string, FeedView>>({})
   useEffect(() => {
-    const offs = Object.entries(hub.clients).map(([hostId, client]) => client.followFeed(view => setViews(current => ({ ...current, [hostId]: view }))))
+    const offs = Object.entries(hub.clients).map(([hostId, client]) => client.followFeed(view => {
+      setViews(current => ({ ...current, [hostId]: view }))
+      if (!view.stale) keepFeed(hostId, view.conversations)
+    }, keptFeed(hostId)))
     return () => { for (const off of offs) off() }
   }, [hub.clients])
-  return hub.computers.map(paired => ({ hostId: paired.host.id, view: views[paired.host.id] ?? { conversations: [], stale: true } }))
+  return hub.computers.map(paired => ({ hostId: paired.host.id, view: views[paired.host.id] ?? { conversations: keptFeed(paired.host.id) ?? [], stale: true } }))
 }
 
+/** A conversation as the computer sends it, opening on what this phone kept of it until then. */
 export function useConversation(workspaceId: string, conversationId: string): ConversationView {
-  const { client } = useConnection()
+  const { client, paired } = useConnection()
+  const hostId = paired?.host.id
   const [view, setView] = useState<ConversationView>({ stale: true })
-  // A new conversation has no id until its first message: nothing to follow yet.
-  useEffect(() => (conversationId ? client?.followConversation(workspaceId, conversationId, setView) : undefined), [client, workspaceId, conversationId])
+  useEffect(() => {
+    // A new conversation has no id until its first message: nothing to follow yet.
+    if (!conversationId || !client || !hostId) return
+    let current = true
+    let off: (() => void) | undefined
+    void keptConversation(hostId, conversationId).then(kept => {
+      if (!current) return
+      off = client.followConversation(workspaceId, conversationId, next => {
+        setView(next)
+        if (next.state && !next.stale) keepConversation(hostId, conversationId, next.state)
+      }, kept)
+    })
+    return () => { current = false; off?.() }
+  }, [client, hostId, workspaceId, conversationId])
   return view
 }
 

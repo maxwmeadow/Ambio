@@ -93,6 +93,8 @@ export type HostFrame =
   /** Ephemeral live text, never committed (plan §7.4). */
   | { t: 'append'; stream: StreamRef; itemId: string; text: string }
   | { t: 'reset'; stream: StreamRef; reason: 'cursor-expired' | 'gap' | 'budget' }
+  /** After the changes a `sub` with `afterRev` asked for (none, when nothing changed): the reader is now at `rev`. Hosts with the 'resume' capability send it. */
+  | { t: 'current'; stream: StreamRef; rev: number }
   | { t: 'error'; error: { code: ErrorCode; message: string } }
   | { t: 'pong'; at: number }
   /**

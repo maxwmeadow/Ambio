@@ -7,6 +7,12 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The phone keeps your conversation list and recently opened conversations,
+  so they open at once and stay readable while your computer is out of
+  reach; reconnecting fetches only what changed. When the computer can't be
+  reached, a quiet line says so instead of a flickering banner, and the
+  phone no longer asks you to sign in on every launch when you already are.
+  In the camera sheet, pinch to zoom and tap 1× to zoom back out.
 - On the phone, the camera opens in a sheet over the conversation, and a
   photo you take joins the message at once. The message box moves with the
   keyboard instead of trailing it. The Add sheet puts Camera, Photos and

@@ -49,7 +49,8 @@ export async function loadAmbioAccount() {
   session = await SecureStore.getItemAsync(ITEM, keychain) ?? undefined
   withoutAccount = await SecureStore.getItemAsync(WITHOUT_ACCOUNT_ITEM, keychain) === '1'
   changed()
-  if (session) void refreshAccount().catch(() => {})
+  // The relay needs the account's token: connecting before it arrives is refused. Wait for it a moment; without a network, go on.
+  if (session) await Promise.race([refreshAccount().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 4000))])
   AppState.addEventListener('change', state => { if (state === 'active' && session && Date.now() - fetchedAt > REFRESH_MS) void refreshAccount().catch(() => {}) })
   setInterval(() => { if (session && AppState.currentState === 'active') void refreshAccount().catch(() => {}) }, REFRESH_MS)
 }
@@ -182,7 +183,9 @@ export async function deleteAccount() {
   await saveSession(undefined)
 }
 
-/** The account as last fetched; re-renders when it changes. */
+/** Whether this phone is signed in to an Ambio account. */
+export const hasAccountSession = () => !!session
+
 /** Sets up without an account (Tailscale or one's own relay), or goes back to signing in. */
 export async function setWithoutAccount(chosen: boolean) {
   withoutAccount = chosen

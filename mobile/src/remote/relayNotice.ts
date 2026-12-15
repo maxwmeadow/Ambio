@@ -1,6 +1,7 @@
 import { Alert } from 'react-native'
 import { router } from 'expo-router'
 import type { ConnectionStatus } from '@shared/remote/client/remoteClient.ts'
+import { hasAccountSession, refreshAccount } from './ambioAccount'
 
 /** Each problem is told once while the app runs, however many computers share the account. */
 const told = new Set<string>()
@@ -39,6 +40,8 @@ export function tellRelayProblem(status: ConnectionStatus) {
     return
   }
   if (code !== 'account-required' && code !== 'allowance-used' && code !== 'account-mismatch') return
+  // Signed in: the relay was reached before the account's token was. Fetch it; the connection tries again with it.
+  if (code === 'account-required' && hasAccountSession()) { void refreshAccount().catch(() => {}); return }
   if (told.has(code)) return
   told.add(code)
   const title = code === 'account-required' ? 'Sign in to use the relay' : code === 'account-mismatch' ? 'Different Ambio accounts' : 'Relay stopped'

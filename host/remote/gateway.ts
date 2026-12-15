@@ -388,7 +388,7 @@ export class RemoteGateway {
 
   private welcome(connection: Connection) {
     const device = this.options.devices.active(connection.deviceId!)!
-    this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions'], routes: this.routes })
+    this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions', 'resume'], routes: this.routes })
     if (connection.socket.limited) this.limit(connection)
   }
 
@@ -467,6 +467,7 @@ export class RemoteGateway {
       return this.send(connection, { t: 'snapshot', stream, rev: result.rev, state: result.state })
     }
     for (const change of result.changes) this.send(connection, { t: 'change', stream, rev: change.rev, change })
+    this.send(connection, { t: 'current', stream, rev: result.rev })
   }
 
   /** Sends committed changes to the connections following them. */

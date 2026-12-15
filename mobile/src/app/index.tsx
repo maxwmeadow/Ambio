@@ -7,7 +7,7 @@ import type { ConversationSummary } from '@shared/remote/changes.ts'
 import { ComputerScope, useComputers, useConnection, useConversation, useFeeds, useRequest } from '../remote/connection'
 import { AgentMark, agentName, Lookout } from '../ui/Artwork'
 import { AttentionCard } from '../ui/AttentionCard'
-import { ConnectionBanner } from '../ui/ConnectionBanner'
+import { ConnectionBanner, useSettledStatus } from '../ui/ConnectionBanner'
 import { ConversationRow } from '../ui/ConversationRow'
 import { Icon } from '../ui/Icon'
 import { useAmbioAccount } from '../remote/ambioAccount'
@@ -106,6 +106,7 @@ export default function Home() {
   const search = query.trim().toLowerCase()
   const matches = searching ? all.filter(item => [item.title, nameOf(item), agentName(item.client)]
     .some(value => value?.toLowerCase().includes(search))) : []
+  const unreachable = !!useSettledStatus(machine?.state.status ?? { kind: 'offline' })
 
   if (loading) return <View style={[styles.center, { backgroundColor: palette.background }]}><ActivityIndicator color={palette.accent} /></View>
   if (!machine) return <Redirect href={signedIn || withoutAccount ? '/pair' : '/welcome'} />
@@ -159,7 +160,7 @@ export default function Home() {
         alwaysBounceVertical
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.accent} colors={[palette.accent]} />}
         contentContainerStyle={{ paddingBottom: start?.converse ? 12 : insets.bottom + 24 }}
-        ListHeaderComponent={
+        ListHeaderComponent={!all.length ? undefined :
           <View style={{ paddingHorizontal: 16, gap: 8 }}>
             {computers.filter(entry => !project || project.hostId === entry.paired.host.id).map(entry => (
               <ConnectionBanner key={entry.paired.host.id} status={entry.state.status}
@@ -176,7 +177,9 @@ export default function Home() {
               first={index === (intro(section.key) ? 1 : 0)} last={index === section.data.length - 1}
               onPress={() => openConversation(item)} />}
         ListEmptyComponent={<Text style={[type.body, styles.none, { color: palette.muted }]}>
-          {!projects.length ? 'No projects are available to this phone.' : stale ? 'Loading sessions…' : 'No conversations yet.'}
+          {!projects.length ? 'No projects are available to this phone.'
+            : unreachable ? `${paired.host.name} isn’t reachable, and nothing from it is saved on this phone yet. Open Ambio on it to see your conversations here.`
+            : stale ? 'Loading conversations…' : 'No conversations yet.'}
         </Text>}
       />
       {start?.converse && <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 14) }]}>

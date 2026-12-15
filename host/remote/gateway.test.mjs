@@ -172,6 +172,29 @@ test('after a lost connection the phone reconnects and catches up from its curso
   assert.deepEqual(view.state, host.store.snapshot(conversationId))
 })
 
+test('a conversation the phone kept resumes from its rev: current at once when nothing changed, only the new changes otherwise', async t => {
+  const host = await startHost(t)
+  const { client } = await pairedClient(t, host)
+  const { conversationId, turnId } = await client.request('send', { workspaceId: 'ws1', text: 'Work', client: 'claude-code', access: 'edits' })
+  await host.worker.drain()
+  const kept = host.store.snapshot(conversationId)
+
+  // Opened again from what was kept, with nothing new: shown at once, then current without a snapshot.
+  let view
+  const off = client.followConversation('ws1', conversationId, next => { view = next }, kept)
+  assert.equal(view.stale, true)
+  assert.deepEqual(view.state, kept)
+  await waitFor(() => !view.stale, 'current')
+  assert.equal(view.state, kept)
+  off()
+
+  // Kept before more work: only what changed is sent, and the result matches the computer.
+  host.service.report({ kind: 'engine.item', conversationId, turnId, item: { id: 'i2', kind: 'text', text: 'More.' } })
+  client.followConversation('ws1', conversationId, next => { view = next }, kept)
+  await waitFor(() => !view.stale && view.state.rev > kept.rev, 'caught up')
+  assert.deepEqual(view.state, host.store.snapshot(conversationId))
+})
+
 test('revoking a device closes its connection and it cannot sign in again', async t => {
   const host = await startHost(t)
   const { client, paired, platform } = await pairedClient(t, host)

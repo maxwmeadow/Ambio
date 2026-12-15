@@ -182,6 +182,8 @@ export class RemoteClient {
   private stableTimer?: unknown
   private probeTimer?: unknown
   private routeIndex = 0
+  /** The host continues a stream from a reader's rev and says when it is current: what was kept can be resumed. */
+  private resumes = false
   private closed = true
   private readonly now: () => number
   private readonly setTimer: (fn: () => void, ms: number) => unknown
@@ -254,11 +256,12 @@ export class RemoteClient {
 
   /**
    * Connects again with a fresh account token, so sending resumes once the
-   * relay allows it again (Ambio Pro bought, or a new month).
+   * relay allows it again (Ambio Pro bought, or a new month), and a relay
+   * refused for want of a token is tried again once the token has arrived.
    */
   renew() {
     if (this.closed) return
-    if ((this.status.kind === 'online' && this.status.paused) || this.relayProblem?.code === 'relay-paused') this.reconnectNow()
+    if ((this.status.kind === 'online' && this.status.paused) || this.relayProblem?.code === 'relay-paused' || (this.status.kind !== 'online' && this.relayProblem?.code === 'account-required')) this.reconnectNow()
   }
 
   /** Runs an operation on the host. Pass the same `id` to retry a command safely. */
@@ -275,12 +278,16 @@ export class RemoteClient {
   }
 
   /** Follows a conversation; the listener gets its folded state on every change. */
-  followConversation(workspaceId: string, conversationId: string, listener: (view: ConversationView) => void): () => void {
+  /**
+   * `cached`: what this device kept from before, shown (stale) until the host
+   * answers, which then sends only what changed after it.
+   */
+  followConversation(workspaceId: string, conversationId: string, listener: (view: ConversationView) => void, cached?: ConversationState): () => void {
     let follower = this.conversations.get(conversationId)
     if (!follower) {
-      follower = { stream: { kind: 'conversation', workspaceId, conversationId }, view: { stale: true }, listeners: new Set() }
+      follower = { stream: { kind: 'conversation', workspaceId, conversationId }, view: cached ? { state: cached, stale: true } : { stale: true }, listeners: new Set() }
       this.conversations.set(conversationId, follower)
-      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: follower.stream })
+      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: follower.stream, ...this.cursor(follower.view) })
     }
     follower.listeners.add(listener)
     listener(follower.view)
@@ -313,9 +320,10 @@ export class RemoteClient {
   }
 
   /** Follows the list of conversations this device may see. */
-  followFeed(listener: (view: FeedView) => void): () => void {
+  /** `cached`: the list this device kept from before, shown (stale) until the host sends its own. */
+  followFeed(listener: (view: FeedView) => void, cached: ConversationSummary[] = []): () => void {
     if (!this.feed) {
-      this.feed = { stream: { kind: 'feed' }, view: { conversations: [], stale: true }, listeners: new Set() }
+      this.feed = { stream: { kind: 'feed' }, view: { conversations: cached, stale: true }, listeners: new Set() }
       if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: this.feed.stream })
     }
     const feed = this.feed
@@ -401,11 +409,12 @@ export class RemoteClient {
           this.routeIndex = Math.max(0, this.usableRoutes().indexOf(route))
         }
         if (update.noiseKey || update.routes) for (const listener of this.learnedListeners) listener(update)
+        this.resumes = Array.isArray(frame.capabilities) && frame.capabilities.includes('resume')
         this.setStatus({ kind: 'online', route, grants: frame.grants })
         this.stableTimer = this.setTimer(() => { this.attempt = 0 }, STABLE_MS)
         // Resume every followed stream from its cursor.
         if (this.feed) this.sendFrame({ t: 'sub', stream: this.feed.stream })
-        for (const follower of this.conversations.values()) this.sendFrame({ t: 'sub', stream: follower.stream, ...(follower.view.state ? { afterRev: follower.view.state.rev } : {}) })
+        for (const follower of this.conversations.values()) this.sendFrame({ t: 'sub', stream: follower.stream, ...this.cursor(follower.view) })
         return
       }
       case 'res': {
@@ -421,6 +430,14 @@ export class RemoteClient {
       case 'change':
       case 'reset':
         return this.streamFrame(frame)
+      case 'current': {
+        if (frame.stream?.kind !== 'conversation') return
+        const follower = this.conversations.get(frame.stream.conversationId)
+        if (!follower?.view.state || !follower.view.stale || follower.view.state.rev !== frame.rev) return
+        follower.view = { ...follower.view, stale: false }
+        for (const listener of follower.listeners) listener(follower.view)
+        return
+      }
       case 'limits': {
         if (this.status.kind !== 'online') return
         const { paused: _, ...online } = this.status
@@ -541,6 +558,14 @@ export class RemoteClient {
       follower.view = { ...follower.view, stale: true }
       for (const listener of follower.listeners) listener(follower.view)
     }
+  }
+
+  /**
+   * Where a stream resumes from. A host that cannot say a reader is current
+   * would leave an unchanged conversation stale, so it sends everything.
+   */
+  private cursor(view: ConversationView): { afterRev?: number } {
+    return view.state && this.resumes ? { afterRev: view.state.rev } : {}
   }
 
   private sendFrame(frame: ClientFrame) {
