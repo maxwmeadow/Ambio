@@ -90,7 +90,7 @@
   height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: light-dark(#b9822e, var(--dark-action-gold));
+  background: light-dark(#b9822e, var(--dark-gold));
 }
 
 .ambio-branch-chip__count {
@@ -285,11 +285,11 @@
   --scm-accent: light-dark(#3c7d76, var(--dark-accent));
   --scm-accent-dark: light-dark(#2d625c, var(--dark-accent));
   --scm-panel: light-dark(#f0eee6, var(--dark-surface));
-  --scm-row: light-dark(#fbfaf5, var(--dark-surface));
-  --scm-row-hover: light-dark(#ffffff, var(--dark-surface));
+  --scm-row: light-dark(#fbfaf5, var(--dark-surface-raised));
+  --scm-row-hover: light-dark(#ffffff, var(--dark-surface-hover));
   --scm-ink: light-dark(#26332f, var(--dark-ink));
   --scm-muted: light-dark(#46534f, var(--dark-ink-muted));
-  --scm-quiet: light-dark(#6b7671, var(--dark-surface-raised));
+  --scm-quiet: light-dark(#6b7671, #8a8a8a);
   position: fixed;
   top: var(--ambio-checkouts-top);
   left: var(--ambio-checkouts-left);
