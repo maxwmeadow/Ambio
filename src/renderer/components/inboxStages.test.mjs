@@ -48,12 +48,6 @@ test('requests that share a thread are one conversation, newest conversation fir
   assert.equal(threads[1].stage, 'answered')
 })
 
-test('the conversation menu counts conversations by where each stands', async () => {
-  const { conversationStageCounts } = await import('./inboxModel.ts')
-  assert.deepEqual(conversationStageCounts([{ stage: 'answered' }, { stage: 'accepted' }, { stage: 'working' }]),
-    { waiting: 0, working: 1, accepted: 1, answered: 1, cancelled: 0 })
-})
-
 test('a mapping turn reads as its title, not its brief', async () => {
   const { turnRequest, requestText, MAPPING_CONTRACT, MAPPING_TITLE } = await import('./inboxModel.ts')
   const note = `${MAPPING_CONTRACT}\n\n# Ambio - map this codebase's architecture\n...`

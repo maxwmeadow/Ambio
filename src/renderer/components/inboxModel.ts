@@ -149,9 +149,3 @@ export function conversations<T extends ConversationTurn>(messages: T[], now = D
   }).sort((a, b) => b.lastAt - a.lastAt || (a.id < b.id ? 1 : -1))
 }
 
-/** How many conversations stand at each stage, for the overview in the conversation menu. */
-export function conversationStageCounts(threads: Array<{ stage: WorkOrderStage }>): Record<WorkOrderStage, number> {
-  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, accepted: 0, answered: 0, cancelled: 0 }
-  for (const thread of threads) counts[thread.stage]++
-  return counts
-}

@@ -8,7 +8,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
 import { useSheetStore, refreshInbox, cancelInboxMessage, deleteInboxConversation, type CanvasMessage } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, turnLabel, type WorkOrderStage, conversations, conversationStageCounts, requestText, turnRequest } from './inboxModel'
+import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, turnLabel, conversations, requestText, turnRequest } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
 import { InboxIcon } from './InboxIcon'
 import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
@@ -286,11 +286,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // A built-in conversation's builds share its thread; they are shown inside it.
   const threads = allThreads.filter(thread => !thread.id.startsWith('chat:'))
   const entries: ConversationEntry[] = [
-    ...threads.map(thread => ({ id: thread.id, title: agentTitles[thread.id] || thread.title, lastAt: thread.lastAt, stage: thread.stage, detail: WORK_ORDER_STAGES.find(item => item.stage === thread.stage)?.label ?? '', replyAt: Math.max(0, ...thread.turns.map(turn => turn.reply?.createdAt ?? 0)), active: thread.turns.some(turn => turn.status === 'queued' || turn.status === 'delivered') })),
+    ...threads.map(thread => ({ id: thread.id, title: agentTitles[thread.id] || thread.title, lastAt: thread.lastAt, replyAt: Math.max(0, ...thread.turns.map(turn => turn.reply?.createdAt ?? 0)), active: thread.stage === 'working' || thread.stage === 'waiting' })),
     ...chat.conversations.filter(conversation => !conversation.mappingAttemptId).map(conversation => {
       const builds = allThreads.find(thread => thread.id === chatThreadId(conversation.id))
-      const stage: WorkOrderStage | undefined = ['working', 'waiting'].includes(conversation.state) ? 'working' : builds?.stage
-      return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), stage, detail: stage === 'working' ? 'Working' : '', replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
+      return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
     }),
   ].filter(entry => !teamChildren.has('chat' in entry && entry.chat ? chatThreadId(entry.id) : entry.id)).map(entry => {
     const preference = preferences[conversationKey(graph.workspaceId, entry.id)]
