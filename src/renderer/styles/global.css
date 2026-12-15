@@ -2600,7 +2600,7 @@ a { color: var(--accent); text-decoration: none; }
   color: #fff;
 }
 
-.ambio-sheet-rail .ambio-sheet-rail__toggle:focus-visible {
+.ambio-sheet-rail__toggle-slot .ambio-sheet-rail__toggle:focus-visible {
   outline: 2px solid light-dark(#69a799, var(--dark-focus));
   outline-offset: -2px;
 }

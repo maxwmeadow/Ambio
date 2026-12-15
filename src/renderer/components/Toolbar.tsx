@@ -23,6 +23,7 @@ import { CLOSE_TERMINAL_PANEL, MIN_WORKSPACE_WIDTH, useWorkbenchSidebars, Workbe
 import { SidebarResizeHandle } from './SidebarResizeHandle'
 import { usePanelStore } from '../store/panelStore'
 import { Chevron } from './ui/Chevron'
+import { DrawingsToggle } from './ui/DrawingsToggle'
 import { InboxIcon } from './InboxIcon'
 import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { STANDALONE_EDITOR } from '../../shared/editorFiles'
@@ -248,15 +249,12 @@ export function Toolbar({
         {leading && !codeOpen && (
           <div className="ambio-map-rail">
             <SidebarResizeHandle {...panel(leading)} rail label="Resize map" />
-            <button type="button" className="ambio-map-rail__drawings" aria-label="Expand Drawings" title="Expand Drawings"
-              onClick={() => {
+            <div className="ambio-sheet-rail__titlebar">
+              <DrawingsToggle open={false} onClick={() => {
                 restoreMap()
                 if (!usePanelStore.getState().sheetRail) emitCommand('view.panelSheetRail')
-              }}>
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" stroke="currentColor">
-                <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M5.5 3v10" />
-              </svg>
-            </button>
+              }} />
+            </div>
             <button type="button" className="ambio-map-rail__infra" aria-label="Open infrastructure" title="Open infrastructure"
               onClick={() => { restoreMap(); useGraphStore.getState().setInfraSidebarOpen(true) }}>
               <Chevron /><span className="ambio-infra-sidebar-tab__label">Infrastructure</span>

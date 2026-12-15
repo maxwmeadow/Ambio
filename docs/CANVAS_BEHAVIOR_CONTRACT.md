@@ -76,7 +76,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Review Changes or squish Systems and Files.
 - On Map, drag the divider beside the map within 64 px of the 28 px left
   rail to collapse the map. Only the rail, with Drawings, Infrastructure
-  and a restore control, remains beside the panels. Either panel can fill
+  and a restore control, remains beside the panels. With both drawers
+  closed, the Drawings and Infrastructure buttons, icons and label keep
+  their exact size and position across the snap. Either panel can fill
   the space. With both open, their shared divider redistributes it. Closing
   one expands the other. Closing the last panel restores the map.
   Pull the rail or the leading divider right more than 20 px to reveal the

@@ -205,7 +205,8 @@ React state as it moves when the other panel opens or closes. Registered CSS
 widths animate each slot and sum to `--workbench-sidebar-inset`, which also
 sizes Map and Code.
 On Map, `WorkbenchSidebars` also supports a transient `mapCollapsed` layout.
-The panels fill the window except for a 28 px rail. The map stays mounted
+The panels fill the window except for a 28 px rail. The rail shares the
+map's Drawings toggle and Infrastructure tab styles. The map stays mounted
 and hidden at full width so the camera never has to fit a zero-width canvas.
 The rail and the leading panel share a resize handler. When the panels
 resize together, `data-sidebar-resizing` lists both so the transcript and

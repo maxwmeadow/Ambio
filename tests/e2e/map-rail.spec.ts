@@ -70,17 +70,31 @@ test('dragging the sidebar stack to the left rail hides and restores the map', a
       const view = new DOMMatrixReadOnly(getComputedStyle(el.querySelector('.react-flow__viewport')!).transform)
       return [Math.round(width / 2 - view.e), Math.round(height / 2 - view.f), view.a]
     })
+    // The two edge controls should stay put through the snap, down to
+    // the position of their glyphs and the Infrastructure label.
+    await page.getByRole('button', { name: 'Collapse Drawings' }).click()
+    const drawings = page.getByRole('button', { name: 'Expand Drawings' })
+    const infra = page.getByRole('button', { name: 'Open infrastructure', exact: true })
+    await expect.poll(() => left(map)).toBe(0)
+    const edges = async () => Promise.all([
+      drawings.boundingBox(), drawings.locator('svg').boundingBox(),
+      infra.boundingBox(), infra.locator('svg').boundingBox(),
+      infra.locator('.ambio-infra-sidebar-tab__label').boundingBox(),
+    ])
+    const originalEdges = await edges()
     const before = await camera()
     await drag(handle, 10)
     await expect.poll(() => left(stack)).toBe(28)
     await expect(map).toBeHidden()
     await expect(rail).toBeVisible()
     expect(await layoutWidth(rail)).toBe(28)
+    expect(await edges()).toEqual(originalEdges)
     await expect(agent).toContainText('The computer keeps the reply')
     await shot('message-agent')
     await rail.getByRole('button', { name: 'Restore map' }).click()
     await expect.poll(() => left(stack)).toBe(890)
     await expect.poll(camera).toEqual(before)
+    expect(await edges()).toEqual(originalEdges)
     await handle.press('End')
     await expect(rail).toBeVisible()
 
@@ -98,6 +112,7 @@ test('dragging the sidebar stack to the left rail hides and restores the map', a
     await expect(map).toBeVisible()
     await expect.poll(() => left(stack)).toBeGreaterThan(565)
     await expect(rail).toBeHidden()
+    expect(await edges()).toEqual(originalEdges)
     await shot('map-restored')
 
     // Even with the leading panel at minimum width the rail can move right.

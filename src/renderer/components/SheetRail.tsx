@@ -1,3 +1,4 @@
+import { DrawingsToggle } from './ui/DrawingsToggle'
 import { Chevron } from './ui/Chevron'
 // SheetRail - the drafting-cabinet drawer labels: The Floor pinned on top,
 // sheets beneath (docs/history/UML_UX_PLAN.md "Navigation: the sheet rail").
@@ -293,29 +294,11 @@ export function SheetRail({ open }: { open: boolean }) {
     panel.inert = !open
   }, [open])
 
-  const label = open ? 'Collapse Drawings' : 'Expand Drawings'
   return (
     <aside className="ambio-sheet-rail" aria-label="Drawings" data-tutorial-target={open ? 'sheet-rail' : undefined}>
       <header className="ambio-sheet-rail__titlebar">
         Drawings
-        <div className="ambio-sheet-rail__toggle-slot">
-          <button
-            ref={toggle}
-            type="button"
-            className="ambio-sheet-rail__toggle"
-            aria-label={label}
-            aria-expanded={open}
-            aria-controls={contentsId}
-            title={label}
-            onClick={() => emitCommand('view.panelSheetRail')}
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              {open && <path d="M5.5 2.5H3A1.5 1.5 0 0 0 1.5 4v8A1.5 1.5 0 0 0 3 13.5h2.5z" fill="currentColor" fillOpacity=".65" />}
-              <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" />
-              <path d="M5.5 3v10" stroke="currentColor" />
-            </svg>
-          </button>
-        </div>
+        <DrawingsToggle open={open} contentsId={contentsId} buttonRef={toggle} onClick={() => emitCommand('view.panelSheetRail')} />
       </header>
       <div ref={contents} id={contentsId} className="ambio-sheet-rail__contents" aria-hidden={!open || undefined}>
         <SheetRailContents />

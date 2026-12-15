@@ -596,6 +596,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-14 `map-rail-alignment` Matched Drawings and Infrastructure to the map's controls. Added Electron coverage for button, icon and label bounds across collapse and restore. (`claude/mobile-attachments`)
+
 - 2026-12-14 `map-rail` Let Message Agent and Terminal fill the workspace down to a draggable Drawings and Infrastructure rail. Verified collapse, split, map camera restoration and Code view in Electron. (`claude/mobile-attachments`)
 
 - 2026-12-14 `mobile-client-picker` Replaced the three tabs with a scrollable, reorderable client strip, a stable model sheet and the desktop's split team marks. Verified browser touch gestures with sample routes and exported the iOS bundle. Physical iPhone testing remains. (`codex/mobile-workbench`)
