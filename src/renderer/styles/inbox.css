@@ -818,7 +818,9 @@
    focused. Under a reply they float in the space before the next message; on
    the person's own message, Copy sits in its top line beside the time. Neither
    keeps a gap. */
+/* Room under a reply for its tools, so the end of an answer never sits against what follows. */
 .ambio-inbox .ambio-turn { position: relative; }
+.ambio-inbox .ambio-inbox__reply.ambio-turn { margin-bottom: 14px; }
 .ambio-message-tools { display: flex; gap: 2px; opacity: 0; pointer-events: none; transition: opacity .12s ease; }
 .ambio-turn > .ambio-message-tools { position: absolute; z-index: 2; top: 100%; left: -5px; margin-top: 1px; }
 .ambio-inbox__entry-label .ambio-message-tools { margin: -6px 4px -6px auto; }
