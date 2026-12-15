@@ -7,6 +7,7 @@ import { TeamMark } from './Artwork'
 import { ClientStrip } from './ClientStrip'
 import { Icon } from './Icon'
 import { NoPickerMatches, Sheet, SheetOption, SheetSearch } from './Picker'
+import { useTeamMaker } from './TeamMaker'
 import { type, usePalette } from './theme'
 
 /** Browsing never changes a draft or starts a chat. Only the bottom action commits the choice. */
@@ -23,18 +24,29 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   const reveal = (y: number) => {
     if (y > 112) list.current?.scrollTo({ y: y - 56, animated: false })
   }
-  const { preferences, refreshPreferences } = useConnection()
+  const { preferences, refreshPreferences, paired } = useConnection()
   // A team can be created or edited on desktop while this chat stays open.
   useEffect(() => { refreshPreferences() }, [refreshPreferences])
   const { height, width, fontScale } = useWindowDimensions()
   const [client, setClient] = useState(choice.client)
   const [drafts, setDrafts] = useState<Record<string, TurnChoice>>({ [choice.client]: choice })
   const [query, setQuery] = useState<string>()
+  // The Teams view with no team chosen yet: none saved, or one just made that has not arrived.
+  const [teamsOpen, setTeamsOpen] = useState(false)
+  const [making, setMaking] = useState(false)
+  // The team made here, until the computer's list brings it; one beyond this phone's limit never comes.
+  const [made, setMade] = useState<{ id: string; startable: boolean }>()
+  const maker = useTeamMaker({ agents, onMade: (id, startable) => {
+    setMaking(false); setTeamsOpen(true); setClient(`team:${id}`); setMade({ id, startable })
+  } })
+  const waitingForMade = !!made && !agents.some(item => item.client === `team:${made.id}`)
+  const canMake = !!paired?.grants.converse
   const teams = agents.filter(item => item.team)
   const clients = agents.filter(item => !item.team)
   const agent = agents.find(item => item.client === client) ?? agents.find(item => item.client === choice.client)
   if (!agent) return null
   const team = agent.team
+  const showTeams = !!team || teamsOpen
   const draft = drafts[agent.client] ?? choiceFor(agent, preferences)
   const selected = agent.models.find(item => item.id === draft.model)
   const levels = selected?.thinkingLevels ?? []
@@ -45,7 +57,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   const models = [{ id: '', label: 'Agent default' }, ...agent.models].filter(item =>
     item.label.toLowerCase().includes(filter) || item.id.toLowerCase().includes(filter))
   const update = (patch: Partial<TurnChoice>) => setDrafts({ ...drafts, [agent.client]: { ...draft, ...patch } })
-  const choose = (id: string) => { setQuery(undefined); setClient(id) }
+  const choose = (id: string) => { setQuery(undefined); setClient(id); setTeamsOpen(!!agents.find(item => item.client === id)?.team) }
   const selectModel = (id: string) => {
     if (id !== draft.model) {
       const thinking = id ? choiceFor(agent, preferences, { model: id }).thinking : undefined
@@ -85,20 +97,20 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   ) : (
     <>
       <View style={styles.strip}>
-        {teams.length > 0 && <>
-          <Pressable accessibilityRole="button" accessibilityLabel="Teams" accessibilityState={{ selected: !!team }}
-            onPress={() => choose(teams.find(item => item.client === choice.client)?.client ?? teams[0].client)}
-            style={({ pressed }) => [styles.teams, { borderColor: team ? palette.accent : 'transparent',
-              backgroundColor: team || pressed ? palette.accentSoft : 'transparent' }]}>
-            <Icon name="team" size={23} color={team ? palette.accent : palette.ink} />
+        {(teams.length > 0 || canMake) && <>
+          <Pressable accessibilityRole="button" accessibilityLabel="Teams" accessibilityState={{ selected: showTeams }}
+            onPress={() => { if (teams.length) choose(teams.find(item => item.client === choice.client)?.client ?? teams[0].client); else setTeamsOpen(true) }}
+            style={({ pressed }) => [styles.teams, { borderColor: showTeams ? palette.accent : 'transparent',
+              backgroundColor: showTeams || pressed ? palette.accentSoft : 'transparent' }]}>
+            <Icon name="team" size={23} color={showTeams ? palette.accent : palette.ink} />
           </Pressable>
           <View style={[styles.divider, { backgroundColor: palette.line }]} />
         </>}
-        <ClientStrip clients={clients} selected={team ? undefined : agent.client} choose={choose} />
+        <ClientStrip clients={clients} selected={showTeams ? undefined : agent.client} choose={choose} />
       </View>
       <View style={styles.heading}>
-        <Text numberOfLines={1} style={[styles.group, { color: palette.ink }]}>{team ? 'Teams' : agent.label.replace(/ CLI$/, '')}</Text>
-        {!team && agent.models.length > 4 && (
+        <Text numberOfLines={1} style={[styles.group, { color: palette.ink }]}>{showTeams ? 'Teams' : agent.label.replace(/ CLI$/, '')}</Text>
+        {!showTeams && agent.models.length > 4 && (
           <Pressable accessibilityRole="button" accessibilityLabel="Search models" onPress={() => setQuery('')} style={styles.search}>
             <Icon name="search" color={palette.accent} size={19} />
           </Pressable>
@@ -115,7 +127,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
       </View>
     </View>
   )
-  const footer = !searching && (
+  const footer = !searching && (!showTeams || team) && (
     <View style={[styles.footer, { borderColor: palette.line }]}>
       {!compact && effortPicker}
       {!!team && !compact && <Text style={[type.small, { color: palette.muted }]}>Each member uses the settings from your computer.</Text>}
@@ -128,20 +140,47 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
       </Pressable>
     </View>
   )
+  if (making) {
+    return (
+      <Sheet open title="New team" fixedHeight={616} footer={maker.footer} onClose={onClose} listKey="new-team"
+        controls={
+          <Pressable accessibilityRole="button" onPress={() => setMaking(false)} style={styles.back}>
+            <Icon name="back" color={palette.accent} size={16} />
+            <Text style={[type.body, { color: palette.accent }]}>Teams</Text>
+          </Pressable>
+        }>
+        {maker.body}
+      </Sheet>
+    )
+  }
+  const newTeam = canMake && (
+    <Pressable accessibilityRole="button" onPress={() => setMaking(true)}
+      style={({ pressed }) => [styles.newTeam, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
+      <View style={[styles.plus, { backgroundColor: palette.accentSoft }]}><Icon name="plus" color={palette.accent} size={18} /></View>
+      <Text style={[type.heading, { color: palette.accent }]}>New team</Text>
+    </Pressable>
+  )
   return (
-    <Sheet open title={team ? 'Choose a team' : 'Choose a model'} fixedHeight={616} controls={controls} footer={footer}
-      onClose={onClose} listRef={list} listKey={team ? 'teams' : searching ? 'search' : agent.client}>
-      {compact && !searching && effortPicker}
-      {team ? teams.map(item => (
+    <Sheet open title={showTeams ? 'Choose a team' : 'Choose a model'} fixedHeight={616} controls={controls} footer={footer || undefined}
+      onClose={onClose} listRef={list} listKey={showTeams ? 'teams' : searching ? 'search' : agent.client}>
+      {compact && !searching && !showTeams && effortPicker}
+      {showTeams && waitingForMade && <Text style={[type.small, styles.empty, { color: palette.muted }]}>
+        {made.startable ? 'Your team is saved. It appears here in a moment.'
+          : 'Your team is saved on the computer. One of its agents can do more than this phone allows, so it can’t start from here. Raise this phone’s limit on the computer, in Settings, Devices, to start it from your phone.'}
+      </Text>}
+      {showTeams && !teams.length && !waitingForMade && <Text style={[type.body, styles.empty, { color: palette.muted }]}>
+        A team has a lead that splits the work and hands each part to the agent you choose for it.
+      </Text>}
+      {showTeams ? teams.map(item => (
         <SheetOption key={item.client} label={item.label} selected={item.client === agent.client} onSelectedLayout={reveal}
           mark={<TeamMark clients={item.team?.clients} size={42} />}
           detail={[`Led by ${item.team!.lead}`, item.team!.roles.length ? `Roles: ${item.team!.roles.join(', ')}` : ''].filter(Boolean).join('\n')}
           onPress={() => choose(item.client)} />
-      )) : models.map(option => (
+      )).concat(newTeam ? [<View key="new">{newTeam}</View>] : []) : models.map(option => (
         <SheetOption key={option.id} label={option.label} detail={!agent.models.length ? 'Uses the model configured on your computer.' : undefined} selected={(draft.model ?? '') === option.id}
           onSelectedLayout={searching ? undefined : reveal} onPress={() => selectModel(option.id)} />
       ))}
-      {!team && !models.length && <NoPickerMatches />}
+      {!showTeams && !models.length && <NoPickerMatches />}
     </Sheet>
   )
 }
@@ -162,5 +201,9 @@ const styles = StyleSheet.create({
   levels: { flexDirection: 'row', borderRadius: 16, padding: 4 },
   level: { flexDirection: 'row', borderRadius: 12, minHeight: 44, justifyContent: 'center', alignItems: 'center', gap: 6 },
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
+  back: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 20, alignSelf: 'flex-start' },
+  newTeam: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', paddingHorizontal: 14, marginTop: 4 },
+  plus: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  empty: { marginHorizontal: 8, marginBottom: 12 },
   apply: { minHeight: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
 })

@@ -2645,6 +2645,14 @@ function setupIPC(): void {
   const usageCache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<typeof clientUsage>> | undefined> }>()
   const activeRuns = (workspaceId: string, threadId: string) => deliveryRunner.list(workspaceId).filter(run => run.threadId === threadId && ['starting', 'running', 'stopping'].includes(run.state))
   const chatIdOf = (threadId: string) => threadId.startsWith('chat:') ? threadId.slice('chat:'.length) : undefined
+  /** A saved team as a paired device is offered it. */
+  const teamOffer = (team: AgentTeam) => {
+    const lead = teamLead(team, teamMemberAvailable)
+    return {
+      id: team.id, name: team.name || 'Team', ...(lead ? { lead } : {}), leadName: memberName(lead ?? team.lead[0]!),
+      roles: team.roles.map(role => role.name), clients: teamClientIds(team, teamMemberAvailable),
+    }
+  }
   const teamMemberAvailable = (member: TeamMember) => member.client === AMBIO_CHAT_CLIENT
     ? chatProviders.list().some(item => item.id === member.connection)
     : availableTargets().some(host => host.id === member.client && host.route === 'run' && host.available)
@@ -2789,13 +2797,8 @@ function setupIPC(): void {
     // As the desktop's chat:send: a conversation started with a team leads it from its first message.
     chatLead: (workspaceId, chatId, teamId, teamAccess) => { teamEngine?.bindLead(workspaceId, `chat:${chatId}`, teamId, { memberAccess: teamAccess }) },
     teams: {
-      list: () => (teamEngine?.list() ?? []).map(team => {
-        const lead = teamLead(team, teamMemberAvailable)
-        return {
-          id: team.id, name: team.name || 'Team', ...(lead ? { lead } : {}), leadName: memberName(lead ?? team.lead[0]!),
-          roles: team.roles.map(role => role.name), clients: teamClientIds(team, teamMemberAvailable),
-        }
-      }),
+      list: () => (teamEngine?.list() ?? []).map(teamOffer),
+      save: team => teamOffer(teamEngine!.save(team)),
       session: (workspaceId, conversationId) => {
         const session = teamEngine?.snapshot(workspaceId).find(item => item.lead.threadId === conversationId)
         if (!session) return undefined

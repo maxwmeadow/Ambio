@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Make an agent team from your phone: in the agent picker, open Teams and
+  tap New team, name it, choose who leads and who does each role, and it is
+  saved on your computer for the phone and desktop alike.
 - The phone keeps your conversation list and recently opened conversations,
   so they open at once and stay readable while your computer is out of
   reach; reconnecting fetches only what changed. When the computer can't be

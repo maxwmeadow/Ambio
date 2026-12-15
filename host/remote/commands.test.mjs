@@ -358,3 +358,38 @@ test('a phone starts a team within its limit, sent to the lead with each member 
   assert.equal(childRow.teamWaiting, undefined)
   assert.equal(remote.teamLeadOf('ws1', child), lead)
 })
+
+test('a phone makes a team: read from its draft, checked and saved by the computer, then offered', async t => {
+  const saved = []
+  const teams = {
+    list: () => saved.map(team => ({ id: team.id, name: team.name, lead: team.lead[0], leadName: 'Claude Code', roles: team.roles.map(role => role.name), clients: [...new Set([team.lead[0].client, ...team.roles.map(role => role.candidates[0].client)])] })),
+    session: () => undefined, stop: async () => {}, leads: () => [],
+    save: team => {
+      if (!team.name.trim()) throw new Error('Give the team a name.')
+      const kept = { ...team, id: `team-${saved.length + 1}` }
+      saved.push(kept)
+      return teams.list().at(-1)
+    },
+  }
+  const { remote, current } = setup(t, undefined, { teams })
+  const draft = { name: 'Builders', lead: { client: 'claude-code', model: 'opus' }, roles: [{ name: 'Executor', member: { client: 'claude-code' } }, { name: 'Reviewer', member: { client: 'codex', model: 'gpt-5' } }], maxChildren: 2, isolation: 'worktree' }
+
+  const made = await remote.run(phone, 'r1', 'team.save', { team: draft })
+  assert.equal(made.ok, true, JSON.stringify(made))
+  assert.equal(made.result.id, 'team-1')
+  // Codex may run commands, beyond this phone's edits limit: saved, but not one it can start.
+  assert.equal(made.result.startable, false)
+  assert.deepEqual(saved[0].lead, [{ client: 'claude-code', model: 'opus' }])
+  assert.deepEqual(saved[0].roles.map(role => [role.id, role.candidates]), [['executor', [{ client: 'claude-code' }]], ['reviewer', [{ client: 'codex', model: 'gpt-5' }]]])
+  // A known role keeps the desktop's guidance for it.
+  assert.match(saved[0].roles[1].purpose, /Reviews finished work/)
+  assert.equal(saved[0].isolation, 'worktree')
+  assert.equal(saved[0].maxChildren, 2)
+
+  // What the computer refuses comes back as the reason.
+  assert.equal((await remote.run(phone, 'r2', 'team.save', { team: { ...draft, name: ' ' } })).error.message, 'Give the team a name.')
+  assert.equal((await remote.run(phone, 'r3', 'team.save', { team: { ...draft, lead: {} } })).error.code, 'invalid')
+  // Making teams needs the converse grant.
+  current.grants = { ...current.grants, converse: false }
+  assert.equal((await remote.run(phone, 'r4', 'team.save', { team: draft })).error.code, 'forbidden')
+})

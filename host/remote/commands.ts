@@ -25,8 +25,8 @@ import type { ChatEngine } from '../engines/chatEngine.ts'
 import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
 import { createHash } from 'node:crypto'
 import { chatRouteModel } from '../../src/shared/agentChat.ts'
-import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, type TeamMember } from '../../src/shared/agentTeams.ts'
-import type { TeamStateView } from '../../src/shared/remote/teams.ts'
+import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, type AgentTeam, type TeamMember } from '../../src/shared/agentTeams.ts'
+import { teamFromDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
 import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
 import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
 import { STEER_MAX } from '../../src/shared/remote/changes.ts'
@@ -72,6 +72,8 @@ export interface ComputerReads {
     stop(sessionId: string, taskId: string): Promise<unknown>
     /** Every lead conversation in a project, with its tasks' conversations (desktop ids). */
     leads(workspaceId: string): Array<{ conversationId: string; tasks: string[] }>
+    /** Saves a new team, checked as the desktop's editor checks it; throws why it cannot be saved. */
+    save?(team: AgentTeam): TeamOffer
   }
 }
 
@@ -290,6 +292,25 @@ export class RemoteCommands {
           if (!session?.tasks.some(task => task.id === taskId)) return refused('not-found', 'No such task in this team')
           this.record(principal, operation, workspaceId, conversationId, undefined, 'accepted')
           return teams.stop(session.sessionId, taskId).then(() => ({ ok: true as const, result: {} }), error => refused('conflict', error instanceof Error ? error.message : 'The task could not be stopped'))
+        }
+        case 'team.save': {
+          const teams = this.computer.teams
+          if (!teams?.save) return refused('unavailable', 'This computer cannot make teams from another device. Update Ambio on it.')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const team = teamFromDraft(input.team)
+          if (typeof team === 'string') return refused('invalid', team)
+          try {
+            const offer = teams.save(team)
+            this.record(principal, operation, undefined, undefined, `team:${offer.id}`, 'accepted')
+            // Whether this device can start it: a lead that runs now, every member within its limit (as routes.list).
+            const startable = !!offer.lead && !!this.teamLevels(offer.clients, this.grantsFor(principal)?.ceiling)
+            return { ok: true, result: { ...offer, startable } }
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'The team could not be saved'
+            this.record(principal, operation, undefined, undefined, undefined, 'refused', message)
+            return refused('invalid', message)
+          }
         }
         case 'resume.list': {
           const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)

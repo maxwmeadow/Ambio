@@ -157,8 +157,8 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
               <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
               {ending && <Text style={{ color: endingColour(ending, palette), fontWeight: '600' }}>{ending.text}</Text>}
               {signedOut && (
-                <View accessibilityRole="alert" style={[styles.signIn, { backgroundColor: palette.warningSurface }]}>
-                  <Icon name="computer" color={palette.warning} size={16} />
+                <View accessibilityRole="alert" style={[styles.signIn, { backgroundColor: palette.surface }]}>
+                  <Icon name="computer" color={palette.muted} size={16} />
                   <Text style={{ color: palette.ink, flex: 1, fontSize: 14 }}>
                     Sign in to {clientLabel(turn.route.client)} on your computer, then send this again.
                   </Text>

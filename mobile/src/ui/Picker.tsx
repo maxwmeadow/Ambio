@@ -33,7 +33,7 @@ export function Sheet({ title, subtitle, note, open, onClose, onDismiss, control
               <Icon name="close" color={palette.ink} size={16} />
             </Pressable>
           </View>
-          {!!note && <Text style={[type.small, styles.note, { color: palette.warning, backgroundColor: palette.warningSurface }]}>{note}</Text>}
+          {!!note && <Text style={[type.small, styles.note, { color: palette.muted, backgroundColor: palette.surface }]}>{note}</Text>}
           {controls}
           <ScrollView ref={listRef} key={listKey} style={fixedHeight ? { flex: 1 } : styles.scroll} contentContainerStyle={styles.options}
             keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
