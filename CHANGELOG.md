@@ -10,8 +10,8 @@ in the app as "What's New" after updating, so write it for users.
 - Drag Message Agent or Terminal all the way left to tuck the map into a
   narrow rail. The Drawings and Infrastructure tabs stay in place as
   the map snaps closed. Use either panel alone or split the space between
-  them. Drag the rail right to reveal the map, or click its bottom arrow
-  to return to your saved panel widths.
+  them. Drag any empty part of the rail to the right to reveal the map,
+  or click the bottom arrow to return to your saved panel widths.
 
 - In conversations on the desktop, each reply shows when it came, and hovering
   a message or reply shows Copy and Fork from here. Forking a reply starts a

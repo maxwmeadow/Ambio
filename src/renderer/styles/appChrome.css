@@ -109,10 +109,6 @@ body[data-detail-panel-state='closing'] {
 .ambio-map-rail > .ambio-workbench-sidebar__resize {
   width: 100%; z-index: 0;
 }
-.ambio-map-rail > .ambio-workbench-sidebar__resize::before {
-  content: ''; position: absolute; top: 23%; left: 50%; transform: translate(-50%, -50%);
-  width: 3px; height: 28px; border-radius: 2px; background: currentColor; opacity: .35;
-}
 .ambio-map-rail > .ambio-sheet-rail__titlebar {
   --drawings-tab-overhang: 0px;
   z-index: 1;

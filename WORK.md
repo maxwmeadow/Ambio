@@ -596,6 +596,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-14 `map-rail-grip` Removed the gray grip below Drawings while keeping the full rail draggable. (`claude/mobile-attachments`)
+
 - 2026-12-14 `map-rail-alignment` Matched Drawings and Infrastructure to the map's controls. Added Electron coverage for button, icon and label bounds across collapse and restore. (`claude/mobile-attachments`)
 
 - 2026-12-14 `map-rail` Let Message Agent and Terminal fill the workspace down to a draggable Drawings and Infrastructure rail. Verified collapse, split, map camera restoration and Code view in Electron. (`claude/mobile-attachments`)
