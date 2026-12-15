@@ -1149,9 +1149,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         </div>}
         <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`} data-dictating={!!dictationPhase || undefined}>
           {dictationPhase ? <>
-            <button className="ambio-inbox__dictation-cancel" type="button" aria-label="Cancel dictation" title="Cancel dictation (Esc)" onClick={cancelDictation}>
-              <InboxIcon name="close" size={16} />
-            </button>
             <DictationWaveform analyser={dictationPhase.status === 'recording' ? dictationPhase.analyser : undefined} />
           </> : <>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
           <button type="button" className="ambio-inbox__icon" disabled={tutorial || locked} aria-label="Attach context" aria-haspopup="dialog" aria-expanded={pickerOpen} title="Attach a sheet, system, file or function (@)" onClick={() => setPickerOpen(!pickerOpen)}><InboxIcon name="attach" size={18} /></button>

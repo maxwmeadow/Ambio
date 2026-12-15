@@ -5424,7 +5424,8 @@ test(DICTATION_TEST, async () => {
   await expect(waveform).toBeVisible()
   await expect(attach).toHaveCount(0)
   expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
-  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  // Esc cancels dictation and keeps the draft as it was.
+  await box.press('Escape')
   await expect(waveform).toHaveCount(0)
   await expect(attach).toBeVisible()
   await expect(box).toHaveValue('Keep this draft.')
@@ -5484,7 +5485,8 @@ test(LIVE_DICTATION_TEST, async () => {
   await expect(waveform).toBeVisible()
   await expect(box).toHaveValue(/^Beginning .*fellow america.*(?:not what|country).* ending$/i, { timeout: 16_000 })
   expect(await page.evaluate(() => localStorage.getItem('ambio:inbox-draft:demo'))).toBe(draft)
-  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  // Esc cancels dictation and keeps the draft as it was.
+  await box.press('Escape')
   await expect(box).toHaveValue(draft)
 
   await start()

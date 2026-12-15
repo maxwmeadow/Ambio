@@ -186,11 +186,11 @@
 .ambio-inbox .ambio-inbox__mode-button:hover:not(:disabled) { border-color: light-dark(#3c7d76, var(--dark-accent)); background: light-dark(#dfeae6, var(--dark-surface-hover)); }
 .ambio-inbox .ambio-inbox__mode-button[data-on] { border-color: light-dark(#3c7d76, var(--dark-accent)); background: light-dark(#dfeae6, var(--dark-surface)); color: light-dark(#1f4f43, var(--dark-accent)); }
 .ambio-inbox .ambio-inbox__mode-button svg { color: light-dark(#5c6b63, var(--dark-ink-muted)); }
-.ambio-inbox :is(.ambio-inbox__dictate, .ambio-inbox__dictation-cancel) { display: grid; place-items: center; flex: none; width: 32px; height: 28px; border: 1px solid light-dark(#a9b0ac, var(--dark-rule)); background: light-dark(#f7f6f1, var(--dark-surface)); color: light-dark(#365a50, var(--dark-accent)); }
+.ambio-inbox .ambio-inbox__dictate { display: grid; place-items: center; flex: none; width: 32px; height: 28px; border: 1px solid light-dark(#a9b0ac, var(--dark-rule)); background: light-dark(#f7f6f1, var(--dark-surface)); color: light-dark(#365a50, var(--dark-accent)); }
 .ambio-inbox .ambio-inbox__dictate { margin-left: auto; }
 .ambio-inbox .ambio-inbox__mode + .ambio-inbox__dictate,
 .ambio-inbox__compose-tools[data-dictating] .ambio-inbox__dictate { margin-left: 0; }
-.ambio-inbox :is(.ambio-inbox__dictate, .ambio-inbox__dictation-cancel):hover:not(:disabled, [aria-disabled='true']) { border-color: light-dark(#3c7d76, var(--dark-accent)); background: light-dark(#dfeae6, var(--dark-surface-hover)); }
+.ambio-inbox .ambio-inbox__dictate:hover:not(:disabled, [aria-disabled='true']) { border-color: light-dark(#3c7d76, var(--dark-accent)); background: light-dark(#dfeae6, var(--dark-surface-hover)); }
 .ambio-inbox .ambio-inbox__dictate[aria-disabled='true'] { opacity: .5; cursor: default; }
 .ambio-inbox .ambio-inbox__dictate[data-transcribing]:disabled { opacity: 1; border-color: light-dark(#84a59a, var(--dark-rule)); background: light-dark(#e4ede9, var(--dark-surface)); }
 .ambio-inbox__dictation-waveform {
