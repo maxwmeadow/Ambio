@@ -295,6 +295,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `terminal-dark-color-e2e` The PTY test at `tests/e2e/terminal.spec.ts:93` expects rgb(23, 23, 25) in dark mode. The terminal renders #181818. An isolated run with that expectation passed. (2026-12-14)
 
 - ⬜ `tutorial-e2e-floor` `tests/e2e/tutorial.spec.ts` "a first launch opens Harbor…" fails on main (87ff9d9f) on Windows: the tour never shows "The Floor". (2026-12-08, agent-setup-installer)
 - ⬜ `mapping-review-hosts-flaky` `canvas.spec.ts:6884` (mapping review systems inside hosts) failed twice beside other journeys, then passed alone and repeated, on main and on agent-setup-installer: the `docker_api` host save is timing-dependent. (2026-12-08)
@@ -594,6 +595,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `expo-58-patches` `npx expo-doctor` now flags six SDK 58 patch updates (expo 58.1.2, expo-router 58.0.35, react-native 0.88.2, react-native-screens 4.31.0, expo-secure-store, expo-status-bar); run `npx expo install --fix` in `mobile/` before the next device build. (2026-12-10, mobile-attachments)
 
 ## Done log
+
+- 2026-12-14 `map-rail` Let Message Agent and Terminal fill the workspace down to a draggable Drawings and Infrastructure rail. Verified collapse, split, map camera restoration and Code view in Electron. (`claude/mobile-attachments`)
 
 - 2026-12-14 `mobile-client-picker` Replaced the three tabs with a scrollable, reorderable client strip, a stable model sheet and the desktop's split team marks. Verified browser touch gestures with sample routes and exported the iOS bundle. Physical iPhone testing remains. (`codex/mobile-workbench`)
 
