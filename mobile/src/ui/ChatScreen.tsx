@@ -161,7 +161,11 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   // A conversation that ran out of usage, and when Ambio continues it.
   const waiting = useRead<ResumeEntry[]>('resume.list', {}, `${conversationId}:${ended}`, !isNew)
   const resume = waiting.data?.find(entry => entry.threadId === conversationId)
-  const resumeAct = async (op: 'resume.now' | 'resume.cancel') => { if (resume && await run(op, { id: resume.id })) waiting.reload() }
+  const resumeAct = async (op: 'resume.now' | 'resume.cancel') => {
+    if (!resume) return
+    tap()
+    if (await run(op, { id: resume.id })) waiting.reload()
+  }
   const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: conversationId! } })
   const switchAgent = (next: TurnChoice) => {
     const target = agents.find(item => item.client === next.client)
@@ -183,7 +187,6 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
 
   const sent = () => {
     draft.sent()
-    tap()
     transcript.latest()
   }
   const send = async (sending: TurnChoice) => {
@@ -194,6 +197,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
       Alert.alert('Message too long', fork ? 'This fork exceeds the message limit. Try an earlier message or quote just the part you need.' : 'Shorten your message or quote before sending.')
       return
     }
+    tap()
     const result = await run<{ conversationId: string }>('send', {
       workspaceId, text: body, client: sending.client, plan,
       ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
@@ -215,11 +219,13 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
 
   // While the agent works: into the turn, or for when it ends.
   const steer = async () => {
+    tap()
     if (await run('steer', { conversationId, text: outgoing })) sent()
   }
   const queue = async (sending: TurnChoice) => {
     const { model, thinking, access, plan } = sending
     const command = fork || reply ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    tap()
     const result = await run('queue', {
       workspaceId, conversationId, text: outgoing, client: sending.client, plan,
       ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
@@ -315,7 +321,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               {!isNew && !!conversationId && (
                 <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
                   canStop={!!paired?.grants.converse && online}
-                  onStop={task => { void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
+                  onStop={task => { tap(); void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
               )}
               {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
                 <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
@@ -337,7 +343,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
         {!isNew && canConverse && (
           <QueuedMessages queued={queued} busy={busy || !online}
             canSendNow={item => !working || (!!agent?.canSteer && !item.attachments?.length && state?.summary.status === 'running')}
-            onSendNow={item => { void run('queue.send', { conversationId, queueId: item.id }) }}
+            onSendNow={item => { tap(); void run('queue.send', { conversationId, queueId: item.id }) }}
             onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
         )}
         {reply && canConverse && <View style={[styles.reply, { borderColor: palette.accent }]}>
@@ -355,7 +361,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
           : (
             <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
               text={text} onText={setText} onSend={sending => { void send(sending) }}
-              working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
+              working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
               busy={busy} disabled={!online || !!paused || !agent || !workspaceId} isNew={isNew}
               placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined}

@@ -58,9 +58,21 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   const models = [{ id: '', label: 'Agent default' }, ...agent.models].filter(item =>
     item.label.toLowerCase().includes(filter) || item.id.toLowerCase().includes(filter))
   const update = (patch: Partial<TurnChoice>) => setDrafts({ ...drafts, [agent.client]: { ...draft, ...patch } })
-  const choose = (id: string) => { setQuery(undefined); setClient(id); setTeamsOpen(!!agents.find(item => item.client === id)?.team) }
+  const choose = (id: string) => {
+    const isTeam = !!agents.find(item => item.client === id)?.team
+    if (id !== agent.client || showTeams !== isTeam) tick()
+    setQuery(undefined)
+    setClient(id)
+    setTeamsOpen(isTeam)
+  }
+  const openTeams = () => {
+    if (showTeams) return
+    if (teams.length) choose(teams.find(item => item.client === choice.client)?.client ?? teams[0].client)
+    else { tick(); setTeamsOpen(true) }
+  }
   const selectModel = (id: string) => {
-    if (id !== draft.model) {
+    if (id !== (draft.model ?? '')) {
+      tick()
       const thinking = id ? choiceFor(agent, preferences, { model: id }).thinking : undefined
       update({ model: id || undefined, thinking })
     }
@@ -68,7 +80,6 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   }
   const apply = () => {
     onClose()
-    if (choice.client !== draft.client || choice.model !== draft.model || choice.thinking !== draft.thinking) tick()
     onApply(draft)
   }
   const effortWidth = Math.min(512, width - 48) / Math.max(1, levels.length)
@@ -78,7 +89,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
     const color = active ? palette.accent : palette.ink
     return (
       <Pressable key={level.id} accessibilityRole="radio" accessibilityLabel={level.label} accessibilityState={{ selected: active }}
-        onPress={() => update({ thinking: level.id })}
+        onPress={() => { if (!active) { tick(); update({ thinking: level.id }) } }}
         style={({ pressed }) => [styles.level, scrollEffort ? { paddingHorizontal: 14 } : { flex: 1 },
           { backgroundColor: active ? palette.raised : pressed ? palette.accentSoft : 'transparent' }]}>
         {levels.length === 3 && effortWidth >= 96 * fontScale && <View style={styles.bars}>
@@ -101,7 +112,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
       <View style={styles.strip}>
         {(teams.length > 0 || canMake) && <>
           <Pressable accessibilityRole="button" accessibilityLabel="Teams" accessibilityState={{ selected: showTeams }}
-            onPress={() => { if (teams.length) choose(teams.find(item => item.client === choice.client)?.client ?? teams[0].client); else setTeamsOpen(true) }}
+            onPress={openTeams}
             style={({ pressed }) => [styles.teams, { borderColor: showTeams ? palette.accent : 'transparent',
               backgroundColor: showTeams || pressed ? palette.accentSoft : 'transparent' }]}>
             <Icon name="team" size={23} color={showTeams ? palette.accent : palette.ink} />

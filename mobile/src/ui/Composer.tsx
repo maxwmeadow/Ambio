@@ -6,6 +6,7 @@ import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { fixedAccess, recommendedAccess, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { DraftAttachments, PickSource } from '../remote/attachments'
 import { AttachmentStrip } from './AttachmentStrip'
+import { tick } from './feedback'
 import { AgentPicker } from './AgentPicker'
 import { AgentMark, TeamMark, agentName } from './Artwork'
 import { Icon, type IconName } from './Icon'
@@ -117,6 +118,8 @@ export function Composer({
     onSend(choice)
   }
   const chooseAccess = (level: NonNullable<TurnChoice['access']>) => {
+    // Choosing access can also submit the message. Let that send own the tap.
+    if (!sendAfterAccess && choice?.access !== level) tick()
     onChange({ access: level })
     setOpen(undefined)
     if (sendAfterAccess && choice) { setSendAfterAccess(false); onSend({ ...choice, access: level }) }

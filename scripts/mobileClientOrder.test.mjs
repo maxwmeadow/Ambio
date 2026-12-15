@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { clientOrder, dragSlot, edgeStep, moveClient, SLOT } from '../mobile/src/ui/clientOrder.ts'
+
+test('the drop target stays put across finger jitter and advances with edge scroll', () => {
+  let slot = 0
+  const crossings = []
+  for (const x of [SLOT - 1, SLOT + 2, SLOT + 5, SLOT - 2, SLOT + 1, SLOT - 6]) {
+    const next = dragSlot(x, 0, 4, slot)
+    if (next !== slot) crossings.push(next)
+    slot = next
+  }
+  assert.deepEqual(crossings, [1, 0])
+  assert.equal(dragSlot(20, SLOT * 2, 4, 0), 2)
+  assert.equal(dragSlot(20, SLOT * 4, 4, 2), 3)
+})
 import { ROUTES } from '../src/shared/remote/routes.ts'
 
 test('holding at the left edge can move the last client to first with a stationary finger', () => {

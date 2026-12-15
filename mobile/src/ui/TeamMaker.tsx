@@ -12,6 +12,7 @@ import type { AgentRouteView } from '@shared/remote/routes.ts'
 import type { TeamDraft } from '@shared/remote/teams.ts'
 import { useConnection } from '../remote/connection'
 import { AgentMark } from './Artwork'
+import { tap, tick } from './feedback'
 import { ClientStrip } from './ClientStrip'
 import { Icon } from './Icon'
 import { type, usePalette } from './theme'
@@ -38,6 +39,7 @@ export function useTeamMaker({ agents, onMade }: { agents: AgentRouteView[]; onM
   const ready = !!name.trim() && !!lead && roles.some(role => role.on)
   const save = async () => {
     if (!client || !ready || saving) return
+    tap()
     setSaving(true)
     setError('')
     const team: TeamDraft = {
@@ -74,7 +76,7 @@ export function useTeamMaker({ agents, onMade }: { agents: AgentRouteView[]; onM
       </View>
       {choosing === key && !dim && (
         <View style={styles.strip}>
-          <ClientStrip clients={members} selected={chosen} choose={id => { choose(id); setChoosing(undefined) }} />
+          <ClientStrip clients={members} selected={chosen} choose={id => { if (id !== chosen) tick(); choose(id); setChoosing(undefined) }} />
         </View>
       )}
     </View>
@@ -109,12 +111,12 @@ export function useTeamMaker({ agents, onMade }: { agents: AgentRouteView[]; onM
           </View>
           <View style={[styles.stepper, { backgroundColor: palette.raised }]}>
             <Pressable accessibilityRole="button" accessibilityLabel="Fewer tasks at once" disabled={tasks <= TEAM_LIMITS.minChildren}
-              onPress={() => setTasks(tasks - 1)} style={({ pressed }) => [styles.step, { opacity: tasks <= TEAM_LIMITS.minChildren ? 0.3 : pressed ? 0.6 : 1 }]}>
+              onPress={() => { tick(); setTasks(tasks - 1) }} style={({ pressed }) => [styles.step, { opacity: tasks <= TEAM_LIMITS.minChildren ? 0.3 : pressed ? 0.6 : 1 }]}>
               <Text style={[styles.stepText, { color: palette.accent }]}>−</Text>
             </Pressable>
             <Text accessibilityLabel={`${tasks} tasks at once`} style={[styles.count, { color: palette.ink }]}>{tasks}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="More tasks at once" disabled={tasks >= TEAM_LIMITS.maxChildren}
-              onPress={() => setTasks(tasks + 1)} style={({ pressed }) => [styles.step, { opacity: tasks >= TEAM_LIMITS.maxChildren ? 0.3 : pressed ? 0.6 : 1 }]}>
+              onPress={() => { tick(); setTasks(tasks + 1) }} style={({ pressed }) => [styles.step, { opacity: tasks >= TEAM_LIMITS.maxChildren ? 0.3 : pressed ? 0.6 : 1 }]}>
               <Text style={[styles.stepText, { color: palette.accent }]}>+</Text>
             </Pressable>
           </View>

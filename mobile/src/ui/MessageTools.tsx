@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated, Keyboard, PanResponder, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native'
 import { agentName } from './Artwork'
-import { copyText, tick } from './feedback'
+import { copyText, tap, tick } from './feedback'
 import { Icon } from './Icon'
 import { ActionMenu, type MenuAction, type MenuAnchor } from './NavigationBar'
 import { Sheet, SheetSearch } from './Picker'
@@ -30,8 +30,11 @@ export function MessageBody({ message, actions, children }: { message: Message; 
     onMoveShouldSetPanResponder: (_, g) => g.dx < -12 && -g.dx > Math.abs(g.dy) * 2,
     onPanResponderMove: (_, g) => {
       offset.setValue(Math.min(0, Math.max(-74, g.dx * 0.78)))
-      if (g.dx < -56 && !armed.current) tick()
-      armed.current = g.dx < -56
+      // Small reversals around the trigger must not chatter or cancel a reply.
+      if (g.dx < -56 && !armed.current) {
+        armed.current = true
+        tick()
+      } else if (g.dx > -40) armed.current = false
     },
     onPanResponderRelease: () => {
       if (armed.current) actions.reply?.(message)
@@ -41,7 +44,7 @@ export function MessageBody({ message, actions, children }: { message: Message; 
   }), [actions.reply, message.id, message.side, message.text, message.author])
   const bubble = useRef<ViewInstance>(null)
   const open = (touch: number) => {
-    tick()
+    tap()
     const measure = () => bubble.current?.measureInWindow((_x, y, _width, height) => {
       actions.menu({ message, anchor: { top: y, bottom: y + height, touch, edge: message.side === 'prompt' ? 'right' : 'left' } })
     })

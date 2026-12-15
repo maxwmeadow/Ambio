@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { StyleSheet, Text, TextInput, View } from 'react-native'
 import type { Attention } from '@shared/remote/changes.ts'
-import { tap } from './feedback'
+import { tap, tick } from './feedback'
 import { Button } from './Button'
 import { usePalette } from './theme'
 
@@ -52,7 +52,11 @@ export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer, 
           <View style={styles.options}>
             {(question.options ?? []).map(option => (
               <Button key={option.label} label={option.label} kind={answers[question.question] === option.label ? 'primary' : 'secondary'}
-                disabled={!canAnswer || busy} onPress={() => setAnswers(current => ({ ...current, [question.question]: option.label }))} />
+                disabled={!canAnswer || busy} onPress={() => {
+                  if (answers[question.question] === option.label) return
+                  tick()
+                  setAnswers(current => ({ ...current, [question.question]: option.label }))
+                }} />
             ))}
           </View>
           <TextInput editable={canAnswer && !busy} placeholder="Or write an answer" placeholderTextColor={palette.muted}
@@ -64,11 +68,11 @@ export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer, 
       {canAnswer ? (
         <View style={styles.actions}>
           <View style={{ flex: 1 }}>
-            <Button label={attention.kind === 'question' ? 'Decline' : 'Deny'} kind="danger" disabled={busy} onPress={() => onDecide(false)} />
+            <Button label={attention.kind === 'question' ? 'Decline' : 'Deny'} kind="danger" disabled={busy} onPress={() => { tap(); onDecide(false) }} />
           </View>
           <View style={{ flex: 1.45 }}>
             {attention.kind === 'question'
-              ? <Button label="Answer" disabled={busy || !complete || !onAnswer} onPress={() => onAnswer?.(answers)} />
+              ? <Button label="Answer" disabled={busy || !complete || !onAnswer} onPress={() => { tap(); onAnswer?.(answers) }} />
               : <Button label="Allow once" disabled={busy} onPress={() => { tap(); onDecide(true) }} />}
           </View>
         </View>

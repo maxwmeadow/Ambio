@@ -3,6 +3,7 @@ import { Stack, useLocalSearchParams } from 'expo-router'
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { parsePlanView, type PlanItem, type PlanView } from '@shared/remote/plans.ts'
 import { ComputerScope, useConnection, useRead, useRequest } from '../../../remote/connection'
+import { tap } from '../../../ui/feedback'
 import { Button } from '../../../ui/Button'
 import { ConnectionBanner } from '../../../ui/ConnectionBanner'
 import { ReasonSheet } from '../../../ui/ReasonSheet'
@@ -30,6 +31,7 @@ function PlanScreen() {
 
   const decide = async (items: PlanItem[], decision: 'approved' | 'rejected', reason?: string) => {
     if (!plan) return
+    tap()
     const result = await run<unknown>('plan.decide', { workspaceId, sheetId, revision: plan.revision, keys: items.map(item => item.key), decision, ...(reason ? { reason } : {}) })
     setAsking(null)
     if (result) setDecided(parsePlanView(result))

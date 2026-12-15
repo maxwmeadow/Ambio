@@ -24,6 +24,7 @@ interface Gesture {
   startY: number
   center: number
   x: number
+  to: number
   lifted: boolean
   timer?: ReturnType<typeof setTimeout>
 }
@@ -72,16 +73,16 @@ export function ClientStrip({ clients, selected, choose }: {
   // Reordering another client must leave the viewport where it was dropped.
   useEffect(() => { reveal(selectedSlot) }, [width, selected, loaded])
 
-  const move = (id: string, to: number) => {
+  const move = (id: string, to: number, fromDrag = false) => {
     const next = moveClient(order, visible, id, to)
     if (next === order) return
-    tick()
+    if (!fromDrag) tick()
     remember(next)
     setSaved(next)
   }
   const start = (id: string, slot: number, pageX: number, pageY: number) => {
     const center = (slot + 0.5) * SLOT - offset.current
-    const gesture: Gesture = { id, start: pageX, startY: pageY, center, x: center, lifted: false }
+    const gesture: Gesture = { id, start: pageX, startY: pageY, center, x: center, to: slot, lifted: false }
     press.current = gesture
     if (visible.length < 2) return
     gesture.timer = setTimeout(() => {
@@ -97,14 +98,22 @@ export function ClientStrip({ clients, selected, choose }: {
     press.current = undefined
     setDrag(undefined)
     if (cancel) return
-    if (gesture.lifted) move(gesture.id, dragSlot(gesture.x, offset.current, visible.length))
+    if (gesture.lifted) move(gesture.id, gesture.to, true)
     else choose(gesture.id)
+  }
+  // The same transition drives the visible gap and the tactile detent,
+  // including when edge scrolling moves clients past a stationary finger.
+  const position = (gesture: Gesture) => {
+    const to = dragSlot(gesture.x, offset.current, visible.length, gesture.to)
+    if (to !== gesture.to) tick()
+    gesture.to = to
+    setDrag({ id: gesture.id, x: gesture.x, to })
   }
   const dragging = drag?.id
   useEffect(() => {
     if (!dragging) return
     let frame: number
-    const tick = () => {
+    const scrollEdge = () => {
       const gesture = press.current
       if (!gesture?.lifted) return
       const x = gesture.x
@@ -112,11 +121,11 @@ export function ClientStrip({ clients, selected, choose }: {
       if (next !== offset.current) {
         offset.current = next
         scroll.current?.scrollTo({ x: next, animated: false })
-        setDrag({ id: gesture.id, x, to: dragSlot(x, next, visible.length) })
+        position(gesture)
       }
-      frame = requestAnimationFrame(tick)
+      frame = requestAnimationFrame(scrollEdge)
     }
-    frame = requestAnimationFrame(tick)
+    frame = requestAnimationFrame(scrollEdge)
     return () => cancelAnimationFrame(frame)
   }, [dragging, width, max, visible.length])
 
@@ -153,8 +162,8 @@ export function ClientStrip({ clients, selected, choose }: {
                   if (Math.hypot(delta, event.nativeEvent.pageY - gesture.startY) > 8) end(true)
                   return
                 }
-                const x = gesture.x = Math.max(0, Math.min(width, gesture.center + delta))
-                setDrag({ id, x, to: dragSlot(x, offset.current, visible.length) })
+                gesture.x = Math.max(0, Math.min(width, gesture.center + delta))
+                position(gesture)
               }}
               style={[styles.slot, { opacity: dragging === id ? 0 : 1, transform: [{ translateX: shift }] }]}>
               <View pointerEvents="none" style={[styles.mark, active && { backgroundColor: palette.accentSoft, borderColor: palette.accent }]}>

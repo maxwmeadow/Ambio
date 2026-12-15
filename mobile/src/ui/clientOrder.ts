@@ -16,8 +16,11 @@ export function moveClient(order: string[], visible: string[], client: string, t
   return order.map(id => visible.includes(id) ? next[index++] : id)
 }
 
-export function dragSlot(x: number, offset: number, count: number) {
-  return Math.max(0, Math.min(count - 1, Math.floor((x + offset) / SLOT)))
+export function dragSlot(x: number, offset: number, count: number, previous?: number) {
+  const center = x + offset
+  // Keep the current gap through four points of finger jitter at either edge.
+  if (previous !== undefined && previous < count && center >= previous * SLOT - 4 && center < (previous + 1) * SLOT + 4) return previous
+  return Math.max(0, Math.min(count - 1, Math.floor(center / SLOT)))
 }
 
 export function edgeStep(x: number, width: number) {

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useFeeds } from '../remote/connection'
+import { tick } from './feedback'
 import { Icon } from './Icon'
 import { NoPickerMatches, Sheet, SheetSearch, type PickerOption } from './Picker'
 import { type, usePalette } from './theme'
@@ -42,7 +43,7 @@ function ProjectList({ value, options, includeAll, waitingElsewhere, onChoose, o
   const row = (item: PickerOption<string>) => {
     const selected = item.value === value
     return <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ selected }}
-      onPress={() => { onChoose(item.value); onClose() }}
+      onPress={() => { if (!selected) tick(); onChoose(item.value); onClose() }}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
       {!item.value && <Icon name="folders" color={palette.accent} />}
       <View style={styles.text}>

@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, feel a light tap when you send or approve a request and a
+  quieter tick when you change models or drag a client into a new position.
+
 - On iPhone, scroll back while an agent works and tap the down arrow to catch
   up. A small laptop marks messages sent from your computer.
   Search within a conversation, swipe left to reply, or hold a message
