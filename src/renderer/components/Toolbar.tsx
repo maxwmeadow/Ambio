@@ -20,6 +20,9 @@ import { BranchMapNotices, BranchMapSync, FloorBranchLabel, MapSwitchVeil } from
 import { ProjectSwitcher } from './ProjectSwitcher'
 import { ErrorBoundary } from './ErrorBoundary'
 import { CLOSE_TERMINAL_PANEL, MIN_WORKSPACE_WIDTH, useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
+import { SidebarResizeHandle } from './SidebarResizeHandle'
+import { usePanelStore } from '../store/panelStore'
+import { Chevron } from './ui/Chevron'
 import { InboxIcon } from './InboxIcon'
 import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { STANDALONE_EDITOR } from '../../shared/editorFiles'
@@ -58,7 +61,7 @@ export function Toolbar({
     : standaloneCode ? 320
     : reviewingChanges ? 580
     : explorerOpen ? 530 : 320
-  const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, panel } = useWorkbenchSidebars(minWorkspaceWidth)
+  const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, panel, restoreMap, mapCollapsed, leading } = useWorkbenchSidebars(minWorkspaceWidth)
   const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
   const closeTerminal = useCallback(() => setOpen('terminal', false), [setOpen])
   const requestedConversation = useConversationPreferences(s => s.requested)
@@ -86,12 +89,17 @@ export function Toolbar({
   }, [requestedConversation, workspaceId, setOpen])
 
   useCommandHandlers(covered ? {} : {
-    'view.map': () => useSourcePreviewStore.getState().hide(),
+    'view.map': () => { restoreMap(); useSourcePreviewStore.getState().hide() },
+    'view.search': restoreMap,
+    'view.panelSheetRail': restoreMap,
+    'view.infrastructure': restoreMap,
+    'view.reviewChanges': restoreMap,
+    'map.tidy': restoreMap,
     'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
     'view.terminal': () => {
       if (!tutorialStop || tutorialStop.id === 'tools') setOpen('terminal')
     },
-    'map.lasso': () => setSelectionMode(!useGraphStore.getState().selectionMode),
+    'map.lasso': () => { restoreMap(); setSelectionMode(!useGraphStore.getState().selectionMode) },
   })
 
   useEffect(() => {
@@ -135,7 +143,7 @@ export function Toolbar({
           <div className="ambio-command-separator" />
 
           <div className="ambio-command-group ambio-segmented" role="group" aria-label="Workspace view">
-            <ChromeButton onClick={() => emitCommand('view.map')} label={COMMANDS['view.map'].label} tutorialTarget="map" active={!codeOpen} ariaPressed={!codeOpen}>
+            <ChromeButton onClick={() => emitCommand('view.map')} label={COMMANDS['view.map'].label} tutorialTarget="map" active={!codeOpen && !mapCollapsed} ariaPressed={!codeOpen && !mapCollapsed}>
               <InboxIcon name="map" size={14} />
             </ChromeButton>
             <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label} tutorialTarget="code" active={codeOpen} ariaPressed={codeOpen}>
@@ -143,7 +151,7 @@ export function Toolbar({
             </ChromeButton>
           </div>
 
-          {!codeOpen && <>
+          {!codeOpen && !mapCollapsed && <>
           <div className="ambio-command-group ambio-segmented" role="group" aria-label="Canvas tool">
             <ChromeButton
               onClick={() => { setSelectionMode(false); setPlacingNote(false) }}
@@ -237,6 +245,26 @@ export function Toolbar({
       <BranchMapNotices />
       <ProposalDraftProgress key={`draft:${workspaceId}`} workspaceId={workspaceId} />
       <div className="ambio-workbench-sidebars" ref={stackRef} data-code-view={codeOpen || undefined}>
+        {leading && !codeOpen && (
+          <div className="ambio-map-rail">
+            <SidebarResizeHandle {...panel(leading)} rail label="Resize map" />
+            <button type="button" className="ambio-map-rail__drawings" aria-label="Expand Drawings" title="Expand Drawings"
+              onClick={() => {
+                restoreMap()
+                if (!usePanelStore.getState().sheetRail) emitCommand('view.panelSheetRail')
+              }}>
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" stroke="currentColor">
+                <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d="M5.5 3v10" />
+              </svg>
+            </button>
+            <button type="button" className="ambio-map-rail__infra" aria-label="Open infrastructure" title="Open infrastructure"
+              onClick={() => { restoreMap(); useGraphStore.getState().setInfraSidebarOpen(true) }}>
+              <Chevron /><span className="ambio-infra-sidebar-tab__label">Infrastructure</span>
+            </button>
+            <button type="button" className="ambio-map-rail__restore" aria-label="Restore map" title="Restore map or drag the rail right"
+              onClick={restoreMap}><Chevron size={15} /></button>
+          </div>
+        )}
         {order.map(sidebar => {
           const resize = panel(sidebar)
           return <WorkbenchSidebar key={sidebar} sidebar={sidebar} open={sidebar === 'agent' ? agentOpen : terminalOpen} width={resize.width}>

@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Drag Message Agent or Terminal all the way left to tuck the map into a
+  narrow rail. Use either panel alone or split the space between them.
+  Drag the rail right to reveal the map, or click its bottom arrow to
+  return to your saved panel widths.
+
 - On iPhone, swipe through your agents and hold a logo to drag it into
   place. Choose a model and its reasoning effort in one sheet. Teams show
   the same split logos as on your computer. Three clients appear around a Y

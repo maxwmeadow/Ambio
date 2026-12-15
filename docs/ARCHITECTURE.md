@@ -199,11 +199,18 @@ shared CSS inset at most once per animation frame. React commits the final
 width and saves it on release. The conversation clips the transcript at its
 starting wrap width during the drag. Terminal holds its rows and columns and
 reveals the selected tab at the final width. Width-only camera moves keep
-viewport and culling updates while skipping semantic zoom work. The stack preserves room for the workbench (`260 px` on Map, or `530 px` / `580 px` in Code when the explorer or Review Changes is open alongside the editor, `320 px` when collapsed) so sidebars cannot cover Review Changes or squish the explorer. Terminal has a 180 px minimum and Message
+viewport and culling updates while skipping semantic zoom work. In the normal layout the stack preserves room for the workbench (`260 px` on Map, or `530 px` / `580 px` in Code when the explorer or Review Changes is open alongside the editor, `320 px` when collapsed) so sidebars cannot cover Review Changes or squish the explorer. Terminal has a 180 px minimum and Message
 Agent has a 360 px minimum when space permits. Each keyed panel keeps its
 React state as it moves when the other panel opens or closes. Registered CSS
 widths animate each slot and sum to `--workbench-sidebar-inset`, which also
 sizes Map and Code.
+On Map, `WorkbenchSidebars` also supports a transient `mapCollapsed` layout.
+The panels fill the window except for a 28 px rail. The map stays mounted
+and hidden at full width so the camera never has to fit a zero-width canvas.
+The rail and the leading panel share a resize handler. When the panels
+resize together, `data-sidebar-resizing` lists both so the transcript and
+terminal defer reflow until release. The rail layout leaves saved widths
+intact. Restoring Map or switching to Code fits those widths again.
 Closing content is inert and moves underneath any panel to its right.
 Reduced motion applies the new widths immediately.
 `useCanvasResizeCamera` observes the workbench canvas width

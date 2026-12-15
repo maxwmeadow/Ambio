@@ -7,7 +7,7 @@ import { useSheetStore } from '../store/sheetStore'
 import { canvasScene } from './scene/canonicalScene'
 import { fetchFileSymbols } from './symbolCache'
 import { getPerfMetrics } from './perfMetrics'
-import { useSourcePreviewStore } from '../store/sourcePreviewStore'
+import { emitCommand } from '../app/commands'
 
 export interface FlightOptions { duration?: number; maxZoom?: number; minZoom?: number; padding?: number }
 
@@ -81,7 +81,7 @@ export function useShowOnMap(inspect = false, options: FlightOptions = {}): (nod
   const flowStore = useStoreApi()
   const flyToNode = useFlyToNode(options, true)
   return useCallback((nodeId: string) => {
-    useSourcePreviewStore.getState().hide()
+    emitCommand('view.map')
     const key = flowStore.getState
     navigationPrefetches.get(key)?.abort()
     const prefetch = new AbortController()
