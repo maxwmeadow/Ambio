@@ -904,8 +904,9 @@ row below the input. In `ui/AgentPicker.tsx` the model list scrolls between
 the client strip and the action button. The phone stores client order locally
 in the Keychain, retaining positions for clients missing on another computer.
 The host supplies each team's distinct lead and role client IDs in
-`routes.list` when available. The phone and desktop share the diagonal mark
-geometry in `src/shared/clientBadge.ts`. Confirming another client in an
+`routes.list` when available. The phone and desktop share the mark geometry in
+`src/shared/clientBadge.ts`. Two clients share a diagonal split, three sit
+around a Y with the lead on top, and four occupy quadrants. Confirming another client in an
 existing chat opens a new draft in the same project with the chosen model
 and effort. The options sheet holds Plan first and a worktree. Its paperclip opens the photo library,
 the camera or Files (`mobile/src/remote/attachments.ts`); each pick uploads at

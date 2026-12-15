@@ -9,7 +9,8 @@ in the app as "What's New" after updating, so write it for users.
 
 - On iPhone, swipe through your agents and hold a logo to drag it into
   place. Choose a model and its reasoning effort in one sheet. Teams show
-  the same split logos as on your computer.
+  the same split logos as on your computer. Three clients appear around a Y
+  with the lead on top, and four appear in a grid.
 
 - Settings has an Account section: sign in or create your Ambio account, see
   your plan and this month's relay use, get or manage Ambio Pro, see your ways

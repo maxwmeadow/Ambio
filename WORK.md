@@ -595,6 +595,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-14 `team-mark-layout` Split three-client badges around a central Y on desktop and iPhone and placed four clients in quadrants. Kept the slash for two. (`abc8918f`)
+
 - 2026-12-14 `mobile-client-picker` Replaced the three tabs with a scrollable, reorderable client strip, a stable model sheet and the desktop's split team marks. Verified browser touch gestures with sample routes and exported the iOS bundle. Physical iPhone testing remains. (`codex/mobile-workbench`)
 
 - 2026-12-14 `mobile-lookout` Built the illustrated workspace, searchable cross-computer inbox, transcript and persistent composer controls on top of the relay, attachments and dictation work. Verified with sample sessions, mobile typecheck, Expo Doctor and iOS export. Physical iPhone testing remains. (`codex/mobile-workbench`)
