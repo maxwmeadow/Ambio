@@ -8,8 +8,9 @@ in the app as "What's New" after updating, so write it for users.
 ## [Unreleased]
 
 - On iPhone, dictating shows a live waveform that moves with your voice,
-  with a Done button, and the message box is simpler: access moved into the
-  message's options, and problems show as an alert instead of coloured text.
+  with a Done button. The message box is one row under what you type: a plus
+  for photos, files, access, Plan first and worktrees, then the model,
+  dictation and send. Problems show as an alert instead of coloured text.
 - Running out of this month's free relay no longer cuts your phone off
   mid-turn. What your computer is working on keeps streaming to the phone
   until it finishes; then the relay pauses until the reset, and the phone

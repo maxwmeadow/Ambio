@@ -16,6 +16,7 @@ const icons = {
   new: { ios: 'square.and.pencil', android: 'edit_square', web: 'edit_square' },
   next: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
   options: { ios: 'slider.horizontal.3', android: 'tune', web: 'tune' },
+  plus: { ios: 'plus', android: 'add', web: 'add' },
   photo: { ios: 'photo.on.rectangle', android: 'image', web: 'image' },
   plan: { ios: 'list.bullet.clipboard', android: 'assignment', web: 'assignment' },
   retry: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
