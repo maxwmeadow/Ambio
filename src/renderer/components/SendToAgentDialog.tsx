@@ -302,14 +302,16 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // Opening another conversation leaves the fork behind.
   useEffect(() => { if (currentThreadId !== null) setFork(null) }, [currentThreadId])
   const forkNote = (text: string) => fork && currentThreadId === null ? forkedNote(fork.transcript, text) : text
-  const forkAt = (index: number) => startFork(forkTranscript(shown.slice(0, index + 1).map(message => ({
+  // From a reply: everything up to it. From the person's own message: everything before it, with that message back in the box to change.
+  const forkAt = (index: number, fromMessage = false) => startFork(forkTranscript(shown.slice(0, fromMessage ? index : index + 1).map(message => ({
     you: turnRequest(message).text,
     agent: delivery.hosts.find(host => host.id === message.reply?.agent)?.label ?? message.reply?.agent,
     reply: message.reply?.body,
-  }))))
-  const startFork = (transcript: string) => {
-    setFork({ title: entries.find(entry => entry.id === currentThreadId)?.title ?? 'the conversation', transcript })
+  }))), fromMessage ? turnRequest(shown[index]).text : undefined)
+  const startFork = (transcript: string, draft?: string) => {
+    setFork(transcript ? { title: entries.find(entry => entry.id === currentThreadId)?.title ?? 'the conversation', transcript } : null)
     setCaseTarget(null); setThreadId(null); setError(null)
+    if (draft !== undefined) setNote(draft)
     requestAnimationFrame(() => textarea.current?.focus())
   }
   // The session strip beside the map shows every conversation, panel open or
@@ -994,8 +996,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
           {/* Results going back to the lead show in their task rows, not again as the lead's prompt. */}
           {shownRows[index]?.before}
-          {!isTeamWake(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).plan) && <span className="ambio-inbox__turn-plan">{turnLabel(turnRequest(message).plan)}</span>}{turnRequest(message).forked && <span className="ambio-inbox__turn-plan">Forked</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
-            <MessageTools text={turnRequest(message).text} what="message" />
+          {!isTeamWake(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).plan) && <span className="ambio-inbox__turn-plan">{turnLabel(turnRequest(message).plan)}</span>}{turnRequest(message).forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={turnRequest(message).text} what="message" onFork={() => forkAt(index, true)} />{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
           </div>}
           {(() => {
