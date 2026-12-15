@@ -127,6 +127,12 @@ export function useDraftAttachments(workspaceId: string) {
     }
   }, [add])
 
+  /** A photo taken in Ambio's own camera sheet. */
+  const addPhoto = useCallback((uri: string) => {
+    const at = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }).replace(':', '.')
+    add([{ uri, name: `Photo ${at}.jpg`, type: 'image/jpeg', kind: 'image' }])
+  }, [add])
+
   const remove = useCallback((id: string) => {
     files.current.delete(id)
     setItems(current => current.filter(item => item.id !== id))
@@ -146,7 +152,7 @@ export function useDraftAttachments(workspaceId: string) {
   const uploading = items.some(item => item.state === 'uploading')
   const failed = items.some(item => item.state === 'failed')
   const ready = items.filter(item => item.state === 'ready').map(item => item.id)
-  return { items, notice, pick, remove, retry, clear, uploading, failed, ready }
+  return { items, notice, pick, addPhoto, remove, retry, clear, uploading, failed, ready }
 }
 
 export type DraftAttachments = ReturnType<typeof useDraftAttachments>

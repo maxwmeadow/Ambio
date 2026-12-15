@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { matchCommands, type AgentCommandView } from '@shared/agentCommands.ts'
 import { AGENT_ACCESS, CHAT_DELIVERY, agentAccessDescriptions } from '@shared/agentDelivery.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
@@ -10,7 +10,8 @@ import { AgentPicker } from './AgentPicker'
 import { AgentMark, TeamMark, agentName } from './Artwork'
 import { Icon, type IconName } from './Icon'
 import { Sheet, SheetOption } from './Picker'
-import { usePalette } from './theme'
+import { CameraSheet } from './CameraSheet'
+import { type, usePalette } from './theme'
 import { DictationWaveform } from './DictationWaveform'
 import { useDictation } from './useDictation'
 
@@ -27,6 +28,23 @@ function Round({ icon, label, filled, soft, active, disabled, onPress }: {
         backgroundColor: filled ? (disabled ? palette.line : palette.accent) : active || pressed ? palette.accentSoft : soft ? palette.surface : 'transparent',
       }]}>
       <Icon name={icon} color={ink} size={20} />
+    </Pressable>
+  )
+}
+
+/** One of the message's options: a label, a line on what it does, and a switch. */
+function SettingSwitch({ icon, label, detail, value, onChange }: { icon: IconName; label: string; detail: string; value: boolean; onChange: (value: boolean) => void }) {
+  const palette = usePalette()
+  return (
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityHint={detail} accessibilityState={{ checked: value }}
+      onPress={() => onChange(!value)} style={({ pressed }) => [styles.setting, { backgroundColor: pressed ? palette.accentSoft : palette.surface }]}>
+      <Icon name={icon} color={palette.accent} size={19} />
+      <View style={styles.settingText}>
+        <Text style={[styles.settingLabel, { color: palette.ink }]}>{label}</Text>
+        <Text style={[type.small, { color: palette.muted }]}>{detail}</Text>
+      </View>
+      <Switch value={value} onValueChange={onChange} trackColor={{ true: palette.accent, false: palette.line }}
+        thumbColor={Platform.OS === 'android' ? (value ? palette.onAccent : palette.raised) : undefined} ios_backgroundColor={palette.line} />
     </Pressable>
   )
 }
@@ -69,6 +87,7 @@ export function Composer({
   const palette = usePalette()
   const [open, setOpen] = useState<Open>()
   const [sendAfterAccess, setSendAfterAccess] = useState(false)
+  const [camera, setCamera] = useState(false)
   // iOS shows a system picker only once the sheet has gone.
   const pickAfterSheet = useRef<PickSource>(undefined)
   const agent = agents.find(item => item.client === choice?.client)
@@ -200,23 +219,42 @@ export function Composer({
         onDismiss={() => {
           const source = pickAfterSheet.current
           pickAfterSheet.current = undefined
-          if (source) void attachments?.pick(source)
+          if (source === 'camera') setCamera(true)
+          else if (source) void attachments?.pick(source)
           if (accessAfterSheet.current) { accessAfterSheet.current = false; setOpen('access') }
         }}>
-        {canAttach && ([['library', 'photo', 'Photo Library'], ['camera', 'camera', 'Take Photo'], ['files', 'document', 'Files']] as const).map(([source, icon, label]) => (
-          <SheetOption key={source} icon={icon} label={label} onPress={() => {
-            setOpen(undefined)
-            if (Platform.OS === 'ios') pickAfterSheet.current = source
-            else void attachments?.pick(source)
-          }} />
-        ))}
-        {(!!agent?.access.length || !!fixed) && <SheetOption icon="shield" label={accessLabel ?? 'Access'} detail="What the agent may do without asking"
-          onPress={() => { if (Platform.OS === 'ios') { accessAfterSheet.current = true; setOpen(undefined) } else setOpen('access') }} />}
-        <SheetOption icon="plan" label="Plan first" detail="The agent plans without changing anything, and you approve the plan." selected={!!choice?.plan}
-          onPress={() => { onChange({ plan: !choice?.plan }); setOpen(undefined) }} />
-        {isNew && !chat && !team && <SheetOption icon="folders" label="Own worktree" detail="The agent works in a copy of the project, apart from your checkout." selected={choice?.where === 'worktree'}
-          onPress={() => { onChange({ where: choice?.where === 'worktree' ? 'here' : 'worktree' }); setOpen(undefined) }} />}
+        {canAttach && <View style={styles.tiles}>
+          {([['camera', 'camera', 'Camera'], ['library', 'photo', 'Photos'], ['files', 'document', 'Files']] as const).map(([source, icon, label]) => (
+            <Pressable key={source} accessibilityRole="button" accessibilityLabel={source === 'camera' ? 'Take a photo' : `Add from ${label}`}
+              onPress={() => {
+                setOpen(undefined)
+                if (Platform.OS === 'ios') pickAfterSheet.current = source
+                else if (source === 'camera') setCamera(true)
+                else void attachments?.pick(source)
+              }}
+              style={({ pressed }) => [styles.tile, { backgroundColor: pressed ? palette.accentSoft : palette.surface }]}>
+              <View style={[styles.tileIcon, { backgroundColor: palette.accent }]}><Icon name={icon} color={palette.onAccent} size={20} /></View>
+              <Text style={[styles.tileLabel, { color: palette.ink }]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>}
+        <Text style={[type.small, styles.group, { color: palette.muted }]}>How the agent works</Text>
+        <View style={[styles.settings, { backgroundColor: palette.line }]}>
+          {(!!agent?.access.length || !!fixed) && <Pressable accessibilityRole="button" accessibilityLabel={`Access, ${accessLabel ?? 'not chosen'}`}
+            onPress={() => { if (Platform.OS === 'ios') { accessAfterSheet.current = true; setOpen(undefined) } else setOpen('access') }}
+            style={({ pressed }) => [styles.setting, { backgroundColor: pressed ? palette.accentSoft : palette.surface }]}>
+            <Icon name="shield" color={palette.accent} size={19} />
+            <Text style={[styles.settingLabel, { color: palette.ink }]}>Access</Text>
+            <Text numberOfLines={1} style={[styles.settingValue, { color: palette.muted }]}>{accessLabel ?? 'Ask when sending'}</Text>
+            <Icon name="next" color={palette.faint} size={14} />
+          </Pressable>}
+          <SettingSwitch icon="plan" label="Plan first" detail="Nothing changes until you approve the plan." value={!!choice?.plan}
+            onChange={value => onChange({ plan: value })} />
+          {isNew && !chat && !team && <SettingSwitch icon="folders" label="Own worktree" detail="Works in a copy, apart from your checkout." value={choice?.where === 'worktree'}
+            onChange={value => onChange({ where: value ? 'worktree' : 'here' })} />}
+        </View>
       </Sheet>
+      {canAttach && <CameraSheet open={camera} onClose={() => setCamera(false)} onPhoto={uri => attachments?.addPhoto(uri)} />}
     </View>
   )
 }
@@ -235,4 +273,14 @@ const styles = StyleSheet.create({
   suggestionName: { fontSize: 15, fontWeight: '600', fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) },
   suggestionDetail: { fontSize: 13 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  tiles: { flexDirection: 'row', gap: 10, paddingTop: 2 },
+  tile: { flex: 1, height: 96, borderRadius: 22, alignItems: 'center', justifyContent: 'center', gap: 9 },
+  tileIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  tileLabel: { fontSize: 15, fontWeight: '600', letterSpacing: -0.2 },
+  group: { marginTop: 22, marginBottom: 8, marginLeft: 4 },
+  settings: { borderRadius: 22, overflow: 'hidden', marginBottom: 4, gap: StyleSheet.hairlineWidth },
+  setting: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 16, minHeight: 58, paddingVertical: 11 },
+  settingText: { flex: 1, gap: 2 },
+  settingLabel: { fontSize: 16, fontWeight: '600', letterSpacing: -0.2, flexShrink: 0 },
+  settingValue: { flex: 1, textAlign: 'right', fontSize: 15 },
 })

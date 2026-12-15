@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated'
 import { router } from 'expo-router'
-import { ActionSheetIOS, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ReviewView } from '@shared/remote/review.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
@@ -13,7 +14,7 @@ import { useComputers, useConnection, useConversation, useHostParam, useRead, us
 import { agentName, Lookout } from './Artwork'
 import { AttentionCard } from './AttentionCard'
 import { ChatSkeleton } from './ChatSkeleton'
-import { NavigationBar } from './NavigationBar'
+import { NavigationBar, type MenuAction } from './NavigationBar'
 import { Composer } from './Composer'
 import { ConnectionBanner } from './ConnectionBanner'
 import { Icon } from './Icon'
@@ -198,23 +199,20 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const title = isNew ? 'New conversation' : summary?.title || 'Conversation'
   const loading = !isNew && !state && online
   const loadingAgents = online && !routesLoaded && !agents.length && !agentsProblem
-  const actions = () => {
-    const items = [
-      { text: 'New conversation', onPress: () => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } }) },
-      ...(canConverse && online && state ? [{ text: 'Rename', onPress: () => setRenaming(true) }] : []),
-      ...(ended ? [{ text: 'Review changes', onPress: openReview }] : []),
-    ]
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions({
-        options: [...items.map(item => item.text), 'Cancel'], cancelButtonIndex: items.length, tintColor: palette.accent,
-      }, index => items[index]?.onPress())
-    } else Alert.alert('Conversation actions', undefined, items, { cancelable: true })
-  }
+  // The message box rides the keyboard frame by frame, on the UI thread, instead of catching up after it.
+  const keyboard = useAnimatedKeyboard()
+  const keyboardRoom = useAnimatedStyle(() => ({ paddingBottom: keyboard.height.value }))
+  const footerRoom = useAnimatedStyle(() => ({ paddingBottom: Math.max(Math.max(insets.bottom, 10) - keyboard.height.value, 10) }))
+  const actions: MenuAction[] = [
+    { label: 'New conversation', icon: 'new', onPress: () => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } }) },
+    ...(canConverse && online && state ? [{ label: 'Rename', icon: 'rename' as const, onPress: () => setRenaming(true) }] : []),
+    ...(ended ? [{ label: 'Review changes', icon: 'changes' as const, onPress: openReview }] : []),
+  ]
   const subtitle = isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
 
   return (
-    <KeyboardAvoidingView style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <NavigationBar title={title} subtitle={subtitle} onMore={isNew ? undefined : actions} />
+    <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
+      <NavigationBar title={title} subtitle={subtitle} actions={isNew ? undefined : actions} />
       {isNew ? (
         <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
           <ConnectionBanner status={status} />
@@ -262,7 +260,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
           </>}
         </ScrollView>
       )}
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+      <Animated.View style={[styles.footer, footerRoom]}>
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
         {!isNew && canConverse && (
           <QueuedMessages queued={queued} busy={busy || !online}
@@ -282,12 +280,12 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               accessNote={agent ? accessNote(agent, preferences) : undefined}
               attachments={workspaceId ? attachments : undefined} commands={commands.data} />
           )}
-      </View>
+      </Animated.View>
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}
         onRename={async name => { if (await run('conversation.rename', { conversationId, title: name })) setRenaming(false) }} />}
       {isNew && <ProjectPicker open={pickingProject} value={`${paired?.host.id}/${workspaceId}`}
         options={projectOptions} onChoose={chooseProject} onClose={() => setPickingProject(false)} />}
-    </KeyboardAvoidingView>
+    </Animated.View>
   )
 }
 

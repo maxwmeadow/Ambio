@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { StyleSheet, TextInput, View } from 'react-native'
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Button } from './Button'
 import { Sheet } from './Picker'
-import { usePalette } from './theme'
+import { type, usePalette } from './theme'
 
 /**
  * Names a conversation, for the phone and the desktop alike. Clearing the
@@ -19,20 +19,24 @@ export function RenameSheet({ open, title, busy, onRename, onClose }: {
   const [name, setName] = useState(title)
   useEffect(() => { if (open) setName(title) }, [open, title])
   const save = () => { if (!busy) onRename(name.trim()) }
+  const changed = name.trim() !== title.trim()
   return (
-    <Sheet title="Rename conversation" open={open} onClose={onClose}>
+    <Sheet title="Rename" open={open} onClose={onClose}>
       <View style={styles.body}>
-        <TextInput accessibilityLabel="Conversation name" value={name} onChangeText={setName} autoFocus maxLength={120}
+        <TextInput accessibilityLabel="Conversation name" value={name} onChangeText={setName} autoFocus selectTextOnFocus maxLength={120}
           placeholder="Name this conversation" placeholderTextColor={palette.faint} returnKeyType="done" onSubmitEditing={save}
-          clearButtonMode="while-editing" style={[styles.input, { color: palette.ink, backgroundColor: palette.surface, borderColor: palette.line }]} />
-        <Button label="Save" disabled={busy || name.trim() === title.trim()} onPress={save} />
-        <Button label="Use the agent's name" kind="secondary" disabled={busy} onPress={() => onRename('')} />
+          clearButtonMode="while-editing" style={[styles.input, { color: palette.ink, backgroundColor: palette.surface, borderColor: changed ? palette.accent : 'transparent' }]} />
+        <Button label="Save" disabled={busy || !changed} onPress={save} />
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => onRename('')} hitSlop={6} style={({ pressed }) => [styles.reset, { opacity: pressed ? 0.6 : 1 }]}>
+          <Text style={[type.small, { color: palette.accent, fontWeight: '600' }]}>Use the name the agent chose</Text>
+        </Pressable>
       </View>
     </Sheet>
   )
 }
 
 const styles = StyleSheet.create({
-  body: { gap: 10, paddingHorizontal: 16, paddingBottom: 8 },
-  input: { minHeight: 48, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 14, fontSize: 17 },
+  body: { gap: 12, paddingBottom: 8 },
+  reset: { alignSelf: 'center', paddingVertical: 6 },
+  input: { minHeight: 52, borderRadius: 16, borderWidth: 1.5, paddingHorizontal: 16, fontSize: 17 },
 })

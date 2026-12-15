@@ -24,7 +24,7 @@ export default function RootLayout() {
         <Stack.Screen name="account" options={{ title: 'Ambio account' }} />
         <Stack.Screen name="conversation/[workspaceId]/[conversationId]" options={chat} />
         <Stack.Screen name="plan/[workspaceId]/[sheetId]" options={{ title: 'Plan' }} />
-        <Stack.Screen name="review/[workspaceId]/[conversationId]/index" options={{ title: 'Review' }} />
+        <Stack.Screen name="review/[workspaceId]/[conversationId]/index" options={{ title: 'Changes' }} />
         <Stack.Screen name="review/[workspaceId]/[conversationId]/file" options={{ title: '' }} />
       </Stack>
       <StatusBar style="auto" />

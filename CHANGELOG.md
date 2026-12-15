@@ -7,6 +7,12 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On the phone, the camera opens in a sheet over the conversation, and a
+  photo you take joins the message at once. The message box moves with the
+  keyboard instead of trailing it. The Add sheet puts Camera, Photos and
+  Files on top, with Access, Plan first and Own worktree as switches below.
+  The conversation's ⋯ button drops a small menu, and Rename and Changes
+  are redrawn.
 - On the phone, agent teams set up on your computer show up in the agent
   picker. Pull down on a project to check for new chats. The project menu
   shows recent projects first, a conversation opens with placeholders

@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router'
-import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { FlatList, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { DiffLine } from '@shared/lineDiff.ts'
 import type { ReviewFileDiff } from '@shared/remote/review.ts'
 import { ComputerScope, useRead } from '../../../../remote/connection'
@@ -34,9 +34,17 @@ function FileDiffScreen() {
   return (
     <View style={styles.screen}>
       <Stack.Screen options={{ title: name }} />
-      <Text numberOfLines={2} style={[styles.path, { color: palette.muted }]}>{previousPath ? `${previousPath} → ${path}` : path}</Text>
+      <View style={[styles.header, { borderColor: palette.line }]}>
+        <Text numberOfLines={2} style={[styles.path, { color: palette.muted }]}>{previousPath ? `${previousPath} → ${path}` : path}</Text>
+        {!!rows.length && <Text style={[styles.counts]}>
+          <Text style={{ color: palette.success }}>+{rows.filter(row => row.line?.kind === 'added').length}</Text>  <Text style={{ color: palette.danger }}>{'−'}{rows.filter(row => row.line?.kind === 'removed').length}</Text>
+        </Text>}
+      </View>
       {!data ? (
-        <View style={styles.center}>{error ? <Text style={{ color: palette.danger, padding: 24 }}>{error}</Text> : <ActivityIndicator />}</View>
+        error ? <View style={styles.center}><Text style={[type.body, { color: palette.muted, padding: 24, textAlign: 'center' }]}>{error}</Text></View>
+          : <View accessible accessibilityLabel="Loading the change" accessibilityState={{ busy: true }} style={styles.loading}>
+            {[0.62, 0.8, 0.45, 0.7, 0.55, 0.74].map((width, index) => <View key={index} style={[styles.loadingLine, { width: `${width * 100}%`, backgroundColor: palette.line }]} />)}
+          </View>
       ) : data.binary || data.tooLarge || !rows.length ? (
         <Text style={[type.body, styles.note, { color: palette.muted }]}>
           {data.binary ? 'A binary file: nothing to show as text.' : data.tooLarge ? 'Too large to show here. Open it in Review Changes on the computer.' : 'No change to the text.'}
@@ -61,7 +69,11 @@ function FileDiffScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  path: { fontFamily: mono, fontSize: 12, paddingHorizontal: 16, paddingVertical: 8 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  path: { flex: 1, fontFamily: mono, fontSize: 12 },
+  counts: { fontFamily: mono, fontSize: 13 },
+  loading: { padding: 20, gap: 12 },
+  loadingLine: { height: 11, borderRadius: 6 },
   note: { padding: 16 },
   wide: { minWidth: '100%' },
   line: { flexDirection: 'row', paddingRight: 16 },
