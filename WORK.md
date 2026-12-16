@@ -295,6 +295,8 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ❓ `desktop-diagram-licenses` The desktop notices check flags elkjs 0.12.2 and khroma 2.1.0 after the Mermaid integration. Review their license files and choose whether to approve or replace them before shipping desktop. Neither is in the mobile lockfile.
+
 - ⬜ `chat-command-response-windows` On Windows, the OpenCode harness sometimes loses the body of GET /command with UND_ERR_SOCKET. Reproduced on pre-merge main c7870124 and the merged build with a roughly 126 KB command list.
 
 - 👤 `phone-attachment-viewer` Check pinch zoom, swipe, Save to Files and reopening a sent photo on a physical phone with a new build and updated host. Expo Doctor flags the existing Reanimated and Worklets version pair.
@@ -611,6 +613,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `expo-animation-versions` Check the mobile Reanimated 4.8.1 and Worklets 0.14.1 pins before the next device build. Expo Doctor expects 4.7.1 and 0.13.0 with SDK 58. (2026-12-15, mobile-attachments)
 
 ## Done log
+
+- 2026-12-16 `merged-service-ci` Install the accounts service's locked runtime dependencies for root typechecking and JS tests. Refresh the Ubuntu package index before installing gdb after a stale package URL returned 404. Verified clean accounts install, root types and accounts tests.
 
 - 2026-12-16 `expo-58-patches` Integrated the iPhone inbox, attachments and reply media with the desktop host, Browser panel and site. Updated Expo to 58.1.4 and Expo Router to 58.1.1. Verified a production iOS export, mobile and desktop types, desktop build, Browser and rail checks, and local site playback. See `ios-animation-versions` for the remaining device check.
 

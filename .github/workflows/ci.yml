@@ -45,6 +45,8 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # The root tsconfig includes the separately locked accounts service.
+      - run: npm ci --prefix accounts --omit=dev
       - uses: actions/cache@v5
         with:
           path: node_modules/.cache/ambio.tsbuildinfo
@@ -109,6 +111,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           go install github.com/go-delve/delve/cmd/dlv@latest
+          sudo apt-get update
           sudo apt-get install -y gdb
       - name: Test archd with the race detector
         if: runner.os == 'Linux'
@@ -135,6 +138,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix accounts --omit=dev
       - run: npm run test:renderer
 
   native:
