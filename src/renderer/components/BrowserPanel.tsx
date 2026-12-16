@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { InboxIcon } from './InboxIcon'
 import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
-import { addressToUrl, MAX_BROWSER_TABS, type BrowserBounds, type BrowserDownload, type BrowserSuggestion, type BrowserTabState, type LocalServer } from '../../shared/browser'
+import { attachmentReference } from '../../shared/attachments'
+import { addressToUrl, MAX_BROWSER_TABS, type BrowserBounds, type BrowserDialog, type BrowserDownload, type BrowserPick, type BrowserSuggestion, type BrowserTabState, type LocalServer } from '../../shared/browser'
 import { onBrowserUrls, takeAgentTabs, takeBrowserUrls } from '../browserLinks'
 
 interface Tab extends Partial<BrowserTabState> {
@@ -73,6 +74,16 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
   const [downloads, setDownloads] = useState<BrowserDownload[]>([])
   const [servers, setServers] = useState<LocalServer[] | null>(null)
   const [recent, setRecent] = useState<BrowserSuggestion[]>([])
+  // Commenting on the page: picking, then writing about what was picked.
+  const [annotating, setAnnotating] = useState(false)
+  const [picked, setPicked] = useState<BrowserPick | null>(null)
+  const [comment, setComment] = useState('')
+  const [adding, setAdding] = useState(false)
+  const commentInput = useRef<HTMLTextAreaElement>(null)
+  // Dialogs pages are waiting on, by tab; the one in front shows.
+  const [dialogs, setDialogs] = useState<Record<string, BrowserDialog>>({})
+  const [dialogText, setDialogText] = useState('')
+  const [quiet, setQuiet] = useState(false)
   const panel = useRef<HTMLElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const addressInput = useRef<HTMLInputElement>(null)
@@ -131,6 +142,11 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
     else if (event.type === 'focus-address' && event.id === active) { addressInput.current?.focus(); addressInput.current?.select() }
     else if (event.type === 'find' && event.id === active) openFind()
     else if (event.type === 'found' && event.id === active) setFind(state => state && { ...state, active: event.active, matches: event.matches })
+    else if (event.type === 'dialog') {
+      const { id, dialog } = event
+      setDialogs(list => { const { [id]: _done, ...rest } = list; return dialog ? { ...rest, [id]: dialog } : rest })
+      if (dialog) { setDialogText(dialog.value); setQuiet(false) }
+    }
     else if (event.type === 'download') {
       setDownloads(list => [event.download, ...list.filter(item => item.id !== event.download.id)].slice(0, 4))
     }
@@ -266,7 +282,36 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
   useEffect(() => () => { for (const tab of opened.current) void bridge?.close(tab.id) }, [bridge])
 
   // A picture and a search belong to the tab they were made in.
-  useEffect(() => { setSnapshot(''); setFind(null) }, [active])
+  useEffect(() => { setSnapshot(''); setFind(null); setAnnotating(false); setPicked(null); setComment('') }, [active])
+
+  // While commenting, the page waits for the person to point at something.
+  useEffect(() => {
+    if (!annotating || picked || !bridge || !currentId || !showing) return
+    let live = true
+    void bridge.pick(currentId).then(found => {
+      if (!live) return
+      if (found) { setPicked(found); requestAnimationFrame(() => commentInput.current?.focus()) } else setAnnotating(false)
+    })
+    return () => { live = false; bridge.cancelPick(currentId) }
+  }, [annotating, bridge, currentId, picked, showing])
+
+  const addComment = async () => {
+    if (!picked || !current || !comment.trim() || adding) return
+    setAdding(true)
+    try {
+      const png = await bridge?.captureArea(current.id, picked.rect)
+      const code: string[] = []
+      if (png && window.ambio?.saveAttachment) {
+        const bytes = Uint8Array.from(atob(png), letter => letter.charCodeAt(0))
+        code.push(attachmentReference(await window.ambio.saveAttachment(workspaceId, { kind: 'image', bytes, type: 'image/png', name: 'browser-comment.png' })))
+      }
+      const note = `On ${current.url} in the Browser panel, ${picked.description}:\n${comment.trim()}`
+      window.dispatchEvent(new CustomEvent('ambio:open-agent-dispatch', { detail: { code, note } }))
+      setPicked(null); setComment('')
+    } finally {
+      setAdding(false)
+    }
+  }
 
   const typed = current ? address[current.id] : undefined
   const shownAddress = typed ?? (current?.url && current.url !== 'about:blank' ? current.url : current?.target ?? '')
@@ -383,6 +428,12 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
           aria-label={`Zoom ${Math.round(current.zoom * 100)}%, reset`} title="Reset zoom (Ctrl+0)" onClick={() => bridge?.zoom(current.id, 'reset')}>
           {Math.round(current.zoom * 100)}%
         </button>}
+        {current?.emulation && <button type="button" className="ambio-browser__zoom" aria-label={`Shown as ${current.emulation}, show the page as itself`}
+          title="An agent changed how the page shows. Click to show it as itself." onClick={() => bridge?.resetEmulation(current.id)}>{current.emulation}</button>}
+        <button type="button" aria-label="Comment on the page" title="Comment on the page for Message Agent" aria-pressed={annotating} disabled={blank}
+          onClick={() => { setAnnotating(on => !on); setPicked(null); setComment('') }}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></svg>
+        </button>
         <button type="button" aria-label="Open in default browser" title="Open in default browser" disabled={blank}
           onClick={() => current && bridge?.openExternal(current.id)}><InboxIcon name="open" size={14} /></button>
       </form>
@@ -407,6 +458,30 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
         </button>
         <button type="button" aria-label="Close find" title="Close (Esc)" onClick={closeFind}><InboxIcon name="close" size={13} /></button>
+      </div>}
+      {current?.control && <div className="ambio-browser__control" role="status">
+        <span>{current.control === 'agent' ? 'An agent is using this tab.' : 'You have control. The agent waits until you hand the tab back.'}</span>
+        <button type="button" onClick={() => bridge?.setControl(current.id, current.control === 'agent' ? 'person' : 'agent')}>
+          {current.control === 'agent' ? 'Take control' : 'Hand back'}
+        </button>
+      </div>}
+      {annotating && current && <div className="ambio-browser__comment" role="group" aria-label="Comment on the page">
+        {!picked ? <>
+          <span>Click something on the page, or drag over an area.</span>
+          <button type="button" onClick={() => setAnnotating(false)}>Done</button>
+        </> : <>
+          <small>{picked.kind === 'element' ? 'Element' : 'Area'}: {picked.description}</small>
+          <textarea ref={commentInput} aria-label="Comment" placeholder="What should change here?" rows={2} value={comment}
+            onChange={event => setComment(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void addComment() }
+              if (event.key === 'Escape') { event.preventDefault(); setPicked(null); setComment('') }
+            }} />
+          <div>
+            <button type="button" onClick={() => { setPicked(null); setComment('') }}>Cancel</button>
+            <button type="button" className="ambio-browser__primary" disabled={!comment.trim() || adding} onClick={() => void addComment()}>Add to message</button>
+          </div>
+        </>}
       </div>}
       {current?.error && <p role="alert" className="ambio-browser__error">{current.error}</p>}
       <div id="ambio-browser-page" ref={viewport} className="ambio-browser__page" role="tabpanel"
@@ -437,6 +512,22 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
         </div>}
         {!blank && hidden && snapshot && <img className="ambio-browser__snapshot" src={snapshot} alt="" />}
       </div>
+      {current && dialogs[current.id] && (() => {
+        const dialog = dialogs[current.id]
+        const answer = (ok: boolean) => bridge?.answerDialog(current.id, ok, dialogText, quiet)
+        return <div className="ambio-browser__dialog" role="alertdialog" aria-modal="false" aria-labelledby="ambio-browser-dialog-title" aria-describedby="ambio-browser-dialog-message">
+          <form onSubmit={event => { event.preventDefault(); answer(true) }}>
+            <strong id="ambio-browser-dialog-title">{dialog.origin || 'This page'} says</strong>
+            <p id="ambio-browser-dialog-message">{dialog.message}</p>
+            {dialog.kind === 'prompt' && <input aria-label="Answer" value={dialogText} autoFocus onChange={event => setDialogText(event.target.value)} />}
+            <label><input type="checkbox" checked={quiet} onChange={event => setQuiet(event.target.checked)} /> Don't let this page show more dialogs</label>
+            <div>
+              {dialog.kind !== 'alert' && <button type="button" onClick={() => answer(false)}>Cancel</button>}
+              <button type="submit" className="ambio-browser__primary" autoFocus={dialog.kind !== 'prompt'}>OK</button>
+            </div>
+          </form>
+        </div>
+      })()}
       {downloads.length > 0 && <ul className="ambio-browser__downloads" aria-label="Downloads">
         {downloads.map(download => <li key={download.id} data-state={download.state}>
           <div>

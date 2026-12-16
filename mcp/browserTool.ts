@@ -31,7 +31,7 @@ export async function browserCall(args: Record<string, unknown>, caller: string,
     const content: Content[] = [{ type: 'text', text: result.text ?? '' }]
     if (result.image) content.push({ type: 'image', data: result.image, mimeType: 'image/png' })
     return { content }
-  } catch {
-    return failed('Ambio is not reachable. Make sure the Ambio app is open.')
+  } catch (error) {
+    return failed(error instanceof Error && error.name === 'TimeoutError' ? 'Ambio did not answer within a minute. The page may be stuck; try op read or open again.' : 'Ambio is not reachable. Make sure the Ambio app is open.')
   }
 }

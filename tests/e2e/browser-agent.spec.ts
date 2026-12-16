@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,25 +10,39 @@ import { appWindow } from './appWindow'
 const home = `<title>Agent home</title><h1>Sign up</h1>
 <label>Name <input id="name"></label> <button id="greet" onclick="document.getElementById('out').textContent = 'Hello, ' + document.getElementById('name').value">Greet</button>
 <p id="out"></p>
+<select id="size" aria-label="Size"><option>Small</option><option>Large</option></select>
+<div id="menu" onmouseenter="document.getElementById('tip').hidden = false"><button>Menu</button></div><p id="tip" hidden>Menu opened</p>
+<button onclick="setTimeout(() => { document.getElementById('out').textContent = 'Arrived late' }, 600)">Later</button>
+<button id="ask" onclick="document.getElementById('out').textContent = confirm('Really?') ? 'Confirmed' : 'Declined'">Ask</button>
+<input type="file" aria-label="Attachment" onchange="document.getElementById('out').textContent = 'Got ' + this.files[0].name">
+<iframe src="/frame" title="Inner" style="height:60px"></iframe>
 <form action="/result"><input name="q" aria-label="Search"></form>
-<script>console.log('hello from page'); console.error('boom')</script>`
+<script>console.log('hello from page'); console.error('boom'); fetch('/missing.json')</script>
+<div style="height:3000px"></div><p>Bottom of page</p>`
 
 test('an agent drives the Browser panel through the browser tool', async ({}, info) => {
-  test.setTimeout(90000)
+  test.setTimeout(150000)
   const server: Server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost')
-    const body = url.pathname === '/' ? home : url.pathname === '/result' ? `<title>Results</title><h1>Results for ${url.searchParams.get('q')}</h1>` : ''
+    if (url.pathname === '/set-cookie') { response.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'who=person; Path=/' }).end('<title>Cookie set</title><p>Set</p>'); return }
+    const body = url.pathname === '/' ? home
+      : url.pathname === '/frame' ? `<p>Inside the frame</p><button onclick="parent.document.getElementById('out').textContent = 'Frame clicked'">Frame button</button>`
+        : url.pathname === '/cookie' ? `<title>Cookie</title><p>Cookie: ${request.headers.cookie || 'none'}</p>`
+          : url.pathname === '/result' ? `<title>Results</title><h1>Results for ${url.searchParams.get('q')}</h1>` : ''
     response.writeHead(body ? 200 : 404, { 'content-type': 'text/html' }).end(body || 'missing')
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as { port: number }).port
+  const origin = `http://127.0.0.1:${port}`
   const folder = mkdtempSync(join(tmpdir(), 'ambio-browser-agent-'))
   const root = join(folder, 'project')
   mkdirSync(root); mkdirSync(join(folder, '.ambio'))
   mkdirSync(join(folder, 'AppData', 'Roaming'), { recursive: true }); mkdirSync(join(folder, 'AppData', 'Local'), { recursive: true })
   writeFileSync(join(folder, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Harbor', rootPath: root, ignoredPaths: [], languageOverrides: {}, layoutPreferences: {} }]))
+  const upload = join(folder, 'notes.txt'); writeFileSync(upload, 'for the form')
+  const settings = (agentBrowser: string) => writeFileSync(join(folder, '.ambio', 'settings.json'), JSON.stringify({ agentBrowser }))
   const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _url, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, HOME: folder, USERPROFILE: folder, APPDATA: join(folder, 'AppData', 'Roaming'),
+  const app: ElectronApplication = await electron.launch({ args: ['.'], env: { ...env, HOME: folder, USERPROFILE: folder, APPDATA: join(folder, 'AppData', 'Roaming'),
     LOCALAPPDATA: join(folder, 'AppData', 'Local'), AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_ROOT: root } })
   const discovery = join(folder, '.ambio', 'browser-endpoint.json')
   const call = async (caller: string, args: Record<string, unknown>) => {
@@ -37,7 +51,22 @@ test('an agent drives the Browser panel through the browser tool', async ({}, in
     if (result.isError) throw new Error(text)
     return { text, result }
   }
+  const a = async (args: Record<string, unknown>) => (await call('agent-a', args)).text
   const refOf = (text: string, pattern: RegExp) => Number(text.split('\n').find(line => pattern.test(line))?.match(/^\[(\d+)\]/)?.[1])
+  // The person's own answers to Ambio's questions, and a record of them.
+  const answer = (allow: boolean) => app.evaluate(({ dialog }, allow) => {
+    const asked = ((globalThis as any).asked ??= []) as string[]
+    dialog.showMessageBox = (async (...args: any[]) => { asked.push(args.at(-1).message); return { response: allow ? 0 : 1, checkboxChecked: false } }) as typeof dialog.showMessageBox
+  }, allow)
+  const asked = () => app.evaluate(() => (globalThis as any).asked as string[] ?? [])
+  // A person's click in a page: real input from outside any agent call.
+  const personClick = (url: string, selector: string) => app.evaluate(async ({ webContents }, [url, selector]) => {
+    const contents = webContents.getAllWebContents().find(item => item.getURL() === url)!
+    const box = await contents.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } })()`)
+    contents.sendInputEvent({ type: 'mouseMove', x: box.x, y: box.y })
+    contents.sendInputEvent({ type: 'mouseDown', x: box.x, y: box.y, button: 'left', clickCount: 1 })
+    contents.sendInputEvent({ type: 'mouseUp', x: box.x, y: box.y, button: 'left', clickCount: 1 })
+  }, [url, selector] as const)
   try {
     const page = await appWindow(app)
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
@@ -48,65 +77,166 @@ test('an agent drives the Browser panel through the browser tool', async ({}, in
     const workbenchUrl = new URL(page.url()); workbenchUrl.searchParams.delete('home'); await page.goto(workbenchUrl.toString())
     await expect(page.getByRole('button', { name: 'Browser', exact: true })).toBeVisible()
     await expect.poll(() => existsSync(discovery)).toBe(true)
+    const browser = page.getByRole('complementary', { name: 'Browser' })
+    const tabs = browser.getByRole('tab')
 
-    expect((await call('agent-a', { op: 'tabs' })).text).toBe('No tabs are open in the Browser panel.')
-    await expect(call('agent-a', { op: 'read' })).rejects.toThrow('No page is open')
+    expect(await a({ op: 'tabs' })).toBe('No tabs are open in the Browser panel.')
+    await expect(a({ op: 'read' })).rejects.toThrow('No page is open')
+    await expect(a({ op: 'fly' })).rejects.toThrow('Unknown op')
 
-    // open shows the page in the panel, in the agent's own tab, and reads it.
-    const opened = (await call('agent-a', { op: 'open', url: `127.0.0.1:${port}` })).text
+    // The person signs in somewhere in their own tab first.
+    await page.getByRole('button', { name: 'Browser', exact: true }).click()
+    const address = browser.getByRole('combobox', { name: 'Address' })
+    await address.fill(`${origin}/set-cookie`); await address.press('Enter')
+    await expect(tabs.first()).toContainText('Cookie set')
+
+    // open shows the page in the agent's own tab, in a profile of its own.
+    const opened = await a({ op: 'open', url: `127.0.0.1:${port}` })
     expect(opened).toContain('Page: Agent home')
     expect(opened).toContain('# Sign up')
-    const browser = page.getByRole('complementary', { name: 'Browser' })
-    await expect(browser).toBeVisible()
-    const tabs = browser.getByRole('tab')
-    await expect(tabs).toHaveCount(1)
-    await expect(tabs.first()).toContainText('Agent home')
-    await expect(tabs.first().getByRole('img', { name: 'Opened by an agent' })).toBeVisible()
+    expect(opened).toContain('[frame Inner]')
+    expect(opened).toContain('Inside the frame')
+    expect(opened).toMatch(/select "Size" = "Small" options: Small \| Large/)
+    await expect(tabs).toHaveCount(2)
+    await expect(tabs.nth(1)).toContainText('Agent home')
+    await expect(tabs.nth(1).getByRole('img', { name: 'Opened by an agent' })).toBeVisible()
+    await expect(browser.getByRole('status')).toContainText('An agent is using this tab.')
+    expect(await a({ op: 'read' })).toMatch(/logged 1 error .*1 request failed/s)
+    expect(await a({ op: 'open', url: `${origin}/cookie` })).toContain('Cookie: none')
+    const home2 = await a({ op: 'open', url: origin })
+    expect(home2).toContain('Agent home')
 
-    const consoleText = (await call('agent-a', { op: 'console' })).text
-    expect(consoleText).toContain('info: hello from page')
-    expect(consoleText).toContain('error: boom')
+    expect(await a({ op: 'console' })).toMatch(/info: hello from page[\s\S]*error: boom/)
+    expect(await a({ op: 'network' })).toMatch(/GET 404 fetch .*\/missing\.json/)
 
-    // type and click arrive as real input and read the page again.
-    const typed = (await call('agent-a', { op: 'type', ref: refOf(opened, /textbox "Name"/), text: 'Max' })).text
+    // Actions arrive as real input and read the page again.
+    const typed = await a({ op: 'type', ref: refOf(home2, /textbox "Name"/), text: 'Max' })
     expect(typed).toMatch(/textbox "Name" = "Max"/)
-    const clicked = (await call('agent-a', { op: 'click', ref: refOf(typed, /button "Greet"/) })).text
-    expect(clicked).toContain('Hello, Max')
-    const searched = (await call('agent-a', { op: 'type', ref: refOf(clicked, /textbox "Search"/), text: 'maps', submit: true })).text
-    expect(searched).toContain(`URL: http://127.0.0.1:${port}/result?q=maps`)
-    expect(searched).toContain('# Results for maps')
-    await expect(tabs.first()).toContainText('Results')
-    await expect(call('agent-a', { op: 'click', ref: 40 })).rejects.toThrow('Nothing has ref 40')
+    expect(await a({ op: 'click', ref: refOf(typed, /button "Greet"/) })).toContain('Hello, Max')
+    expect(await a({ op: 'select', ref: refOf(typed, /select "Size"/), text: 'large' })).toMatch(/select "Size" = "Large"/)
+    await expect(a({ op: 'select', ref: refOf(typed, /select "Size"/), text: 'huge' })).rejects.toThrow('no option "huge"')
+    expect(await a({ op: 'hover', ref: refOf(typed, /button "Menu"/) })).toContain('Menu opened')
+    expect(await a({ op: 'click', ref: refOf(typed, /button "Frame button"/) })).toContain('Frame clicked')
+    await a({ op: 'click', ref: refOf(typed, /button "Later"/) })
+    expect(await a({ op: 'wait', text: 'arrived late' })).toContain('Arrived late')
+    expect(await a({ op: 'scroll', text: 'bottom' })).toMatch(/^Scrolled to [1-9]\d+ of \d+ pixels\.$/)
+    expect(await a({ op: 'scroll', text: 'top' })).toMatch(/^Scrolled to 0 of/)
+    expect(await a({ op: 'evaluate', text: 'document.title + " " + (1 + 1)' })).toBe('Agent home 2')
+    expect(await a({ op: 'evaluate', text: 'nope()' })).toMatch(/^Error: ReferenceError: nope is not defined/)
 
-    // A screenshot is saved for the agent to show with ![caption](path).
+    // Dialogs never wait for an agent: dismissed unless it says otherwise, and reported.
+    const asking = await a({ op: 'click', ref: refOf(typed, /button "Ask"/) })
+    expect(asking).toContain('The page showed a confirm dialog, "Really?"; it was dismissed.')
+    expect(asking).toContain('Declined')
+    expect(await a({ op: 'dialog', text: 'accept' })).toContain('will now be accepted')
+    expect(await a({ op: 'click', ref: refOf(typed, /button "Ask"/) })).toMatch(/it was accepted[\s\S]*Confirmed/)
+
+    // Uploads leave the computer, so the person approves each one.
+    await answer(false)
+    await expect(a({ op: 'upload', ref: refOf(typed, /file "Attachment"/), files: [upload] })).rejects.toThrow('did not allow the upload')
+    await answer(true)
+    expect(await a({ op: 'upload', ref: refOf(typed, /file "Attachment"/), files: [upload] })).toContain('Got notes.txt')
+    expect((await asked()).filter(message => message.startsWith('Let an agent upload notes.txt to 127.0.0.1:'))).toHaveLength(2)
+
+    // A phone in dark mode, scaled to fit the panel, until the person resets it.
+    expect(await a({ op: 'emulate', text: 'phone dark' })).toContain('Phone 390×844, Dark')
+    expect(await a({ op: 'evaluate', text: 'screen.width + " " + matchMedia("(prefers-color-scheme: dark)").matches' })).toBe('390 true')
+    const badge = browser.getByRole('button', { name: /^Shown as Phone 390×844, Dark/ })
+    await expect(badge).toBeVisible()
     const shot = await call('agent-a', { op: 'screenshot' })
     const path = /^Saved (.+\.png)$/m.exec(shot.text)?.[1] ?? ''
     expect(path.startsWith(join(folder, '.ambio', 'browser-screenshots'))).toBe(true)
     expect(readFileSync(path).subarray(1, 4).toString()).toBe('PNG')
     expect(shot.result.content.some(item => item.type === 'image')).toBe(true)
+    writeFileSync(info.outputPath('agent-phone.png'), readFileSync(path))
     await browser.screenshot({ path: info.outputPath('agent-tab.png') })
+    await badge.click()
+    await expect(badge).toBeHidden()
+    // Shown as itself again: the system's colour scheme and the panel's own size.
+    const systemDark = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors)
+    expect(await a({ op: 'evaluate', text: 'String(matchMedia("(prefers-color-scheme: dark)").matches)' })).toBe(String(systemDark))
+    expect(await a({ op: 'evaluate', text: 'String(screen.width)' })).not.toBe('390')
+
+    // The person's click takes the tab; the agent waits until it is handed back.
+    await personClick(`${origin}/`, '#name')
+    await expect(browser.getByRole('status')).toContainText('You have control')
+    await expect(a({ op: 'click', ref: 1 })).rejects.toThrow('The person has taken control of this tab')
+    expect(await a({ op: 'read' })).toContain('The person has control of this tab.')
+    expect(await a({ op: 'tabs' })).toContain('(the person has control)')
+    await browser.getByRole('button', { name: 'Hand back' }).click()
+    await expect(browser.getByRole('status')).toContainText('An agent is using this tab.')
+    await browser.getByRole('button', { name: 'Take control' }).click()
+    await expect(a({ op: 'key', text: 'Tab' })).rejects.toThrow('taken control')
+    await browser.getByRole('button', { name: 'Hand back' }).click()
+
+    // The person comments on the page; it reaches Message Agent with a picture.
+    await browser.getByRole('button', { name: 'Comment on the page' }).click()
+    await expect(browser.getByRole('group', { name: 'Comment on the page' })).toContainText('Click something on the page')
+    await page.waitForTimeout(300)
+    await personClick(`${origin}/`, '#greet')
+    const commentBox = browser.getByRole('textbox', { name: 'Comment' })
+    await expect(commentBox).toBeVisible()
+    await expect(browser.getByRole('group', { name: 'Comment on the page' })).toContainText('Element: button')
+    await expect(browser.getByRole('group', { name: 'Comment on the page' })).toContainText('#greet')
+    await browser.screenshot({ path: info.outputPath('comment.png') })
+    await commentBox.fill('Make this button green')
+    await browser.getByRole('button', { name: 'Add to message' }).click()
+    const composer = page.getByRole('textbox', { name: 'Instruction for your agent' })
+    await expect(composer).toHaveValue(/in the Browser panel, button .*#greet[\s\S]*Make this button green/)
+    await expect(page.locator('.ambio-inbox__compose .ambio-inbox__chip', { hasText: 'browser-comment' })).toHaveCount(1)
+    await expect(browser.getByRole('group', { name: 'Comment on the page' })).toContainText('Click something on the page')
+    await browser.getByRole('button', { name: 'Done' }).click()
+    await expect(browser.getByRole('group', { name: 'Comment on the page' })).toBeHidden()
+
+    // A page's dialog in the person's tab waits for them in the panel.
+    await tabs.first().click()
+    await address.fill(`${origin}/?mine`); await address.press('Enter')
+    await expect(tabs.first()).toContainText('Agent home')
+    await personClick(`${origin}/?mine`, '#ask')
+    const pageDialog = browser.getByRole('alertdialog')
+    await expect(pageDialog).toContainText('Really?')
+    await expect(pageDialog).toContainText(`127.0.0.1:${port} says`)
+    await browser.screenshot({ path: info.outputPath('page-dialog.png') })
+    await pageDialog.getByRole('button', { name: 'OK' }).click()
+    await expect(pageDialog).toBeHidden()
+    await expect.poll(() => app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find(item => item.getURL() === url)!
+      .executeJavaScript(`document.getElementById('out').textContent`), `${origin}/?mine`)).toBe('Confirmed')
+
+    // The person's own tab needs their say-so, once, and then carries their sign-in.
+    const personTab = (await a({ op: 'tabs' })).split('\n').find(line => line.includes("(the person's)"))!.slice(0, 8)
+    await answer(false)
+    await expect(a({ op: 'read', tab: personTab })).rejects.toThrow('did not let you use that tab')
+    await answer(true)
+    expect(await a({ op: 'open', tab: personTab, url: `${origin}/cookie` })).toContain('Cookie: who=person')
+    expect(await a({ op: 'tabs' })).toMatch(/Cookie .*\(the person's\)/)
+    expect(await a({ op: 'read', tab: personTab })).toContain('Cookie: who=person')
+    expect((await asked()).filter(message => message.startsWith('Let an agent use your tab'))).toHaveLength(2)
 
     // Another agent gets a tab of its own; tabs tells each which is theirs.
-    expect((await call('agent-b', { op: 'open', url: `http://127.0.0.1:${port}/result?q=b` })).text).toContain('Results for b')
-    await expect(tabs).toHaveCount(2)
-    const listed = (await call('agent-a', { op: 'tabs' })).text.split('\n')
-    expect(listed).toHaveLength(2)
-    expect(listed.find(line => line.includes('(yours)'))).toContain('/result?q=maps')
+    expect((await call('agent-b', { op: 'open', url: `${origin}/result?q=b` })).text).toContain('Results for b')
+    await expect(tabs).toHaveCount(3)
+    const listed = (await a({ op: 'tabs' })).split('\n')
+    expect(listed.find(line => line.includes('(yours)'))).toContain(`${origin}/`)
     expect(listed.find(line => line.includes('(on screen)'))).toContain('/result?q=b')
 
-    // Only web pages.
-    await expect(call('agent-a', { op: 'open', url: 'file:///C:/Windows/win.ini' })).rejects.toThrow('Only http and https')
+    // With the person's sign-ins allowed, a new agent tab carries them.
+    settings('shared')
+    expect((await call('agent-c', { op: 'open', url: `${origin}/cookie` })).text).toContain('Cookie: who=person')
+    settings('off')
+    await expect(a({ op: 'read' })).rejects.toThrow('turned off agent use of the browser')
+    settings('own')
 
-    // When the person closes the agent's tab, the agent's next open makes a new one.
-    await tabs.first().locator('..').getByRole('button', { name: /^Close / }).click()
-    await expect(tabs).toHaveCount(1)
-    expect((await call('agent-a', { op: 'open', url: `127.0.0.1:${port}` })).text).toContain('Agent home')
-    await expect(tabs).toHaveCount(2)
+    // Only web pages; a form still submits with Enter.
+    await expect(a({ op: 'open', url: 'file:///C:/Windows/win.ini' })).rejects.toThrow('Only http and https')
+    const back = await a({ op: 'open', url: origin })
+    const searched = await a({ op: 'type', ref: refOf(back, /textbox "Search"/), text: 'maps', submit: true })
+    expect(searched).toContain(`URL: ${origin}/result?q=maps`)
+    expect(searched).toContain('# Results for maps')
 
-    // Closing the only tab closes the panel.
-    for (const name of ['Close Agent home', 'Close Results']) await browser.getByRole('button', { name, exact: true }).click()
+    // Closing every tab closes the panel.
+    for (let count = await tabs.count(); count > 0; count--) await browser.getByRole('button', { name: /^Close / }).first().click()
     await expect(browser).toBeHidden()
-    expect((await call('agent-a', { op: 'tabs' })).text).toBe('No tabs are open in the Browser panel.')
+    expect(await a({ op: 'tabs' })).toBe('No tabs are open in the Browser panel.')
     expect(errors).toEqual([])
   } finally {
     await app.close(); server.close(); rmSync(folder, { recursive: true, force: true })

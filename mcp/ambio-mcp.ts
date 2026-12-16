@@ -866,15 +866,16 @@ const CORE_TOOLS = [
   },
   {
     name: 'browser',
-    description: "Ambio's Browser panel, which the person watches. Check pages you build or run (localhost) and read docs. open loads url in your own tab and reads it; read gives the page as text with [n] refs; click, type (replaces the field's text) and key act and read again. screenshot saves a PNG and gives its path: show it with ![caption](path). console: what the page logged. tabs: what is open.",
+    description: "Ambio's Browser panel, which the person watches. Check pages you build or run (localhost). open loads url in your own tab and reads it; read gives the page as text with [n] refs; actions act, then read again. screenshot saves a PNG and gives its path: show it with ![caption](path). emulate: phone, tablet, desktop, dark, light. If the person takes control of your tab, wait.",
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', enum: ['open', 'read', 'click', 'type', 'key', 'screenshot', 'console', 'tabs'] },
+        op: { type: 'string', enum: ['open', 'read', 'click', 'type', 'select', 'hover', 'scroll', 'key', 'wait', 'upload', 'dialog', 'evaluate', 'emulate', 'screenshot', 'console', 'network', 'tabs'] },
         url: { type: 'string', description: 'open: an address or a local port' },
-        ref: { type: 'number', description: 'click/type: the [n] from read' },
-        text: { type: 'string', description: 'type: the text; key: e.g. Enter, Escape, PageDown, Control+A' },
+        ref: { type: 'number', description: 'The [n] from read' },
+        text: { type: 'string', description: 'type: text to put in; select: option; key: e.g. Enter, Control+A; scroll: down/up/top/bottom; wait: text to appear; dialog: accept/dismiss; evaluate: JS; emulate: words' },
         submit: { type: 'boolean', description: 'type: press Enter after' },
+        files: { type: 'array', items: { type: 'string' }, description: 'upload: absolute paths' },
         from: { type: 'number', description: 'read: where to go on from' },
         tab: { type: 'string', description: "A tab id from tabs, to use the person's tab instead of yours" },
       },

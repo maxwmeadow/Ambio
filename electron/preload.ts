@@ -86,6 +86,12 @@ contextBridge.exposeInMainWorld('ambio', {
       return () => ipcRenderer.removeListener('browser:agent-tab', handler)
     },
     agentTabShown: (id: string, shown: boolean) => ipcRenderer.send('browser:agent-tab-shown', id, shown),
+    setControl: (id: string, control: 'agent' | 'person') => ipcRenderer.send('browser:set-control', id, control),
+    resetEmulation: (id: string) => ipcRenderer.send('browser:reset-emulation', id),
+    pick: (id: string) => ipcRenderer.invoke('browser:pick', id),
+    cancelPick: (id: string) => ipcRenderer.send('browser:cancel-pick', id),
+    captureArea: (id: string, rect: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('browser:capture-area', id, rect),
+    answerDialog: (id: string, ok: boolean, text?: string, block?: boolean) => ipcRenderer.send('browser:answer-dialog', id, ok, text, block),
   } satisfies BrowserBridge,
   agentSignIn: {
     status: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:status', hostId),

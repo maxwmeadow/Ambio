@@ -141,7 +141,24 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Agents use the panel through the `browser` tool. An agent's first page opens
   in a tab of its own, marked with a sparkle icon (in place of an empty tab in
   front), and every agent action brings the panel on screen with that tab in
-  front. With no project open the agent is told to open one.
+  front. With no project open the agent is told to open one. While an agent
+  works in a tab, a strip under the address bar says so with Take control;
+  the person's first click or key in the page also takes control, and the
+  strip then offers Hand back, until which the agent's actions are refused.
+  An agent that changed how the page shows (a phone size, dark mode) leaves a
+  badge in the navigation bar that shows the page as itself again. Agents
+  browse signed out of everything unless Settings, Privacy & Data, Agents in
+  the browser says Your sign-ins (or Off); an agent asks before using one of
+  the person's tabs, once per tab, and before each upload.
+  A page's alert, confirm or prompt shows over the page in the panel, with
+  the site's host, and the page waits; "Don't let this page show more
+  dialogs" quiets it until it loads again. Dialogs in a tab an agent drives
+  are answered for the agent instead.
+  Comment on the page (the speech-bubble button) lets the person click an
+  element or drag over an area, write a comment, and Add to message: the
+  comment and a picture of that part of the page go into Message Agent's
+  draft, and picking starts again until Done. Picking does not take control
+  from an agent.
 - Navigation from outside the canvas (a file chip in a reply, a row under To
   review, a system in the mapping review list) brings the node into view the
   way search does: it opens a collapsed system, selects the node and fits once

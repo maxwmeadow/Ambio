@@ -295,7 +295,11 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
-- ⬜ `browser-agent-network` The `browser` tool reads console output but not network requests (status, failed loads), which the original item asked for. Add an op if agents need it. Also try the tool from each live host (Claude Code, Codex, Cursor, Ambio chat); it was verified only through `mcp/browserTool.ts` in e2e. (2026-12-15)
+- ⬜ `browser-agent-live-hosts` Try the `browser` tool from each live host (Claude Code, Codex, Cursor, Ambio chat), including how each shows a screenshot's image content; it was verified only through `mcp/browserTool.ts` in e2e. (2026-12-15)
+
+- ⬜ `browser-recording` Record a flow in the Browser panel as a video an agent can show (T3 Code and Parallax have it). Needs frames from `Page.startScreencast` and an encoder (MediaRecorder in a hidden renderer, or ffmpeg). Pages in other-site frames are also not readable or clickable by refs yet. (2026-12-15)
+
+- ⬜ `map-rail-e2e-flaky` `tests/e2e/map-rail.spec.ts` sometimes fails restoring the map camera after Restore map (expected [-24, 163, 0.46], got [165, 116, 0.49]); it passed and failed on the same build of `claude/browser-pane`. (2026-12-15)
 
 - ⬜ `terminal-dark-color-e2e` The PTY test at `tests/e2e/terminal.spec.ts:93` expects rgb(23, 23, 25) in dark mode. The terminal renders #181818. An isolated run with that expectation passed. (2026-12-14)
 
@@ -600,7 +604,9 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - 2026-12-15 `browser-panel` Added a Browser sidebar beside Message Agent and Terminal: tabs, address bar with local dev server shortcuts and history suggestions, a persistent profile, per-project tabs, find in page, per-site zoom, downloads to the Downloads folder, a new tab page listing local servers, and Clear browsing data in Settings. Local links in Ambio and Ctrl+clicked Terminal addresses open in it. The sidebar layout now takes any number of panels. Verified in Electron e2e. (`claude/browser-pane`)
 
-- 2026-12-15 `browser-agent-control` Agents drive the Browser panel through one `browser` MCP tool (open, read, click, type, key, screenshot, console, tabs) via a loopback endpoint in main. Each agent gets its own tab, marked in the panel; screenshots are saved for `![caption](path)`. Verified in Electron e2e through the MCP client module; network requests and a check in each live host remain in the Inbox. (`claude/browser-pane`)
+- 2026-12-15 `browser-agent-control` Agents drive the Browser panel through one `browser` MCP tool (open, read, click, type, key, screenshot, console, tabs) via a loopback endpoint in main. Each agent gets its own tab, marked in the panel; screenshots are saved for `![caption](path)`. Verified in Electron e2e through the MCP client module. (`claude/browser-pane`)
+
+- 2026-12-15 `browser-parity` Caught the Browser panel up with T3 Code, Codex and Cursor: take control and hand back, an agent profile of its own with a setting (own, your sign-ins, off) and consent before an agent uses the person's tab or uploads, page dialogs for the person (Electron had been cancelling them) and for agents, Comment on the page into Message Agent, and the agent ops select, hover, scroll, wait, upload, dialog, evaluate, emulate (phone, tablet, dark) and network. Verified in Electron e2e. (`claude/browser-pane`)
 
 - 2026-12-14 `map-rail` Let Message Agent and Terminal fill the workspace down to a draggable Drawings and Infrastructure rail. Verified collapse, split, map camera restoration and Code view in Electron. (`codex/mobile-workbench`)
 

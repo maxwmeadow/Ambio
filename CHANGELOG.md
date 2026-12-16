@@ -16,10 +16,18 @@ in the app as "What's New" after updating, so write it for users.
   zoom with Ctrl+ and Ctrl- per site, and downloads go straight to your
   Downloads folder. Clear the browser's data in Settings, Privacy & Data.
 - Agents can use the Browser panel while you watch: open your app, read the
-  page, click, type, take screenshots they can show you in their reply, and
-  read what the page logged. Each agent works in its own tab, marked with a
-  sparkle. Closing the last tab now closes the panel.
-
+  page, click, type, choose from lists, hover, scroll, wait for something to
+  appear, upload a file (you approve each upload), run JavaScript, check the
+  page's console and network requests, view it as a phone or tablet or in
+  dark mode, and take screenshots they can show you in their reply. Each
+  agent works in its own tab, marked with a sparkle, signed out of your
+  sites unless you choose otherwise in Settings, Privacy & Data; an agent
+  asks before using one of your tabs. Click in an agent's tab, or Take
+  control, to drive it yourself, then Hand back.
+- Comment on a page in the Browser panel: click an element or drag over an
+  area and write what should change; it goes to Message Agent with a picture.
+- Pages in the Browser panel can show alert, confirm and prompt dialogs, which
+  previously were silently cancelled. Closing the last tab closes the panel.
 - Drag Message Agent or Terminal all the way left to tuck the map into a
   narrow rail. Use either panel alone or split the space between them.
   Drag the rail right to reveal the map, or click its bottom arrow to

@@ -35,7 +35,27 @@ export interface BrowserTabState {
   zoom: number
   /** Why the last load failed, in words; cleared by the next navigation. */
   error?: string
+  /** Opened by an agent through the browser tool. */
+  agent?: boolean
+  /** Who drives the tab while an agent works in it. */
+  control?: 'agent' | 'person'
+  /** What an agent made the page look like (a phone, dark mode), when it did. */
+  emulation?: string
 }
+
+/** What the person picked on a page to comment on, in the page's CSS pixels. */
+/** alert, confirm or prompt from a page, waiting for the person. */
+export interface BrowserDialog { kind: 'alert' | 'confirm' | 'prompt'; message: string; value: string; origin: string }
+
+export interface BrowserPick {
+  kind: 'element' | 'area'
+  /** How an agent finds it again: role and name, a selector, its text. */
+  description: string
+  rect: { x: number; y: number; width: number; height: number }
+}
+
+/** Who may drive the Browser panel's pages through the browser tool, and as whom. */
+export type AgentBrowserAccess = 'own' | 'shared' | 'off'
 
 export type BrowserEvent =
   | { id: string; type: 'state'; state: BrowserTabState }
@@ -48,6 +68,8 @@ export type BrowserEvent =
   | { id: string; type: 'found'; active: number; matches: number }
   /** A download started from this tab moved on. */
   | { id: string; type: 'download'; download: BrowserDownload }
+  /** The page is waiting on a dialog the person answers; null once it is answered. */
+  | { id: string; type: 'dialog'; dialog: BrowserDialog | null }
 
 export interface BrowserBridge {
   /** Loads a URL in the tab, creating the tab's page the first time. */
@@ -83,6 +105,17 @@ export interface BrowserBridge {
   onAgentTab: (listener: (tab: { id: string; agent: boolean }) => void) => () => void
   /** Whether the panel took the agent's tab (false when no project is open). */
   agentTabShown: (id: string, shown: boolean) => void
+  /** Take control from an agent, or hand the tab back. */
+  setControl: (id: string, control: 'agent' | 'person') => void
+  /** Shows the page as itself again after an agent emulated a phone or a colour scheme. */
+  resetEmulation: (id: string) => void
+  /** Lets the person pick an element or drag an area on the page; null when cancelled. */
+  pick: (id: string) => Promise<BrowserPick | null>
+  cancelPick: (id: string) => void
+  /** A PNG of part of the page, base64, around what was picked. */
+  captureArea: (id: string, rect: BrowserPick['rect']) => Promise<string>
+  /** Answers the page's dialog; block keeps the page from showing more until it loads again. */
+  answerDialog: (id: string, ok: boolean, text?: string, block?: boolean) => void
 }
 
 export const MAX_BROWSER_TABS = 12

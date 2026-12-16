@@ -298,19 +298,47 @@ Agents drive the panel through the `browser` MCP tool (`mcp/browserTool.ts`),
 which posts to a loopback endpoint in main (`electron/browserAgent.ts`) found
 through `~/.ambio/browser-endpoint.json` (written with mode 0600 at start,
 removed on quit, bearer token per run). Calls are keyed by caller (Ambio's
-thread, else host and process), so each agent keeps its own tab. Main creates
-the tab's view and sends `browser:agent-tab`; the workbench adopts and selects
-it and answers `browser:agent-tab-shown`, or false with no project open, within
-five seconds. Pages are read in isolated world 1077: a walk of the visible DOM
-gives text lines, headings and numbered controls whose elements stay in that
-world for click and type. Clicks are `sendInputEvent` mouse events at the
-control's centre (a direct `click()` when something covers it), typing is
-`insertText` after selecting the field, keys are key events. Each action waits
-for any navigation it starts, then returns the page again, 6,000 characters at
-a time. Screenshots need the tab on screen; they are resized to 1,280 px wide
-and saved under `~/.ambio/browser-screenshots` (the last 40 kept). Only http
-and https addresses open; another scheme is refused rather than searched for,
-and no file-serving scheme is registered on the browser's partition.
+thread, else host and process), so each agent keeps its own tab. An agent's tab
+uses the `persist:ambio-browser-agent` partition unless the `agentBrowser`
+setting is `shared`; `off` refuses every call. Using one of the person's tabs,
+and every upload, asks through a message box first. Main creates the tab's view
+and sends `browser:agent-tab`; the workbench adopts and selects it and answers
+`browser:agent-tab-shown`, or false with no project open, within five seconds.
+
+Pages are read in isolated world 1077: a walk of the visible DOM, same-site
+frames included, gives text lines, headings and numbered controls whose
+elements stay in that world. Clicks are `sendInputEvent` mouse events at the
+control's centre (a direct `click()` when something covers it, it sits in a
+frame, the page is emulated or off screen), typing is `insertText` after
+selecting the field, keys are key events, select sets the value and fires
+input and change. Each action waits for any navigation it starts, then returns
+the page again, 6,000 characters at a time. `PageDevtools`
+(`electron/browserDevtools.ts`) attaches the debugger on first use, after
+loading `about:blank` into a view that has never loaded anything (the protocol
+does not answer before that): network requests from `Network.*`, `evaluate`
+through `Runtime.evaluate`, `emulate` through `Emulation.*` (device metrics
+scaled to fit the panel, refitted when it resizes; colour scheme lifted with
+an empty feature list), uploads through `DOM.setFileInputFiles` on an element
+the reader marked, and screenshots through `Page.captureScreenshot` (capturePage
+when that fails), resized to 1,280 px wide and saved under
+`~/.ambio/browser-screenshots` (the last 40 kept).
+
+Every panel page loads `electron/browserPagePreload.ts`, which replaces alert,
+confirm and prompt in the main frame with a synchronous call to main: Electron
+otherwise answers them with cancel in a WebContentsView and shows nothing.
+While an agent drives the tab, main answers at once (dismissed unless the agent
+chose accept) and the next read reports it; otherwise the panel shows the
+dialog as an alertdialog and the page waits until the person answers. A tab's
+`control` is `agent` once an agent acts in it; `before-input-event` key downs
+and `before-mouse-event` mouse downs and wheels that are not within 400 ms of
+the agent's own input make it `person`, and agent actions are refused until the
+person hands it back. Commenting on a page runs a picker in isolated world
+1078 that swallows the page's mouse events, resolves with the element (role,
+name, a short selector, text) or dragged area, and does not count as taking
+control; the panel captures that area with `capturePage`, saves it as an
+attachment and sends it with the note through `ambio:open-agent-dispatch`.
+Only http and https addresses open; another scheme is refused rather than
+searched for, and no file-serving scheme is registered on either partition.
 
 ## Integrated coding conversations
 

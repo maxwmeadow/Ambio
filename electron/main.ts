@@ -225,7 +225,7 @@ function nameConversation({ workspaceId, threadId, title, source }: Conversation
 }
 const terminals = new Terminals()
 const browserData = new BrowserData(join(CONFIG_DIR, 'browser.json'))
-const browserTabs = new BrowserTabs(() => mainWindow, url => openExternalIfWeb(url), browserData, () => app.getPath('downloads'), () => {
+const browserTabs = new BrowserTabs(() => mainWindow, url => openExternalIfWeb(url), browserData, () => app.getPath('downloads'), join(__dirname, '../preload/browserPage.js'), () => {
   const ports = [archdPorts.api, archdPorts.ws, archdPorts.runtime]
   if (DEV_SERVER_URL) ports.push(Number(new URL(DEV_SERVER_URL).port))
   return ports
@@ -235,6 +235,13 @@ const browserTabs = new BrowserTabs(() => mainWindow, url => openExternalIfWeb(u
 const agentTabWaits = new Map<string, (shown: boolean) => void>()
 const browserAgent = new BrowserAgent({
   tabs: browserTabs,
+  access: () => readAppSettings().agentBrowser,
+  confirm: async (message, detail, allow) => {
+    const options = { type: 'question' as const, buttons: [allow, 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message, detail }
+    const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+    const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
+    return response === 0
+  },
   screenshots: join(CONFIG_DIR, 'browser-screenshots'),
   discoveryFile: join(CONFIG_DIR, 'browser-endpoint.json'),
   reveal: (id, agent) => new Promise(resolve => {
@@ -1310,6 +1317,14 @@ function setupIPC(): void {
   ipcMain.on('browser:show', (event, id: string, bounds: BrowserBounds | null) => browserTabs.show(browserOwner(event), id, bounds))
   ipcMain.handle('browser:capture', (event, id: string) => browserTabs.capture(browserOwner(event), id))
   ipcMain.handle('browser:close', (event, id: string) => browserTabs.close(browserOwner(event), id))
+  // From a page's own preload, not the workbench: BrowserTabs finds the tab by its sender.
+  ipcMain.on('browser:page-dialog', (event, kind: unknown, message: unknown, value: unknown) => browserTabs.pageDialog(event, kind, message, value))
+  ipcMain.on('browser:answer-dialog', (event, id: string, ok: boolean, text?: string, block?: boolean) => browserTabs.answerDialog(browserOwner(event), id, ok, text, block))
+  ipcMain.on('browser:set-control', (event, id: string, control: 'agent' | 'person') => browserTabs.setControl(browserOwner(event), id, control))
+  ipcMain.on('browser:reset-emulation', (event, id: string) => browserTabs.resetEmulation(browserOwner(event), id))
+  ipcMain.handle('browser:pick', (event, id: string) => browserTabs.pick(browserOwner(event), id))
+  ipcMain.on('browser:cancel-pick', (event, id: string) => browserTabs.cancelPick(browserOwner(event), id))
+  ipcMain.handle('browser:capture-area', (event, id: string, rect: { x: number; y: number; width: number; height: number }) => browserTabs.captureArea(browserOwner(event), id, rect))
   ipcMain.on('browser:agent-tab-shown', (event, id: string, shown: boolean) => { browserOwner(event); agentTabWaits.get(id)?.(shown === true) })
   void browserAgent.start().catch(() => {})
   app.on('will-quit', () => browserAgent.stop())

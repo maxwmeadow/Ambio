@@ -20,6 +20,12 @@ export interface AppSettings {
   editor: string
   /** A system notification when an agent picks up or answers a work order while Ambio is in the background. */
   workOrderNotifications: boolean
+  /**
+   * Agents in the Browser panel: 'own' gives them a profile of their own,
+   * signed out of everything; 'shared' lets them use the person's sign-ins;
+   * 'off' turns the browser tool off.
+   */
+  agentBrowser: 'own' | 'shared' | 'off'
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -31,6 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   developerMenu: false,
   editor: 'auto',
   workOrderNotifications: true,
+  agentBrowser: 'own',
 }
 
 export const UI_ZOOM_MIN = 0.8
@@ -56,6 +63,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     developerMenu: bool('developerMenu'),
     editor: typeof source.editor === 'string' && /^[a-z0-9-]{1,32}$/.test(source.editor) ? source.editor : 'auto',
     workOrderNotifications: bool('workOrderNotifications'),
+    agentBrowser: source.agentBrowser === 'shared' || source.agentBrowser === 'off' ? source.agentBrowser : 'own',
   }
 }
 

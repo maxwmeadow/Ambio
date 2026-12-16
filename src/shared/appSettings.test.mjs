@@ -17,6 +17,13 @@ test('patches are validated and zoom is clamped', () => {
   assert.equal(patchSettings(DEFAULT_SETTINGS, { uiZoom: 1.1000000001 }).uiZoom, 1.1)
 })
 
+test('agents get a browser profile of their own unless the person chooses otherwise', () => {
+  assert.equal(DEFAULT_SETTINGS.agentBrowser, 'own')
+  assert.equal(normalizeSettings({ agentBrowser: 'shared' }).agentBrowser, 'shared')
+  assert.equal(normalizeSettings({ agentBrowser: 'off' }).agentBrowser, 'off')
+  assert.equal(normalizeSettings({ agentBrowser: 'everyone' }).agentBrowser, 'own')
+})
+
 test('theme preferences normalize and survive other settings updates', () => {
   for (const theme of ['system', 'light', 'dark']) {
     assert.equal(normalizeSettings({ theme }).theme, theme)
