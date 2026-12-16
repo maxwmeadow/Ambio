@@ -5868,6 +5868,93 @@ test('clicking a document file chip in an agent reply opens it in Documents', as
   await page.unroute(/\/api\/canvas\/history\?/)
 })
 
+test('a README in Documents shows its images and HTML, and its links open documents, code and anchors', async () => {
+  const root = await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    const root = String(state.currentProject.rootPath).replace(/\\/g, '/')
+    const file = (id: string, relPath: string, language: string) => ({ id, rootId: 'root_demo', path: `${root}/${relPath}`, relPath, language, systemId: null, lineCount: 40 })
+    store.setState({
+      files: [
+        ...state.files,
+        file('file_readme_links', 'README.md', 'markdown'),
+        file('file_guide_links', 'docs/GUIDE.md', 'markdown'),
+        file('file_app_links', 'src/app.ts', 'typescript'),
+      ],
+    })
+    return root
+  })
+  // A 1x1 PNG the README shows from the project, as a repository would.
+  mkdirSync(join(root, 'docs'), { recursive: true })
+  const image = join(root, 'docs', 'readme-diagram.png')
+  writeFileSync(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+  const readme = [
+    '# Recast',
+    '',
+    '<p align="center"><img src="docs/readme-diagram.png" alt="System architecture" width="40"></p>',
+    '',
+    '[![build](https://img.example/badge.svg)](https://ci.example)',
+    '',
+    'Read [the guide](docs/GUIDE.md#setup), open [the app](src/app.ts#L3-L5) or jump to [usage](#usage).',
+    '',
+    '<details><summary>More</summary>',
+    '',
+    '- [x] nested',
+    '  - list',
+    '',
+    '</details>',
+    '',
+    '> [!NOTE]',
+    '> Notes are callouts.',
+    '',
+    ...Array.from({ length: 40 }, (_, index) => `Filler paragraph ${index}.\n`),
+    '## Usage',
+    '',
+    'Run it.',
+    '<script>window.__readmeRan = true</script>',
+  ].join('\n')
+  await page.route(/\/api\/files\/file_readme_links\/source\?/, route => route.fulfill({ json: { relPath: 'README.md', language: 'markdown', content: readme } }))
+  await page.route(/\/api\/files\/file_guide_links\/source\?/, route => route.fulfill({ json: { relPath: 'docs/GUIDE.md', language: 'markdown', content: '# Guide\n\n## Setup\n\nSet it up.' } }))
+  try {
+    await page.evaluate(() => (window as any).__ambioGraphStore.getState().openDocument('file_readme_links'))
+    const documents = page.getByRole('region', { name: 'Documents' })
+    await expect(documents.getByRole('heading', { name: 'Recast' })).toBeVisible()
+
+    // The repository's image is drawn; the web badge is its words, inside its link.
+    const diagram = documents.getByRole('img', { name: 'System architecture' })
+    await expect(diagram).toBeVisible()
+    await expect(diagram).toHaveAttribute('src', /^data:image\/png;base64,/)
+    await expect(documents.locator('a[href="https://ci.example"]')).toHaveText('build')
+    await expect(documents.locator('.ambio-md__alert[data-alert="note"]')).toContainText('Notes are callouts.')
+    await documents.getByText('More', { exact: true }).click()
+    await expect(documents.getByRole('checkbox')).toBeChecked()
+    expect(await page.evaluate(() => (window as any).__readmeRan)).toBeUndefined()
+
+    // An anchor scrolls the reader to its heading.
+    await documents.getByRole('link', { name: 'usage' }).click()
+    await expect(documents.getByRole('heading', { name: 'Usage' })).toBeInViewport()
+
+    // A source file opens in the code view at GitHub's lines.
+    await documents.getByRole('link', { name: 'the app' }).click()
+    await expect.poll(() => page.evaluate(() => {
+      const state = (window as any).__ambioSourcePreviewStore.getState()
+      const tab = state.tabs.find((entry: any) => entry.id === state.recent[state.recent.length - 1])
+      return state.visible && tab?.kind === 'file' ? [tab.request.fileId, tab.request.lineStart, tab.request.lineEnd] : null
+    })).toEqual(['file_app_links', 3, 5])
+    await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().hide())
+
+    // Another document opens in the reader.
+    await documents.getByRole('link', { name: 'the guide' }).click()
+    await expect(documents.getByText('docs/GUIDE.md')).toBeVisible()
+    await expect(documents.getByRole('heading', { name: 'Setup' })).toBeVisible()
+    await documents.getByRole('button', { name: 'Close' }).click()
+  } finally {
+    rmSync(image, { force: true })
+    await page.unroute(/\/api\/files\/file_readme_links\/source\?/)
+    await page.unroute(/\/api\/files\/file_guide_links\/source\?/)
+  }
+})
+
 
 async function seedSensorInvestigation() {
   await page.evaluate(() => {

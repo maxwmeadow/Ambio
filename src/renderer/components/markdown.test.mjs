@@ -1,163 +1,142 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { documentImagePath, isSafeHref, parseInline, parseMarkdown } from './markdown.ts'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import Markdown from 'react-markdown'
+import { documentRehypePlugins, documentRemarkPlugins, documentTarget, headingSlug, isWebHref, lineFragment } from './markdown.ts'
 
-const text = nodes => nodes.map(function flatten(node) {
-  if (node.kind === 'text' || node.kind === 'code') return node.value
-  return node.children ? node.children.map(flatten).join('') : ''
-}).join('')
+// The pipeline as the reader runs it, without the reader's own components:
+// what reaches React after parsing, HTML and the allowlist.
+const render = text => renderToStaticMarkup(createElement(Markdown, {
+  remarkPlugins: documentRemarkPlugins,
+  rehypePlugins: documentRehypePlugins,
+}, text))
 
-test('headings carry their level and their text', () => {
-  const [block] = parseMarkdown('### Capture Guide')
-  assert.equal(block.kind, 'heading')
-  assert.equal(block.level, 3)
-  assert.equal(text(block.children), 'Capture Guide')
+test('nested lists, task lists and numbered lists that start late', () => {
+  const html = render('- one\n  - inner\n- [x] done\n- [ ] open\n\n3. three\n4. four')
+  assert.match(html, /<li>one\n?<ul>\n?<li>inner<\/li>/)
+  assert.match(html, /<input type="checkbox" disabled="" checked=""\/> ?done/)
+  assert.match(html, /<ol start="3">/)
 })
 
-test('a fenced block keeps its language and its exact body', () => {
-  const [block] = parseMarkdown('```python\nx = 1\n\ny = 2\n```')
-  assert.equal(block.kind, 'codeblock')
-  assert.equal(block.language, 'python')
-  assert.equal(block.value, 'x = 1\n\ny = 2')
+test('code blocks inside list items stay code', () => {
+  const html = render('1. Install:\n\n   ```sh\n   npm install\n   ```')
+  assert.match(html, /<li>[\s\S]*<pre><code class="language-sh">npm install\n<\/code><\/pre>/)
 })
 
-// Everything inside a fence is literal, or documentation about markdown
-// silently reformats itself.
-test('markdown syntax inside a fence is not interpreted', () => {
-  const [block] = parseMarkdown('```\n# not a heading\n- not a list\n```')
-  assert.equal(block.kind, 'codeblock')
-  assert.equal(block.value, '# not a heading\n- not a list')
+test('reference links, autolinks and bare URLs are links', () => {
+  const html = render('See [the guide][g], <https://a.example> and https://b.example.\n\n[g]: docs/GUIDE.md')
+  assert.match(html, /<a href="docs\/GUIDE.md">the guide<\/a>/)
+  assert.match(html, /<a href="https:\/\/a.example">/)
+  assert.match(html, /<a href="https:\/\/b.example">/)
 })
 
-test('bullet and ordered lists are distinguished', () => {
-  const [bullets] = parseMarkdown('- one\n- two')
-  assert.equal(bullets.kind, 'list')
-  assert.equal(bullets.ordered, false)
-  assert.deepEqual(bullets.items.map(text), ['one', 'two'])
-
-  const [ordered] = parseMarkdown('1. first\n2. second')
-  assert.equal(ordered.ordered, true)
-  assert.deepEqual(ordered.items.map(text), ['first', 'second'])
+test('hard breaks, setext headings, indented code, escapes and table alignment', () => {
+  const html = render('Title\n=====\n\nline one  \nline two\\\nline three\n\n    indented code\n\n\\*not emphasis\\*\n\n| a | b |\n|:-:|--:|\n| 1 | 2 |')
+  assert.match(html, /<h1 id="user-content-title">Title<\/h1>/)
+  assert.equal(html.match(/<br\/>/g)?.length, 2)
+  assert.match(html, /<pre><code>indented code\n<\/code><\/pre>/)
+  assert.match(html, /\*not emphasis\*/)
+  assert.match(html, /<th style="text-align:center">a<\/th>/)
+  assert.match(html, /<td style="text-align:right">2<\/td>/)
 })
 
-test('paragraph lines join instead of becoming separate blocks', () => {
-  const blocks = parseMarkdown('one line\nsecond line\n\nnew paragraph')
-  assert.equal(blocks.length, 2)
-  assert.equal(blocks[0].kind, 'paragraph')
-  assert.equal(text(blocks[1].children), 'new paragraph')
+test('a badge inside a link keeps both', () => {
+  const html = render('[![build](https://img.example/badge.svg)](https://ci.example)')
+  assert.match(html, /<a href="https:\/\/ci.example"><img src="https:\/\/img.example\/badge.svg" alt="build"\/><\/a>/)
 })
 
-test('a blockquote parses its contents as markdown', () => {
-  const [quote] = parseMarkdown('> ## inside\n> text')
-  assert.equal(quote.kind, 'quote')
-  assert.equal(quote.children[0].kind, 'heading')
-})
-
-test('a table needs its divider row to be a table', () => {
-  const [table] = parseMarkdown('| a | b |\n| --- | --- |\n| 1 | 2 |')
-  assert.equal(table.kind, 'table')
-  assert.deepEqual(table.header.map(text), ['a', 'b'])
-  assert.deepEqual(table.rows[0].map(text), ['1', '2'])
-
-  const [notTable] = parseMarkdown('| a | b |\njust text')
-  assert.equal(notTable.kind, 'paragraph')
-})
-
-test('rules are recognised in every common spelling', () => {
-  for (const source of ['---', '***', '___', '- - -']) {
-    assert.equal(parseMarkdown(source)[0].kind, 'rule', source)
-  }
-})
-
-// ── Inline ──────────────────────────────────────────────────────────────────
-
-test('code spans win over every other marker', () => {
-  const nodes = parseInline('use `**not bold**` here')
-  assert.equal(nodes[1].kind, 'code')
-  assert.equal(nodes[1].value, '**not bold**')
-})
-
-test('bold, italic and strikethrough nest', () => {
-  const [strong] = parseInline('**bold _and italic_**')
-  assert.equal(strong.kind, 'strong')
-  assert.ok(strong.children.some(child => child.kind === 'em'))
-  assert.equal(parseInline('~~gone~~')[0].kind, 'strike')
-})
-
-test('links keep their href and their label', () => {
-  const [link] = parseInline('[Ambio](https://example.com)')
-  assert.equal(link.kind, 'link')
-  assert.equal(link.href, 'https://example.com')
-  assert.equal(text(link.children), 'Ambio')
-})
-
-test('images keep their alt text and source', () => {
-  const nodes = parseInline('![a diagram](./docs/x.png "title")')
-  assert.deepEqual(nodes, [{ kind: 'image', alt: 'a diagram', src: './docs/x.png' }])
-})
-
-test('document images resolve inside the project and nowhere else', () => {
-  const root = 'C:\\repo'
-  assert.equal(documentImagePath(root, 'README.md', 'docs/arch.png'), 'C:\\repo/docs/arch.png')
-  assert.equal(documentImagePath(root, 'docs\\guide.md', './img/a%20b.png?raw=true'), 'C:\\repo/docs/img/a b.png')
-  assert.equal(documentImagePath(root, 'docs/guide.md', '../logo.svg'), 'C:\\repo/logo.svg')
-  assert.equal(documentImagePath(root, 'docs/guide.md', '/assets/x.png'), 'C:\\repo/assets/x.png')
-  assert.equal(documentImagePath(root, 'README.md', '../outside.png'), null)
-  assert.equal(documentImagePath(root, 'README.md', 'https://img.shields.io/badge.svg'), null)
-  assert.equal(documentImagePath(root, 'README.md', 'C:/elsewhere/x.png'), null)
-  assert.equal(documentImagePath(root, 'README.md', '//cdn.example.com/x.png'), null)
+test('README HTML renders: centred logos, details, kbd, sub and sup', () => {
+  const html = render([
+    '<p align="center">',
+    '  <img src="docs/logo.png" width="120" alt="Logo">',
+    '</p>',
+    '',
+    '<details>',
+    '<summary>More</summary>',
+    '',
+    'Hidden **markdown** inside.',
+    '',
+    '</details>',
+    '',
+    'Press <kbd>Ctrl</kbd>+<kbd>C</kbd>, H<sub>2</sub>O, x<sup>2</sup><br>next',
+  ].join('\n'))
+  assert.match(html, /<p align="center">\s*<img src="docs\/logo.png" alt="Logo" width="120"\/>\s*<\/p>/)
+  assert.match(html, /<details>\s*<summary>More<\/summary>\s*<p>Hidden <strong>markdown<\/strong> inside.<\/p>\s*<\/details>/)
+  assert.match(html, /<kbd>Ctrl<\/kbd>\+<kbd>C<\/kbd>, H<sub>2<\/sub>O, x<sup>2<\/sup><br\/>next/)
 })
 
 // A README is untrusted repository content rendered inside Electron.
-test('only http, https and anchors are followable', () => {
-  assert.equal(isSafeHref('https://example.com'), true)
-  assert.equal(isSafeHref('http://example.com'), true)
-  assert.equal(isSafeHref('#section'), true)
-  assert.equal(isSafeHref('javascript:alert(1)'), false)
-  assert.equal(isSafeHref('file:///etc/passwd'), false)
-  assert.equal(isSafeHref('  JavaScript:alert(1)'), false)
+test('scripts, handlers, styles, frames and comments never reach the page', () => {
+  const html = render([
+    '<script>alert(1)</script>',
+    '<img src="x.png" onerror="alert(2)" style="position:fixed">',
+    '<iframe src="https://evil.example"></iframe>',
+    '<a href="javascript:alert(3)">click</a>',
+    '<div onclick="alert(4)"><custom-tag>kept words</custom-tag></div>',
+    '<!-- agent rules -->',
+    '<form><input type="text" value="x"><button>go</button></form>',
+  ].join('\n\n'))
+  assert.doesNotMatch(html, /script|onerror|onclick|style=|iframe|javascript:|agent rules|<form|type="text"|<button|custom-tag/i)
+  assert.match(html, /<img src="x.png"\/>/)
+  assert.match(html, /<div>kept words<\/div>/)
 })
 
-test('unmatched markers survive as literal text', () => {
-  assert.equal(text(parseInline('2 * 3 * 4')), '2 * 3 * 4')
-  assert.equal(text(parseInline('a_b_c_d')).length > 0, true)
+test('ids from a document are prefixed so they cannot clash with the app', () => {
+  const html = render('<a name="top"></a>\n\n<h2 id="install">Install</h2>\n\n## Setup & Run\n\n## Setup & Run')
+  assert.match(html, /<a id="user-content-top">/)
+  assert.match(html, /<h2 id="user-content-install">/)
+  assert.match(html, /<h2 id="user-content-setup--run">/)
+  assert.match(html, /<h2 id="user-content-setup--run-1">/)
 })
 
-test('an empty document produces no blocks and does not hang', () => {
-  assert.deepEqual(parseMarkdown(''), [])
-  assert.deepEqual(parseMarkdown('\n\n   \n'), [])
+test('footnotes link both ways', () => {
+  const html = render('Claim.[^1]\n\n[^1]: Source.')
+  assert.match(html, /<sup><a href="#user-content-fn-1" id="user-content-fnref-1"[^>]*>1<\/a><\/sup>/)
+  assert.match(html, /<li id="user-content-fn-1">/)
+  assert.match(html, /<section[^>]*data-footnotes/)
 })
 
-test('an HTML comment is left out, and the text around it stays', () => {
-  const blocks = parseMarkdown([
-    '# Rules',
-    '<!-- ambio:draw-first:v1 sha256=abc -->',
-    '## Draw first',
-    'Read the code.',
-    '<!-- /ambio:draw-first -->',
-    '',
-    '<!--',
-    'a note to maintainers',
-    '',
-    'over a blank line',
-    '--> and then prose',
-    '',
-    'Before <!-- aside --> after.',
-  ].join('\n'))
-  assert.deepEqual(blocks.map(block => block.kind), ['heading', 'heading', 'paragraph', 'paragraph', 'paragraph'])
-  assert.equal(text(blocks[2].children), 'Read the code.')
-  assert.equal(text(blocks[3].children), ' and then prose')
-  assert.equal(text(blocks[4].children), 'Before  after.')
-  assert.deepEqual(parseMarkdown('<!-- only a comment -->'), [])
-  assert.deepEqual(parseMarkdown('text\n<!-- trailing -->').map(block => text(block.children)), ['text'])
+test('GitHub alerts become callouts and plain quotes stay quotes', () => {
+  const html = render('> [!WARNING]\n> Back up first.\n\n> Just a quote.')
+  assert.match(html, /<blockquote data-alert="warning">\s*<p>Back up first.<\/p>\s*<\/blockquote>/)
+  assert.match(html, /<blockquote>\s*<p>Just a quote.<\/p>/)
 })
 
-test('a comment inside code, or one that never closes, is text', () => {
-  const fenced = parseMarkdown('```html\n<!-- kept -->\n```')
-  assert.deepEqual(fenced, [{ kind: 'codeblock', language: 'html', value: '<!-- kept -->' }])
-  assert.deepEqual(parseInline('use `<!-- x -->` here'), [
-    { kind: 'text', value: 'use ' }, { kind: 'code', value: '<!-- x -->' }, { kind: 'text', value: ' here' },
-  ])
-  const open = parseMarkdown('<!-- never closed\n\nStill here.')
-  assert.deepEqual(open.map(block => text(block.children)), ['<!-- never closed', 'Still here.'])
+test('math renders through KaTeX', () => {
+  assert.match(render('Energy: $E = mc^2$'), /class="katex"/)
+})
+
+test('heading anchors follow GitHub', () => {
+  assert.equal(headingSlug('Getting Started!'), 'getting-started')
+  assert.equal(headingSlug('API: v2.0 (beta)'), 'api-v20-beta')
+  assert.equal(headingSlug('Ünïcode héading'), 'ünïcode-héading')
+})
+
+test('document links resolve inside the project and nowhere else', () => {
+  const root = 'C:\\repo'
+  assert.deepEqual(documentTarget(root, 'README.md', 'docs/arch.png'), { relPath: 'docs/arch.png', absolute: 'C:\\repo/docs/arch.png', fragment: '' })
+  assert.deepEqual(documentTarget(root, 'docs\\guide.md', './img/a%20b.png?raw=true'), { relPath: 'docs/img/a b.png', absolute: 'C:\\repo/docs/img/a b.png', fragment: '' })
+  assert.equal(documentTarget(root, 'docs/guide.md', '../src/app.ts#L10-L20').relPath, 'src/app.ts')
+  assert.equal(documentTarget(root, 'docs/guide.md', '../src/app.ts#L10-L20').fragment, 'L10-L20')
+  assert.equal(documentTarget(root, 'docs/guide.md', '/CONTRIBUTING.md#setup').relPath, 'CONTRIBUTING.md')
+  assert.equal(documentTarget(root, 'README.md', '#install'), null)
+  assert.equal(documentTarget(root, 'README.md', '../outside.png'), null)
+  assert.equal(documentTarget(root, 'README.md', 'https://img.shields.io/badge.svg'), null)
+  assert.equal(documentTarget(root, 'README.md', 'mailto:a@b.example'), null)
+  assert.equal(documentTarget(root, 'README.md', 'C:/elsewhere/x.png'), null)
+  assert.equal(documentTarget(root, 'README.md', '//cdn.example.com/x.png'), null)
+})
+
+test('GitHub line anchors become lines', () => {
+  assert.deepEqual(lineFragment('L12'), { line: 12, endLine: undefined })
+  assert.deepEqual(lineFragment('L12-L20'), { line: 12, endLine: 20 })
+  assert.equal(lineFragment('setup'), null)
+})
+
+test('only web and mail links leave Ambio', () => {
+  assert.equal(isWebHref('https://example.com'), true)
+  assert.equal(isWebHref('mailto:a@b.example'), true)
+  assert.equal(isWebHref('docs/x.md'), false)
+  assert.equal(isWebHref('javascript:alert(1)'), false)
 })

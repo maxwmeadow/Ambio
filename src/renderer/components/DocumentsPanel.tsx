@@ -162,7 +162,13 @@ export function DocumentsPanel({ onClose }: { onClose: () => void }) {
             ) : error ? (
               <p className="ambio-docs__message ambio-docs__message--error">{error}</p>
             ) : isMarkdown ? (
-              <MarkdownView source={content} document={rootPath ? { rootPath, relPath: selected.relPath } : null} />
+              <MarkdownView
+                source={content}
+                document={rootPath ? { rootPath, relPath: selected.relPath } : null}
+                anchor={requestedDocument?.fileId === selected.id && requestedDocument.anchor
+                  ? { fragment: requestedDocument.anchor, seq: requestedDocument.seq }
+                  : null}
+              />
             ) : (
               // Plain text is already the document. Rendering it as prose would
               // reflow logs and transcripts whose line breaks carry meaning.

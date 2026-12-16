@@ -419,8 +419,9 @@ interface GraphState {
   documentsOpen: boolean
   setDocumentsOpen: (open: boolean) => void
   /** A specific document asked for from outside the reader (chat chip or search). */
-  requestedDocument: { fileId: string; seq: number } | null
-  openDocument: (fileId: string) => void
+  /** A document to show in the reader, and the heading to scroll to in it. */
+  requestedDocument: { fileId: string; seq: number; anchor?: string } | null
+  openDocument: (fileId: string, anchor?: string) => void
   /** The infrastructure sidebar on the canvas's left edge (docs/INFRA.md). */
   infraSidebarOpen: boolean
   setInfraSidebarOpen: (open: boolean) => void
@@ -1460,7 +1461,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   documentsOpen: false,
   setDocumentsOpen: (open) => set(open ? { documentsOpen: true } : { documentsOpen: false, requestedDocument: null }),
   requestedDocument: null,
-  openDocument: (fileId) => set({ documentsOpen: true, requestedDocument: { fileId, seq: nextFxKey() } }),
+  openDocument: (fileId, anchor) => set({ documentsOpen: true, requestedDocument: { fileId, seq: nextFxKey(), anchor } }),
   infraSidebarOpen: false,
   setInfraSidebarOpen: (open) => set(state => ({
     infraSidebarOpen: open,
