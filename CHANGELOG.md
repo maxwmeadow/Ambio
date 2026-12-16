@@ -7,6 +7,15 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- A Browser panel opens beside Message Agent and Terminal. Preview your app
+  on a local port (type `5173` or `localhost:5173`) or keep docs open while
+  you work, with tabs that each project remembers. Local links in agent
+  replies open there, Ctrl+click an address in Terminal to open it, and
+  Ctrl+F finds text in the page. New tabs list the dev servers running on
+  your computer, the address bar suggests pages you have visited, pages
+  zoom with Ctrl+ and Ctrl- per site, and downloads go straight to your
+  Downloads folder. Clear the browser's data in Settings, Privacy & Data.
+
 - Drag Message Agent or Terminal all the way left to tuck the map into a
   narrow rail. Use either panel alone or split the space between them.
   Drag the rail right to reveal the map, or click its bottom arrow to

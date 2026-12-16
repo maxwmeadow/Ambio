@@ -247,6 +247,53 @@ from ASAR in packaged apps; xterm is bundled in a separate renderer chunk.
 Reusable tasks, server lifecycle and agent terminal controls remain tracked in
 `agent-execution-workspace` in WORK.md.
 
+## Browser panel
+
+`BrowserPanel` is the third workbench sidebar, lazy-loaded from the toolbar
+like Terminal and kept mounted while hidden. `useWorkbenchSidebars` handles
+any number of panels: `open` and `order` list them left to right, a panel
+moves to the right end when it opens, and the panel beside the map gives way
+first when a new one needs room. On the rail every panel after the leading one
+keeps its width and the leading panel takes the remainder.
+
+Each tab's page is a `WebContentsView` owned by `electron/browserTabs.ts`, not
+DOM. Pages use one persistent session (`persist:ambio-browser`) with no
+preload, the OS sandbox, a user agent without the Electron and app tokens,
+and no permissions beyond writing the clipboard. They may navigate only to
+`http(s)` and `about:blank`, so the app-wide `will-navigate` guard skips them.
+New windows come back to the renderer as tabs. The renderer measures the
+panel's page box (clipped to the sidebar's visible width and the window),
+follows it frame by frame while it moves, and sends the rectangle in CSS
+pixels; main scales by the window's zoom factor. Only one tab is attached
+to the window at a time. Because the view sits above the window's HTML,
+the renderer swaps in a `capturePage` picture whenever a dialog, menu or
+list overlaps the box or a divider is being dragged. Keys pressed in a page
+reach `before-input-event`: browser keys are handled there, and Ambio's
+command accelerators (except the ones pages need) are forwarded as
+`menu:command`. Tabs belong to the workbench renderer and close with the
+project, a reload, a crash, window close and quit; each project's tab URLs
+are saved in local storage and load when first shown. Agent control of
+the panel is tracked as `browser-agent-control` in WORK.md.
+
+Main routes every link the workbench window opens (`setWindowOpenHandler` and
+`will-navigate`) through `openLink`: `isLocalUrl` addresses go to the renderer
+as `browser:open-request`, everything else to `shell.openExternal`.
+`browserLinks.ts` queues requests for the panel and asks the toolbar to open
+it; with no workbench mounted it hands the URL back to main for the default
+browser. Terminal registers an xterm link provider over `webLinksIn` and calls
+`window.open` on Ctrl/Cmd+click, so its links take the same route. `electron/browserData.ts` keeps history (2,000 pages, ranked by
+address prefix, title words, visit count and age) and per-host zoom in
+`~/.ambio/browser.json`, written at most once a second and on quit.
+Downloads use the session's `will-download`: `uniqueDownloadPath` picks a free
+name in the Downloads folder and progress reaches the tab's renderer at most
+four times a second. The new tab page probes common development ports on
+`127.0.0.1` and `::1` (skipping archd's and the renderer dev server's ports)
+and reads each page's title. Clearing browsing data clears the session's
+storage, cache and auth cache plus `BrowserData`, without reloading open pages.
+Find in
+page uses `findInPage`; Ctrl+F inside a page arrives through
+`before-input-event` and the result counts through `found-in-page`.
+
 ## Integrated coding conversations
 
 Conversation presentation (`store/conversationPreferences.ts`) stores custom

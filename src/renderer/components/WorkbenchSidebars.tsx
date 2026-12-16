@@ -3,23 +3,30 @@ import { PANEL_EXIT_MS, usePresence } from './ui/usePresence'
 
 export const CLOSE_TERMINAL_PANEL = 'ambio:close-terminal-panel'
 
-type Sidebar = 'agent' | 'terminal'
+export type Sidebar = 'agent' | 'terminal' | 'browser'
 type Widths = Record<Sidebar, number>
 
+export const SIDEBARS: readonly Sidebar[] = ['agent', 'terminal', 'browser']
 const DEFAULT_WIDTH = 560
-const MIN_WIDTHS: Widths = { agent: 360, terminal: 180 }
+const MIN_WIDTHS: Widths = { agent: 360, terminal: 180, browser: 320 }
 export const MIN_WORKSPACE_WIDTH = 260
 export const MAP_RAIL_WIDTH = 28
 const COLLAPSE_DISTANCE = 64
 const REOPEN_DISTANCE = 20
 const SNAP_POSITIONS = [1 / 2, 2 / 3]
-const widthKeys = { agent: 'ambio:workbench-agent-width', terminal: 'ambio:workbench-terminal-width' }
-const visibleWidthProperties = { agent: '--workbench-agent-visible-width', terminal: '--workbench-terminal-visible-width' }
+const widthKeys: Record<Sidebar, string> = { agent: 'ambio:workbench-agent-width', terminal: 'ambio:workbench-terminal-width', browser: 'ambio:workbench-browser-width' }
+const visibleWidthProperties: Record<Sidebar, string> = {
+  agent: '--workbench-agent-visible-width', terminal: '--workbench-terminal-visible-width', browser: '--workbench-browser-visible-width',
+}
+const legacyWidthKeys: Partial<Record<Sidebar, string>> = { agent: 'ambio:inbox-width', terminal: 'ambio:terminal-width' }
 
 export interface SidebarLayout {
+  /** Every panel, left to right. A panel moves to the end when it opens. */
   order: Sidebar[]
+  /** The open panels, in the same left-to-right order. */
   open: Sidebar[]
   terminalMounted: boolean
+  browserMounted?: boolean
   windowWidth: number
   minWorkspace: number
   widths: Widths
@@ -29,71 +36,87 @@ export interface SidebarLayout {
 
 function readWidth(sidebar: Sidebar) {
   try {
+    const legacy = legacyWidthKeys[sidebar]
     const value = Number(localStorage.getItem(widthKeys[sidebar]) || localStorage.getItem('ambio:sidebar-width')
-      || localStorage.getItem(sidebar === 'agent' ? 'ambio:inbox-width' : 'ambio:terminal-width'))
+      || (legacy && localStorage.getItem(legacy)))
     if (Number.isFinite(value) && value > 0) return value
   } catch { /* session only */ }
   return DEFAULT_WIDTH
 }
 
-const otherSidebar = (sidebar: Sidebar): Sidebar => sidebar === 'agent' ? 'terminal' : 'agent'
 const clamp = (width: number, min: number, max: number) => Math.round(Math.max(min, Math.min(max, width)))
+const sum = (items: Sidebar[], value: (sidebar: Sidebar) => number) => items.reduce((total, item) => total + value(item), 0)
 
-export function widthBudget(windowWidth: number, minWorkspace = MIN_WORKSPACE_WIDTH) {
+/** Shrink panels toward their minimums, in the given order, until `excess` is gone. */
+function shrink(widths: Widths, panels: Sidebar[], min: Widths, excess: number) {
+  for (const panel of panels) {
+    if (excess <= 0) break
+    const take = Math.min(excess, Math.max(0, widths[panel] - min[panel]))
+    widths[panel] -= take
+    excess -= take
+  }
+}
+
+export function widthBudget(windowWidth: number, minWorkspace = MIN_WORKSPACE_WIDTH, open: readonly Sidebar[] = ['agent', 'terminal']) {
   const singleMax = Math.floor(windowWidth * .85)
   const reserved = minWorkspace > MIN_WORKSPACE_WIDTH
     ? Math.min(minWorkspace, Math.floor(windowWidth * .6))
     : Math.min(minWorkspace, Math.floor(windowWidth / 2))
   const max = Math.min(singleMax, Math.floor(windowWidth - reserved))
-  const scale = Math.min(1, max / (MIN_WIDTHS.agent + MIN_WIDTHS.terminal))
+  // Minimums shrink together when the window cannot fit the panels that are open.
+  const needed = Math.max(MIN_WIDTHS.agent + MIN_WIDTHS.terminal, sum([...open], item => MIN_WIDTHS[item]))
+  const scale = Math.min(1, max / needed)
   return {
-    min: { agent: Math.floor(MIN_WIDTHS.agent * scale), terminal: Math.floor(MIN_WIDTHS.terminal * scale) },
+    min: Object.fromEntries(SIDEBARS.map(item => [item, Math.floor(MIN_WIDTHS[item] * scale)])) as Widths,
     max,
   }
 }
 
 export function openSidebar(layout: SidebarLayout, sidebar: Sidebar): SidebarLayout {
-  const open = [...layout.open, sidebar]
+  const open = [...layout.open.filter(item => item !== sidebar), sidebar]
+  const order = [...layout.order.filter(item => item !== sidebar), sidebar]
+  const mounted = {
+    terminalMounted: layout.terminalMounted || sidebar === 'terminal',
+    browserMounted: !!layout.browserMounted || sidebar === 'browser',
+  }
   if (layout.mapCollapsed) {
-    return fillToRail({ ...layout, open, order: [otherSidebar(sidebar), sidebar], terminalMounted: true }, layout.preferred[sidebar])
+    return fillToRail({ ...layout, open, order, ...mounted }, { [sidebar]: layout.preferred[sidebar] })
   }
-  const { min, max } = widthBudget(layout.windowWidth, layout.minWorkspace)
-  const other = otherSidebar(sidebar)
-  const otherWidth = layout.open.includes(other) ? Math.min(layout.widths[other], max - min[sidebar]) : 0
-  return {
-    ...layout, open, order: [other, sidebar], terminalMounted: layout.terminalMounted || sidebar === 'terminal',
-    widths: {
-      ...layout.widths,
-      ...(otherWidth ? { [other]: otherWidth } : {}),
-      [sidebar]: clamp(layout.preferred[sidebar], min[sidebar], max - otherWidth),
-    },
-  }
+  const { min, max } = widthBudget(layout.windowWidth, layout.minWorkspace, open)
+  const others = layout.open.filter(item => item !== sidebar)
+  const widths = { ...layout.widths }
+  // Make room for the new panel, from the panel beside the map first.
+  shrink(widths, others, min, sum(others, item => widths[item]) - (max - min[sidebar]))
+  widths[sidebar] = clamp(layout.preferred[sidebar], min[sidebar], max - sum(others, item => widths[item]))
+  return { ...layout, open, order, ...mounted, widths }
 }
 
 // The rail is a temporary layout. A full-width panel must never overwrite
 // the user's normal widths, even when the window or the panel order changes.
-function fillToRail(layout: SidebarLayout, rightWidth: number): SidebarLayout {
-  const [first, second] = layout.open
+// The leading panel takes whatever its neighbours leave.
+function fillToRail(layout: SidebarLayout, overrides: Partial<Widths> = {}): SidebarLayout {
+  const [leading, ...rest] = layout.open
   const available = layout.windowWidth - MAP_RAIL_WIDTH
-  const { min } = widthBudget(layout.windowWidth)
-  const right = second ? clamp(rightWidth, min[second], available - min[first]) : 0
-  const widths = { ...layout.widths, [first]: available - right }
-  if (second) widths[second] = right
+  const { min } = widthBudget(layout.windowWidth, MIN_WORKSPACE_WIDTH, layout.open)
+  const widths = { ...layout.widths, ...overrides }
+  for (const item of rest) widths[item] = Math.round(Math.max(min[item], widths[item]))
+  const excess = sum(rest, item => widths[item]) - (available - min[leading])
+  const changed = rest.filter(item => item in overrides)
+  shrink(widths, [...rest.filter(item => !changed.includes(item)).reverse(), ...changed], min, excess)
+  widths[leading] = available - sum(rest, item => widths[item])
   return { ...layout, widths, mapCollapsed: true }
 }
 
 export function closeSidebar(layout: SidebarLayout, sidebar: Sidebar): SidebarLayout {
   const open = layout.open.filter(item => item !== sidebar)
-  if (layout.mapCollapsed && open.length) return fillToRail({ ...layout, open }, 0)
+  if (layout.mapCollapsed && open.length) return fillToRail({ ...layout, open })
   return { ...layout, open, mapCollapsed: false }
 }
 
 export function fitSidebarLayout(current: SidebarLayout, windowWidth: number, minWorkspace: number): SidebarLayout {
   if (current.windowWidth === windowWidth && current.minWorkspace === minWorkspace) return current
   if (!current.open.length) return { ...current, windowWidth, minWorkspace }
-  if (current.mapCollapsed && minWorkspace === MIN_WORKSPACE_WIDTH) {
-    return fillToRail({ ...current, windowWidth }, current.widths[current.order[1]])
-  }
+  if (current.mapCollapsed && minWorkspace === MIN_WORKSPACE_WIDTH) return fillToRail({ ...current, windowWidth })
   let next: SidebarLayout = { ...current, windowWidth, minWorkspace, mapCollapsed: false, open: [], widths: { ...current.preferred } }
   for (const sidebar of current.order.filter(item => current.open.includes(item))) next = openSidebar(next, sidebar)
   return { ...next, order: current.order, open: current.open }
@@ -102,41 +125,44 @@ export function fitSidebarLayout(current: SidebarLayout, windowWidth: number, mi
 export function restoreMapLayout(layout: SidebarLayout): SidebarLayout {
   if (!layout.mapCollapsed) return layout
   const empty = { ...layout, mapCollapsed: false, open: [] as Sidebar[], widths: layout.preferred }
-  return layout.open.reduce(openSidebar, empty)
+  return { ...layout.open.reduce(openSidebar, empty), order: layout.order }
 }
 
 function resizeBounds(layout: SidebarLayout, sidebar: Sidebar) {
-  const { min, max } = widthBudget(layout.windowWidth, layout.minWorkspace)
-  const other = otherSidebar(sidebar)
-  const besideMap = layout.minWorkspace === MIN_WORKSPACE_WIDTH && layout.open[0] === sidebar
+  const { min, max } = widthBudget(layout.windowWidth, layout.minWorkspace, layout.open)
+  const [leading] = layout.open
+  const others = layout.open.filter(item => item !== sidebar)
+  const besideMap = layout.minWorkspace === MIN_WORKSPACE_WIDTH && leading === sidebar
   const available = layout.windowWidth - MAP_RAIL_WIDTH
-  const otherWidth = layout.open.includes(other) ? layout.widths[other] : 0
-  const limit = besideMap ? available - otherWidth : layout.mapCollapsed ? available - min[other] : max - otherWidth
+  const othersWidth = sum(others, item => layout.widths[item])
+  const limit = besideMap ? available - othersWidth
+    : layout.mapCollapsed ? available - sum(others, item => min[item])
+    : max - othersWidth
   return { min: min[sidebar], max: limit, besideMap }
 }
 
 export function resizeSidebar(layout: SidebarLayout, sidebar: Sidebar, proposed: number, preview = false): SidebarLayout {
   if (!layout.open.includes(sidebar)) return layout
   const { min, max, besideMap } = resizeBounds(layout, sidebar)
-  if (layout.mapCollapsed && !besideMap) return fillToRail(layout, proposed)
-  const other = otherSidebar(sidebar)
+  if (layout.mapCollapsed && !besideMap) return fillToRail(layout, { [sidebar]: proposed })
+  const others = layout.open.filter(item => item !== sidebar)
   let width = clamp(proposed, min, max)
   const widths = { ...layout.widths }
   if (besideMap) {
     // Follow the pointer past the usual minimum. Capture the rail near the
     // left edge, with a shorter pull needed to bring the map back.
     const pull = max - proposed
-    if (pull <= (layout.mapCollapsed ? REOPEN_DISTANCE : COLLAPSE_DISTANCE)) return fillToRail(layout, widths[other])
-    const normal = widthBudget(layout.windowWidth, layout.minWorkspace)
+    if (pull <= (layout.mapCollapsed ? REOPEN_DISTANCE : COLLAPSE_DISTANCE)) return fillToRail(layout)
+    const normal = widthBudget(layout.windowWidth, layout.minWorkspace, layout.open)
     // If the leading panel is already at its minimum, the rail still has
-    // to follow the pointer. Borrow the rest from the panel on the right.
+    // to follow the pointer. Borrow the rest from the panels on the right.
     const budget = preview ? layout.windowWidth - MAP_RAIL_WIDTH : normal.max
-    if (layout.mapCollapsed && layout.open.includes(other)) {
+    if (layout.mapCollapsed && others.length) {
       const available = Math.min(budget, layout.windowWidth - MAP_RAIL_WIDTH - pull)
-      widths[other] = clamp(available - min, normal.min[other], widths[other])
-      width = clamp(available - widths[other], min, max)
+      shrink(widths, others, normal.min, sum(others, item => widths[item]) - (available - min))
+      width = clamp(available - sum(others, item => widths[item]), min, max)
     } else if (!preview) {
-      width = Math.min(width, budget - (layout.open.includes(other) ? widths[other] : 0))
+      width = Math.min(width, budget - sum(others, item => widths[item]))
     }
   }
   widths[sidebar] = width
@@ -144,10 +170,12 @@ export function resizeSidebar(layout: SidebarLayout, sidebar: Sidebar, proposed:
     preferred: preview ? layout.preferred : { ...layout.preferred, [sidebar]: width } }
 }
 
+const sameWidths = (a: SidebarLayout, b: SidebarLayout) => SIDEBARS.every(item => a.widths[item] === b.widths[item])
+
 export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH) {
   const [layout, setLayout] = useState<SidebarLayout>(() => {
-    const preferred = { agent: readWidth('agent'), terminal: readWidth('terminal') }
-    return { order: ['agent', 'terminal'], open: [], mapCollapsed: false, terminalMounted: false, windowWidth: window.innerWidth, minWorkspace, widths: preferred, preferred }
+    const preferred = { agent: readWidth('agent'), terminal: readWidth('terminal'), browser: readWidth('browser') }
+    return { order: [...SIDEBARS], open: [], mapCollapsed: false, terminalMounted: false, browserMounted: false, windowWidth: window.innerWidth, minWorkspace, widths: preferred, preferred }
   })
   const latestLayout = useRef(layout)
   const stackRef = useRef<HTMLDivElement>(null)
@@ -155,6 +183,7 @@ export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH) {
   const preview = useRef<{ sidebar: Sidebar; width: number }>()
   const agentOpen = layout.open.includes('agent')
   const terminalOpen = layout.open.includes('terminal')
+  const browserOpen = layout.open.includes('browser')
 
   useLayoutEffect(() => {
     latestLayout.current = layout
@@ -179,8 +208,7 @@ export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH) {
   }, [])
   useEffect(() => {
     try {
-      localStorage.setItem(widthKeys.agent, String(layout.preferred.agent))
-      localStorage.setItem(widthKeys.terminal, String(layout.preferred.terminal))
+      for (const sidebar of SIDEBARS) localStorage.setItem(widthKeys[sidebar], String(layout.preferred[sidebar]))
     } catch { /* session only */ }
   }, [layout.preferred])
 
@@ -194,7 +222,7 @@ export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH) {
   const reset = useCallback((showAgent: boolean) => {
     preview.current = undefined
     setLayout(current => {
-      const empty = { ...current, open: [] as Sidebar[], terminalMounted: false, mapCollapsed: false, widths: current.preferred }
+      const empty = { ...current, open: [] as Sidebar[], terminalMounted: false, browserMounted: false, mapCollapsed: false, widths: current.preferred }
       return showAgent ? openSidebar(empty, 'agent') : empty
     })
   }, [])
@@ -205,8 +233,7 @@ export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH) {
     const workbench = stackRef.current?.closest<HTMLElement>('.ambio-project-workbench')
     if (!workbench) return
     const next = resizeSidebar(current, sidebar, width, true)
-    if (!preview.current && next.widths[sidebar] === current.widths[sidebar] && next.mapCollapsed === current.mapCollapsed
-      && next.widths[otherSidebar(sidebar)] === current.widths[otherSidebar(sidebar)]) return next.widths[sidebar]
+    if (!preview.current && sameWidths(next, current) && next.mapCollapsed === current.mapCollapsed) return next.widths[sidebar]
     if (!preview.current) {
       workbench.dataset.sidebarMotion = 'none'
       // Either divider can resize both panels when the stack fills the window.
@@ -222,12 +249,12 @@ export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH) {
   }
 
   return {
-    stackRef, agentOpen, terminalOpen, terminalMounted: layout.terminalMounted, order: layout.order,
+    stackRef, agentOpen, terminalOpen, browserOpen, terminalMounted: layout.terminalMounted, browserMounted: !!layout.browserMounted, order: layout.order,
     setOpen, reset, restoreMap, mapCollapsed: layout.mapCollapsed, leading: layout.open[0],
     panel: (sidebar: Sidebar) => {
       const { min, max, besideMap } = resizeBounds(layout, sidebar)
-      const other = otherSidebar(sidebar)
-      const widthToRight = layout.order[0] === sidebar && layout.open.includes(other) ? layout.widths[other] : 0
+      const toRight = layout.open.slice(layout.open.indexOf(sidebar) + 1)
+      const widthToRight = toRight.reduce((total, item) => total + layout.widths[item], 0)
       const rightEdge = layout.windowWidth - widthToRight
       const snapWidths = SNAP_POSITIONS
         .map(fraction => rightEdge - Math.round(layout.windowWidth * fraction))
@@ -244,7 +271,7 @@ export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH) {
 function applyWidths(workbench: HTMLElement, layout: SidebarLayout) {
   workbench.toggleAttribute('data-map-collapsed', !!layout.mapCollapsed)
   workbench.style.setProperty('--map-rail-width', `${MAP_RAIL_WIDTH}px`)
-  for (const sidebar of ['agent', 'terminal'] as const) {
+  for (const sidebar of SIDEBARS) {
     const width = layout.open.includes(sidebar) ? layout.widths[sidebar] : 0
     workbench.style.setProperty(visibleWidthProperties[sidebar], `${width}px`)
   }

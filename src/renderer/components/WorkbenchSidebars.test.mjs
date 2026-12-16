@@ -26,8 +26,8 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
 const { MIN_WORKSPACE_WIDTH, MAP_RAIL_WIDTH, fitSidebarLayout, openSidebar, closeSidebar, restoreMapLayout, resizeSidebar, widthBudget } = module.exports
 
 test('widthBudget reserves workspace room for Map, Code explorer, and Review Changes', () => {
-  assert.deepEqual(widthBudget(900, MIN_WORKSPACE_WIDTH), { min: { agent: 360, terminal: 180 }, max: 640 })
-  assert.deepEqual(widthBudget(460, MIN_WORKSPACE_WIDTH), { min: { agent: 153, terminal: 76 }, max: 230 })
+  assert.deepEqual(widthBudget(900, MIN_WORKSPACE_WIDTH), { min: { agent: 360, terminal: 180, browser: 320 }, max: 640 })
+  assert.deepEqual(widthBudget(460, MIN_WORKSPACE_WIDTH), { min: { agent: 153, terminal: 76, browser: 136 }, max: 230 })
 
   // In Code view with Systems/Files (530) or Review Changes (580), sidebars stop before squishing/covering them.
   assert.equal(widthBudget(1440, 530).max, 910)
@@ -106,4 +106,59 @@ test('pulling from the rail still reveals Map with a minimum-width leading panel
   const normal = resizeSidebar(both, 'agent', 10)
   assert.equal(normal.widths.terminal, both.widths.terminal)
   assert.equal(normal.widths.agent, 360)
+})
+
+function threePanels() {
+  const preferred = { agent: 560, terminal: 400, browser: 640 }
+  return {
+    windowWidth: 1600, minWorkspace: MIN_WORKSPACE_WIDTH, order: ['agent', 'terminal', 'browser'],
+    open: [], widths: preferred, preferred, mapCollapsed: false, terminalMounted: false, browserMounted: false,
+  }
+}
+
+test('a third panel opens on the right and squeezes the panel beside the map first', () => {
+  let layout = openSidebar(openSidebar(threePanels(), 'agent'), 'terminal')
+  layout = openSidebar(layout, 'browser')
+  assert.deepEqual(layout.open, ['agent', 'terminal', 'browser'])
+  assert.deepEqual(layout.order, ['agent', 'terminal', 'browser'])
+  assert.equal(layout.browserMounted, true)
+  const { min, max } = widthBudget(1600, MIN_WORKSPACE_WIDTH, layout.open)
+  const total = layout.widths.agent + layout.widths.terminal + layout.widths.browser
+  assert.ok(total <= max)
+  assert.equal(layout.widths.terminal, 400)
+  assert.ok(layout.widths.agent >= min.agent && layout.widths.browser >= min.browser)
+  assert.deepEqual(layout.preferred, threePanels().preferred)
+
+  // Reopening a panel moves it to the right end.
+  const moved = openSidebar(closeSidebar(layout, 'agent'), 'agent')
+  assert.deepEqual(moved.open, ['terminal', 'browser', 'agent'])
+  assert.deepEqual(moved.order, ['terminal', 'browser', 'agent'])
+})
+
+test('three panels share the rail layout and keep their widths when one closes', () => {
+  let layout = openSidebar(openSidebar(openSidebar(threePanels(), 'agent'), 'terminal'), 'browser')
+  const collapsed = resizeSidebar(layout, 'agent', 1590)
+  assert.equal(collapsed.mapCollapsed, true)
+  const total = panels => panels.reduce((sum, item) => sum + collapsed.widths[item], 0)
+  assert.equal(total(collapsed.open), 1600 - MAP_RAIL_WIDTH)
+
+  const wideBrowser = resizeSidebar(collapsed, 'browser', 800)
+  assert.equal(wideBrowser.widths.browser, 800)
+  assert.equal(wideBrowser.widths.terminal, collapsed.widths.terminal)
+  assert.equal(wideBrowser.widths.agent, 1600 - MAP_RAIL_WIDTH - 800 - collapsed.widths.terminal)
+
+  // Too wide for everyone: the browser gives way only down to the others' minimums.
+  const huge = resizeSidebar(wideBrowser, 'browser', 1590)
+  const { min } = widthBudget(1600, MIN_WORKSPACE_WIDTH, huge.open)
+  assert.equal(huge.widths.agent, min.agent)
+  assert.equal(huge.widths.terminal, min.terminal)
+  assert.equal(huge.widths.browser, 1600 - MAP_RAIL_WIDTH - min.agent - min.terminal)
+
+  const closed = closeSidebar(wideBrowser, 'terminal')
+  assert.equal(closed.widths.browser, 800)
+  assert.equal(closed.widths.agent + closed.widths.browser, 1600 - MAP_RAIL_WIDTH)
+
+  const restored = restoreMapLayout(wideBrowser)
+  assert.equal(restored.mapCollapsed, false)
+  assert.deepEqual(restored.open, ['agent', 'terminal', 'browser'])
 })

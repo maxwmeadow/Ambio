@@ -619,6 +619,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                 <div><strong>Diagnostics</strong><small>Version, OS and recent log lines, with your home folder replaced by ~.</small></div>
                 <button type="button" className="ambio-settings__button" onClick={() => emitCommand('help.copyDiagnostics')}>Copy</button>
               </div>
+              <ClearBrowsingData />
               <DeleteAllData />
               <div className="ambio-settings__row">
                 <div><strong>Privacy policy</strong><small>Exactly what stays local and what does not.</small></div>
@@ -676,6 +677,24 @@ function ZoomSlider({ value, onCommit }: { value: number; onCommit: (value: numb
         onBlur={commit}
       />
       <output>{Math.round(shown * 100)}%</output>
+    </div>
+  )
+}
+
+function ClearBrowsingData() {
+  const [cleared, setCleared] = useState(false)
+  return (
+    <div className="ambio-settings__row">
+      <div>
+        <strong>Browsing data</strong>
+        <small>{cleared ? 'Cleared. Sites in the Browser panel will ask you to sign in again.'
+          : 'Cookies, sign-ins, cache, history and zoom from the Browser panel. Downloaded files stay.'}</small>
+      </div>
+      <button type="button" className="ambio-settings__button" onClick={() => {
+        void window.ambio?.browser.clearData().then(done => { if (done) setCleared(true) })
+      }}>
+        Clear…
+      </button>
     </div>
   )
 }

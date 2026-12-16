@@ -72,6 +72,7 @@ export type CommandId =
   | 'view.search'
   | 'view.fitView'
   | 'view.terminal'
+  | 'view.browser'
   | 'view.code'
   | 'view.map'
   | 'view.documents'
@@ -171,6 +172,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.sheetRelationships': { id: 'view.sheetRelationships', label: 'Show All Sheet Relationships', needsProject: true },
   'view.infrastructure': { id: 'view.infrastructure', label: 'Infrastructure Sidebar', accelerator: 'CmdOrCtrl+Shift+E', needsProject: true },
   'view.terminal': { id: 'view.terminal', label: 'Toggle Terminal', accelerator: 'Ctrl+`', needsProject: true },
+  'view.browser': { id: 'view.browser', label: 'Toggle Browser', needsProject: true },
   'view.code': { id: 'view.code', label: 'Code', needsProject: true },
   'view.map': { id: 'view.map', label: 'Map', needsProject: true },
   'view.documents': { id: 'view.documents', label: 'Documents', accelerator: 'CmdOrCtrl+Shift+D', needsProject: true },
@@ -290,7 +292,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
       command('view.commandPalette'), command('view.search'), command('view.map'), command('view.code'), separator,
       {
         kind: 'group', label: 'Panels', entries: [
-          'view.terminal', 'view.documents', 'view.explorer', 'view.infrastructure', 'view.sheetRelationships',
+          'view.terminal', 'view.browser', 'view.documents', 'view.explorer', 'view.infrastructure', 'view.sheetRelationships',
           'view.panelSheetRail', 'view.panelDetail',
         ],
       },
