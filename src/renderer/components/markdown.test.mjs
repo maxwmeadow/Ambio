@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isSafeHref, parseInline, parseMarkdown } from './markdown.ts'
+import { documentImagePath, isSafeHref, parseInline, parseMarkdown } from './markdown.ts'
 
 const text = nodes => nodes.map(function flatten(node) {
   if (node.kind === 'text' || node.kind === 'code') return node.value
@@ -91,10 +91,21 @@ test('links keep their href and their label', () => {
   assert.equal(text(link.children), 'Ambio')
 })
 
-test('images degrade to alt text rather than a broken repo-relative path', () => {
-  const nodes = parseInline('![a diagram](./docs/x.png)')
-  assert.equal(nodes[0].kind, 'text')
-  assert.equal(nodes[0].value, 'a diagram')
+test('images keep their alt text and source', () => {
+  const nodes = parseInline('![a diagram](./docs/x.png "title")')
+  assert.deepEqual(nodes, [{ kind: 'image', alt: 'a diagram', src: './docs/x.png' }])
+})
+
+test('document images resolve inside the project and nowhere else', () => {
+  const root = 'C:\\repo'
+  assert.equal(documentImagePath(root, 'README.md', 'docs/arch.png'), 'C:\\repo/docs/arch.png')
+  assert.equal(documentImagePath(root, 'docs\\guide.md', './img/a%20b.png?raw=true'), 'C:\\repo/docs/img/a b.png')
+  assert.equal(documentImagePath(root, 'docs/guide.md', '../logo.svg'), 'C:\\repo/logo.svg')
+  assert.equal(documentImagePath(root, 'docs/guide.md', '/assets/x.png'), 'C:\\repo/assets/x.png')
+  assert.equal(documentImagePath(root, 'README.md', '../outside.png'), null)
+  assert.equal(documentImagePath(root, 'README.md', 'https://img.shields.io/badge.svg'), null)
+  assert.equal(documentImagePath(root, 'README.md', 'C:/elsewhere/x.png'), null)
+  assert.equal(documentImagePath(root, 'README.md', '//cdn.example.com/x.png'), null)
 })
 
 // A README is untrusted repository content rendered inside Electron.

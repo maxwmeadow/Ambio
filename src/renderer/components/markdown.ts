@@ -22,7 +22,8 @@ export interface MdStrong { kind: 'strong'; children: MdInline[] }
 export interface MdEmphasis { kind: 'em'; children: MdInline[] }
 export interface MdStrike { kind: 'strike'; children: MdInline[] }
 export interface MdLink { kind: 'link'; href: string; children: MdInline[] }
-export type MdInline = MdText | MdCodeSpan | MdStrong | MdEmphasis | MdStrike | MdLink
+export interface MdImage { kind: 'image'; src: string; alt: string }
+export type MdInline = MdText | MdCodeSpan | MdStrong | MdEmphasis | MdStrike | MdLink | MdImage
 
 export interface MdHeading { kind: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; children: MdInline[] }
 export interface MdParagraph { kind: 'paragraph'; children: MdInline[] }
@@ -228,12 +229,12 @@ export function parseInline(source: string): MdInline[] {
       continue
     }
 
-    // Images degrade to their alt text: a document reader shows prose, and a
-    // broken image icon for a path that only resolves inside the repo is noise.
+    // The view decides whether an image can be shown (a file in the repo) or
+    // stays its alt text (anything else), so the parser keeps both.
     const image = /^!\[([^\]]*)\]\(([^)\s]*)[^)]*\)/.exec(rest)
     if (image) {
       flush()
-      out.push({ kind: 'text', value: image[1] || image[2] })
+      out.push({ kind: 'image', alt: image[1], src: image[2] })
       index += image[0].length
       continue
     }
@@ -279,6 +280,31 @@ export function parseInline(source: string): MdInline[] {
 }
 
 /** Only schemes a document reader should ever follow. */
+/**
+ * Where an image a document names lives on disk, or null when Ambio will not
+ * show it: a URL (the page may only load local data), an absolute path, or a
+ * path that climbs out of the project. Relative paths resolve from the
+ * document's folder; a leading slash means the project root, as on GitHub.
+ */
+export function documentImagePath(rootPath: string, documentRelPath: string, src: string): string | null {
+  let target = src.trim().replace(/[?#].*$/, '')
+  if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//')) return null
+  try { target = decodeURIComponent(target) } catch { return null }
+  target = target.replace(/\\/g, '/')
+  const documentFolder = documentRelPath.replace(/\\/g, '/').split('/').slice(0, -1)
+  const parts = target.startsWith('/') ? [] : documentFolder
+  const resolved: string[] = [...parts]
+  for (const part of target.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      if (!resolved.length) return null
+      resolved.pop()
+    } else resolved.push(part)
+  }
+  if (!resolved.length) return null
+  return `${rootPath.replace(/[\\/]+$/, '')}/${resolved.join('/')}`
+}
+
 export function isSafeHref(href: string): boolean {
   const value = href.trim().toLowerCase()
   return value.startsWith('http://') || value.startsWith('https://') || value.startsWith('#')

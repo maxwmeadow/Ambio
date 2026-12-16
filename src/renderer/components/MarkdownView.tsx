@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useAttachmentPreview } from './AttachmentImage'
 import {
+  documentImagePath,
   isSafeHref,
   parseMarkdown,
   type MdBlock,
@@ -15,6 +17,24 @@ import { highlightSource, type HighlightedSource } from './sourceHighlighting'
  * into the app. Every node here becomes an element this component chose.
  */
 
+/** Where the document lives, so its repo-relative images can be shown. */
+export interface MarkdownDocument { rootPath: string; relPath: string }
+
+const DocumentContext = createContext<MarkdownDocument | null>(null)
+
+/** The image's alt text (or its path) until it loads, and if it cannot. */
+function DocumentImage({ path, alt }: { path: string; alt: string }) {
+  const { src } = useAttachmentPreview(path)
+  return src ? <img className="ambio-md__img" src={src} alt={alt} /> : <span>{alt || path}</span>
+}
+
+function InlineImage({ src, alt }: { src: string; alt: string }) {
+  const document = useContext(DocumentContext)
+  const path = document ? documentImagePath(document.rootPath, document.relPath, src) : null
+  // The page may only load local data, so an image elsewhere stays its words.
+  return path ? <DocumentImage path={path} alt={alt} /> : <span>{alt || src}</span>
+}
+
 function Inline({ nodes }: { nodes: MdInline[] }): ReactNode {
   return nodes.map((node, index) => {
     switch (node.kind) {
@@ -23,6 +43,7 @@ function Inline({ nodes }: { nodes: MdInline[] }): ReactNode {
       case 'strong': return <strong key={index}><Inline nodes={node.children} /></strong>
       case 'em': return <em key={index}><Inline nodes={node.children} /></em>
       case 'strike': return <s key={index}><Inline nodes={node.children} /></s>
+      case 'image': return <InlineImage key={index} src={node.src} alt={node.alt} />
       case 'link': {
         if (!isSafeHref(node.href)) {
           // A link Ambio will not follow still shows its words - dropping it
@@ -117,11 +138,13 @@ function Block({ block }: { block: MdBlock }): ReactNode {
   }
 }
 
-export function MarkdownView({ source }: { source: string }) {
+export function MarkdownView({ source, document = null }: { source: string; document?: MarkdownDocument | null }) {
   const blocks = useMemo(() => parseMarkdown(source), [source])
   return (
-    <article className="ambio-md">
-      {blocks.map((block, index) => <Block key={index} block={block} />)}
-    </article>
+    <DocumentContext.Provider value={document}>
+      <article className="ambio-md">
+        {blocks.map((block, index) => <Block key={index} block={block} />)}
+      </article>
+    </DocumentContext.Provider>
   )
 }

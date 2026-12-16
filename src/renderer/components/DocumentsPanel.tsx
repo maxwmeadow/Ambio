@@ -35,6 +35,7 @@ function folderOf(path: string): string {
 export function DocumentsPanel({ onClose }: { onClose: () => void }) {
   const files = useGraphStore(state => state.files)
   const workspaceId = useGraphStore(state => state.currentProject?.id ?? '')
+  const rootPath = useGraphStore(state => state.currentProject?.rootPath ?? '')
   const documents = useMemo(
     () => files.filter(isDocumentationFile)
       .sort((left, right) => left.relPath.localeCompare(right.relPath)),
@@ -161,7 +162,7 @@ export function DocumentsPanel({ onClose }: { onClose: () => void }) {
             ) : error ? (
               <p className="ambio-docs__message ambio-docs__message--error">{error}</p>
             ) : isMarkdown ? (
-              <MarkdownView source={content} />
+              <MarkdownView source={content} document={rootPath ? { rootPath, relPath: selected.relPath } : null} />
             ) : (
               // Plain text is already the document. Rendering it as prose would
               // reflow logs and transcripts whose line breaks carry meaning.
