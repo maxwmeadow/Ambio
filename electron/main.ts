@@ -1336,7 +1336,6 @@ function setupIPC(): void {
   ipcMain.on('browser:reset-emulation', (event, id: string) => browserTabs.resetEmulation(browserOwner(event), id))
   ipcMain.handle('browser:pick', (event, id: string) => browserTabs.pick(browserOwner(event), id))
   ipcMain.on('browser:cancel-pick', (event, id: string) => browserTabs.cancelPick(browserOwner(event), id))
-  ipcMain.handle('browser:capture-area', (event, id: string, rect: { x: number; y: number; width: number; height: number }) => browserTabs.captureArea(browserOwner(event), id, rect))
   ipcMain.on('browser:agent-tab-shown', (event, id: string, shown: boolean) => { browserOwner(event); agentTabWaits.get(id)?.(shown === true) })
   void browserAgent.start().catch(() => {})
   app.on('will-quit', () => browserAgent.stop())

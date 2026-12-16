@@ -89,7 +89,8 @@
 .ambio-browser__suggestions span, .ambio-browser__suggestions small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-browser__suggestions small { color: light-dark(#5c6b64, var(--dark-ink-muted)); font-size: 11px; }
 .ambio-browser .ambio-browser__zoom {
-  flex: none; height: 22px; padding: 0 7px; border-radius: 11px; font-size: 11px;
+  flex: none; width: auto; max-width: 120px; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11px;
+  display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 22px;
   background: light-dark(#d6dcd2, var(--dark-surface-hover)); color: light-dark(#27332f, var(--dark-ink));
 }
 

@@ -52,6 +52,8 @@ export interface BrowserPick {
   /** How an agent finds it again: role and name, a selector, its text. */
   description: string
   rect: { x: number; y: number; width: number; height: number }
+  /** A PNG (base64) of that part of the page with some room around it, taken as it was picked. */
+  image?: string
 }
 
 /** Who may drive the Browser panel's pages through the browser tool, and as whom. */
@@ -113,7 +115,6 @@ export interface BrowserBridge {
   pick: (id: string) => Promise<BrowserPick | null>
   cancelPick: (id: string) => void
   /** A PNG of part of the page, base64, around what was picked. */
-  captureArea: (id: string, rect: BrowserPick['rect']) => Promise<string>
   /** Shows an HTML file on this computer in the panel; rejects when it is not there. */
   openPage: (file: string) => Promise<void>
   /** Answers the page's dialog; block keeps the page from showing more until it loads again. */

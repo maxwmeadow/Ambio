@@ -627,6 +627,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                       : 'Agents cannot use the Browser panel.'}</small>
                 </div>
                 <Select<AppSettings['agentBrowser']>
+                  className="ambio-settings__select-wide"
                   value={settings.agentBrowser}
                   label="Agents in the browser"
                   options={[

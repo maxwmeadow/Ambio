@@ -299,7 +299,7 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
     if (!picked || !current || !comment.trim() || adding) return
     setAdding(true)
     try {
-      const png = await bridge?.captureArea(current.id, picked.rect)
+      const png = picked.image
       const code: string[] = []
       if (png && window.ambio?.saveAttachment) {
         const bytes = Uint8Array.from(atob(png), letter => letter.charCodeAt(0))
@@ -413,7 +413,8 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
               return
             }
             if (event.key !== 'Escape' || !current) return
-            if (listOpen) { setSuggestions([]); return }
+            // Escape puts the page's own address back, closing any suggestions with it.
+            if (listOpen) setSuggestions([])
             setAddress(text => { const { [current.id]: _drop, ...rest } = text; return rest })
             event.currentTarget.blur()
           }} />
@@ -429,7 +430,7 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
           {Math.round(current.zoom * 100)}%
         </button>}
         {current?.emulation && <button type="button" className="ambio-browser__zoom" aria-label={`Shown as ${current.emulation}, show the page as itself`}
-          title="An agent changed how the page shows. Click to show it as itself." onClick={() => bridge?.resetEmulation(current.id)}>{current.emulation}</button>}
+          title={`An agent shows this page as ${current.emulation}. Click to show it as itself.`} onClick={() => bridge?.resetEmulation(current.id)}>{current.emulation.replace(/\s\d+×\d+/, '')}</button>}
         <button type="button" aria-label="Comment on the page" title="Comment on the page for Message Agent" aria-pressed={annotating} disabled={blank}
           onClick={() => { setAnnotating(on => !on); setPicked(null); setComment('') }}>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></svg>

@@ -18,6 +18,8 @@ export class PageDevtools {
   private attached = false
   private device = ''
   private scheme = ''
+  /** The page's colour scheme before an agent first changed it. */
+  private ownScheme = ''
   private readonly contents: WebContents
   private readonly changed: () => void
   private readonly fit: () => { width: number; height: number }
@@ -27,6 +29,8 @@ export class PageDevtools {
     contents.on('did-start-navigation', details => {
       if (details.isMainFrame && !details.isSameDocument) { this.network = []; this.byId.clear() }
     })
+    contents.debugger.on('detach', () => { this.attached = false })
+    contents.debugger.on('message', (_event, method, params) => this.message(method, params))
   }
 
   private async attach() {
@@ -38,8 +42,6 @@ export class PageDevtools {
       try { debug.attach('1.3') } catch { throw new Error('The page\'s developer tools are using it. Close them (F12) and try again.') }
     }
     this.attached = true
-    debug.on('detach', () => { this.attached = false })
-    debug.on('message', (_event, method, params) => this.message(method, params))
     await debug.sendCommand('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 })
   }
 
@@ -119,8 +121,11 @@ export class PageDevtools {
       await this.send('Emulation.clearDeviceMetricsOverride')
       await this.send('Emulation.setTouchEmulationEnabled', { enabled: false })
     }
-    // An empty value does not lift an earlier override; no features at all does.
-    await this.send('Emulation.setEmulatedMedia', { media: '', features: this.scheme ? [{ name: 'prefers-color-scheme', value: this.scheme }] : [] })
+    // Once overridden, lifting the override (or detaching) leaves the system's
+    // scheme rather than the one the page had, so that one is put back by name.
+    if (this.scheme && !this.ownScheme) this.ownScheme = await this.evaluate('matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"').catch(() => '')
+    const scheme = this.scheme || this.ownScheme
+    await this.send('Emulation.setEmulatedMedia', { media: '', features: scheme ? [{ name: 'prefers-color-scheme', value: scheme }] : [] })
     const parts = [device ? `${device.label} ${device.width}×${device.height}` : '', this.scheme ? `${this.scheme[0].toUpperCase()}${this.scheme.slice(1)}` : '']
     this.label = parts.filter(Boolean).join(', ').replace(/^(\d+×\d+) \1/, '$1')
     this.changed()

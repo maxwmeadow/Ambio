@@ -139,9 +139,11 @@ test('an agent drives the Browser panel through the browser tool', async ({}, in
     expect((await asked()).filter(message => message.startsWith('Let an agent upload notes.txt to 127.0.0.1:'))).toHaveLength(2)
 
     // A phone in dark mode, scaled to fit the panel, until the person resets it.
+    const pageDark = await a({ op: 'evaluate', text: 'String(matchMedia("(prefers-color-scheme: dark)").matches)' })
     expect(await a({ op: 'emulate', text: 'phone dark' })).toContain('Phone 390×844, Dark')
     expect(await a({ op: 'evaluate', text: 'screen.width + " " + matchMedia("(prefers-color-scheme: dark)").matches' })).toBe('390 true')
     const badge = browser.getByRole('button', { name: /^Shown as Phone 390×844, Dark/ })
+    await expect(badge).toHaveText('Phone, Dark')
     await expect(badge).toBeVisible()
     const shot = await call('agent-a', { op: 'screenshot' })
     const path = /^Saved (.+\.png)$/m.exec(shot.text)?.[1] ?? ''
@@ -152,9 +154,8 @@ test('an agent drives the Browser panel through the browser tool', async ({}, in
     await browser.screenshot({ path: info.outputPath('agent-tab.png') })
     await badge.click()
     await expect(badge).toBeHidden()
-    // Shown as itself again: the system's colour scheme and the panel's own size.
-    const systemDark = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors)
-    expect(await a({ op: 'evaluate', text: 'String(matchMedia("(prefers-color-scheme: dark)").matches)' })).toBe(String(systemDark))
+    // Shown as itself again: the colour scheme it had before, and the panel's own size.
+    expect(await a({ op: 'evaluate', text: 'String(matchMedia("(prefers-color-scheme: dark)").matches)' })).toBe(pageDark)
     expect(await a({ op: 'evaluate', text: 'String(screen.width)' })).not.toBe('390')
 
     // The person's click takes the tab; the agent waits until it is handed back.
@@ -178,6 +179,9 @@ test('an agent drives the Browser panel through the browser tool', async ({}, in
     await expect(commentBox).toBeVisible()
     await expect(browser.getByRole('group', { name: 'Comment on the page' })).toContainText('Element: button')
     await expect(browser.getByRole('group', { name: 'Comment on the page' })).toContainText('#greet')
+    await new Promise(resolve => setTimeout(resolve, 600))
+    expect(await app.evaluate(({ webContents }, url) => webContents.getAllWebContents().find(item => item.getURL() === url)!
+      .executeJavaScript(`document.getElementById('out').textContent`), `${origin}/`)).not.toContain('Hello')
     await browser.screenshot({ path: info.outputPath('comment.png') })
     await commentBox.fill('Make this button green')
     await browser.getByRole('button', { name: 'Add to message' }).click()

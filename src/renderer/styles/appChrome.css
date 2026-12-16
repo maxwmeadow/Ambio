@@ -900,3 +900,6 @@ body[data-detail-panel-state='closing'] {
 .ambio-unmapped-project p { margin: 4px 0 0; color: light-dark(#b5c0b8, var(--dark-ink-muted)); font-size: 12px; }
 
 .ambio-settings__row .ambio-settings__theme-error { color: light-dark(#8b3c32, var(--dark-red)); }
+
+/* A choice whose labels are a few words long keeps them whole beside its description. */
+.ambio-select.ambio-settings__select-wide { flex: none; min-width: 172px; }

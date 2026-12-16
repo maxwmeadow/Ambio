@@ -56,9 +56,13 @@ const PICK = `new Promise(resolve => {
   const stop = event => { event.preventDefault(); event.stopImmediatePropagation() }
   const finish = value => {
     for (const [type, handler] of handlers) window.removeEventListener(type, handler, true)
+    // The click that ends a pick comes after it: the page must not get it either.
+    window.addEventListener('click', stop, true)
+    setTimeout(() => window.removeEventListener('click', stop, true), 500)
     box.remove(); document.documentElement.style.cursor = cursor
     window.__ambioPickCancel = undefined
-    resolve(value)
+    // Two frames, so the highlight is off the page before Ambio takes its picture.
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(value)))
   }
   const handlers = [
     ['mousemove', event => {
@@ -181,7 +185,8 @@ export class BrowserTabs {
       if (details.resourceType === 'mainFrame') { callback({}); return }
       let from = ''
       try { from = details.frame?.url || details.webContents?.getURL() || '' } catch { /* frame gone */ }
-      callback({ cancel: !sameLocalPage(from, details.url) })
+      // A tab's first page asks before its frame has an address; a web page always has one.
+      callback({ cancel: !!from && !sameLocalPage(from, details.url) })
     })
     this.configured.set(profile, ses)
     return ses
@@ -375,8 +380,11 @@ export class BrowserTabs {
     // The click that picked arrives a moment after the answer.
     setTimeout(() => { tab.picking = false }, 300)
     if (!picked || !['element', 'area'].includes(picked.kind) || typeof picked.description !== 'string') return null
-    const rect = picked.rect ?? { x: 0, y: 0, width: 0, height: 0 }
-    return { kind: picked.kind, description: picked.description.slice(0, 600), rect: { x: +rect.x || 0, y: +rect.y || 0, width: +rect.width || 0, height: +rect.height || 0 } }
+    const given = picked.rect ?? { x: 0, y: 0, width: 0, height: 0 }
+    const rect = { x: +given.x || 0, y: +given.y || 0, width: +given.width || 0, height: +given.height || 0 }
+    // Now, before the comment form opens above the page and moves it.
+    const image = await this.captureArea(tab, rect).catch(() => '')
+    return { kind: picked.kind, description: picked.description.slice(0, 600), rect, ...(image ? { image } : {}) }
   }
 
   cancelPick(owner: number, id: string) {
@@ -384,9 +392,7 @@ export class BrowserTabs {
   }
 
   /** A PNG, base64, of what was picked with some of the page around it. */
-  async captureArea(owner: number, id: string, rect: BrowserPick['rect']): Promise<string> {
-    const tab = this.owned(owner, id)
-    if (!tab || this.shown !== id || ![rect?.x, rect?.y, rect?.width, rect?.height].every(Number.isFinite)) return ''
+  private async captureArea(tab: Tab, rect: BrowserPick['rect']): Promise<string> {
     const zoom = tab.view.webContents.getZoomFactor()
     const view = tab.view.getBounds()
     const pad = 24
