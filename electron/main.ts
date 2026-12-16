@@ -675,12 +675,21 @@ function startArchd(): void {
     archdPortsConfirmed = false
     if (quitting) return
     if (code !== 3) { handleArchdCrash(code); return }
-    // Exit 3: another archd already holds this data folder (an agent started
-    // one a moment earlier). Use it rather than treating this as a crash.
-    // A project opening meanwhile waits for this search (publishedArchdPorts).
-    archdPortPublication = findRunningDaemon().then(running => {
+    // Exit 3: another archd already holds this data folder. An agent can
+    // start one headless in the moment between an old daemon stopping and
+    // ours starting; that one is stopped and ours started again, a few times
+    // at most. Anything else is used rather than treated as a crash. A
+    // project opening meanwhile waits for this search (publishedArchdPorts).
+    archdPortPublication = findRunningDaemon().then(async running => {
       if (quitting) return
       if (!running) { handleArchdCrash(code); return }
+      if (running.headless && headlessTakeovers < 3) {
+        headlessTakeovers++
+        console.log(`[main] an agent's archd pid ${running.pid} took the data folder first; asking it to stop`)
+        await stopRunningDaemon(running)
+        startArchd()
+        return
+      }
       console.log(`[main] archd pid ${running.pid} already owns the data folder; attaching`)
       attachedDaemon = running
       setArchdPorts(running.ports)
@@ -695,13 +704,15 @@ function startArchd(): void {
 // ─── Attaching to a daemon that is already running ─────────────────────────
 //
 // An agent can start archd headless while Ambio is closed (see daemonAuth.ts).
-// When the app then opens it uses that daemon instead of starting a second
-// one that would lose the race for the ports. A daemon from another Ambio
-// version is asked to step aside first.
+// When the app opens it asks that daemon to stop and runs its own, so the app
+// always owns the daemon it works with; agents find the new one through
+// daemon.json. A daemon from another Ambio version steps aside the same way.
+// The app attaches only to a daemon another app process started.
 
 interface RunningDaemon { pid: number; version: string; headless: boolean; ports: ArchdPorts }
 
 let attachedDaemon: RunningDaemon | null = null
+let headlessTakeovers = 0
 let attachedWatch: ReturnType<typeof setInterval> | null = null
 
 function readDaemonFile(): RunningDaemon | null {
@@ -781,27 +792,34 @@ async function daemonAnswers(ports: ArchdPorts = archdPorts): Promise<boolean> {
 async function startOrAttachArchd(): Promise<void> {
   const running = readDaemonFile()
   if (running && processAlive(running.pid) && await daemonAnswers(running.ports)) {
-    if (running.version === app.getVersion()) {
-      console.log(`[main] attaching to running archd pid ${running.pid}${running.headless ? ' (started by an agent)' : ''}`)
+    if (running.version === app.getVersion() && !running.headless) {
+      console.log(`[main] attaching to running archd pid ${running.pid}`)
       attachedDaemon = running
       setArchdPorts(running.ports)
       watchAttachedDaemon()
       return
     }
-    console.log(`[main] archd ${running.version} is running; asking it to stop for ${app.getVersion()}`)
-    try {
-      await fetch(`http://127.0.0.1:${running.ports.api}/api/daemon/shutdown`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${readDaemonToken()}` },
-        signal: AbortSignal.timeout(2000),
-      })
-    } catch { /* it may already be going */ }
-    const deadline = Date.now() + 5000
-    while (processAlive(running.pid) && Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 100))
-    }
+    console.log(running.headless
+      ? `[main] an agent's archd pid ${running.pid} is running; asking it to stop`
+      : `[main] archd ${running.version} is running; asking it to stop for ${app.getVersion()}`)
+    await stopRunningDaemon(running)
   }
   startArchd()
+}
+
+/** Ask a daemon the app did not start to stop, and wait briefly for it to go. */
+async function stopRunningDaemon(running: RunningDaemon): Promise<void> {
+  try {
+    await fetch(`http://127.0.0.1:${running.ports.api}/api/daemon/shutdown`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${readDaemonToken()}` },
+      signal: AbortSignal.timeout(2000),
+    })
+  } catch { /* it may already be going */ }
+  const deadline = Date.now() + 5000
+  while (processAlive(running.pid) && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
 }
 
 // An attached daemon is not our child, so its exit is noticed by polling. If

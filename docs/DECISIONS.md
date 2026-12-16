@@ -276,9 +276,12 @@ is (`archd mcp-run` passes `AMBIO_ARCHD_PATH`); when archd does not answer it
 starts it with `-headless`, waits for it and retries, and otherwise tells the
 agent "Ambio is not running. Open the Ambio app, then try again." A headless
 daemon exits after 15 minutes with no requests and no open windows. When the
-app starts it attaches to a running daemon of its own version, asks one from
-another version to stop (`POST /api/daemon/shutdown`), and polls an attached
-daemon so it can take over if it disappears. Quitting the app stops only the
+app starts it asks a headless daemon, or one from another version, to stop
+(`POST /api/daemon/shutdown`) and runs its own; if an agent starts another
+headless one in that gap, the app stops it and tries again (Max, 2026-12-15:
+the app always owns its daemon). It attaches only to a daemon of its own
+version that another app process started, and polls an attached daemon so it
+can take over if it disappears. Quitting the app stops only the
 daemon the app started.
 
 **Still open:** a headless daemon
