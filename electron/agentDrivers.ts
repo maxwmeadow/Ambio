@@ -12,6 +12,7 @@ import type { CommandCall } from '../src/shared/agentCommands.ts'
 import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
 import { startClaudeSdk, claudeSdkOptions, type ClaudeSdkPlan } from './claudeAgentSdk.ts'
 import { commandReadTargets, nativeFileTargets, patchFileTargets } from './agentFileTargets.ts'
+import { classifyFailure } from '../src/shared/agentFailure.ts'
 
 /**
  * How Ambio drives each agent CLI for one turn of a conversation.
@@ -452,7 +453,9 @@ export function readClaudeMessage(message: any): DriverOutput {
 }
 
 export function claudeNeedsSignIn(text: unknown): boolean {
-  return typeof text === 'string' && /\bnot (?:logged|signed) in\b|please run \/login/i.test(text)
+  return typeof text === 'string'
+    && !/\binvalid api key\b/i.test(text)
+    && (/\bclaude auth login\b/i.test(text) || classifyFailure(text)?.class === 'auth')
 }
 
 /**

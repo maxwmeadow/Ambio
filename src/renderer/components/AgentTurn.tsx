@@ -264,11 +264,11 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
  * it works, then folded above the reply. Without a run (an agent outside
  * Ambio replied) it is just the reply.
  */
-export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, onCopy, copied, details, bare }: {
+export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, retryDisabled, onCopy, copied, details, bare }: {
   run?: DeliveryRun; hosts: DeliveryHost[]; events?: DeliveryEvent[]
   opening?: { hostId: string; startedAt: number }
   reply?: { agent: string; body: string }
-  onRetry?: () => void; onCopy?: () => void; copied?: boolean
+  onRetry?: () => void; retryDisabled?: boolean; onCopy?: () => void; copied?: boolean
   details?: ReactNode
   bare?: boolean
 }) {
@@ -288,10 +288,7 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   // Stopped is said by the heading; anything else that ended without an answer says how, as the phone does.
   const ending = run && !wasStopped ? turnEnding({ agent: label, outcome: run.state, answered: !!reply, failure: run.failure, items, detail: run.detail, resume: plan }) : undefined
   const usage = outOfUsage && <UsageLimitNotice agent={label} failure={outOfUsage} entry={plan} />
-  const signInHost = events.find(event => event.kind === 'error' && event.signIn)?.signIn
-  // Try again would return this failed run (WORK.md agent-turn-retry-receipt); after
-  // signing in, the person sends the message again from the composer.
-  const retry = onRetry && !signInHost && !outOfUsage && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button>
+  const retry = onRetry && !outOfUsage && <button type="button" className="ambio-inbox__turn-action" disabled={retryDisabled} onClick={onRetry}>Try again</button>
   const footer = run && <>
     {run.usage && <small>{run.usage.scope === 'thread' ? 'Thread total: ' : ''}{run.usage.inputTokens.toLocaleString()} input, {run.usage.outputTokens.toLocaleString()} output tokens{run.usage.cachedInputTokens ? `, ${run.usage.cachedInputTokens.toLocaleString()} cached` : ''}</small>}
     {/* The raw log is for after the fact; while it works, the stream is the output. */}

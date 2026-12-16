@@ -7,6 +7,7 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Fixed **Try again** on failed or unanswered agent turns so clicking it sends a fresh turn in the same conversation with your original attachments, sheet, and options while keeping the failed run in history. Expired Claude Code logins now also show Ambio's sign-in prompt and can be retried in place after signing in via Ambio or the terminal.
 - A Browser panel opens beside Message Agent and Terminal. Preview your app
   on a local port (type `5173` or `localhost:5173`) or keep docs open while
   you work, with tabs that each project remembers. Local links in agent

@@ -557,7 +557,6 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `antigravity-enterprise-auth` **Evaluate Antigravity's Enterprise, Gemini API key and Agent Platform sign-in.** The Google flow covers personal accounts. (2026-11-19, Antigravity sign-in)
 - ⬜ `antigravity-managed-runtime` **Evaluate a managed Antigravity CLI.** Current runs and sign-in use the installed CLI and its default profile. (2026-11-19, Antigravity sign-in)
 
-- ⬜ `agent-turn-retry-receipt` The generic Try again after a failed external turn requests the same message and revision, which returns the old run receipt. Offer an explicit resend that creates a new turn while preserving the failed run. (2026-11-19, Claude sign-in)
 - 👤 `claude-native-sign-in-live-check` Complete the browser flow with a Claude account on Windows and macOS, check the terminal sees the same account, then sign out. The stand-in tests cover submit, cancel and logout, and a real Windows CLI confirmed piped login reaches Anthropic's page. (2026-11-19)
 - ⬜ `claude-sdk-live-controls` After the SDK migration, change model and permission mode in a live Claude session with `setModel` and `setPermissionMode`. (2026-11-19)
 - ⬜ `claude-sdk-catalog` After the SDK migration, use `supportedModels()` and `supportedCommands()` for Claude's model and command lists. (2026-11-19)
@@ -602,6 +601,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-15 `agent-turn-retry-receipt` Clicking **Try again** on an unanswered turn whose run finished without an answer now creates a new turn in the same conversation (preserving the prompt, plan flag, attachments, sheet, code-fit checks, model, thinking, access, and command) and cancels the superseded work order while keeping the failed run receipt; launch failures still retry the existing work order in place. Updated `claudeNeedsSignIn` to recognize expired Claude OAuth logins (`Failed to authenticate` / `claude auth login`) so Ambio prompts for sign-in while keeping **Try again** working once signed in. (`main`)
 - 2026-12-15 `browser-panel` Added a Browser sidebar beside Message Agent and Terminal: tabs, address bar with local dev server shortcuts and history suggestions, a persistent profile, per-project tabs, find in page, per-site zoom, downloads to the Downloads folder, a new tab page listing local servers, and Clear browsing data in Settings. Local links in Ambio and Ctrl+clicked Terminal addresses open in it. The sidebar layout now takes any number of panels. Verified in Electron e2e. (`claude/browser-pane`)
 
 - 2026-12-15 `browser-agent-control` Agents drive the Browser panel through one `browser` MCP tool (open, read, click, type, key, screenshot, console, tabs) via a loopback endpoint in main. Each agent gets its own tab, marked in the panel; screenshots are saved for `![caption](path)`. Verified in Electron e2e through the MCP client module. (`claude/browser-pane`)

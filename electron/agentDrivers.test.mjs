@@ -493,6 +493,26 @@ test('a signed-out Claude run shows one sign-in action and does not retry a resu
   ])
 })
 
+test('expired Claude OAuth login prompts sign-in, while invalid API key keeps its message', () => {
+  const expired = readClaudeMessage({
+    type: 'result',
+    is_error: true,
+    result: 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again, or use `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN for unattended jobs.',
+  })
+  assert.deepEqual(expired.events, [
+    { kind: 'error', text: 'Claude Code is not signed in.', signIn: 'claude-code' },
+  ])
+
+  const apiKey = readClaudeMessage({
+    type: 'result',
+    is_error: true,
+    result: 'Invalid API key · Fix external API key',
+  })
+  assert.deepEqual(apiKey.events, [
+    { kind: 'error', text: 'Invalid API key · Fix external API key' },
+  ])
+})
+
 test('a session that cannot be continued starts the same turn fresh instead of failing it', async t => {
   const root = fixture(t)
   const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
