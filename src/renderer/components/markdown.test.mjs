@@ -103,6 +103,11 @@ test('GitHub alerts become callouts and plain quotes stay quotes', () => {
   assert.match(html, /<blockquote>\s*<p>Just a quote.<\/p>/)
 })
 
+test('emoji shortcodes become emoji, emoticons stay as written', () => {
+  const html = render('Ship it :rocket: :-)')
+  assert.match(html, /Ship it 🚀 :-\)/)
+})
+
 test('math renders through KaTeX', () => {
   assert.match(render('Energy: $E = mc^2$'), /class="katex"/)
 })

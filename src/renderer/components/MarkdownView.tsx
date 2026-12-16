@@ -155,16 +155,56 @@ function firstSource(node: Element | undefined): string | undefined {
   return typeof value === 'string' ? value.split(/[\s,]/)[0] : undefined
 }
 
-function CodeBlock({ language, value }: { language: string; value: string }) {
+let diagramCount = 0
+
+/**
+ * A Mermaid diagram, drawn as an SVG image. Mermaid loads only when a document
+ * has a diagram, and its picture goes on the page as an image: nothing in a
+ * diagram from a repository can run script or reach the app's page.
+ */
+function MermaidDiagram({ value }: { value: string }) {
+  const [svg, setSvg] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const dark = typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
+
+  useEffect(() => {
+    let cancelled = false
+    setFailed(false)
+    void import('mermaid').then(async ({ default: mermaid }) => {
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: dark ? 'dark' : 'default',
+        // Labels as SVG text: an image cannot draw HTML labels.
+        flowchart: { htmlLabels: false },
+        htmlLabels: false,
+      })
+      diagramCount += 1
+      const { svg } = await mermaid.render(`ambio-md-diagram-${diagramCount}`, value)
+      if (!cancelled) setSvg(svg)
+    }).catch(() => { if (!cancelled) setFailed(true) })
+    return () => { cancelled = true }
+  }, [value, dark])
+
+  // A diagram Mermaid cannot read is still its source.
+  if (failed) return <CodeBlock language="mermaid" value={value} plain />
+  if (!svg) return <div className="ambio-md__diagram" aria-busy="true" />
+  return <div className="ambio-md__diagram">
+    <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} alt="Diagram" />
+  </div>
+}
+
+function CodeBlock({ language, value, plain = false }: { language: string; value: string; plain?: boolean }) {
   const [highlighted, setHighlighted] = useState<HighlightedSource | null>(null)
 
   useEffect(() => {
+    if (plain) return
     let cancelled = false
     void highlightSource(value, language, `snippet.${language || 'txt'}`)
       .then(result => { if (!cancelled) setHighlighted(result) })
       .catch(() => { /* plain text is a fine fallback for an unknown grammar */ })
     return () => { cancelled = true }
-  }, [value, language])
+  }, [value, language, plain])
 
   if (!highlighted) {
     return <pre className="ambio-md__pre"><code>{value}</code></pre>
@@ -225,7 +265,10 @@ const components: Components = {
     const code = Array.isArray(children) ? children[0] : children
     const className = (code as ReactElement<{ className?: string }> | undefined)?.props?.className ?? ''
     if (/\bkatex\b/.test(className)) return <pre>{children}</pre>
-    return <CodeBlock language={/language-([\w+#.-]+)/.exec(className)?.[1] ?? ''} value={textOf(children).replace(/\n$/, '')} />
+    const language = /language-([\w+#.-]+)/.exec(className)?.[1] ?? ''
+    const value = textOf(children).replace(/\n$/, '')
+    if (language.toLowerCase() === 'mermaid') return <MermaidDiagram value={value} />
+    return <CodeBlock language={language} value={value} />
   },
   input: ({ checked }) => <input type="checkbox" className="ambio-md__check" checked={!!checked} disabled readOnly />,
   details: ({ node: _node, ...props }) => <details {...props} className="ambio-md__details" />,

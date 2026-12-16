@@ -5907,6 +5907,13 @@ test('a README in Documents shows its images and HTML, and its links open docume
     '> [!NOTE]',
     '> Notes are callouts.',
     '',
+    'Ship it :rocket:',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  Upload --> Recast',
+    '```',
+    '',
     ...Array.from({ length: 40 }, (_, index) => `Filler paragraph ${index}.\n`),
     '## Usage',
     '',
@@ -5926,6 +5933,10 @@ test('a README in Documents shows its images and HTML, and its links open docume
     await expect(diagram).toHaveAttribute('src', /^data:image\/png;base64,/)
     await expect(documents.locator('a[href="https://ci.example"]')).toHaveText('build')
     await expect(documents.locator('.ambio-md__alert[data-alert="note"]')).toContainText('Notes are callouts.')
+    await expect(documents.getByText('Ship it 🚀')).toBeVisible()
+    // A Mermaid diagram is drawn as a picture, not left as its source.
+    await expect(documents.getByRole('img', { name: 'Diagram' })).toHaveAttribute('src', /^data:image\/svg\+xml/, { timeout: 15000 })
+    await expect(documents.getByText('Upload --> Recast')).toHaveCount(0)
     await documents.getByText('More', { exact: true }).click()
     await expect(documents.getByRole('checkbox')).toBeChecked()
     expect(await page.evaluate(() => (window as any).__readmeRan)).toBeUndefined()

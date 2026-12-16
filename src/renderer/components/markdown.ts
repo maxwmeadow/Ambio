@@ -16,6 +16,7 @@
 import type { Element, ElementContent, Properties, Root, RootContent, Text } from 'hast'
 import { fromHtml } from 'hast-util-from-html'
 import { toHtml } from 'hast-util-to-html'
+import remarkEmoji from 'remark-emoji'
 import type { PluggableList } from 'unified'
 import { rehypeProsePlugins, remarkProsePlugins } from './markdownMath.ts'
 
@@ -167,7 +168,8 @@ export function rehypeAlerts() {
   }
 }
 
-export const documentRemarkPlugins: PluggableList = [...remarkProsePlugins]
+/** `:rocket:` shortcodes become emoji, as on GitHub; emoticons like `:-)` stay as written. */
+export const documentRemarkPlugins: PluggableList = [...remarkProsePlugins, [remarkEmoji, { emoticon: false }]]
 export const documentRehypePlugins: PluggableList = [
   rehypeDocumentHtml, rehypeDocumentSanitize, rehypeHeadingIds, rehypeAlerts, ...rehypeProsePlugins,
 ]

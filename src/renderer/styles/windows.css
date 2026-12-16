@@ -380,6 +380,9 @@ a.ambio-md__video { text-decoration: none; }
 }
 .ambio-md .katex-display { overflow-x: auto; overflow-y: hidden; }
 
+.ambio-md__diagram { margin: 0 0 1.2em; min-height: 2em; overflow-x: auto; text-align: center; }
+.ambio-md__diagram img { max-width: 100%; height: auto; }
+
 .ambio-md a { color: light-dark(#2f6a58, var(--dark-accent)); text-decoration: underline; text-underline-offset: 2px; }
 .ambio-md a:hover { color: light-dark(#1f4c3f, var(--dark-accent)); }
 
