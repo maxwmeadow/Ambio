@@ -136,7 +136,12 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Downloads folder without replacing an existing file and show at the foot
   of the panel with progress, Cancel, Show in folder and Dismiss. Settings,
   Privacy & Data, Browsing data clears cookies, sign-ins, cache, history and
-  zoom after a confirmation; downloaded files stay.
+  zoom after a confirmation; downloaded files stay. Closing the last tab
+  hides the panel, which opens again on an empty tab.
+  Agents use the panel through the `browser` tool. An agent's first page opens
+  in a tab of its own, marked with a sparkle icon (in place of an empty tab in
+  front), and every agent action brings the panel on screen with that tab in
+  front. With no project open the agent is told to open one.
 - Navigation from outside the canvas (a file chip in a reply, a row under To
   review, a system in the mapping review list) brings the node into view the
   way search does: it opens a collapsed system, selects the node and fits once

@@ -15,6 +15,10 @@ in the app as "What's New" after updating, so write it for users.
   your computer, the address bar suggests pages you have visited, pages
   zoom with Ctrl+ and Ctrl- per site, and downloads go straight to your
   Downloads folder. Clear the browser's data in Settings, Privacy & Data.
+- Agents can use the Browser panel while you watch: open your app, read the
+  page, click, type, take screenshots they can show you in their reply, and
+  read what the page logged. Each agent works in its own tab, marked with a
+  sparkle. Closing the last tab now closes the panel.
 
 - Drag Message Agent or Terminal all the way left to tuck the map into a
   narrow rail. Use either panel alone or split the space between them.

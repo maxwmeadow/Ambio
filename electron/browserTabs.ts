@@ -21,7 +21,11 @@ interface Tab {
   report: () => void
   favicon?: string
   error?: string
+  /** What the page logged since it last loaded, for agents. */
+  console: ConsoleEntry[]
 }
+
+export interface ConsoleEntry { level: string; message: string; source: string }
 
 interface Download {
   item: DownloadItem
@@ -121,12 +125,13 @@ export class BrowserTabs {
     const contents = view.webContents
     this.pages.add(contents)
     const report = () => { if (!contents.isDestroyed()) send({ id, type: 'state', state: this.state(tab) }) }
-    const tab: Tab = { view, owner, send, report }
+    const tab: Tab = { view, owner, send, report, console: [] }
     this.tabs.set(id, tab)
     contents.on('did-start-loading', () => { tab.error = undefined; report() })
     contents.on('did-stop-loading', report)
     contents.on('did-navigate', (_event, url) => {
       tab.favicon = undefined
+      tab.console = []
       contents.setZoomFactor(this.data.zoomFor(url))
       this.data.visit(url, contents.getTitle())
       report()
@@ -134,6 +139,11 @@ export class BrowserTabs {
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       if (isMainFrame) this.data.visit(url, contents.getTitle())
       report()
+    })
+    contents.on('console-message', event => {
+      const { level, message, sourceId, lineNumber } = event as unknown as Electron.WebContentsConsoleMessageEventParams
+      tab.console.push({ level, message: String(message).slice(0, 2000), source: sourceId ? `${sourceId}:${lineNumber}` : '' })
+      if (tab.console.length > 100) tab.console.shift()
     })
     contents.on('page-title-updated', (_event, title) => { this.data.title(contents.getURL(), title); report() })
     contents.on('zoom-changed', (_event, direction) => this.applyZoom(tab, direction))
@@ -293,6 +303,31 @@ export class BrowserTabs {
   openInDefaultBrowser(owner: number, id: string) {
     const url = this.owned(owner, id)?.view.webContents.getURL()
     if (url) this.openExternal(url)
+  }
+
+  // ─── For agents (browserAgent.ts) ──────────────────────────────────────────
+
+  /** A new tab in the main window's panel, before the panel has adopted it. */
+  createForAgent(id: string) {
+    const window = this.window()
+    if (!window) throw new Error('Ambio has no window open.')
+    const contents = window.webContents
+    this.create(contents.id, id, event => { if (!contents.isDestroyed()) contents.send('browser:event', event) })
+  }
+
+  /** The page of a tab in the main window, with what it logged. */
+  page(id: string): { contents: WebContents; console: ConsoleEntry[]; shown: boolean; report: () => void } | undefined {
+    const tab = this.tabs.get(id)
+    if (!tab || tab.owner !== this.window()?.webContents.id || tab.view.webContents.isDestroyed()) return undefined
+    return { contents: tab.view.webContents, console: tab.console, shown: this.shown === id, report: tab.report }
+  }
+
+  /** The main window's tabs, the one on screen first. */
+  list(): { id: string; url: string; title: string; shown: boolean }[] {
+    const owner = this.window()?.webContents.id
+    return [...this.tabs].filter(([, tab]) => tab.owner === owner && !tab.view.webContents.isDestroyed())
+      .map(([id, tab]) => ({ id, url: tab.view.webContents.getURL(), title: tab.view.webContents.getTitle(), shown: this.shown === id }))
+      .sort((a, b) => Number(b.shown) - Number(a.shown))
   }
 
   /** Bounds arrive in the renderer's CSS pixels; the window may be zoomed. */

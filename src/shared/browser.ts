@@ -79,6 +79,10 @@ export interface BrowserBridge {
   onOpenRequest: (listener: (url: string) => void) => () => void
   /** Nobody could show the request: send it to the default browser instead. */
   openRequestUnhandled: (url: string) => void
+  /** An agent opened or used a tab; the panel adopts it and brings it on screen. */
+  onAgentTab: (listener: (tab: { id: string; agent: boolean }) => void) => () => void
+  /** Whether the panel took the agent's tab (false when no project is open). */
+  agentTabShown: (id: string, shown: boolean) => void
 }
 
 export const MAX_BROWSER_TABS = 12

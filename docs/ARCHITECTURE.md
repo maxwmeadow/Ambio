@@ -294,6 +294,24 @@ Find in
 page uses `findInPage`; Ctrl+F inside a page arrives through
 `before-input-event` and the result counts through `found-in-page`.
 
+Agents drive the panel through the `browser` MCP tool (`mcp/browserTool.ts`),
+which posts to a loopback endpoint in main (`electron/browserAgent.ts`) found
+through `~/.ambio/browser-endpoint.json` (written with mode 0600 at start,
+removed on quit, bearer token per run). Calls are keyed by caller (Ambio's
+thread, else host and process), so each agent keeps its own tab. Main creates
+the tab's view and sends `browser:agent-tab`; the workbench adopts and selects
+it and answers `browser:agent-tab-shown`, or false with no project open, within
+five seconds. Pages are read in isolated world 1077: a walk of the visible DOM
+gives text lines, headings and numbered controls whose elements stay in that
+world for click and type. Clicks are `sendInputEvent` mouse events at the
+control's centre (a direct `click()` when something covers it), typing is
+`insertText` after selecting the field, keys are key events. Each action waits
+for any navigation it starts, then returns the page again, 6,000 characters at
+a time. Screenshots need the tab on screen; they are resized to 1,280 px wide
+and saved under `~/.ambio/browser-screenshots` (the last 40 kept). Only http
+and https addresses open; another scheme is refused rather than searched for,
+and no file-serving scheme is registered on the browser's partition.
+
 ## Integrated coding conversations
 
 Conversation presentation (`store/conversationPreferences.ts`) stores custom

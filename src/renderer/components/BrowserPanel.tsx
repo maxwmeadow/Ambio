@@ -2,13 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { InboxIcon } from './InboxIcon'
 import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
 import { addressToUrl, MAX_BROWSER_TABS, type BrowserBounds, type BrowserDownload, type BrowserSuggestion, type BrowserTabState, type LocalServer } from '../../shared/browser'
-import { onBrowserUrls, takeBrowserUrls } from '../browserLinks'
+import { onBrowserUrls, takeAgentTabs, takeBrowserUrls } from '../browserLinks'
 
 interface Tab extends Partial<BrowserTabState> {
   id: string
   /** Where the tab should be; it loads the first time the tab is shown. */
   target?: string
   started?: boolean
+  /** Opened by an agent through the browser tool. */
+  agent?: boolean
 }
 
 // Popups and dialogs that open over the panel. The page is a native view
@@ -111,9 +113,11 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
     void bridge?.close(id)
     const index = tabs.findIndex(tab => tab.id === id)
     const next = tabs.filter(tab => tab.id !== id)
+    // Closing the last tab closes the panel, which opens again on an empty tab.
     if (!next.length) {
       const blank = { id: crypto.randomUUID() }
       setTabs([blank]); setActive(blank.id)
+      onClose()
       return
     }
     setTabs(next)
@@ -145,9 +149,25 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
         else add(url)
       }
     }
-    show()
-    return onBrowserUrls(show)
-  }, [add, update])
+    // An agent's tab: adopt it (in place of an empty tab in front), or bring it forward.
+    const adopt = () => {
+      for (const { id, agent } of takeAgentTabs()) {
+        const list = opened.current
+        if (!list.some(tab => tab.id === id)) {
+          const front = list.find(tab => tab.id === activeRef.current)
+          const tab: Tab = { id, started: true, agent }
+          const next = front && !front.started && !front.target ? list.map(item => item === front ? tab : item) : [...list, tab]
+          opened.current = next
+          setTabs(next)
+        }
+        activeRef.current = id
+        setActive(id)
+        bridge?.agentTabShown(id, true)
+      }
+    }
+    show(); adopt()
+    return onBrowserUrls(() => { show(); adopt() })
+  }, [add, bridge, update])
 
   useEffect(() => () => { for (const tab of opened.current) void bridge?.close(tab.id) }, [bridge])
 
@@ -304,8 +324,9 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
             const label = tabLabel(tab)
             return <div key={tab.id} className="ambio-browser__tab" data-active={tab.id === active}>
               <button type="button" role="tab" id={`browser-tab-${tab.id}`} aria-selected={tab.id === active} aria-controls="ambio-browser-page"
-                tabIndex={tab.id === active ? 0 : -1} title={tab.url || label} onClick={() => setActive(tab.id)}>
+                tabIndex={tab.id === active ? 0 : -1} title={tab.agent ? `Opened by an agent\n${tab.url || label}` : tab.url || label} onClick={() => setActive(tab.id)}>
                 {tab.loading ? <span className="ambio-browser__spinner" aria-hidden="true" />
+                  : tab.agent ? <AgentIcon />
                   : tab.favicon ? <img src={tab.favicon} alt="" width={14} height={14} onError={() => update(tab.id, { favicon: undefined })} />
                   : <GlobeIcon />}
                 <span>{label}</span>
@@ -431,6 +452,12 @@ export default function BrowserPanel({ workspaceId, open, visible, resize, onClo
       </ul>}
     </aside>
   )
+}
+
+function AgentIcon() {
+  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-label="Opened by an agent" role="img">
+    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />
+  </svg>
 }
 
 function GlobeIcon() {

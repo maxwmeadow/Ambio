@@ -3,6 +3,7 @@
 // panel; with no project open they go to the default browser instead.
 
 const queue: string[] = []
+const agentQueue: { id: string; agent: boolean }[] = []
 const listeners = new Set<() => void>()
 let showPanel: (() => void) | undefined
 
@@ -16,6 +17,11 @@ export function takeBrowserUrls(): string[] {
   return queue.splice(0)
 }
 
+/** Tabs an agent opened or used, oldest first; taking them empties the queue. */
+export function takeAgentTabs(): { id: string; agent: boolean }[] {
+  return agentQueue.splice(0)
+}
+
 export function onBrowserUrls(listener: () => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
@@ -24,6 +30,13 @@ export function onBrowserUrls(listener: () => void): () => void {
 window.ambio?.browser?.onOpenRequest(url => {
   if (!showPanel) { window.ambio.browser.openRequestUnhandled(url); return }
   queue.push(url)
+  showPanel()
+  for (const listener of listeners) listener()
+})
+
+window.ambio?.browser?.onAgentTab?.(tab => {
+  if (!showPanel) { window.ambio.browser.agentTabShown(tab.id, false); return }
+  agentQueue.push(tab)
   showPanel()
   for (const listener of listeners) listener()
 })

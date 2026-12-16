@@ -16,6 +16,7 @@ import { brandImage } from './branding'
 import { Terminals } from './terminals'
 import { BrowserTabs } from './browserTabs'
 import { BrowserData } from './browserData'
+import { BrowserAgent } from './browserAgent'
 import { detectTerminalProfiles } from './terminalProfiles'
 import type { TerminalStart } from '../src/shared/terminal'
 import { isLocalUrl, type BrowserBounds } from '../src/shared/browser'
@@ -228,6 +229,28 @@ const browserTabs = new BrowserTabs(() => mainWindow, url => openExternalIfWeb(u
   const ports = [archdPorts.api, archdPorts.ws, archdPorts.runtime]
   if (DEV_SERVER_URL) ports.push(Number(new URL(DEV_SERVER_URL).port))
   return ports
+})
+// Agents reach the panel through the browser MCP tool. The workbench adopts an
+// agent's tab and brings it on screen; with no project open it refuses.
+const agentTabWaits = new Map<string, (shown: boolean) => void>()
+const browserAgent = new BrowserAgent({
+  tabs: browserTabs,
+  screenshots: join(CONFIG_DIR, 'browser-screenshots'),
+  discoveryFile: join(CONFIG_DIR, 'browser-endpoint.json'),
+  reveal: (id, agent) => new Promise(resolve => {
+    const contents = mainWindow?.webContents
+    if (!contents || contents.isDestroyed()) { resolve(false); return }
+    const timer = setTimeout(() => finish(false), 5000)
+    const finish = (shown: boolean) => {
+      clearTimeout(timer)
+      if (agentTabWaits.get(id) === finish) agentTabWaits.delete(id)
+      if (shown) browserTabs.page(id)?.report()
+      resolve(shown)
+    }
+    agentTabWaits.get(id)?.(false)
+    agentTabWaits.set(id, finish)
+    contents.send('browser:agent-tab', { id, agent })
+  }),
 })
 let terminalGeneration = 0
 let archdProcess: ChildProcess | null = null
@@ -1287,6 +1310,9 @@ function setupIPC(): void {
   ipcMain.on('browser:show', (event, id: string, bounds: BrowserBounds | null) => browserTabs.show(browserOwner(event), id, bounds))
   ipcMain.handle('browser:capture', (event, id: string) => browserTabs.capture(browserOwner(event), id))
   ipcMain.handle('browser:close', (event, id: string) => browserTabs.close(browserOwner(event), id))
+  ipcMain.on('browser:agent-tab-shown', (event, id: string, shown: boolean) => { browserOwner(event); agentTabWaits.get(id)?.(shown === true) })
+  void browserAgent.start().catch(() => {})
+  app.on('will-quit', () => browserAgent.stop())
   const chatDirectory = join(CONFIG_DIR, 'chat')
   const networkFetch = net.fetch.bind(net) as typeof fetch
   const credentialEncryption = {

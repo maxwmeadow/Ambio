@@ -32,6 +32,7 @@ import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { readinessLine, type LanguageReadiness } from './readiness.ts'
 import { MapIndex, crossDependencies, systemDetail, type MapFile, type SystemLinks } from './mapOutline.ts'
 import { sheetChanges, type SheetRecord } from './sheetView.ts'
+import { browserCall, browserCaller } from './browserTool.ts'
 
 // Helper: UUID generator for system nodes
 function generateUUID(): string {
@@ -863,6 +864,23 @@ const CORE_TOOLS = [
       required: ['op'],
     },
   },
+  {
+    name: 'browser',
+    description: "Ambio's Browser panel, which the person watches. Check pages you build or run (localhost) and read docs. open loads url in your own tab and reads it; read gives the page as text with [n] refs; click, type (replaces the field's text) and key act and read again. screenshot saves a PNG and gives its path: show it with ![caption](path). console: what the page logged. tabs: what is open.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['open', 'read', 'click', 'type', 'key', 'screenshot', 'console', 'tabs'] },
+        url: { type: 'string', description: 'open: an address or a local port' },
+        ref: { type: 'number', description: 'click/type: the [n] from read' },
+        text: { type: 'string', description: 'type: the text; key: e.g. Enter, Escape, PageDown, Control+A' },
+        submit: { type: 'boolean', description: 'type: press Enter after' },
+        from: { type: 'number', description: 'read: where to go on from' },
+        tab: { type: 'string', description: "A tab id from tabs, to use the person's tab instead of yours" },
+      },
+      required: ['op'],
+    },
+  },
 ]
 
 // A mapping session drafts the whole map and commits it once. Its ops still
@@ -968,6 +986,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   let args = rawArgs as Record<string, any> ?? {}
   // Handing out work is the lead's own business with Ambio, not a map action to record.
   if (name === TEAM_TOOL.name && TEAM_URL && TEAM_TOKEN && !mappingAttemptId) return teamCall(args)
+  // The panel belongs to the app, not the map: no project lookup and nothing to record.
+  if (name === 'browser' && !mappingAttemptId) return browserCall(args, browserCaller(process.env, process.pid, agentHostId))
   // Preserved for the log: what the AGENT actually called, before routing.
   const callerArgs = args
 

@@ -80,6 +80,12 @@ contextBridge.exposeInMainWorld('ambio', {
       return () => ipcRenderer.removeListener('browser:open-request', handler)
     },
     openRequestUnhandled: (url: string) => ipcRenderer.send('browser:open-request-unhandled', url),
+    onAgentTab: (listener: (tab: { id: string; agent: boolean }) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, tab: { id: string; agent: boolean }) => listener(tab)
+      ipcRenderer.on('browser:agent-tab', handler)
+      return () => ipcRenderer.removeListener('browser:agent-tab', handler)
+    },
+    agentTabShown: (id: string, shown: boolean) => ipcRenderer.send('browser:agent-tab-shown', id, shown),
   } satisfies BrowserBridge,
   agentSignIn: {
     status: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:status', hostId),
