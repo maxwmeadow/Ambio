@@ -295,9 +295,11 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `chat-command-response-windows` On Windows, the OpenCode harness sometimes loses the body of GET /command with UND_ERR_SOCKET. Reproduced on pre-merge main c7870124 and the merged build with a roughly 126 KB command list.
+
 - 👤 `phone-attachment-viewer` Check pinch zoom, swipe, Save to Files and reopening a sent photo on a physical phone with a new build and updated host. Expo Doctor flags the existing Reanimated and Worklets version pair.
 
-- ⬜ `ios-animation-versions` Expo Doctor expects Reanimated 4.7.1 and Worklets 0.13.0 for SDK 58. Check the current 4.8.1 and 0.14.1 pair against the keyboard animation on a device before changing them. (2026-12-15)
+- ⬜ `ios-animation-versions` Expo Doctor expects Reanimated 4.7.1 and Worklets 0.13.3 for SDK 58. Check the current 4.8.1 and 0.14.1 pair against the keyboard animation on a device before changing them. (2026-12-15)
 
 - ⬜ `terminal-dark-color-e2e` The PTY test at `tests/e2e/terminal.spec.ts:93` expects rgb(23, 23, 25) in dark mode. The terminal renders #181818. An isolated run with that expectation passed. (2026-12-14)
 
@@ -606,10 +608,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `node26-recorder-transform-test` The Node adapter's enum recorder fixture uses `--experimental-transform-types`, which Node 26 rejects even though the package allows Node 24 and later. Update the fixture or supported runtime range. (2026-12-08, remote settings verification)
 - ⬜ `node-recorder-ts-enum-node26` `adapters/node/recorder.test.mjs` "TypeScript that needs transforming (enums, parameter properties)" fails under Node 26.14 (no `.evidence` directory written); it fails the same without the attachments change. (2026-12-10, mobile-attachments)
 - ⬜ `desktop-shows-host-queue` Messages queued from the phone are kept by the host and sent by it, but the desktop's message box does not list them (it has its own queue); show the host's queue there, with remove and send now, until `renderer-on-host-protocol` makes them one. (2026-12-10)
-- ⬜ `expo-58-patches` `npx expo-doctor` now flags six SDK 58 patch updates (expo 58.1.2, expo-router 58.0.35, react-native 0.88.2, react-native-screens 4.31.0, expo-secure-store, expo-status-bar); run `npx expo install --fix` in `mobile/` before the next device build. (2026-12-10, mobile-attachments)
 - ⬜ `expo-animation-versions` Check the mobile Reanimated 4.8.1 and Worklets 0.14.1 pins before the next device build. Expo Doctor expects 4.7.1 and 0.13.0 with SDK 58. (2026-12-15, mobile-attachments)
 
 ## Done log
+
+- 2026-12-16 `expo-58-patches` Integrated the iPhone inbox, attachments and reply media with the desktop host, Browser panel and site. Updated Expo to 58.1.4 and Expo Router to 58.1.1. Verified a production iOS export, mobile and desktop types, desktop build, Browser and rail checks, and local site playback. See `ios-animation-versions` for the remaining device check.
 
 - 2026-12-15 `agent-turn-retry-receipt` Clicking **Try again** on an unanswered turn whose run finished without an answer now creates a new turn in the same conversation (preserving the prompt, plan flag, attachments, sheet, code-fit checks, model, thinking, access, and command) and cancels the superseded work order while keeping the failed run receipt; launch failures still retry the existing work order in place. Updated `claudeNeedsSignIn` to recognize expired Claude OAuth logins (`Failed to authenticate` / `claude auth login`) so Ambio prompts for sign-in while keeping **Try again** working once signed in. (`main`)
 - 2026-12-16 `phone-live-inbox` Added inline question answers, a dedicated reply composer, live activity rows and phone-local pinning and archiving. Rename uses the paired computer. Checked routing, stale and read-only states, and filing gestures. (`claude/mobile-attachments`)
