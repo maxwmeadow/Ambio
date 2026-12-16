@@ -76,11 +76,13 @@ in the app as "What's New" after updating, so write it for users.
 - On Windows and macOS, Settings > Devices can keep this computer awake while
   it is plugged in and available for remote access. The display can still turn off.
 - The iPhone app shows the pictures agents put in their replies, as your
-  computer does. Tap one to see it full size.
-- Agents can show you pictures. Ask for a chart, diagram or mockup and the
-  agent saves it as an image and links it; Message Agent shows it in the reply,
-  and a click opens it full size. Every agent Ambio runs is told it can do
-  this, and images Codex generates appear at the end of its reply.
+  computer does. Tap one to see it full size. Videos show as a card that says
+  they play on your computer, so none are sent to the phone.
+- Agents can show you pictures and videos. Ask for a chart, diagram, mockup
+  or screen recording and the agent saves it and links it; Message Agent shows
+  it in the reply. A click opens an image full size, and videos play in place.
+  Every agent Ambio runs is told it can do this, and images Codex generates
+  appear at the end of its reply. Images and videos on the web stay links.
 - Fixed **Try again** on failed or unanswered agent turns so clicking it sends a fresh turn in the same conversation with your original attachments, sheet, and options while keeping the failed run in history. Expired Claude Code logins now also show Ambio's sign-in prompt and can be retried in place after signing in via Ambio or the terminal.
 - Ambio has a dark mode. Choose System, Light or Dark in Settings, Appearance;
   System follows Windows or macOS. Dark is near-black and grey with Ambio's
