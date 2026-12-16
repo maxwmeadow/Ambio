@@ -4,7 +4,7 @@ import { isDocumentationFile } from '../../shared/fileKinds'
 import type { DbFile } from '../../shared/types'
 import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
-import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, messageImageSource, safeMessageUrlFor, type MessageImageSource } from '../../shared/agentMessageFormat'
+import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, localMediaUrl, messageMediaSource, safeMessageUrlFor, type MessageImageSource } from '../../shared/agentMessageFormat'
 import { ImageLightbox, useAttachmentPreview } from './AttachmentImage'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '../../shared/codeReference'
 import { resolveFileChipAction } from './fileChipAction'
@@ -85,10 +85,15 @@ function SymbolChip({ text, label = text, hints, relPaths, root, workspaceId }: 
  * one that is not there says so by its name.
  */
 function MessageImage({ source, caption }: { source: MessageImageSource; caption: string }) {
-  if (source.kind === 'web') {
-    return <a className="ambio-inbox__image" href={source.url} target="_blank" rel="noreferrer" title={caption || source.url}><img src={source.url} alt={caption} /></a>
-  }
-  return <LocalMessageImage path={source.path} caption={caption} />
+  return source.kind === 'web' ? <WebMedia url={source.url} caption={caption} /> : <LocalMessageImage path={source.path} caption={caption} />
+}
+
+/**
+ * An image or video on the web: Ambio loads nothing from the internet
+ * (RENDERER_CSP), so it is a link that opens in the browser.
+ */
+function WebMedia({ url, caption }: { url: string; caption: string }) {
+  return <a href={url} target="_blank" rel="noreferrer" title={url}>{caption || url}</a>
 }
 
 function LocalMessageImage({ path, caption }: { path: string; caption: string }) {
@@ -103,6 +108,28 @@ function LocalMessageImage({ path, caption }: { path: string; caption: string })
     </button>
     {open && <ImageLightbox images={[{ path, label }]} start={0} onClose={() => setOpen(false)} />}
   </>
+}
+
+/**
+ * A video the agent linked: played in the reply, from disk through Ambio's
+ * media address so it can seek. One that will not play says whether it is
+ * gone or only unplayable here, and the latter opens in the system's player.
+ */
+function MessageVideo({ source, caption }: { source: MessageImageSource; caption: string }) {
+  return source.kind === 'web' ? <WebMedia url={source.url} caption={caption} /> : <LocalMessageVideo path={source.path} caption={caption} />
+}
+
+function LocalMessageVideo({ path, caption }: { path: string; caption: string }) {
+  const [problem, setProblem] = useState<'missing' | 'unplayable'>()
+  const name = path.split('/').pop() ?? path
+  const failed = () => {
+    void window.ambio.describeAttachments([path]).then(found => setProblem(found.length ? 'unplayable' : 'missing'), () => setProblem('missing'))
+  }
+  if (problem === 'missing') return <span className="ambio-inbox__image" data-missing="true" title={path}>{name} is not on this computer.</span>
+  if (problem === 'unplayable') return <span className="ambio-inbox__image" data-missing="true" title={path}>
+    {name} cannot play here. <button type="button" className="ambio-inbox__file-link" onClick={() => { void window.ambio.openAttachment(path).catch(() => {}) }}>Open</button>
+  </span>
+  return <video className="ambio-inbox__video" src={localMediaUrl(path)} controls preload="metadata" aria-label={caption || name} title={caption || name} onError={failed} />
 }
 
 const textOf = (node: ReactNode): string => typeof node === 'string' ? node
@@ -193,8 +220,9 @@ function componentsFor(latest: { current: MessageContext }): Components {
     },
     table: ({ children }) => <div className="ambio-inbox__table"><table>{children}</table></div>,
     img: ({ src, alt }) => {
-      const source = messageImageSource(typeof src === 'string' ? src : undefined, latest.current.root)
-      return source ? <MessageImage source={source} caption={alt ?? ''} /> : <>{alt ? `[${alt}]` : null}</>
+      const source = messageMediaSource(typeof src === 'string' ? src : undefined, latest.current.root)
+      if (!source) return <>{alt ? `[${alt}]` : null}</>
+      return source.media === 'video' ? <MessageVideo source={source} caption={alt ?? ''} /> : <MessageImage source={source} caption={alt ?? ''} />
     },
   }
 }

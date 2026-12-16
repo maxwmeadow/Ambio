@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net, systemPreferences, nativeTheme } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net, systemPreferences, nativeTheme, protocol } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
@@ -59,6 +59,8 @@ import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
 import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
+import { mediaResponse } from './mediaProtocol'
+import { LOCAL_MEDIA_SCHEME } from '../src/shared/agentMessageFormat'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
 import { commandCall, commandConnection, commandInput, nativeMaintenance, validCommandCall, type AgentCommand, type AgentCommandScope } from '../src/shared/agentCommands'
@@ -3221,6 +3223,10 @@ until they do.
 
 // ─── App lifecycle ──────────────────────────────────────────────────────────
 
+// Videos in agent replies stream from disk so the player can seek (mediaProtocol.ts).
+// Not fetch- or CORS-enabled: pages may play these, never read them.
+protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } }])
+
 // One Ambio per machine. A second copy would start a second archd that loses
 // the race for the local ports and leaves one window silently disconnected.
 // Launching again instead brings the existing window forward.
@@ -3266,6 +3272,7 @@ async function refreshStartupIntegrations(): Promise<void> {
 
 app.whenReady().then(() => {
   if (!hasInstanceLock) return
+  protocol.handle(LOCAL_MEDIA_SCHEME, request => mediaResponse(request.url, request.headers.get('range')))
   nativeTheme.on('updated', applyWindowAppearance)
   // The capability stays in main; only requests to our fixed loopback daemon
   // receive it. Page scripts never receive the token through IPC or URLs.

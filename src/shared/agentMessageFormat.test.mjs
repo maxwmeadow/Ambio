@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { architectureLinkTarget, fileLinkTarget, messageImageSource, normalizeAgentText, safeMessageUrlFor, splitInlineNumberedLists } from './agentMessageFormat.ts'
+import { architectureLinkTarget, fileLinkTarget, localMediaPath, localMediaUrl, messageImageSource, messageMediaSource, normalizeAgentText, safeMessageUrlFor, splitInlineNumberedLists } from './agentMessageFormat.ts'
 import { codeReferenceFromText } from './codeReference.ts'
 
 const inlineFilePath = (text, files) => codeReferenceFromText(text, files)?.relPath ?? null
@@ -63,6 +63,21 @@ test('an image the agent linked is found however it named the file', () => {
   // Not an image, another scheme, or a relative path with no project: not shown.
   for (const src of ['docs/notes.md', 'data:image/png;base64,AAAA', 'javascript:alert(1)', '', undefined]) assert.equal(messageImageSource(src, root), null, String(src))
   assert.equal(messageImageSource('docs/chart.png'), null)
+})
+
+test('a video the agent linked plays from disk through Ambio\'s media address', () => {
+  const root = 'C:\\Users\\me\\shop'
+  assert.deepEqual(messageMediaSource('out/repro.mp4', root), { kind: 'file', path: 'C:/Users/me/shop/out/repro.mp4', media: 'video' })
+  assert.deepEqual(messageMediaSource('C:/Temp/run.WEBM', root), { kind: 'file', path: 'C:/Temp/run.WEBM', media: 'video' })
+  assert.deepEqual(messageMediaSource('docs/chart.png', root), { kind: 'file', path: 'C:/Users/me/shop/docs/chart.png', media: 'image' })
+  assert.deepEqual(messageMediaSource('https://example.com/clip.mp4?x=1'), { kind: 'web', url: 'https://example.com/clip.mp4?x=1', media: 'video' })
+  assert.deepEqual(messageMediaSource('https://img.shields.io/badge/x'), { kind: 'web', url: 'https://img.shields.io/badge/x', media: 'image' })
+  assert.equal(messageMediaSource('out/notes.md', root), null)
+  // The image rules the phone shares are unchanged: a video is not an image.
+  assert.equal(messageImageSource('out/repro.mp4', root), null)
+  const path = 'C:/Users/me/shop/out/a b#1.mp4'
+  assert.equal(localMediaPath(localMediaUrl(path)), path)
+  for (const url of ['ambio-media://file/', 'ambio-media://other/x.mp4', 'https://file/x.mp4', 'ambio-media://file/a/b']) assert.equal(localMediaPath(url), null, url)
 })
 
 test('an image may be named by a Windows path, which the link filter otherwise drops', () => {

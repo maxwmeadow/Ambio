@@ -6,7 +6,7 @@
 
 import { adjacentLines, codeReferenceFromAmbioHref, codeReferenceFromHref, codeReferenceFromText, codeReferenceHref } from './codeReference.ts'
 import { parseSymbolCandidate, symbolHref } from './symbolReference.ts'
-import { isImagePath } from './attachments.ts'
+import { isImagePath, isVideoPath } from './attachments.ts'
 
 /**
  * Text as the agent meant it.
@@ -244,12 +244,12 @@ export function fileLinkTarget(href: string | undefined, projectRoot?: string): 
 export type MessageImageSource = { kind: 'file'; path: string } | { kind: 'web'; url: string }
 
 /**
- * The image an agent linked with ![caption](destination). A file is named by
- * a file:// link, an absolute path, or a path inside the project (the reply
- * has already had the project's own folder taken off its paths). Only image
- * files are shown; any other scheme is not.
+ * The file or address an agent named with ![caption](destination). A file is
+ * named by a file:// link, an absolute path, or a path inside the project (the
+ * reply has already had the project's own folder taken off its paths). Any
+ * other scheme names nothing.
  */
-export function messageImageSource(src: string | undefined, projectRoot?: string): MessageImageSource | null {
+function messageEmbedSource(src: string | undefined, projectRoot?: string): MessageImageSource | null {
   const written = src?.trim()
   if (!written) return null
   if (/^https?:\/\//i.test(written)) return { kind: 'web', url: written }
@@ -267,14 +267,49 @@ export function messageImageSource(src: string | undefined, projectRoot?: string
       path = `${projectRoot.replace(/\\/g, '/').replace(/\/+$/, '')}/${path.replace(/^(\.\/)+/, '')}`
     }
   }
-  return isImagePath(path) ? { kind: 'file', path } : null
+  return { kind: 'file', path }
+}
+
+/** The image an agent linked with ![caption](destination); only image files are shown. */
+export function messageImageSource(src: string | undefined, projectRoot?: string): MessageImageSource | null {
+  const source = messageEmbedSource(src, projectRoot)
+  return source?.kind === 'file' && !isImagePath(source.path) ? null : source
+}
+
+/** An image or a video an agent linked in its reply, as the desktop shows them. */
+export type MessageMediaSource = MessageImageSource & { media: 'image' | 'video' }
+
+/**
+ * What an agent linked with ![caption](destination): an image, or a video
+ * (MP4, WebM or MOV) the desktop plays. A web address is a video when its
+ * path ends like one, and an image otherwise.
+ */
+export function messageMediaSource(src: string | undefined, projectRoot?: string): MessageMediaSource | null {
+  const source = messageEmbedSource(src, projectRoot)
+  if (!source) return null
+  const named = source.kind === 'file' ? source.path : (() => { try { return new URL(source.url).pathname } catch { return '' } })()
+  if (isVideoPath(named)) return { ...source, media: 'video' }
+  return source.kind === 'web' || isImagePath(named) ? { ...source, media: 'image' } : null
+}
+
+/** The scheme the desktop serves a local video through, so the player can seek it. */
+export const LOCAL_MEDIA_SCHEME = 'ambio-media'
+
+/** The address a local video is played from: its path, whole, as one part. */
+export const localMediaUrl = (path: string) => `${LOCAL_MEDIA_SCHEME}://file/${encodeURIComponent(path)}`
+
+/** The path a local media address names, or null when it names none. */
+export function localMediaPath(url: string): string | null {
+  const match = new RegExp(`^${LOCAL_MEDIA_SCHEME}://file/([^/?#]+)$`, 'i').exec(url)
+  if (!match) return null
+  try { return decodeURIComponent(match[1]) } catch { return null }
 }
 
 /**
  * What an agent Ambio runs is told about images, once per session: Ambio shows
  * what messageImageSource reads, and no agent knows that on its own.
  */
-export const IMAGE_INSTRUCTION = 'Ambio shows images in your replies. When the person asks to see something, or a picture would explain it better than text (a chart, diagram, mockup or screenshot), save it as a PNG, JPG, GIF, WebP or SVG file and put it in your reply as ![short caption](path), with a path relative to the project or an absolute one.'
+export const IMAGE_INSTRUCTION = 'Ambio shows images and videos in your replies. When the person asks to see something, or a picture would explain it better than text (a chart, diagram, mockup or screenshot), save it as a PNG, JPG, GIF, WebP or SVG file and put it in your reply as ![short caption](path), with a path relative to the project or an absolute one. A screen recording goes the same way, as an MP4 or WebM file; it plays on the computer but not in the phone app, so also say in a sentence what it shows.'
 
 /**
  * Images an agent made but did not link (Codex's own image generation), as
