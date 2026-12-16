@@ -1528,7 +1528,7 @@ CLI-managed accounts while no Claude turn is active across projects.
 `electron/agentSignIn.ts` keeps one active flow per client and caches status
 for a minute. The shared `AgentSignIn` component adapts its layout for
 Settings, the agent guide and signed-out turns. Account and plan appear on
-separate lines. A failed turn still needs an explicit resend after sign-in.
+separate lines. When a turn ends without an answer, **Try again** retries launch failures in place and explicitly resends any already-executed run as a new turn in the same conversation while preserving the failed run receipt (`agentTurnRetry.ts`); `claudeNeedsSignIn` recognizes expired OAuth logins alongside signed-out prompts.
 
 New Codex conversations use `codexAppServer.ts` over the installed CLI's stdio
 App Server. The connection initializes with Ambio's own client identity, then
