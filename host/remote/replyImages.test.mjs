@@ -118,10 +118,11 @@ test('an image no reply in the turn names is refused', async t => {
   assert.match(result.error.message, /No reply/)
 })
 
-test('a file that is not an image is refused', async t => {
-  const host = setup(t, { reply: '![notes](docs/notes.txt) and [keys](.env)' })
+test('a file that is not an image is refused, videos too: they play only on the computer', async t => {
+  const host = setup(t, { reply: '![notes](docs/notes.txt) and [keys](.env) and ![demo](docs/demo.mp4)' })
   write(path.join(host.projects.ws1, 'docs', 'notes.txt'), Buffer.from('private'))
-  for (const src of ['docs/notes.txt', '.env', 'javascript:alert(1)']) {
+  write(path.join(host.projects.ws1, 'docs', 'demo.mp4'), Buffer.from('video'))
+  for (const src of ['docs/notes.txt', '.env', 'javascript:alert(1)', 'docs/demo.mp4']) {
     const result = await host.remote.run(phone, 'r1', 'image.read', { ...request(src), index: 0 })
     assert.equal(result.error.code, 'invalid', src)
   }

@@ -5,7 +5,7 @@ import type { Image as ImageNode, Nodes, Parents, Root, RootContent, PhrasingCon
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
-import { fileLinkTarget, messageImageSource, normalizeAgentText, remarkCodeReferences, safeMessageUrl } from '@shared/agentMessageFormat.ts'
+import { fileLinkTarget, messageMediaSource, normalizeAgentText, remarkCodeReferences, safeMessageUrl } from '@shared/agentMessageFormat.ts'
 import { useReplyImage } from '../remote/replyImages'
 import { Icon } from './Icon'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '@shared/codeReference.ts'
@@ -20,7 +20,8 @@ import { mono, usePalette, type Palette } from './theme'
  * (`files.resolve`) become links the desktop's way; those the conversation
  * changed open their change. Images show as on the desktop: web ones load
  * directly, and with `images` a file on the computer is read from it
- * (`image.read`).
+ * (`image.read`). A video shows as a card: it plays on the computer and no
+ * video data comes to the phone.
  */
 export const Markdown = memo(function Markdown({ text, rootPath, size = 'body', files, images }: { text: string; rootPath?: string; size?: 'body' | 'small'; files?: FileLinks; images?: ReplyImages }) {
   const palette = usePalette()
@@ -170,15 +171,26 @@ const IMAGE_MAX_HEIGHT = 360
 function ReplyImage({ node, context }: { node: ImageNode; context: Context }) {
   const { palette, base, rootPath, images } = context
   const caption = node.alt ?? ''
-  const source = messageImageSource(node.url, rootPath)
+  const source = messageMediaSource(node.url, rootPath)
   const asText = <Text selectable style={base}>{caption ? `[${caption}]` : ''}</Text>
   if (!source) return asText
+  // Videos are never sent to the phone: a quiet card says where they play.
+  if (source.media === 'video') return <VideoCard name={caption || (source.kind === 'file' ? source.path : source.url.split(/[?#]/)[0]).split(/[\\/]/).pop() || 'Video'} palette={palette} />
   if (source.kind === 'web') return <FramedImage uri={source.url} caption={caption} palette={palette} />
   const name = source.path.split('/').pop() ?? source.path
   // React Native draws no SVG; the computer shows it.
   if (/\.svg$/i.test(name)) return <Text style={[styles.missing, { borderColor: palette.line, color: palette.muted }]}>{caption || name} is an SVG, which shows on your computer.</Text>
   if (!images) return asText
   return <LocalReplyImage path={source.path} src={node.url} caption={caption} images={images} palette={palette} />
+}
+
+function VideoCard({ name, palette }: { name: string; palette: Palette }) {
+  return (
+    <View accessible accessibilityLabel={`${name}. Plays on your computer.`} style={[styles.videoCard, { borderColor: palette.line }]}>
+      <Text numberOfLines={2} style={[styles.videoName, { color: palette.ink }]}>{name}</Text>
+      <Text style={[styles.videoNote, { color: palette.muted }]}>Plays on your computer.</Text>
+    </View>
+  )
 }
 
 function LocalReplyImage({ path, src, caption, images, palette }: { path: string; src: string; caption: string; images: ReplyImages; palette: Palette }) {
@@ -274,6 +286,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
   cell: { minWidth: 90, maxWidth: 240, paddingHorizontal: 8, paddingVertical: 6 },
   frame: { width: '100%', borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, overflow: 'hidden' },
+  videoCard: { width: '100%', borderWidth: 1, borderStyle: 'dashed', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 8, gap: 2 },
+  videoName: { fontSize: 14, fontWeight: '600' },
+  videoNote: { fontSize: 13 },
   placeholder: { height: 140, alignItems: 'center', justifyContent: 'center' },
   missing: { alignSelf: 'flex-start', borderWidth: 1, borderStyle: 'dashed', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6, fontSize: 13 },
   viewer: { flex: 1, backgroundColor: '#000000' },
