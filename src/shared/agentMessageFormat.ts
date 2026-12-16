@@ -6,6 +6,7 @@
 
 import { adjacentLines, codeReferenceFromAmbioHref, codeReferenceFromHref, codeReferenceFromText, codeReferenceHref } from './codeReference.ts'
 import { parseSymbolCandidate, symbolHref } from './symbolReference.ts'
+import { isImagePath } from './attachments.ts'
 
 /**
  * Text as the agent meant it.
@@ -238,6 +239,60 @@ export function fileLinkTarget(href: string | undefined, projectRoot?: string): 
   }
   return target
 }
+
+/** Where an image in a reply is: a file on this computer, or an address on the web. */
+export type MessageImageSource = { kind: 'file'; path: string } | { kind: 'web'; url: string }
+
+/**
+ * The image an agent linked with ![caption](destination). A file is named by
+ * a file:// link, an absolute path, or a path inside the project (the reply
+ * has already had the project's own folder taken off its paths). Only image
+ * files are shown; any other scheme is not.
+ */
+export function messageImageSource(src: string | undefined, projectRoot?: string): MessageImageSource | null {
+  const written = src?.trim()
+  if (!written) return null
+  if (/^https?:\/\//i.test(written)) return { kind: 'web', url: written }
+  let path: string
+  if (/^file:/i.test(written)) {
+    const target = fileLinkTarget(written)
+    if (!target) return null
+    path = target.absolute
+  } else {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(written) && !/^[a-z]:[\\/]/i.test(written)) return null
+    try { path = decodeURIComponent(written) } catch { path = written }
+    path = path.replace(/\\/g, '/')
+    if (!/^[a-z]:\//i.test(path) && !path.startsWith('/')) {
+      if (!projectRoot) return null
+      path = `${projectRoot.replace(/\\/g, '/').replace(/\/+$/, '')}/${path.replace(/^(\.\/)+/, '')}`
+    }
+  }
+  return isImagePath(path) ? { kind: 'file', path } : null
+}
+
+/**
+ * What an agent Ambio runs is told about images, once per session: Ambio shows
+ * what messageImageSource reads, and no agent knows that on its own.
+ */
+export const IMAGE_INSTRUCTION = 'Ambio shows images in your replies. When the person asks to see something, or a picture would explain it better than text (a chart, diagram, mockup or screenshot), save it as a PNG, JPG, GIF, WebP or SVG file and put it in your reply as ![short caption](path), with a path relative to the project or an absolute one.'
+
+/**
+ * Images an agent made but did not link (Codex's own image generation), as
+ * Markdown to end its reply with. Forward slashes, since a backslash before
+ * punctuation (C:\Users\me\.codex) would read as an escape.
+ */
+export function generatedImageMarkdown(images: ReadonlyArray<{ path: string; caption?: string }>): string {
+  return images.map(({ path, caption }) => {
+    const alt = (caption ?? '').replace(/\s+/g, ' ').replace(/[[\]\\]/g, '').trim().slice(0, 160)
+    return `![${alt}](<${path.replace(/\\/g, '/').replace(/[<>]/g, encodeURIComponent)}>)`
+  }).join('\n\n')
+}
+
+/**
+ * The reply's own address filter, which also lets an image be named by a
+ * Windows path (C:/...): it is read from disk, never opened as a link.
+ */
+export const safeMessageUrlFor = (url: string, key: string) => key === 'src' && /^[a-z]:[\\/]/i.test(url) ? url : safeMessageUrl(url)
 
 type MarkdownNode = { type: string; value?: string; url?: string; children?: MarkdownNode[] }
 /** Parse only Ambio's artifact links; custom schemes need no browser URL handling. */

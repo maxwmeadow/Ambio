@@ -7,6 +7,7 @@ import type { AgentCommand, CommandCall } from '../src/shared/agentCommands.ts'
 import { commandReadTargets, patchFileTargets } from './agentFileTargets.ts'
 import { CODEX_CLIENT_INFO, CODEX_SIGN_IN_MESSAGE, codexAuthError, codexUsageFailure } from './codexProtocol.ts'
 import { classifyFailure, mergeFailure } from '../src/shared/agentFailure.ts'
+import { generatedImageMarkdown } from '../src/shared/agentMessageFormat.ts'
 
 export class CodexAuthError extends Error {
   constructor() { super(CODEX_SIGN_IN_MESSAGE) }
@@ -124,6 +125,9 @@ export class CodexAppServer {
   private flushTimer?: ReturnType<typeof setTimeout>
   private userAgent = ''
   private agents = new Map<string, string>()
+  /** The turn's last finished reply, and the images Codex generated in it. */
+  private lastMessage?: { id: string; text: string }
+  private generatedImages: Array<{ path: string; caption: string }> = []
 
   private turn: CodexAppServerTurn
   constructor(turn: CodexAppServerTurn) { this.turn = turn }
@@ -298,9 +302,10 @@ export class CodexAppServer {
     }
     const eventTurn = params.turnId ?? params.turn?.id
     if (!this.accepting || params.threadId !== this.threadId || this.turnId && eventTurn && eventTurn !== this.turnId) return
-    if (message.method === 'turn/started' && params.turn?.id) this.turnId = params.turn.id
+    if (message.method === 'turn/started' && params.turn?.id) { this.turnId = params.turn.id; this.lastMessage = undefined; this.generatedImages = [] }
     if (message.method === 'turn/completed') {
       this.accepting = false; this.turn.onReady?.(false)
+      this.finishImages()
       for (const id of this.items.keys()) this.completedItems.add(id)
       this.flush(); this.abortApprovals()
       this.reasoningSummaries.clear(); this.thinkingGroup = undefined
@@ -376,6 +381,18 @@ export class CodexAppServer {
     else this.flushTimer ??= setTimeout(() => this.flush(), 100)
   }
 
+  /**
+   * Codex's generated images end its reply, as if it had linked them; the
+   * reply is the turn's last message, or the images alone when it wrote none.
+   */
+  private finishImages(): void {
+    if (!this.generatedImages.length) return
+    const images = generatedImageMarkdown(this.generatedImages)
+    this.generatedImages = []
+    if (this.lastMessage) this.update(this.lastMessage.id, { kind: 'text', text: `${this.lastMessage.text}\n\n${images}` }, true)
+    else this.update('generated-images', { kind: 'text', text: images }, true)
+  }
+
   private flush(): void {
     clearTimeout(this.flushTimer); this.flushTimer = undefined
     for (const id of this.dirty) this.turn.onEvent(this.items.get(id)!)
@@ -433,6 +450,14 @@ export class CodexAppServer {
     }
     if (item.type === 'functionCallOutput' && done) update(item.id, { kind: 'tool', text: `Tool · ${item.name}`, output: typeof item.output === 'string' ? item.output.slice(-16000) : JSON.stringify(item.output ?? '').slice(-16000) }, true)
     if (item.type === 'plan') { this.thinkingGroup = undefined; update(item.id, { kind: 'thinking', text: String(item.text ?? '').slice(0, 64000) }) }
+    if (item.type === 'agentMessage' && done && !actor) this.lastMessage = { id: item.id, text: String(item.text ?? '').slice(0, 64000) }
+    if (item.type === 'imageGeneration') {
+      // Codex saves what it generates; the reply shows it (finishImages).
+      const caption = String(item.revisedPrompt ?? '').replace(/\s+/g, ' ').trim()
+      const saved = done && typeof item.savedPath === 'string' && item.savedPath ? item.savedPath : undefined
+      update(item.id, { kind: 'tool', text: `Generate image${caption ? ` · ${caption.slice(0, 200)}` : ''}`, status: item.status ?? (done ? 'completed' : 'inProgress'), ...(saved ? { output: saved } : {}) }, true)
+      if (saved && !this.generatedImages.some(image => image.path === saved)) this.generatedImages.push({ path: saved, caption })
+    }
     if (item.type === 'enteredReviewMode') update(item.id, { kind: 'tool', text: `Review · ${item.review}` }, true)
     if (item.type === 'exitedReviewMode' && done) update(item.id, { kind: 'text', text: String(item.review ?? '').slice(0, 64000) })
   }

@@ -174,6 +174,46 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
   } finally { await app.close() }
 })
 
+test('an image the agent links in its reply shows there, opens large, and a missing one says so', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-reply-image-'))
+  const chart = path.join(dir, 'bundle sizes.png')
+  fs.copyFileSync(path.resolve('docs/design-explorations/branding/comparison.png'), chart)
+  const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
+  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  try {
+    const page = await appWindow(app)
+    await skipAgentGuides(page)
+    await page.setViewportSize({ width: 1400, height: 900 })
+    const now = Date.now()
+    const body = `Here are the bundle sizes.\n\n![Bundle sizes](<${chart.replace(/\\/g, '/')}>)\n\n![Old chart](<${path.join(dir, 'gone.png').replace(/\\/g, '/')}>)`
+    const message = { id: 'image-1', workspaceId: 'demo', sheetId: null, note: 'Chart the bundle sizes', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
+      status: 'answered', threadId: 'image-1', createdAt: now - 60_000, deliveredTo: null, answerAnnotationId: null,
+      reply: { agent: 'codex', body, createdAt: now - 30_000 } }
+    await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
+      const url = new URL(route.request().url())
+      const reply = url.pathname === '/api/canvas/history' ? { messages: [message], nextCursor: '' } : url.pathname === '/api/agent/presence' ? { connections: [] } : []
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reply) })
+    })
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().currentProject?.name)).toBe('Ambio Canvas Fixture')
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    const panel = page.getByRole('complementary', { name: 'Agent inbox' })
+    const image = panel.getByRole('button', { name: 'Show Bundle sizes large' })
+    await expect(image.locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/)
+    await expect.poll(() => image.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect(panel.getByText('gone.png is not on this computer.')).toBeVisible()
+    await page.screenshot({ path: 'test-results/reply-image.png' })
+    await image.click()
+    const lightbox = page.getByRole('dialog', { name: 'Bundle sizes' })
+    await expect(lightbox.locator('img')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(lightbox).toHaveCount(0)
+  } finally {
+    await app.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('the attach picker adds systems and files as context, and the Unsorted window opens above its button beside the panel', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })

@@ -28,7 +28,7 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
   module,
   module.exports,
 )
-const { AgentTurnCard } = module.exports
+const { AgentTurnCard, AgentRunTurn } = module.exports
 
 test('working turns mark Working…, Starting…, active groups, and pending or running tools as live', () => {
   const startingHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
@@ -137,4 +137,46 @@ test('renders thinking and update entries without Thinking or Update label prefi
   assert.match(html, /class="ambio-turn__update">Reading the frontend files\.<\/div>/)
   assert.doesNotMatch(html, />Thinking</)
   assert.doesNotMatch(html, />Update</)
+})
+
+test('AgentRunTurn offers Try again on failed and sign-in turns, disables while busy, and omits it on stopped or usage-limited turns', () => {
+  const hosts = [{ id: 'claude-code', label: 'Claude Code CLI', route: 'run', available: true, detail: '' }]
+  const baseRun = {
+    key: 'r1', workspaceId: 'ws', messageId: 'm1', hostId: 'claude-code', rootPath: '/repo',
+    revision: 'initial', detail: '', logPath: '/tmp/r1.log', startedAt: 1, state: 'failed',
+  }
+
+  const signInHtml = renderToStaticMarkup(React.createElement(AgentRunTurn, {
+    run: baseRun,
+    hosts,
+    events: [{ at: 2, kind: 'error', text: 'Claude Code is not signed in.', signIn: 'claude-code' }],
+    onRetry: () => {},
+  }))
+  assert.match(signInHtml, />Try again<\/button>/)
+  assert.doesNotMatch(signInHtml, /disabled=""/)
+
+  const disabledHtml = renderToStaticMarkup(React.createElement(AgentRunTurn, {
+    run: baseRun,
+    hosts,
+    events: [{ at: 2, kind: 'error', text: 'Something failed.' }],
+    onRetry: () => {},
+    retryDisabled: true,
+  }))
+  assert.match(disabledHtml, /<button[^>]*disabled=""[^>]*>Try again<\/button>/)
+
+  const stoppedHtml = renderToStaticMarkup(React.createElement(AgentRunTurn, {
+    run: { ...baseRun, state: 'stopped' },
+    hosts,
+    events: [],
+    onRetry: () => {},
+  }))
+  assert.doesNotMatch(stoppedHtml, />Try again</)
+
+  const usageHtml = renderToStaticMarkup(React.createElement(AgentRunTurn, {
+    run: { ...baseRun, failure: { class: 'usage_limit', message: 'Out of usage', retryable: true } },
+    hosts,
+    events: [],
+    onRetry: () => {},
+  }))
+  assert.doesNotMatch(usageHtml, />Try again</)
 })

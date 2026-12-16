@@ -17,6 +17,7 @@ import { AgentMessageContent } from './AgentMessageContent'
 import { agentTurnDetails } from './AgentTurnDetails'
 import { AgentDeliveryDestination, DeliveryReadiness, deliveryAction, runWorking, useAgentDelivery, useAgentToolSetup } from './AgentDelivery'
 import { AgentRunTurn, FileStepFocusContext } from './AgentTurn'
+import { buildTurnRetryPlan } from './agentTurnRetry'
 import type { AgentFileStep } from '../../shared/agentFileActivity'
 import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentActivity'
 import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
@@ -641,6 +642,33 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       deliveryMode: 'addressed', status: 'queued', createdAt: Date.now(), changeSummary: '', sheetContext: '', buildSpec: '',
       deliveredTo: null, answerAnnotationId: null } })
   }
+  const retryTurn = async (message: CanvasMessage, run: NonNullable<ReturnType<typeof latestRun>>) => {
+    if (sendLock.current || queueLock.current || stopping || inProgress || !!delivery.busy || !!retry.current || chat.busy) return
+    const plan = buildTurnRetryPlan({
+      message,
+      run,
+      id: crypto.randomUUID(),
+      access: run.hostId === runHost?.id ? agentAccess.value : run.access ?? rememberedAccess(run.hostId),
+    })
+    sendLock.current = true; setSending(true); setError(null); setPickerOpen(false)
+    try {
+      if (plan.mode === 'relaunch') {
+        await delivery.deliver(plan.messageId, plan.hostId, plan.model, 'here', plan.options)
+        return
+      }
+      const pending = plan.draft
+      nearBottom.current = true
+      showStarting(pending)
+      await saveDelivery(pending)
+      for (const stale of shown) if (stale.id !== pending.id && (stale.status === 'queued' || stale.status === 'delivered') && !runWorking(latestRun(stale.id))) await cancelInboxMessage(graph.workspaceId, stale.id).catch(() => {})
+      setThreadId(pending.threadId ?? pending.id)
+      await launchDelivery(pending)
+    } catch (err) {
+      setError(sendError(err))
+    } finally {
+      sendLock.current = false; setSending(false); setLaunching(null); requestAnimationFrame(() => textarea.current?.focus())
+    }
+  }
 
   const dispatchQueued = async (item: QueuedAgentMessage) => {
     if (!item.started && !changeQueue(items => items.map(queued => queued.id === item.id ? { ...queued, started: true } : queued))) return
@@ -996,13 +1024,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             if (message.reply || run || opening) return <AgentRunTurn run={run} hosts={delivery.hosts} events={events} reply={message.reply} details={details}
               opening={opening && { hostId: opening.hostId, startedAt: opening.message.createdAt }}
               onCopy={message.reply ? () => copy(message.reply!.body, message.id) : undefined} copied={copied === message.id}
-              onRetry={unanswered && run && !runWorking(run) ? () => {
-                const legacyReview = run.command?.name === 'review' && !commandInput(message.note) && run.hostId === 'codex'
-                void delivery.deliver(message.id, run.hostId, run.model, 'here', {
-                  thinking: run.thinking, access: run.hostId === runHost?.id ? agentAccess.value : rememberedAccess(run.hostId), codexTransport: run.codexTransport,
-                  ...(legacyReview ? { codexReview: true } : run.command ? { command: run.command } : {}),
-                })
-              } : undefined} />
+              onRetry={unanswered && run && !runWorking(run) && !inProgress ? () => { void retryTurn(message, run) } : undefined}
+              retryDisabled={locked || !!delivery.busy} />
             // No run here: held for an agent elsewhere (another window), or taken by none, when the chosen agent can take it now.
             const held = message.status === 'delivered' && (message.leaseExpiresAt ?? 0) > Date.now()
             return unanswered && <div className="ambio-inbox__turn-status" data-state={held ? 'waiting' : 'ended'} role="status">

@@ -1501,8 +1501,10 @@ sheet, build spec and comparison in one transaction → Ambio holds the turn for
 the agent it runs (`holdTurn` in `electron/main.ts`: claim by ID with a
 15-minute lease, renewed every five minutes) → the agent is given the request,
 attachments, sheet (its frozen build plan, notes and context names; the frozen
-JSON stays in Ambio) and (for a fresh session) the conversation in its prompt
-(`electron/directTurn.ts`) → when the run completes, its last text is recorded as
+JSON stays in Ambio) and (for a fresh session) the conversation and a note that
+images it links are shown in its prompt (`electron/directTurn.ts`;
+`IMAGE_INSTRUCTION` and `messageImageSource` in `src/shared/agentMessageFormat.ts`
+say what it may link and how a reply reads it) → when the run completes, its last text is recorded as
 the reply (`/api/canvas/reply`); a run that stops or fails without one releases
 the claim (`/api/canvas/release`). Ambio compares the sent structure with the
 live architecture. Review Changes groups recorded edits by conversation.
@@ -1691,7 +1693,7 @@ CLI-managed accounts while no Claude turn is active across projects.
 `electron/agentSignIn.ts` keeps one active flow per client and caches status
 for a minute. The shared `AgentSignIn` component adapts its layout for
 Settings, the agent guide and signed-out turns. Account and plan appear on
-separate lines. A failed turn still needs an explicit resend after sign-in.
+separate lines. When a turn ends without an answer, **Try again** retries launch failures in place and explicitly resends any already-executed run as a new turn in the same conversation while preserving the failed run receipt (`agentTurnRetry.ts`); `claudeNeedsSignIn` recognizes expired OAuth logins alongside signed-out prompts.
 
 New Codex conversations use `codexAppServer.ts` over the installed CLI's stdio
 App Server. The connection initializes with Ambio's own client identity, then
