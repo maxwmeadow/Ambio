@@ -12,7 +12,7 @@ import { remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/
 import { AgentMark, agentName } from './Artwork'
 import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
-import { Markdown, type FileLinks } from './Markdown'
+import { Markdown, type FileLinks, type ReplyImages } from './Markdown'
 import type { ResumeEntry } from '@shared/agentResume.ts'
 import { useRead } from '../remote/connection'
 import { usePalette, type Palette } from './theme'
@@ -106,6 +106,8 @@ export const TurnView = memo(function TurnView({ turn, waiting, receipts, conver
   const items = remoteWorkItems(turn.items)
   const answer = turn.ended?.answer?.trim() || undefined
   const files = useReplyFiles(conversationId, turn.id, answer, links)
+  // The computer reads an image only for a reply in this turn.
+  const images = useMemo<ReplyImages | undefined>(() => (conversationId ? { conversationId, turnId: turn.id } : undefined), [conversationId, turn.id])
   const ending = turnEnding({
     agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer,
     failure: turn.ended?.failure, items, detail: turn.ended?.detail, ...(resume ? { resume } : {}),
@@ -136,12 +138,12 @@ export const TurnView = memo(function TurnView({ turn, waiting, receipts, conver
           </View>
         </View>
       ))}
-      <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} rootPath={turn.rootPath}
+      <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} rootPath={turn.rootPath} images={images}
         work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} />
       {!working && (answer
         ? <Motion.View entering={finishing ? reveal : undefined} onLayout={event => record(messageKey(response), event.nativeEvent.layout.y)}>
             <MessageBody message={response} actions={actions}>
-              <Markdown selectable={false} text={answer} rootPath={turn.rootPath} files={files} />
+              <Markdown selectable={false} text={answer} rootPath={turn.rootPath} files={files} images={images} />
             </MessageBody>
           </Motion.View>
         : <>

@@ -69,6 +69,29 @@ test('handshake, native thread configuration and streamed activity retain identi
   assert.equal(f.ready.at(-1), false)
 })
 
+test('images Codex generates end its reply, linked by where Codex saved them', async t => {
+  const f = fixture(t)
+  const { outcome } = await running(f)
+  f.notify('item/started', { item: { type: 'imageGeneration', id: 'image', status: 'inProgress', revisedPrompt: 'A green [tree]', result: '' } })
+  f.notify('item/completed', { item: { type: 'imageGeneration', id: 'image', status: 'completed', revisedPrompt: 'A green [tree]', result: 'AAAA', savedPath: 'C:\\Users\\me\\.codex\\generated_images\\tree one.png' } })
+  f.notify('item/completed', { item: { type: 'agentMessage', id: 'message', text: 'Here is the tree.' } })
+  f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await outcome
+  const step = f.events.findLast(e => e.id === 'codex:image')
+  assert.equal(step.text, 'Generate image · A green [tree]')
+  assert.equal(step.output, 'C:\\Users\\me\\.codex\\generated_images\\tree one.png')
+  assert.equal(f.events.findLast(e => e.id === 'codex:message').text, 'Here is the tree.\n\n![A green tree](<C:/Users/me/.codex/generated_images/tree one.png>)')
+})
+
+test('a generated image with no reply after it is the reply', async t => {
+  const f = fixture(t)
+  const { outcome } = await running(f)
+  f.notify('item/completed', { item: { type: 'imageGeneration', id: 'image', status: 'completed', revisedPrompt: '', savedPath: '/home/me/.codex/generated_images/a.png' } })
+  f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await outcome
+  assert.equal(f.events.findLast(e => e.id === 'codex:generated-images').text, '![](</home/me/.codex/generated_images/a.png>)')
+})
+
 test('resume is exact and failure never creates a replacement thread or starts a prompt', async t => {
   const f = fixture(t, { resume: 'missing' }, (m, client) => {
     if (m.method === 'thread/resume') { client.receive(JSON.stringify({ id: m.id, error: { message: 'thread not found' } })); return null }

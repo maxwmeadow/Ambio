@@ -849,6 +849,17 @@ On first send, `ChatScreen` shows the outgoing prompt locally and keeps the draf
 until the host accepts it. It then subscribes to the returned conversation in
 the chosen workspace on the same screen. The first live turn replaces the
 local prompt. Only committed turns enter the conversation cache.
+
+Images agents put in replies come back the other way with `image.read`
+(`src/shared/remote/replyImages.ts`, `host/remote/replyImages.ts`): the phone
+names the image as the turn's reply wrote it, and the host resolves it with
+the desktop's `messageImageSource` against where the turn worked, serving it
+only when a reply in that turn shows it, it lies in the project (the desktop's
+`projectRoot`), a folder one of the conversation's turns worked in or Codex's
+`generated_images`, and it is an image within the uploads' 20 MB limit. It
+answers in chunks the size of an upload's, under a read grant and the upload
+rate budget; `ReplyImageCache` on the phone keeps each computer's images by
+path, and a missing file (`not-found`) as missing.
 `conversation.rename` sets the person's name for a conversation in main's
 `ConversationTitles`, which keeps the person's names apart from the agent's and
 answers with the person's first (the renderer imports its old local names once);
@@ -945,8 +956,9 @@ row below the input. In `ui/AgentPicker.tsx` the model list scrolls between
 the client strip and the action button. The phone stores client order locally
 in the Keychain, retaining positions for clients missing on another computer.
 The host supplies each team's distinct lead and role client IDs in
-`routes.list` when available. The phone and desktop share the diagonal mark
-geometry in `src/shared/clientBadge.ts`. Confirming another client in an
+`routes.list` when available. The phone and desktop share the mark geometry in
+`src/shared/clientBadge.ts`. Two clients share a diagonal split, three sit
+around a Y with the lead on top, and four occupy quadrants. Confirming another client in an
 existing chat opens a new draft in the same project with the chosen model
 and effort. The options sheet holds Plan first and a worktree. Its paperclip opens the photo library,
 the camera or Files (`mobile/src/remote/attachments.ts`); each pick uploads at
@@ -1534,8 +1546,11 @@ sheet, build spec and comparison in one transaction → Ambio holds the turn for
 the agent it runs (`holdTurn` in `electron/main.ts`: claim by ID with a
 15-minute lease, renewed every five minutes) → the agent is given the request,
 attachments, sheet (its frozen build plan, notes and context names; the frozen
-JSON stays in Ambio) and (for a fresh session) the conversation in its prompt
-(`electron/directTurn.ts`) → when the run completes, its last text is recorded as
+JSON stays in Ambio) and (for a fresh session) the conversation and a note that
+images it links are shown in its prompt (`electron/directTurn.ts`;
+`IMAGE_INSTRUCTION` and `messageImageSource` in `src/shared/agentMessageFormat.ts`
+say what it may link and how a reply reads it; videos play from disk through
+the `ambio-media:` scheme, `electron/mediaProtocol.ts`) → when the run completes, its last text is recorded as
 the reply (`/api/canvas/reply`); a run that stops or fails without one releases
 the claim (`/api/canvas/release`). Ambio compares the sent structure with the
 live architecture. Review Changes groups recorded edits by conversation.

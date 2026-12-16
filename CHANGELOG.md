@@ -74,7 +74,8 @@ in the app as "What's New" after updating, so write it for users.
   alert, instead of a banner that stays.
 - On iPhone, swipe through your agents and hold a logo to drag it into
   place. Choose a model and its reasoning effort in one sheet. Teams show
-  the same split logos as on your computer.
+  the same split logos as on your computer. Three clients appear around a Y
+  with the lead on top, and four appear in a grid.
 
 - Settings has an Account section: sign in or create your Ambio account, see
   your plan and this month's relay use, get or manage Ambio Pro, see your ways
@@ -134,6 +135,14 @@ in the app as "What's New" after updating, so write it for users.
   Minimize the window to keep Ambio available.
 - On Windows and macOS, Settings > Devices can keep this computer awake while
   it is plugged in and available for remote access. The display can still turn off.
+- The iPhone app shows the pictures agents put in their replies, as your
+  computer does. Tap one to see it full size. Videos show as a card that says
+  they play on your computer, so none are sent to the phone.
+- Agents can show you pictures and videos. Ask for a chart, diagram, mockup
+  or screen recording and the agent saves it and links it; Message Agent shows
+  it in the reply. A click opens an image full size, and videos play in place.
+  Every agent Ambio runs is told it can do this, and images Codex generates
+  appear at the end of its reply. Images and videos on the web stay links.
 - Ambio has a dark mode. Choose System, Light or Dark in Settings, Appearance;
   System follows Windows or macOS. Dark is near-black and grey with Ambio's
   teal for what you can act on, and the map goes dark with it: systems keep

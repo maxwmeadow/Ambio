@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { attachmentOf } from '../src/shared/attachments.ts'
 import type { DeliveryEvent } from '../src/shared/agentDelivery.ts'
 import { TITLE_INSTRUCTION } from '../src/shared/conversationTitle.ts'
+import { IMAGE_INSTRUCTION } from '../src/shared/agentMessageFormat.ts'
 
 /**
  * A turn an agent Ambio runs is given directly (DECISIONS 2026-11-16): the
@@ -151,6 +152,8 @@ export function directTurnPrompt(request: TurnRequest, place: { withConversation
       ? `## Sheet\n\nThis request carries the sheet${sheet}. It is too large to include here; read it with Ambio's edit_sheet (get, compare).`
       : `## Sheet${sheet}\n\nThe sheet as it was sent with this request. Read edit_sheet(compare) for how the code differs from it now.\n\n${context}`)
   }
+  // A new agent session is told once that its images are shown; a resumed one already knows.
+  if (place.withConversation) parts.push(`## Showing images\n\n${IMAGE_INSTRUCTION}`)
   // A new conversation is named by its agent in the same turn, not by a call of its own.
   if (place.title && !request.conversation?.length && !request.conversationOmitted && !request.review) parts.push(TITLE_INSTRUCTION)
   return parts.join('\n\n')

@@ -100,7 +100,7 @@ export class HostRuntime {
     this.audit = new AuditLog(options.auditDirectory)
     this.preferences = new AgentPreferenceStore(this.store)
     this.account = new AmbioAccount({ store: this.store, vault: options.vault, ...(options.openUrl ? { openUrl: options.openUrl } : {}), onChange: () => this.accountChanged() })
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(options.rename ? { rename: options.rename } : {}), ...(options.commands ? { commands: options.commands } : {}), ...(options.usage ? { usage: options.usage } : {}), ...(options.resume ? { resume: options.resume } : {}), ...(options.teams ? { teams: options.teams } : {}), ...(this.chat ? { chat: this.chat } : {}) }, this.preferences)
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(options.projectRoot ? { projectRoot: options.projectRoot } : {}), ...(options.rename ? { rename: options.rename } : {}), ...(options.commands ? { commands: options.commands } : {}), ...(options.usage ? { usage: options.usage } : {}), ...(options.resume ? { resume: options.resume } : {}), ...(options.teams ? { teams: options.teams } : {}), ...(this.chat ? { chat: this.chat } : {}) }, this.preferences)
   }
 
   /**

@@ -5,7 +5,7 @@ import type { StepView, WorkItem } from '@shared/turnPresentation.ts'
 import { activityRows, activityTime, recentActivity, type ActivityRow } from '@shared/remote/activity.ts'
 import { AgentMark, agentName } from './Artwork'
 import { Icon } from './Icon'
-import { Markdown } from './Markdown'
+import { Markdown, type ReplyImages } from './Markdown'
 import { tick } from './feedback'
 import { mono, usePalette, type Palette } from './theme'
 
@@ -93,17 +93,17 @@ function ToolDetails({ step, palette, grouped }: { step: StepView; palette: Pale
   </View>
 }
 
-function Details({ row, palette, rootPath }: { row: ActivityRow; palette: Palette; rootPath?: string }) {
+function Details({ row, palette, rootPath, images }: { row: ActivityRow; palette: Palette; images?: ReplyImages; rootPath?: string }) {
   const message = row.message
   return <View style={[styles.details, { backgroundColor: palette.surface }]}>
-    {message?.kind === 'text' ? <Markdown text={message.text} rootPath={rootPath} size="small" />
+    {message?.kind === 'text' ? <Markdown text={message.text} rootPath={rootPath} images={images} size="small" />
       : message ? <Text selectable style={{ color: row.state === 'failed' ? palette.danger : palette.ink }}>{message.kind === 'error' ? row.label : message.text}</Text>
         : row.steps.map((step, i) => <ToolDetails key={i} step={step} palette={palette} grouped={row.steps.length > 1} />)}
   </View>
 }
 
-function Step({ row, last, palette, rootPath, live }: {
-  row: ActivityRow; last: boolean; palette: Palette; rootPath?: string; live: boolean
+function Step({ row, last, palette, rootPath, images, live }: {
+  row: ActivityRow; last: boolean; palette: Palette; images?: ReplyImages; rootPath?: string; live: boolean
 }) {
   const [open, setOpen] = useState(false)
   const active = row.state === 'live'
@@ -120,7 +120,7 @@ function Step({ row, last, palette, rootPath, live }: {
       <Text numberOfLines={1} style={[styles.label, { color, fontWeight: active ? '600' : '400' }]}>{row.label}</Text>
       <Icon name={open ? 'down' : 'next'} size={12} color={palette.muted} />
     </Pressable>
-    {open && <Details row={row} palette={palette} rootPath={rootPath} />}
+    {open && <Details row={row} palette={palette} rootPath={rootPath} images={images} />}
   </Motion.View>
 }
 
@@ -128,13 +128,14 @@ interface Props {
   client: string
   start?: number
   end?: number
+  images?: ReplyImages
   rootPath?: string
   work?: WorkItem[]
   waiting?: boolean
   onMenu?: () => void
 }
 
-export function TurnActivity({ client, start, end, rootPath, work, waiting, onMenu }: Props) {
+export function TurnActivity({ client, start, end, rootPath, images, work, waiting, onMenu }: Props) {
   const palette = usePalette()
   const working = end === undefined
   const phase = waiting ? 'waiting' : working ? 'running' : 'finished'
@@ -161,7 +162,7 @@ export function TurnActivity({ client, start, end, rootPath, work, waiting, onMe
       </Pressable>}
       {working && !waiting && <Lookout />}
     </View>
-    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} live={working} />)}
+    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} images={images} live={working} />)}
     {working && !waiting && !rows.length && <Text style={[styles.starting, { color: palette.muted }]}>{start === undefined ? 'Sending…' : 'Starting…'}</Text>}
   </View>
 }

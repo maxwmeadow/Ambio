@@ -51,6 +51,13 @@ export function isImagePath(path: string): boolean {
   return IMAGE_EXTENSIONS.has(fileName(path).split('.').pop()?.toLowerCase() ?? '')
 }
 
+const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'webm', 'mov'])
+
+/** Whether a path names a video the app can play, by its extension. */
+export function isVideoPath(path: string): boolean {
+  return VIDEO_EXTENSIONS.has(fileName(path).split('.').pop()?.toLowerCase() ?? '')
+}
+
 /** Pasted text this long goes in as an attachment instead of into the box. */
 export const PASTE_ATTACH_CHARS = 1500
 export const PASTE_ATTACH_LINES = 20

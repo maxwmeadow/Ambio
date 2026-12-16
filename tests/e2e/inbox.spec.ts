@@ -174,6 +174,58 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
   } finally { await app.close() }
 })
 
+test('images and videos the agent links in its reply show there, and missing ones say so', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-reply-image-'))
+  const chart = path.join(dir, 'bundle sizes.png')
+  fs.copyFileSync(path.resolve('docs/design-explorations/branding/comparison.png'), chart)
+  const clip = path.join(dir, 'repro run.webm')
+  fs.copyFileSync(path.resolve('tests/e2e/fixtures/reply-video.webm'), clip)
+  const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
+  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  try {
+    const page = await appWindow(app)
+    await skipAgentGuides(page)
+    await page.setViewportSize({ width: 1400, height: 900 })
+    const now = Date.now()
+    const body = `Here are the bundle sizes.\n\n![Bundle sizes](<${chart.replace(/\\/g, '/')}>)\n\n![Old chart](<${path.join(dir, 'gone.png').replace(/\\/g, '/')}>)\n\n![The repro](<${clip.replace(/\\/g, '/')}>)\n\n![Old run](<${path.join(dir, 'gone.mp4').replace(/\\/g, '/')}>)\n\n![Size badge](https://example.com/badge.png)`
+    const message = { id: 'image-1', workspaceId: 'demo', sheetId: null, note: 'Chart the bundle sizes', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
+      status: 'answered', threadId: 'image-1', createdAt: now - 60_000, deliveredTo: null, answerAnnotationId: null,
+      reply: { agent: 'codex', body, createdAt: now - 30_000 } }
+    await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
+      const url = new URL(route.request().url())
+      const reply = url.pathname === '/api/canvas/history' ? { messages: [message], nextCursor: '' } : url.pathname === '/api/agent/presence' ? { connections: [] } : []
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reply) })
+    })
+    await page.reload()
+    await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().currentProject?.name)).toBe('Ambio Canvas Fixture')
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    const panel = page.getByRole('complementary', { name: 'Agent inbox' })
+    const image = panel.getByRole('button', { name: 'Show Bundle sizes large' })
+    await expect(image.locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/)
+    await expect.poll(() => image.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect(panel.getByText('gone.png is not on this computer.')).toBeVisible()
+    // The video plays from disk and can seek, which needs the media address's byte ranges.
+    const video = panel.locator('video[aria-label="The repro"]')
+    await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).duration)).toBeGreaterThan(1.5)
+    expect(await video.evaluate(v => new Promise<number>(resolve => { const el = v as HTMLVideoElement; el.addEventListener('seeked', () => resolve(el.currentTime), { once: true }); el.currentTime = 1.2 }))).toBeGreaterThan(1)
+    await expect(panel.getByText('gone.mp4 is not on this computer.')).toBeVisible()
+    // Ambio loads nothing from the internet: a web image is a link to it.
+    await expect(panel.getByRole('link', { name: 'Size badge' })).toHaveAttribute('href', 'https://example.com/badge.png')
+    await expect(panel.locator('img[src^="https:"]')).toHaveCount(0)
+    await video.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: 'test-results/reply-video.png' })
+    await page.screenshot({ path: 'test-results/reply-image.png' })
+    await image.click()
+    const lightbox = page.getByRole('dialog', { name: 'Bundle sizes' })
+    await expect(lightbox.locator('img')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(lightbox).toHaveCount(0)
+  } finally {
+    await app.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('the attach picker adds systems and files as context, and the Unsorted window opens above its button beside the panel', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })

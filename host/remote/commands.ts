@@ -20,6 +20,7 @@ import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
 import { FileReferences } from './fileReferences.ts'
+import { codexGeneratedImages, readReplyImage, ReplyImageProblem } from './replyImages.ts'
 import { PlanProblem, Plans } from './plans.ts'
 import type { ChatEngine } from '../engines/chatEngine.ts'
 import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
@@ -52,6 +53,10 @@ export interface ComputerReads {
   archd?: ArchdCall
   /** Whether this computer can run an agent now (installed, found). Default: every route. */
   available?: (client: string) => boolean
+  /** A project's folder on this computer, for images its replies name (`image.read`). */
+  projectRoot?: (workspaceId: string) => string | undefined
+  /** Where Codex keeps the images it generates; default codexGeneratedImages(). */
+  codexImages?: string
   /** Where photos and files from phones are kept until a message names them. */
   uploads?: AttachmentUploads
   /** Keeps the name the person gave a conversation (by its desktop id); empty clears it. Every client hears it. */
@@ -382,6 +387,33 @@ export class RemoteCommands {
           const result = uploads.put(ownerOf(principal), chunk)
           if (result.done) this.record(principal, operation, chunk.workspaceId, undefined, chunk.uploadId, 'accepted', `${chunk.size} bytes`)
           return { ok: true, result }
+        }
+        case 'image.read': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const turnId = text(input.turnId, 'turnId')
+          const src = text(input.src, 'src', 4096)
+          const index = input.index === undefined ? 0 : input.index
+          if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) throw new InvalidInput('index must be a chunk number from 0')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const turns = this.service.store.snapshot(conversationId)?.turns ?? []
+          const turn = turns.find(item => item.id === turnId)
+          if (!turn) return refused('not-found', 'No such turn')
+          const projectRoot = this.computer.projectRoot?.(summary.workspaceId)
+          // The project, every folder this conversation's agents worked in (worktrees), and Codex's own images.
+          const roots = [projectRoot, ...turns.map(item => item.rootPath), this.computer.codexImages ?? codexGeneratedImages()].filter((root): root is string => !!root)
+          const texts = [...turn.items.filter(item => item.kind === 'text').map(item => item.text), ...(turn.ended?.answer ? [turn.ended.answer] : [])]
+          try {
+            const result = readReplyImage({ texts, rootPath: turn.rootPath ?? projectRoot, roots }, src, index)
+            if (index === 0) this.record(principal, operation, summary.workspaceId, conversationId, undefined, 'accepted', `${result.size} bytes`)
+            return { ok: true, result }
+          } catch (error) {
+            if (!(error instanceof ReplyImageProblem)) throw error
+            if (error.code === 'forbidden') this.record(principal, operation, summary.workspaceId, conversationId, undefined, 'refused', error.message)
+            return refused(error.code, error.message)
+          }
         }
         case 'send': {
           const command = this.sendCommand(principal, input as unknown as SendArgs)
