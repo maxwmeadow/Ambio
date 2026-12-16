@@ -185,8 +185,7 @@ export class BrowserTabs {
       if (details.resourceType === 'mainFrame') { callback({}); return }
       let from = ''
       try { from = details.frame?.url || details.webContents?.getURL() || '' } catch { /* frame gone */ }
-      // A tab's first page asks before its frame has an address; a web page always has one.
-      callback({ cancel: !!from && !sameLocalPage(from, details.url) })
+      callback({ cancel: !sameLocalPage(from, details.url) })
     })
     this.configured.set(profile, ses)
     return ses
