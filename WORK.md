@@ -310,6 +310,8 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 - ⬜ `tool-result-images` Images inside tool results (Claude Code reading a screenshot, Antigravity's `imagePath`, MCP image content) are dropped (`claudeToolResult` keeps only text). Show them in the step's disclosure. (2026-12-15, `agent-reply-images`)
 - ⬜ `node-recorder-transform-test` `adapters/node/recorder.test.mjs` "TypeScript that needs transforming (enums, parameter properties) records under its own lines" fails on main (0f2ecbd2, Windows). (2026-12-15)
+- 👤 `site-review` Max to review the live copy on useambio.com and arrange legal review of the policy drafts. (2026-12-13)
+
 - ⬜ `tutorial-e2e-floor` `tests/e2e/tutorial.spec.ts` "a first launch opens Harbor…" fails on main (87ff9d9f) on Windows: the tour never shows "The Floor". (2026-12-08, agent-setup-installer)
 - ⬜ `mapping-review-hosts-flaky` `canvas.spec.ts:6884` (mapping review systems inside hosts) failed twice beside other journeys, then passed alone and repeated, on main and on agent-setup-installer: the `docker_api` host save is timing-dependent. (2026-12-08)
 - ⬜ `dictation-build-cmake` `npm run build` stops at `build:dictation` on Max's Windows PC (`spawnSync cmake ENOENT`), so the two dictation e2e journeys fail locally. Install CMake there, or say so in the build's error. (2026-12-08)
@@ -645,6 +647,19 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - 2026-12-14 `mobile-client-picker` Replaced the three tabs with a scrollable, reorderable client strip, a stable model sheet and the desktop's split team marks. Verified browser touch gestures with sample routes and exported the iOS bundle. Physical iPhone testing remains. (`codex/mobile-workbench`)
 
 - 2026-12-14 `mobile-lookout` Built the illustrated workspace, searchable cross-computer inbox, transcript and persistent composer controls on top of the relay, attachments and dictation work. Verified with sample sessions, mobile typecheck, Expo Doctor and iOS export. Physical iPhone testing remains. (`codex/mobile-workbench`)
+- 2026-12-14 `site-investigations` Integrated the agent’s plan into the map, embedded the desktop Investigations panel with two recorded Python experiments and replaced the phone transcript with an animated device illustration. (`codex/useambio`)
+
+- 2026-12-13 `site-systems` Replaced the storefront with four explorable systems inside the Index Daemon and followed the Rules Engine example through the walkthrough, Investigations and phone exchange. (`codex/useambio`)
+
+- 2026-12-13 `site-walkthrough` Replaced the screenshot accordion with a 30-second desktop walkthrough, five chapter links and timeline previews. (`codex/useambio`)
+
+- 2026-12-13 `site-tab-title` Shortened the homepage tab title to Ambio and kept the existing link preview. (`codex/useambio`)
+
+- 2026-12-13 `site-clients` Simplified the storefront example to the live map and agent plan. Added a scrolling strip of supported products with the desktop connector marks. (`codex/useambio`)
+
+- 2026-12-13 `site-model` Replaced the scenic homepage with an illustrated checkout example that connects the live map, proposed change and code review. (`codex/useambio`)
+
+- 2026-12-13 `useambio-site` Replaced the placeholder on useambio.com and www with the static product tour, demo, pricing and shared policy and support pages. (`codex/useambio`)
 
 - 2026-12-10 `remote-noise` (built; review still to book) and the first part of `remote-relay`: phone sessions run end to end over Noise (XXpsk3 to pair, IK after, matching the cacophony vectors), and a self-hostable relay lets the phone reach the computer without Tailscale; tests pair, work and reconnect through the relay alone and find nothing readable on the wire. (`claude/mobile-attachments`)
 - 2026-12-10 `mobile-plan-review` (part of `mobile-review`; device check in `mobile-everyday-loop`) The phone reviews agents' plan sheets: the host reads each granted project's active sheets from archd, lists those with changes waiting, words each change as the desktop's review does, and decides them through the same archd endpoints (additions and relationships together at the reviewed revision, moves and renames one by one), behind the `approve` grant and audited. (`claude/mobile-attachments`)

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://useambio.com/sitemap.xml

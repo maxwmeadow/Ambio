@@ -109,6 +109,10 @@ in the app as "What's New" after updating, so write it for users.
   relay, without an account, is still there at the bottom of the first screen.
   Pairing a phone asks nothing: it can use all your projects, and each chat
   chooses what its agent may do.
+- The homepage browser tab now shows just “Ambio”.
+
+- [useambio.com](https://useambio.com) now lets you explore the systems and files inside Ambio’s Index Daemon. Open the proposed Rules Engine directly on the map, watch the 30-second desktop walkthrough and replay a debugging session in the desktop Investigations panel.
+
 - Phones can reach your computer without Tailscale, through a relay you set in
   Settings, Devices. Sessions between the phone and the computer are now
   encrypted end to end, so the relay cannot read them. The relay can be

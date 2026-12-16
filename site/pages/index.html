@@ -1,0 +1,265 @@
+<section class="hero wrap">
+  <div class="pitch">
+    <h1>Draw what <br>your agent <br>should build.</h1>
+    <p>In Ambio, you and your coding agents group files into systems by what they do. Sketch changes together on a map that stays in sync with your code.</p>
+    <div class="actions">
+      <a class="button" href="https://github.com/maxwmeadow/Ambio/releases"><svg class="icon"><use href="/icons.svg#download"/></svg>Download Ambio</a>
+      <a id="watch" href="/media/ambio-demo.mp4"><svg class="icon"><use href="/icons.svg#play"/></svg>Watch demo <span>1:14</span></a>
+    </div>
+    <p class="platforms">Free for Mac, Windows and Linux. No account needed.</p>
+  </div>
+  <figure class="example" aria-label="Illustration of Ambio’s Index Daemon">
+    <div class="canvas" data-state="map">
+      <!-- model -->
+      <div class="contents-list" hidden>
+        <div data-contents="api" hidden>
+          <span>Index Daemon</span>
+          <h3>Local API</h3>
+          <ul aria-label="Example files">
+            <li>server.go</li>
+            <li>auth.go</li>
+            <li>sheets.go</li>
+          </ul>
+        </div>
+        <div data-contents="parsers" hidden>
+          <span>Index Daemon</span>
+          <h3>Parsers</h3>
+          <ul aria-label="Example files">
+            <li>parser.go</li>
+            <li>packages.go</li>
+            <li>imports_text.go</li>
+          </ul>
+        </div>
+        <div data-contents="store" hidden>
+          <span>Index Daemon</span>
+          <h3>Map Store</h3>
+          <ul aria-label="Example files">
+            <li>layout.go</li>
+            <li>meaning.go</li>
+            <li>journal.go</li>
+          </ul>
+        </div>
+        <div data-contents="infra" hidden>
+          <span>Index Daemon</span>
+          <h3>Infra Detection</h3>
+          <ul aria-label="Example files">
+            <li>analyze.go</li>
+            <li>config.go</li>
+            <li>hosting.go</li>
+          </ul>
+        </div>
+        <div data-contents="rules" hidden>
+          <span>Proposed system</span>
+          <h3>Rules Engine</h3>
+          <ul aria-label="Proposed files">
+            <li>engine.go</li>
+            <li>handler.go</li>
+          </ul>
+        </div>
+        <div class="turn" role="group" aria-label="Browse systems">
+          <button aria-label="Previous system"><svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+          <button aria-label="Next system"><svg class="icon" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <figcaption>
+      <div class="views" role="group" aria-label="Explore the Index Daemon">
+        <button aria-pressed="true" data-view="map">Systems</button>
+        <button aria-pressed="false" data-view="files">Files</button>
+        <button aria-pressed="false" data-view="sheet">Agent’s plan</button>
+      </div>
+      <div class="explain" aria-live="polite" aria-atomic="true">
+        <p data-caption="map">Explore the systems in Ambio’s Index Daemon. Each building groups files by purpose. The wireframe shows the agent’s plan.</p>
+        <p data-caption="api" hidden>The Local API checks access and handles requests to open or edit a sheet.</p>
+        <p data-caption="parsers" hidden>Parsers read source code to find the symbols a file defines and the packages it imports.</p>
+        <p data-caption="store" hidden>The Map Store saves where systems sit, which files belong to them and how the map has changed.</p>
+        <p data-caption="infra" hidden>Infra Detection reads the code and configuration to identify the services a project uses.</p>
+        <p data-caption="rules" hidden>You draw a Rules Engine inside the Index Daemon. Claude proposes two files on the same sheet. You can edit the plan before coding starts.</p>
+      </div>
+    </figcaption>
+  </figure>
+</section>
+
+<section class="clients wrap" aria-labelledby="clients-title">
+  <h2 id="clients-title">Supported clients</h2>
+  <div class="client-controls" hidden>
+    <button aria-label="Previous clients" data-step="-1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+    <button aria-label="Pause scrolling" class="autoplay">
+      <svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14" stroke-width="3"/></svg>
+      <svg class="icon play" aria-hidden="true"><use href="/icons.svg#play"/></svg>
+    </button>
+    <button aria-label="Next clients" data-step="1"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+  </div>
+  <div class="client-scroll" tabindex="0" role="group" aria-label="Supported clients, scroll horizontally">
+    <ul>
+      <!-- clients -->
+    </ul>
+  </div>
+</section>
+
+<section class="section wrap" id="product">
+  <div class="intro">
+    <h2>How it works</h2>
+    <p>Watch us add a Rules Engine to the Index Daemon. In this staged demo, Claude Code and Codex share Ambio’s map through its built-in MCP server.</p>
+  </div>
+  <div class="walkthrough">
+    <div class="player">
+      <video controls muted playsinline preload="none" poster="/media/rules-engine.webp" src="/media/rules-engine.mp4" aria-label="Adding a rules engine in Ambio, silent desktop walkthrough" aria-describedby="chapters"></video>
+      <div class="transport" hidden>
+        <button class="playback" aria-label="Play walkthrough">
+          <svg class="icon play"><use href="/icons.svg#play"/></svg>
+          <svg class="icon pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></svg>
+          <svg class="icon replay" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
+        </button>
+        <span class="elapsed">0:00</span>
+        <div class="timeline">
+          <input type="range" aria-label="Walkthrough position" min="0" max="30" step="0.1" value="0">
+          <span class="preview" aria-hidden="true" hidden></span>
+        </div>
+        <span>0:30</span>
+        <button class="expand" aria-label="Full screen"><svg class="icon"><use href="/icons.svg#expand"/></svg></button>
+      </div>
+    </div>
+    <div id="chapters" role="group" aria-label="Walkthrough chapters">
+      <a href="/media/rules-engine.mp4#t=0" aria-current="step">
+        <span class="frame"><span>0:00</span></span>
+        <span><strong>Explore the map</strong>Zoom into the Index Daemon to see its systems and their files.</span>
+      </a>
+      <a href="/media/rules-engine.mp4#t=7">
+        <span class="frame"><span>0:07</span></span>
+        <span><strong>Draw on a sheet</strong>Sketch the Rules Engine beside the Local API. The live map stays intact.</span>
+      </a>
+      <a href="/media/rules-engine.mp4#t=14">
+        <span class="frame"><span>0:14</span></span>
+        <span><strong>Send the sheet</strong>Ask Claude Code to check the rules before and after each turn.</span>
+      </a>
+      <a href="/media/rules-engine.mp4#t=19">
+        <span class="frame"><span>0:19</span></span>
+        <span><strong>See the agent’s plan</strong>Claude proposes engine.go and handler.go. You can edit the plan before accepting it.</span>
+      </a>
+      <a href="/media/rules-engine.mp4#t=24">
+        <span class="frame"><span>0:24</span></span>
+        <span><strong>Follow both agents</strong>Claude writes the engine as Codex finds where turns start and end.</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="section wrap investigate" id="investigations">
+  <div class="debug-copy">
+    <h2>A debugger for your agent</h2>
+    <p>With Investigations, your agent can reproduce a bug and watch the functions involved. Ambio records their arguments, return values and exceptions.</p>
+    <p>Step through the recording together, call by call. See where a value changed, then have your agent rerun the same test to verify the fix.</p>
+    <p>Press Play in the desktop panel to follow a real failing test through to the verified fix.</p>
+    <p class="language-support">Ambio records function calls in Python, JavaScript, TypeScript, Go, Rust, Ruby, PHP, C#, Java, Kotlin, Scala and Groovy. C and C++ use GDB or LLDB. Other languages report output and exit status.</p>
+  </div>
+  <ambio-replay aria-label="Recorded investigation" role="group">
+    <p>In this recording, clearing a search leaves one file missing. The first run shows the filter changing its input. The second verifies the fix.</p>
+  </ambio-replay>
+</section>
+
+<section id="phone">
+  <div class="wrap phone-grid">
+    <div>
+      <h2>Ambio: Agent Remote</h2>
+      <p>Coming soon on iPhone. See what your agents changed, answer questions and send the next task by voice or photo. The work runs on your computer.</p>
+      <p>Pair directly on your local network or through Tailscale. For access over cellular or another network, use Ambio’s relay with a free account.</p>
+      <p class="security"><svg class="icon"><use href="/icons.svg#lock"/></svg>Messages are encrypted end to end. The relay sees only connection metadata and byte counts.</p>
+    </div>
+    <svg class="remote" viewBox="0 0 640 390" aria-hidden="true" stroke-linejoin="round">
+      <defs>
+        <linearGradient id="screen" x2=".86" y2="1">
+          <stop stop-color="#224e47"/><stop offset="1" stop-color="#0b2423"/>
+        </linearGradient>
+        <g id="keys" stroke="#193835" stroke-width="10" stroke-dasharray="12 3">
+          <path d="M0 0h177M0 14h177M0 28h177M0 42h177"/>
+          <path d="M0 56h45m89 0h43"/><path d="M45 56h85" stroke-dasharray="none"/>
+        </g>
+        <g id="envelope" stroke="#93542c" stroke-width="1.25">
+          <rect x="-30" y="-19" width="60" height="40" rx="3" fill="#bc622e"/>
+          <rect x="-30" y="-22" width="60" height="40" rx="3" fill="#f28a44"/>
+          <path d="M-29 16-6-4H6L29 16" fill="#ffad63"/>
+          <path d="M-29-20 0 4 29-20Q29-22 26-22H-26Q-29-22-29-20Z" fill="#ffe4ae"/>
+        </g>
+      </defs>
+      <g fill="#021311">
+        <path d="M32 276 237 174 360 235 155 338Z" opacity=".22" filter="url(#contact)"/>
+        <ellipse transform="matrix(1 .5 -1 .5 536 299)" rx="73" ry="29" opacity=".25" filter="url(#contact)"/>
+        <path d="M475 266 490 258 604 315 589 323Z" opacity=".26" filter="url(#bloom)"/>
+      </g>
+      <!-- Laptop display and keyboard share a hinge along the same isometric axis. -->
+      <g transform="matrix(1 -.5 0 1 31 122)">
+        <rect x="-7" y="-6" width="212" height="144" rx="9" fill="url(#drum)" stroke="var(--edge)" stroke-width="2"/>
+        <rect width="208" height="141" rx="8" fill="#0b211f" stroke="var(--outline)" stroke-width="2"/>
+        <rect x="7" y="7" width="194" height="125" rx="4" fill="url(#screen)"/>
+        <circle cx="104" cy="3.8" r="1.6" fill="#95bbb1"/>
+        <path d="M8 23H200M42 23V131" stroke="#51776c"/>
+        <path d="M16 34H33M16 43H29M16 52H33M16 61H27" stroke="#80c6b3" stroke-width="3"/>
+        <rect x="52" y="34" width="81" height="51" rx="2" fill="#70b79f"/>
+        <rect x="52" y="90" width="81" height="30" rx="2" fill="#9896c6"/>
+        <rect x="139" y="34" width="52" height="86" rx="2" fill="#dbaf7e"/>
+        <path d="M57 40H90M57 96H81M144 40H169" stroke="#284e47" stroke-width="3"/>
+        <path d="M85 60 103 72 92 74 87 84Z" fill="#fc9251" stroke="#fff6e3" stroke-width="1.5"/>
+        <path d="M14 15H32" stroke="#a5cfc2" stroke-width="4"/>
+      </g>
+      <path d="M31 261 154 322.5 362 218.5V227Q362 231 356 234L161 331.5Q154 335 147 331.5L36 276Q31 273 31 269Z" fill="url(#drum)" stroke="var(--edge)" stroke-width="2"/>
+      <g transform="matrix(1 -.5 1 .5 31 261)">
+        <rect width="208" height="123" rx="5" fill="url(#concrete)" stroke="var(--outline)" stroke-width="2"/>
+        <use href="#keys" x="16" y="16"/>
+        <rect x="71" y="83" width="66" height="33" rx="2" fill="var(--stone)" stroke="var(--shade)"/>
+      </g>
+      <path d="M41 272 65 284M72 287.5l8 4" stroke="var(--edge)" stroke-width="3" stroke-linecap="round"/>
+      <!-- The paired phone faces the laptop. -->
+      <g transform="matrix(1 .5 0 1 474 30)">
+        <rect x="11" y="-6" width="124" height="234" rx="22" fill="url(#drum)" stroke="var(--edge)" stroke-width="2"/>
+        <path d="M124 14 135 8M124 207 135 201M130 58v33" stroke="var(--edge)" stroke-width="3"/>
+        <rect width="124" height="234" rx="22" fill="#0b201c" stroke="var(--outline)" stroke-width="2.5"/>
+        <rect x="6" y="6" width="112" height="222" rx="17" fill="url(#screen)" stroke="var(--shade)"/>
+        <path d="M48 17H76" stroke="#061110" stroke-width="9" stroke-linecap="round"/>
+        <image href="/favicon.svg" x="30" y="82" width="64" height="64"/>
+        <path d="M42 220H82" stroke="#afcfbf" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <!-- A single letter stays on the same arc throughout the exchange. -->
+      <clipPath id="between-devices"><rect x="247" y="0" width="217" height="220"/></clipPath>
+      <path class="flight" d="M183 96 Q351 4 536 175" clip-path="url(#between-devices)" stroke="var(--teal)" opacity=".48" stroke-width="1.9" stroke-dasharray="2 8" stroke-linecap="round" fill="none"/>
+      <circle class="received laptop" cx="183" cy="96" r="22"/>
+      <circle class="received phone" cx="536" cy="175" r="22"/>
+      <g class="message">
+        <g class="paper">
+          <rect x="-28" y="-15" width="58" height="41" rx="6" fill="#0c211f" opacity=".3" filter="url(#bloom)"/>
+          <use href="#envelope"/>
+        </g>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<section class="section wrap" id="pricing">
+  <h2>Pricing</h2>
+  <div class="prices">
+    <div>
+      <h3>Desktop</h3>
+      <strong>Free</strong>
+      <p>Ambio is <a href="https://github.com/maxwmeadow/Ambio">open source</a> and runs locally. Code, maps and history stay on your computer. No usage analytics. No account needed, even when connecting your phone at home or over Tailscale.</p>
+    </div>
+    <div>
+      <h3>Hosted relay</h3>
+      <strong>Free with an account</strong>
+      <p>250 MB a month, plus 14 days of Ambio Pro when you create your account. If you use your whole allowance, only the relay stops until the next month.</p>
+    </div>
+    <div>
+      <h3>Ambio Pro</h3>
+      <strong>$3.99 a month or <br>$35.99 a year</strong>
+      <p>Use the relay on every computer and phone on your account without a monthly allowance, within fair use (about 20 GB a month).</p>
+    </div>
+  </div>
+  <div class="billing">
+    <p>Only the hosted relay and buying Pro require an Ambio account. Sign in with an email code, Apple, Google or GitHub.</p>
+    <p>Buy Pro in Ambio on your computer through Paddle, our reseller and merchant of record. In the iPhone app, Apple handles billing. Prices are in US dollars. Tax is added where it applies. Subscriptions renew until cancelled. See <a href="/terms">terms</a> and <a href="/refunds">refunds</a>.</p>
+  </div>
+</section>
+
+<dialog aria-label="Ambio demo">
+  <button aria-label="Close" autofocus><svg class="icon"><use href="/icons.svg#close"/></svg></button>
+  <video controls playsinline preload="none" src="/media/ambio-demo.mp4"></video>
+</dialog>

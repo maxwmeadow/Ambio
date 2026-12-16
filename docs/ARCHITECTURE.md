@@ -7,6 +7,34 @@ data flow or a limit named here, update it in the same change.
 
 ---
 
+## Public website
+
+`site/build-pages.py` combines `site/pages/` and `site/layout.html` into the
+checked-in pages and sitemap in `site/public/`. The `ambio-site` Worker serves
+that directory as static assets on useambio.com and www.useambio.com. The
+homepage inlines the Index Daemon illustration from `site/model.svg`. Selecting
+a building opens its files alongside the same map. A wireframe opens the
+proposed Rules Engine from the walkthrough. The Investigations section lazy-loads the desktop
+`CasePanel` and case reducer in a shadow root. `site/replay/` supplies recorded
+experiments and a local replay store instead of a connected workspace. Source
+links show the example’s Python file. The build copies desktop connector
+marks into the scrolling list of supported clients.
+
+The inline walkthrough loads a silent clip from the launch film near the
+viewport. Reduced motion and data saver users start playback manually. The
+static host returns the whole MP4 for byte range requests, so `site.js` fetches
+it once and plays it from a local blob URL for chapter seeking. The full film
+remains a separate on-demand video with native controls.
+
+The apps link directly to /privacy, /terms, /refunds and /support. Prices and plan
+limits are static copy and need updating alongside product changes.
+
+Scripts, fonts and media use the site's own origin. The theme button stores
+only the chosen appearance locally. `public/_headers` sets the CSP and
+`no-transform` to keep Cloudflare from injecting analytics. No requests to the
+accounts or relay services are needed. See [site/README.md](../site/README.md)
+for the browser checks and deployment.
+
 ## Project workbench chrome
 
 `index.html` paints the startup splash outside the React root. It stays visible
