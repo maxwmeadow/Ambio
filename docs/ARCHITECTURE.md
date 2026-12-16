@@ -845,6 +845,10 @@ host outbox. Only kept uploads in the project's attachment folder are served,
 one upload-sized chunk at a time. The phone reuses a picker's URI after send
 or rebuilds the file in its cache. The viewer pages through that message's
 attachments in order and uses the system share sheet for opening and saving.
+On first send, `ChatScreen` shows the outgoing prompt locally and keeps the draft
+until the host accepts it. It then subscribes to the returned conversation in
+the chosen workspace on the same screen. The first live turn replaces the
+local prompt. Only committed turns enter the conversation cache.
 `conversation.rename` sets the person's name for a conversation in main's
 `ConversationTitles`, which keeps the person's names apart from the agent's and
 answers with the person's first (the renderer imports its old local names once);

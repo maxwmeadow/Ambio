@@ -600,6 +600,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-15 `phone-first-send` Kept the composer mounted and replaced the welcome view in place on first send. Checked delayed replies, project changes, fork follow-ups and rejected sends with attachments. (`claude/mobile-attachments`)
+
 - 2026-12-15 `phone-sent-attachments` Added phone and laptop icons, inline photos and a swipeable viewer for sent photos and documents. The host can reopen uploads by turn after a restart. (`claude/mobile-attachments`)
 
 - 2026-12-15 `phone-haptics` Matched feedback to sends, decisions and selection changes. Added drag threshold coverage and checked feedback timing under simulated relay delay. (`claude/mobile-attachments`)

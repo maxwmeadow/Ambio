@@ -29,7 +29,7 @@ import { Icon } from './Icon'
 import { ProjectPicker } from './ProjectPicker'
 import { RenameSheet } from './RenameSheet'
 import { Button } from './Button'
-import { TurnView } from './TurnView'
+import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
 import { TeamTasks } from './TeamTasks'
 import { type, usePalette } from './theme'
@@ -63,12 +63,16 @@ function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | unde
  * on, what it changed, and the composer. A new conversation is the same
  * screen with no turns yet; its first message creates it on the computer.
  */
-export function ChatScreen({ workspaceId: initialWorkspace, conversationId, client: wantedClient, initialModel, fork }: {
+export function ChatScreen({ workspaceId: initialWorkspace, conversationId: initialConversation, client: wantedClient, initialModel, fork: initialFork }: {
   fork?: Fork & { source: string; title?: string }
   workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
 }) {
   const { client: remote, paired, status, agents, agentsProblem, routesLoaded, preferences, savePreferences, refreshPreferences } = useConnection()
-  const { state, stale } = useConversation(initialWorkspace ?? '', conversationId ?? '')
+  // Keep the same screen and input mounted across send, acknowledgement and the first subscription.
+  const [created, setCreated] = useState<{ workspaceId: string; conversationId: string }>()
+  const [first, setFirst] = useState<{ request: FirstRequest; client: string }>()
+  const conversationId = created?.conversationId ?? initialConversation
+  const fork = conversationId ? undefined : initialFork
   const { run, busy, error } = useRequest()
   const hostParam = useHostParam()
   const palette = usePalette()
@@ -83,9 +87,11 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const [draftClient, setDraftClient] = useState(wantedClient)
   const [renaming, setRenaming] = useState(false)
   const [space, setSpace] = useState(500)
-  const isNew = !conversationId
+  const isNew = !conversationId && !first
+  const sendingFirst = !!first && !conversationId
   const requestedProject = draftProject ?? projects[0]?.id
-  const workspaceId = isNew ? projects.find(item => item.id === requestedProject)?.id ?? '' : initialWorkspace ?? ''
+  const workspaceId = conversationId ? created?.workspaceId ?? initialWorkspace ?? '' : projects.find(item => item.id === requestedProject)?.id ?? ''
+  const { state, stale } = useConversation(workspaceId, conversationId ?? '')
   const draft = useDraft(paired?.host.id ?? '', workspaceId, conversationId,
     fork && { id: fork.source + ':' + messageKey(fork.point), initial: fork.initial })
   const { text, setText, reply } = draft
@@ -128,14 +134,18 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   }
   const turns = state?.turns ?? []
   const last = turns.at(-1)
-  const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client
+  const opening = !last ? first : undefined
+  useEffect(() => {
+    if (first && last) setFirst(undefined)
+  }, [first, last])
+  const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client ?? first?.client
   const agent = agents.find(item => item.client === client)
   const { choice, change, setOwn } = useTurnChoice(agent, isNew ? undefined : last,
-    isNew && client === wantedClient ? initialModel : undefined)
+    !last && client === wantedClient ? initialModel : undefined)
   const attachments = useDraftAttachments(workspaceId)
   const commands = useRead<AgentCommandView[]>('commands.list', { workspaceId, client, ...(conversationId ? { conversationId } : {}) },
     `${workspaceId}:${client}:${conversationId ?? ''}`, !!workspaceId && !!client && !!paired?.grants.converse)
-  const working = !!state && state.summary.status !== 'idle'
+  const working = !!opening || (!!state && state.summary.status !== 'idle')
   const online = status.kind === 'online'
   // Past the relay allowance: reading, stopping and deciding still work; new messages wait.
   const paused = status.kind === 'online' ? status.paused : undefined
@@ -160,7 +170,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
     },
   } : undefined, [changed, conversationId, workspaceId])
   // A conversation that ran out of usage, and when Ambio continues it.
-  const waiting = useRead<ResumeEntry[]>('resume.list', {}, `${conversationId}:${ended}`, !isNew)
+  const waiting = useRead<ResumeEntry[]>('resume.list', {}, `${conversationId}:${ended}`, !!conversationId)
   const resume = waiting.data?.find(entry => entry.threadId === conversationId)
   const resumeAct = async (op: 'resume.now' | 'resume.cancel') => {
     if (!resume) return
@@ -199,6 +209,13 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
       return
     }
     tap()
+    if (isNew) {
+      // Keep the actual draft intact until acknowledgement so a rejection restores it, including its uploads.
+      setFirst({ client: sending.client, request: {
+        text: body, plan,
+        attachments: attachments.items.map(({ kind, name, uri }) => ({ kind, label: name, uri })),
+      } })
+    }
     const result = await run<{ conversationId: string; turnId?: string }>('send', {
       workspaceId, text: body, client: sending.client, plan,
       ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
@@ -206,17 +223,21 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
       ...(conversationId ? { conversationId } : {}),
       ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}), ...(isNew && where ? { where } : {}),
     })
-    if (!result) return
+    if (!result) {
+      if (isNew) setFirst(undefined)
+      return
+    }
     if (remote && result.turnId) rememberSent(remote, result.conversationId, result.turnId, attachments.items.filter(item => item.state === 'ready'))
     sent()
     attachments.clear()
-    change({ plan: false })
     if (isNew) {
+      // Carry over the exact settings sent, including access chosen on the way to Send.
+      setOwn({ client: sending.client, model, thinking, access, plan: false })
       void savePreferences({ lastClient: sending.client }).catch(() => {})
       // The next new conversation starts on this computer too.
       if (paired) setActive(paired.host.id)
-      router.replace({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: result.conversationId } })
-    }
+      setCreated({ workspaceId, conversationId: result.conversationId })
+    } else change({ plan: false })
   }
 
   // While the agent works: into the turn, or for when it ends.
@@ -249,8 +270,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   }, [remote, online, isNew, conversationId, endedAt])
 
   const summary = state?.summary ?? (conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined)
-  const title = fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
-  const loading = !isNew && !state && online
+  const title = isNew && fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
+  const loading = !!conversationId && !state && !opening && online
   const loadingAgents = online && !routesLoaded && !agents.length && !agentsProblem
   // The message box rides the keyboard frame by frame, on the UI thread, instead of catching up after it.
   const keyboard = useAnimatedKeyboard()
@@ -262,11 +283,11 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
     ...(canConverse && online && state ? [{ label: 'Rename', icon: 'rename' as const, onPress: () => setRenaming(true) }] : []),
     ...(ended ? [{ label: 'Review changes', icon: 'changes' as const, onPress: openReview }] : []),
   ]
-  const subtitle = fork ? project : isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
+  const subtitle = isNew && fork ? project : isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
 
   return (
     <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
-      <NavigationBar title={title} subtitle={subtitle} actions={isNew ? undefined : actions} />
+      <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined} />
       {isNew ? (
         <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
           <ConnectionBanner status={status} />
@@ -310,6 +331,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
             contentContainerStyle={styles.content}>
             <ConnectionBanner status={status} stale={!!state && stale} />
             {loading && <ChatSkeleton />}
+            {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
             {state && <>
               {turns.map(turn => <TurnView key={turn.id} turn={turn} record={transcript.record}
                 actions={messageActions} conversationId={conversationId} files={fileLinks}
@@ -348,7 +370,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
             onSendNow={item => { tap(); void run('queue.send', { conversationId, queueId: item.id }) }}
             onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
         )}
-        {reply && canConverse && <View style={[styles.reply, { borderColor: palette.accent }]}>
+        {!sendingFirst && reply && canConverse && <View style={[styles.reply, { borderColor: palette.accent }]}>
           <View style={{ flex: 1 }}>
             <Text style={[type.small, { color: palette.accent }]}>{reply.author === 'You' ? 'Replying to yourself' : 'Replying to ' + reply.author}</Text>
             <Text numberOfLines={1} style={[type.small, { color: palette.muted }]}>{reply.text}</Text>
@@ -358,16 +380,16 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
           </Pressable>
         </View>}
         {!canConverse ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This phone may follow conversations but not send to them.</Text>
-          : loading || loadingAgents ? <ChatSkeleton composer />
-          : !isNew && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
+          : loading || (loadingAgents && !opening) ? <ChatSkeleton composer />
+          : !isNew && !opening && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
           : (
             <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
-              text={text} onText={setText} onSend={sending => { void send(sending) }}
-              working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
-              busy={busy} disabled={!online || !!paused || !agent || !workspaceId} isNew={isNew}
+              text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
+              working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
+              busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}
               placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined}
-              attachments={workspaceId ? attachments : undefined} commands={fork || reply ? undefined : commands.data} />
+              attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply ? undefined : commands.data} />
           )}
       </Animated.View>
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}

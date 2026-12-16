@@ -93,6 +93,63 @@ function useReplyFiles(conversationId: string | undefined, turnId: string, answe
   return links && paths.size ? { ...links, paths } : undefined
 }
 
+/** A first send already has everything we need to draw its bubble before the host assigns an id. */
+function PromptBubble({ request, origin, source, menu, children }: {
+  request: TurnState['request']
+  origin: TurnState['by']['kind']
+  source?: string
+  menu?: () => void
+  children?: ReactNode
+}) {
+  const palette = usePalette()
+  const { text, forked } = forkedRequest(request.text)
+  const { body, quote } = splitReply(text)
+  return (
+    <View style={[styles.request, { backgroundColor: palette.accent }]}>
+      {(origin === 'desktop' || origin === 'device') && (
+        <View style={styles.origin} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Icon name={origin === 'desktop' ? 'computer' : 'phone'} color={palette.faint} size={15} />
+        </View>
+      )}
+      {quote && <View style={[styles.quote, { borderColor: palette.onAccent }]}>
+        <Text style={{ color: palette.onAccent, fontWeight: '600', fontSize: 13 }}>{quote.author}</Text>
+        <Text numberOfLines={3} style={{ color: palette.onAccent, fontSize: 14 }}>{quote.text}</Text>
+      </View>}
+      <Text accessibilityLabel={source ? `${body}. ${source}` : undefined}
+        accessibilityActions={menu ? [{ name: 'actions', label: 'Message actions' }] : undefined} onAccessibilityAction={menu}
+        style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{body}</Text>
+      {children}
+      {(request.plan || forked) && <Text style={{ color: palette.onAccent, opacity: 0.84, fontSize: 12 }}>{[forked ? 'Forked' : '', request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
+    </View>
+  )
+}
+
+export interface FirstRequest {
+  text: string
+  plan: boolean
+  attachments: { label: string; kind: 'image' | 'file'; uri: string }[]
+}
+
+export function FirstTurn({ request, client, accepted }: {
+  request: FirstRequest
+  client: string
+  accepted: boolean
+}) {
+  const palette = usePalette()
+  return (
+    <View style={styles.turn}>
+      <PromptBubble request={request} origin="device">
+        {request.attachments.length > 0 && <MessageAttachments items={request.attachments} local />}
+      </PromptBubble>
+      <View style={styles.byline}>
+        <AgentMark client={client} />
+        <Text style={[styles.name, { color: palette.ink }]}>{agentName(client)}</Text>
+      </View>
+      <Text style={{ color: palette.accent }}>{accepted ? 'Starting…' : 'Sending…'}</Text>
+    </View>
+  )
+}
+
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
 export const TurnView = memo(function TurnView({ turn, conversationId, files: links, resume, actions, record }: {
   actions: MessageActions
@@ -106,8 +163,6 @@ export const TurnView = memo(function TurnView({ turn, conversationId, files: li
 }) {
   const palette = usePalette()
   const [prompt, response] = messagesOf(turn, agentName(turn.route.client))
-  const { body, quote } = splitReply(prompt.text)
-  const forked = forkedRequest(turn.request.text).forked
   const working = !turn.ended
   // A clock, so a long turn reads as alive rather than as nothing.
   const [now, setNow] = useState(Date.now())
@@ -130,24 +185,11 @@ export const TurnView = memo(function TurnView({ turn, conversationId, files: li
   return (
     <View style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
       <MessageBody message={prompt} actions={actions}>
-        <View style={[styles.request, { backgroundColor: palette.accent }]}>
-          {(turn.by.kind === 'desktop' || turn.by.kind === 'device') && (
-            <View style={styles.origin} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <Icon name={turn.by.kind === 'desktop' ? 'computer' : 'phone'} color={palette.faint} size={15} />
-            </View>
-          )}
-          {quote && <View style={[styles.quote, { borderColor: palette.onAccent }]}>
-            <Text style={{ color: palette.onAccent, fontWeight: '600', fontSize: 13 }}>{quote.author}</Text>
-            <Text numberOfLines={3} style={{ color: palette.onAccent, fontSize: 14 }}>{quote.text}</Text>
-          </View>}
-          <Text accessibilityLabel={by ? `${body}. ${by}` : undefined}
-            accessibilityActions={[{ name: 'actions', label: 'Message actions' }]} onAccessibilityAction={() => actions.menu({ message: prompt })}
-            style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{body}</Text>
+        <PromptBubble request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
           {!!turn.request.attachments?.length && (
             <MessageAttachments conversationId={conversationId ?? ''} turnId={turn.id} items={turn.request.attachments} />
           )}
-          {(turn.request.plan || forked) && <Text style={{ color: palette.onAccent, opacity: 0.84, fontSize: 12 }}>{[forked ? 'Forked' : '', turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
-        </View>
+        </PromptBubble>
       </MessageBody>
       <View style={styles.byline}>
         <AgentMark client={turn.route.client} />

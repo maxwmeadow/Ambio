@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, the first message appears in place of the new conversation artwork.
+  If sending fails, the text and attachments return to the composer.
+
 - On iPhone, tap a sent photo to zoom and swipe through the message’s attachments.
   Preview text files or share and save documents. Small phone and laptop icons
   show where you sent each message.

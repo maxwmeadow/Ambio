@@ -146,8 +146,10 @@ function Gallery({ conversationId, turnId, items, start, close }: Props & { star
 }
 
 /** Keep swiping between attachments in the viewer, away from swipe-to-reply. */
-export const MessageAttachments = memo(function MessageAttachments(props: Props) {
-  const { items, conversationId, turnId } = props
+type LocalAttachments = { local: true; items: (SentAttachment & { uri: string })[] }
+
+export const MessageAttachments = memo(function MessageAttachments(props: (Props & { local?: false }) | LocalAttachments) {
+  const { items } = props
   const { width } = useWindowDimensions()
   const palette = usePalette()
   const [start, open] = useState<number>()
@@ -158,23 +160,24 @@ export const MessageAttachments = memo(function MessageAttachments(props: Props)
     {photos.length > 0 && <View style={styles.grid}>
       {photos.slice(0, 4).map(({ item, position }, i) => {
         const full = photos.length === 1 || (photos.length === 3 && i === 0)
-        return <Pressable key={position} accessibilityRole="imagebutton" accessibilityLabel={`View ${item.label}, ${position + 1} of ${items.length}`}
+        return <Pressable key={position} disabled={props.local} accessibilityRole="imagebutton" accessibilityLabel={`View ${item.label}, ${position + 1} of ${items.length}`}
           onPress={() => open(position)}
           style={[styles.tile, { width: full ? size : half, height: photos.length === 1 ? size * 0.8 : half, backgroundColor: palette.surface }]}>
-          <Thumbnail {...{ conversationId, turnId, position, item }} />
+          {props.local ? <Image source={{ uri: props.items[position].uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />
+            : <Thumbnail conversationId={props.conversationId} turnId={props.turnId} position={position} item={item} />}
           {i === 3 && photos.length > 4 && <View style={styles.extra}><Text style={styles.more}>+{photos.length - 4}</Text></View>}
         </Pressable>
       })}
     </View>}
     {items.map((item, position) => !isPhoto(item) && (
-      <Pressable key={position} accessibilityRole="button" accessibilityLabel={`Open ${item.label}`} onPress={() => open(position)}
+      <Pressable key={position} disabled={props.local} accessibilityRole="button" accessibilityLabel={`Open ${item.label}`} onPress={() => open(position)}
         style={[styles.file, { backgroundColor: palette.onAccent + '16' }]}>
         <Icon name="document" color={palette.onAccent} />
         <Text numberOfLines={1} ellipsizeMode="middle" style={{ color: palette.onAccent, flex: 1, fontSize: 15 }}>{item.label}</Text>
         <Icon name="next" size={12} color={palette.onAccent} />
       </Pressable>
     ))}
-    {start !== undefined && <Gallery {...props} start={start} close={() => open(undefined)} />}
+    {!props.local && start !== undefined && <Gallery {...props} start={start} close={() => open(undefined)} />}
   </View>
 })
 
