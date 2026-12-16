@@ -36,16 +36,17 @@
 /* The stack and workspaces use the same visible widths throughout motion. */
 @property --workbench-agent-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --workbench-terminal-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --workbench-browser-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
 .ambio-project-workbench {
   --drawings-toggle-width: var(--map-rail-width, 28px);
   --workbench-agent-layout-width: var(--workbench-agent-visible-width);
-  --workbench-sidebar-inset: calc(var(--workbench-agent-layout-width) + var(--workbench-terminal-visible-width));
+  --workbench-sidebar-inset: calc(var(--workbench-agent-layout-width) + var(--workbench-terminal-visible-width) + var(--workbench-browser-visible-width));
 }
 .ambio-project-workbench[data-sidebar-motion='enter'] {
-  transition: --workbench-agent-visible-width var(--panel-enter), --workbench-terminal-visible-width var(--panel-enter);
+  transition: --workbench-agent-visible-width var(--panel-enter), --workbench-terminal-visible-width var(--panel-enter), --workbench-browser-visible-width var(--panel-enter);
 }
 .ambio-project-workbench[data-sidebar-motion='exit'] {
-  transition: --workbench-agent-visible-width var(--panel-exit), --workbench-terminal-visible-width var(--panel-exit);
+  transition: --workbench-agent-visible-width var(--panel-exit), --workbench-terminal-visible-width var(--panel-exit), --workbench-browser-visible-width var(--panel-exit);
 }
 /* The properties panel docks beside the agent panel (or the window edge) and
    takes its width from the map the same way: one animated value moves the
@@ -76,6 +77,7 @@ body[data-detail-panel-state='closing'] {
 }
 .ambio-workbench-sidebar[data-sidebar='agent'] { --sidebar-visible-width: var(--workbench-agent-layout-width); }
 .ambio-workbench-sidebar[data-sidebar='terminal'] { --sidebar-visible-width: var(--workbench-terminal-visible-width); }
+.ambio-workbench-sidebar[data-sidebar='browser'] { --sidebar-visible-width: var(--workbench-browser-visible-width); }
 .ambio-workbench-sidebar__body {
   /* Anchor full-sized content to the leading edge. As its slot collapses
      the content slides under the next panel or off the right edge. */
@@ -84,7 +86,8 @@ body[data-detail-panel-state='closing'] {
   width: max(var(--sidebar-content-width), var(--sidebar-visible-width)); pointer-events: auto;
 }
 .ambio-project-workbench[data-sidebar-resizing~='agent'] [data-sidebar='agent'] > .ambio-workbench-sidebar__body,
-.ambio-project-workbench[data-sidebar-resizing~='terminal'] [data-sidebar='terminal'] > .ambio-workbench-sidebar__body {
+.ambio-project-workbench[data-sidebar-resizing~='terminal'] [data-sidebar='terminal'] > .ambio-workbench-sidebar__body,
+.ambio-project-workbench[data-sidebar-resizing~='browser'] [data-sidebar='browser'] > .ambio-workbench-sidebar__body {
   --sidebar-content-width: var(--sidebar-visible-width);
 }
 .ambio-workbench-sidebar[data-sidebar='terminal'] .ambio-workbench-sidebar__body { background: light-dark(#202b28, var(--dark-surface)); }
@@ -100,7 +103,7 @@ body[data-detail-panel-state='closing'] {
 }
 .ambio-project-workbench[data-map-collapsed] :is(.ambio-session-strip, .ambio-floor-branch, .ambio-branch-notices) { visibility: hidden; }
 .ambio-project-workbench[data-map-collapsed] .ambio-workspace-overlays { inset-inline: 0 !important; }
-.ambio-project-workbench[data-map-collapsed] :is(.ambio-inbox, .ambio-terminal) { box-shadow: none; }
+.ambio-project-workbench[data-map-collapsed] :is(.ambio-inbox, .ambio-terminal, .ambio-browser) { box-shadow: none; }
 .ambio-project-workbench[data-map-collapsed] .ambio-map-rail { visibility: visible; }
 .ambio-map-rail {
   position: absolute; inset: 0 100% 0 auto; width: var(--map-rail-width);
@@ -121,8 +124,8 @@ body[data-detail-panel-state='closing'] {
 .ambio-map-rail__restore:hover { background: light-dark(#c1d6cb, var(--dark-surface-hover)); color: light-dark(#164f45, var(--dark-ink)); }
 .ambio-map-rail__restore:focus-visible { outline: 2px solid light-dark(#39786d, var(--dark-focus)); outline-offset: -3px; }
 .ambio-workbench-sidebar[data-closing] .ambio-workbench-sidebar__body { pointer-events: none; }
-.ambio-workbench-sidebar[data-closing] :is(.ambio-inbox, .ambio-terminal) { box-shadow: none; }
-.ambio-workbench-sidebars[data-code-view] :is(.ambio-inbox, .ambio-terminal) {
+.ambio-workbench-sidebar[data-closing] :is(.ambio-inbox, .ambio-terminal, .ambio-browser) { box-shadow: none; }
+.ambio-workbench-sidebars[data-code-view] :is(.ambio-inbox, .ambio-terminal, .ambio-browser) {
   border-left-color: light-dark(#485752, var(--dark-stroke)); box-shadow: none;
 }
 .ambio-workbench-sidebar__header {
@@ -888,3 +891,6 @@ body[data-detail-panel-state='closing'] {
 .ambio-unmapped-project p { margin: 4px 0 0; color: light-dark(#b5c0b8, var(--dark-ink-muted)); font-size: 12px; }
 
 .ambio-settings__row .ambio-settings__theme-error { color: light-dark(#8b3c32, var(--dark-red)); }
+
+/* A choice whose labels are a few words long keeps them whole beside its description. */
+.ambio-select.ambio-settings__select-wide { flex: none; min-width: 172px; }

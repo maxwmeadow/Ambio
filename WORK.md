@@ -301,7 +301,13 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 - ⬜ `terminal-dark-color-e2e` The PTY test at `tests/e2e/terminal.spec.ts:93` expects rgb(23, 23, 25) in dark mode. The terminal renders #181818. An isolated run with that expectation passed. (2026-12-14)
 
-- ⬜ `reply-html-in-browser-pane` Once the browser pane lands (`claude/browser-pane`), open a local `.html` file an agent links in the pane, and tell agents so in `IMAGE_INSTRUCTION`: an agent's interactive chart or mockup then needs no new MCP tool. (2026-12-15, `agent-reply-images`)
+- ⬜ `browser-agent-live-hosts` Try the `browser` tool from each live host (Claude Code, Codex, Cursor, Ambio chat), including how each shows a screenshot's image content; it was verified only through `mcp/browserTool.ts` in e2e. (2026-12-15)
+
+- ⬜ `browser-recording` Record a flow in the Browser panel as a video an agent can show (T3 Code and Parallax have it). Needs frames from `Page.startScreencast` and an encoder (MediaRecorder in a hidden renderer, or ffmpeg). Pages in other-site frames are also not readable or clickable by refs yet. (2026-12-15)
+
+- ⬜ `map-rail-e2e-flaky` `tests/e2e/map-rail.spec.ts` sometimes fails restoring the map camera after Restore map (expected [-24, 163, 0.46], got [165, 116, 0.49]); it passed and failed on the same build of `claude/browser-pane`. (2026-12-15)
+
+
 - ⬜ `tool-result-images` Images inside tool results (Claude Code reading a screenshot, Antigravity's `imagePath`, MCP image content) are dropped (`claudeToolResult` keeps only text). Show them in the step's disclosure. (2026-12-15, `agent-reply-images`)
 - ⬜ `node-recorder-transform-test` `adapters/node/recorder.test.mjs` "TypeScript that needs transforming (enums, parameter properties) records under its own lines" fails on main (0f2ecbd2, Windows). (2026-12-15)
 - ⬜ `tutorial-e2e-floor` `tests/e2e/tutorial.spec.ts` "a first launch opens Harbor…" fails on main (87ff9d9f) on Windows: the tour never shows "The Floor". (2026-12-08, agent-setup-installer)
@@ -624,6 +630,15 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - 2026-12-14 `map-rail` Let Message Agent and Terminal fill the workspace down to a draggable Drawings and Infrastructure rail. Verified collapse, split, map camera restoration and Code view in Electron. (`claude/mobile-attachments`)
 - 2026-12-15 `mobile-reply-images` (built; device check open) The phone shows images agents put in replies, as the desktop does: web images load directly, and a file on the computer comes through `image.read` in upload-sized chunks, only when a reply in that turn names it, inside the project, a worktree of the conversation or Codex's `generated_images`, and an image of at most 20 MB; refusals are audited. Framed, as wide as the reply with its height capped, a spinner while loading, "<name> is not on this computer." when missing, and a full-screen view with pinch zoom on tap; SVGs say they show on the computer. Videos (`messageMediaSource`), local or web, are a quiet card naming the file with "Plays on your computer.", and nothing of them is fetched (Max: no video data to the phone); `image.read` refuses them. Host and cache tests cover project-relative, absolute and Codex paths and the refusals, a video among them; mobile typecheck and iOS export pass. Not run on a phone. (`claude/mobile-reply-images-8db2f6`)
+- 2026-12-15 `browser-panel` Added a Browser sidebar beside Message Agent and Terminal: tabs, address bar with local dev server shortcuts and history suggestions, a persistent profile, per-project tabs, find in page, per-site zoom, downloads to the Downloads folder, a new tab page listing local servers, and Clear browsing data in Settings. Local links in Ambio and Ctrl+clicked Terminal addresses open in it. The sidebar layout now takes any number of panels. Verified in Electron e2e. (`claude/browser-pane`)
+
+- 2026-12-15 `browser-agent-control` Agents drive the Browser panel through one `browser` MCP tool (open, read, click, type, key, screenshot, console, tabs) via a loopback endpoint in main. Each agent gets its own tab, marked in the panel; screenshots are saved for `![caption](path)`. Verified in Electron e2e through the MCP client module. (`claude/browser-pane`)
+
+- 2026-12-16 `browser-ui-tour` Captured the Browser panel in 18 real work states with `desktopCapturer` and fixed what that showed: badges overflowing the nav bar, Escape not restoring the address, the comment pick's click reaching the page, the comment picture taken after the page moved, Show as itself leaving the page in the OS colour scheme (`ownScheme`), and the agent browser setting's labels cut off. Verified in Electron e2e. (`claude/browser-pane`)
+- 2026-12-15 `reply-html-in-browser-pane` An HTML file an agent links with `![caption](page.html)` is a button in the reply that opens it in the Browser panel, and the `browser` tool's `open` takes one by full path. Each file's folder is served at a random `ambio-page://` address on the panel's partitions only, confined to that folder and, through `webRequest`, to the page itself; `IMAGE_INSTRUCTION` tells agents. Merged `claude/agent-images` first. Verified in Electron e2e. (`claude/browser-pane`)
+
+- 2026-12-15 `browser-parity` Caught the Browser panel up with T3 Code, Codex and Cursor: take control and hand back, an agent profile of its own with a setting (own, your sign-ins, off) and consent before an agent uses the person's tab or uploads, page dialogs for the person (Electron had been cancelling them) and for agents, Comment on the page into Message Agent, and the agent ops select, hover, scroll, wait, upload, dialog, evaluate, emulate (phone, tablet, dark) and network. Verified in Electron e2e. (`claude/browser-pane`)
+
 
 - 2026-12-14 `team-mark-layout` Split three-client badges around a central Y on desktop and iPhone and placed four clients in quadrants. Kept the slash for two. (`abc8918f`)
 

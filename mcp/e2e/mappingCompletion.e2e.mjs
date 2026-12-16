@@ -25,7 +25,7 @@ test('mapping exposes only its task, submits once, and no tool can continue afte
     const surface = await client.request('tools/list', {})
     const names = surface.result.tools.map(tool => tool.name)
     assert.ok(names.includes('edit_systems'))
-    for (const forbidden of ['start_work', 'reply_to_canvas', 'edit_sheet', 'investigation', 'edit_infra']) assert.ok(!names.includes(forbidden), forbidden)
+    for (const forbidden of ['start_work', 'reply_to_canvas', 'edit_sheet', 'investigation', 'edit_infra', 'browser']) assert.ok(!names.includes(forbidden), forbidden)
     for (const [name, args] of [['start_work', { goal: 'Unrelated work' }], ['create_system', { name: 'Legacy bypass' }], ['edit_systems', { op: 'create', name: 'Live bypass' }], ['update_work', { done: true, summary: 'Done' }]]) {
       assert.equal((await client.callTool(name, args)).isError, true, name)
     }

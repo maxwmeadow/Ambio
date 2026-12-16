@@ -8,6 +8,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import type { TerminalProfile } from '../../shared/terminal'
 import { commandForKey } from '../../shared/appMenu'
 import { currentPlatform } from '../app/commands'
+import { webLinksIn } from '../../shared/browser'
 import '@xterm/xterm/css/xterm.css'
 
 const terminalScheme = window.matchMedia('(prefers-color-scheme: dark)')
@@ -211,6 +212,23 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
       overviewRuler: { width: 1 },
       theme: terminalTheme() })
     const fit = new FitAddon(); terminal.loadAddon(fit); terminal.open(host.current)
+    // Ctrl+click (Cmd+click) an address: local pages open in the Browser panel, the rest in the default browser.
+    const screenHost = host.current
+    const followHint = `${currentPlatform() === 'darwin' ? 'Cmd' : 'Ctrl'}+click to open`
+    const links = terminal.registerLinkProvider({
+      provideLinks: (y, callback) => {
+        const text = terminal.buffer.active.getLine(y - 1)?.translateToString(true)
+        const found = text ? webLinksIn(text) : []
+        callback(found.length ? found.map(link => ({
+          text: link.url,
+          range: { start: { x: link.start + 1, y }, end: { x: link.end, y } },
+          decorations: { underline: true, pointerCursor: true },
+          hover: () => { screenHost.title = followHint },
+          leave: () => { screenHost.removeAttribute('title') },
+          activate: (event: MouseEvent, url: string) => { if (event.ctrlKey || event.metaKey) window.open(url) },
+        })) : undefined)
+      },
+    })
     instance.current = { terminal, fit }
     const updateTheme = () => { terminal.options.theme = terminalTheme() }
     terminalScheme.addEventListener('change', updateTheme)
@@ -271,7 +289,7 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
     })
     return () => {
       terminalScheme.removeEventListener('change', updateTheme)
-      disposed = true; instance.current = undefined; unsubscribe(); input.dispose(); resized.dispose(); observer.disconnect(); terminal.dispose()
+      disposed = true; instance.current = undefined; unsubscribe(); input.dispose(); resized.dispose(); links.dispose(); observer.disconnect(); terminal.dispose()
       void bridge.stop(ptyId)
     }
   }, [session.id, session.profile.id, workspaceId])

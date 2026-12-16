@@ -111,6 +111,21 @@ function LocalMessageImage({ path, caption }: { path: string; caption: string })
 }
 
 /**
+ * An HTML file the agent linked (a chart, a mockup): a button that shows it
+ * in the Browser panel, or says it is gone.
+ */
+function MessagePage({ path, caption }: { path: string; caption: string }) {
+  const [missing, setMissing] = useState(false)
+  const name = path.split('/').pop() ?? path
+  if (missing) return <span className="ambio-inbox__image" data-missing="true" title={path}>{name} is not on this computer.</span>
+  return <button type="button" className="ambio-inbox__page" title={path} onClick={() => { void window.ambio.browser.openPage(path).catch(() => setMissing(true)) }}>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" /><path d="M1.5 5.5h13" stroke="currentColor" /></svg>
+    <span>{caption || name}</span>
+    <small>Open in the Browser panel</small>
+  </button>
+}
+
+/**
  * A video the agent linked: played in the reply, from disk through Ambio's
  * media address so it can seek. One that will not play says whether it is
  * gone or only unplayable here, and the latter opens in the system's player.
@@ -222,6 +237,7 @@ function componentsFor(latest: { current: MessageContext }): Components {
     img: ({ src, alt }) => {
       const source = messageMediaSource(typeof src === 'string' ? src : undefined, latest.current.root)
       if (!source) return <>{alt ? `[${alt}]` : null}</>
+      if (source.media === 'page' && source.kind === 'file') return <MessagePage path={source.path} caption={alt ?? ''} />
       return source.media === 'video' ? <MessageVideo source={source} caption={alt ?? ''} /> : <MessageImage source={source} caption={alt ?? ''} />
     },
   }

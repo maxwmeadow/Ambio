@@ -839,3 +839,13 @@
 .ambio-inbox .ambio-message-tools button { display: inline-grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: light-dark(#607266, var(--dark-ink-muted)); cursor: pointer; }
 .ambio-inbox .ambio-message-tools button:hover { background: light-dark(rgba(45, 98, 92, .09), color-mix(in srgb, var(--dark-accent) 9%, transparent)); color: light-dark(#2d625c, var(--dark-accent)); }
 .ambio-inbox .ambio-message-tools button:focus-visible { outline: 1px solid light-dark(#2d625c, var(--dark-focus)); outline-offset: -1px; }
+/* An HTML file an agent linked: opens in the Browser panel. */
+.ambio-inbox__page {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; margin: 4px 0; padding: 7px 12px;
+  border: 1px solid light-dark(#b9bcb2, var(--dark-stroke)); border-radius: 6px; cursor: pointer;
+  background: light-dark(#f6f5f0, var(--dark-surface-raised)); color: inherit; font: inherit; text-align: left;
+}
+.ambio-inbox__page:hover { border-color: light-dark(#3f7d6b, var(--dark-accent)); }
+.ambio-inbox__page svg { width: 16px; height: 16px; flex: none; }
+.ambio-inbox__page span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ambio-inbox__page small { color: light-dark(#5c6b64, var(--dark-ink-muted)); white-space: nowrap; }

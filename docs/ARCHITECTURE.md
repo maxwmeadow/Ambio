@@ -248,6 +248,108 @@ from ASAR in packaged apps; xterm is bundled in a separate renderer chunk.
 Reusable tasks, server lifecycle and agent terminal controls remain tracked in
 `agent-execution-workspace` in WORK.md.
 
+## Browser panel
+
+`BrowserPanel` is the third workbench sidebar, lazy-loaded from the toolbar
+like Terminal and kept mounted while hidden. `useWorkbenchSidebars` handles
+any number of panels: `open` and `order` list them left to right, a panel
+moves to the right end when it opens, and the panel beside the map gives way
+first when a new one needs room. On the rail every panel after the leading one
+keeps its width and the leading panel takes the remainder.
+
+Each tab's page is a `WebContentsView` owned by `electron/browserTabs.ts`, not
+DOM. Pages use one persistent session (`persist:ambio-browser`) with no
+preload, the OS sandbox, a user agent without the Electron and app tokens,
+and no permissions beyond writing the clipboard. They may navigate only to
+`http(s)` and `about:blank`, so the app-wide `will-navigate` guard skips them.
+New windows come back to the renderer as tabs. The renderer measures the
+panel's page box (clipped to the sidebar's visible width and the window),
+follows it frame by frame while it moves, and sends the rectangle in CSS
+pixels; main scales by the window's zoom factor. Only one tab is attached
+to the window at a time. Because the view sits above the window's HTML,
+the renderer swaps in a `capturePage` picture whenever a dialog, menu or
+list overlaps the box or a divider is being dragged. Keys pressed in a page
+reach `before-input-event`: browser keys are handled there, and Ambio's
+command accelerators (except the ones pages need) are forwarded as
+`menu:command`. Tabs belong to the workbench renderer and close with the
+project, a reload, a crash, window close and quit; each project's tab URLs
+are saved in local storage and load when first shown. Agent control of
+the panel is tracked as `browser-agent-control` in WORK.md.
+
+Main routes every link the workbench window opens (`setWindowOpenHandler` and
+`will-navigate`) through `openLink`: `isLocalUrl` addresses go to the renderer
+as `browser:open-request`, everything else to `shell.openExternal`.
+`browserLinks.ts` queues requests for the panel and asks the toolbar to open
+it; with no workbench mounted it hands the URL back to main for the default
+browser. Terminal registers an xterm link provider over `webLinksIn` and calls
+`window.open` on Ctrl/Cmd+click, so its links take the same route. `electron/browserData.ts` keeps history (2,000 pages, ranked by
+address prefix, title words, visit count and age) and per-host zoom in
+`~/.ambio/browser.json`, written at most once a second and on quit.
+Downloads use the session's `will-download`: `uniqueDownloadPath` picks a free
+name in the Downloads folder and progress reaches the tab's renderer at most
+four times a second. The new tab page probes common development ports on
+`127.0.0.1` and `::1` (skipping archd's and the renderer dev server's ports)
+and reads each page's title. Clearing browsing data clears the session's
+storage, cache and auth cache plus `BrowserData`, without reloading open pages.
+Find in
+page uses `findInPage`; Ctrl+F inside a page arrives through
+`before-input-event` and the result counts through `found-in-page`.
+
+Agents drive the panel through the `browser` MCP tool (`mcp/browserTool.ts`),
+which posts to a loopback endpoint in main (`electron/browserAgent.ts`) found
+through `~/.ambio/browser-endpoint.json` (written with mode 0600 at start,
+removed on quit, bearer token per run). Calls are keyed by caller (Ambio's
+thread, else host and process), so each agent keeps its own tab. An agent's tab
+uses the `persist:ambio-browser-agent` partition unless the `agentBrowser`
+setting is `shared`; `off` refuses every call. Using one of the person's tabs,
+and every upload, asks through a message box first. Main creates the tab's view
+and sends `browser:agent-tab`; the workbench adopts and selects it and answers
+`browser:agent-tab-shown`, or false with no project open, within five seconds.
+
+Pages are read in isolated world 1077: a walk of the visible DOM, same-site
+frames included, gives text lines, headings and numbered controls whose
+elements stay in that world. Clicks are `sendInputEvent` mouse events at the
+control's centre (a direct `click()` when something covers it, it sits in a
+frame, the page is emulated or off screen), typing is `insertText` after
+selecting the field, keys are key events, select sets the value and fires
+input and change. Each action waits for any navigation it starts, then returns
+the page again, 6,000 characters at a time. `PageDevtools`
+(`electron/browserDevtools.ts`) attaches the debugger on first use, after
+loading `about:blank` into a view that has never loaded anything (the protocol
+does not answer before that): network requests from `Network.*`, `evaluate`
+through `Runtime.evaluate`, `emulate` through `Emulation.*` (device metrics
+scaled to fit the panel, refitted when it resizes; colour scheme lifted with
+an empty feature list), uploads through `DOM.setFileInputFiles` on an element
+the reader marked, and screenshots through `Page.captureScreenshot` (capturePage
+when that fails), resized to 1,280 px wide and saved under
+`~/.ambio/browser-screenshots` (the last 40 kept).
+
+Every panel page loads `electron/browserPagePreload.ts`, which replaces alert,
+confirm and prompt in the main frame with a synchronous call to main: Electron
+otherwise answers them with cancel in a WebContentsView and shows nothing.
+While an agent drives the tab, main answers at once (dismissed unless the agent
+chose accept) and the next read reports it; otherwise the panel shows the
+dialog as an alertdialog and the page waits until the person answers. A tab's
+`control` is `agent` once an agent acts in it; `before-input-event` key downs
+and `before-mouse-event` mouse downs and wheels that are not within 400 ms of
+the agent's own input make it `person`, and agent actions are refused until the
+person hands it back. Commenting on a page runs a picker in isolated world
+1078 that swallows the page's mouse events, resolves with the element (role,
+name, a short selector, text) or dragged area, and does not count as taking
+control; the panel captures that area with `capturePage`, saves it as an
+attachment and sends it with the note through `ambio:open-agent-dispatch`.
+Only http and https addresses open, plus HTML files on this computer: another
+scheme is refused rather than searched for, and `file:` never opens. An HTML
+file (from a reply's `![caption](page.html)`, `browser:open-page`, or the
+agent's `open` with a full path) gets an address `ambio-page://<random>/` for
+its folder (`electron/browserPages.ts`), served by `protocol.handle` on the
+panel's two partitions only, never the workbench's. It serves files inside
+that folder (symlinks resolved, nothing above it) for the life of the run.
+Electron neither applies CORS to a handled scheme nor passes it an Origin, so
+`webRequest.onBeforeRequest` cancels every request for such an address except
+a main-frame load and requests from a frame of that same address;
+`will-navigate` lets only a page's own address reach it.
+
 ## Integrated coding conversations
 
 Conversation presentation (`store/conversationPreferences.ts`) stores custom
@@ -1550,7 +1652,8 @@ JSON stays in Ambio) and (for a fresh session) the conversation and a note that
 images it links are shown in its prompt (`electron/directTurn.ts`;
 `IMAGE_INSTRUCTION` and `messageImageSource` in `src/shared/agentMessageFormat.ts`
 say what it may link and how a reply reads it; videos play from disk through
-the `ambio-media:` scheme, `electron/mediaProtocol.ts`) → when the run completes, its last text is recorded as
+the `ambio-media:` scheme, `electron/mediaProtocol.ts`; HTML files open in the
+Browser panel through `ambio-page:`) → when the run completes, its last text is recorded as
 the reply (`/api/canvas/reply`); a run that stops or fails without one releases
 the claim (`/api/canvas/release`). Ambio compares the sent structure with the
 live architecture. Review Changes groups recorded edits by conversation.

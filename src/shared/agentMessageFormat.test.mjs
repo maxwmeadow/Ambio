@@ -70,6 +70,8 @@ test('a video the agent linked plays from disk through Ambio\'s media address', 
   assert.deepEqual(messageMediaSource('out/repro.mp4', root), { kind: 'file', path: 'C:/Users/me/shop/out/repro.mp4', media: 'video' })
   assert.deepEqual(messageMediaSource('C:/Temp/run.WEBM', root), { kind: 'file', path: 'C:/Temp/run.WEBM', media: 'video' })
   assert.deepEqual(messageMediaSource('docs/chart.png', root), { kind: 'file', path: 'C:/Users/me/shop/docs/chart.png', media: 'image' })
+  assert.deepEqual(messageMediaSource('out/chart.html', root), { kind: 'file', path: 'C:/Users/me/shop/out/chart.html', media: 'page' })
+  assert.deepEqual(messageMediaSource('C:/Temp/mock.HTM', root), { kind: 'file', path: 'C:/Temp/mock.HTM', media: 'page' })
   assert.deepEqual(messageMediaSource('https://example.com/clip.mp4?x=1'), { kind: 'web', url: 'https://example.com/clip.mp4?x=1', media: 'video' })
   assert.deepEqual(messageMediaSource('https://img.shields.io/badge/x'), { kind: 'web', url: 'https://img.shields.io/badge/x', media: 'image' })
   assert.equal(messageMediaSource('out/notes.md', root), null)

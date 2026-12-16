@@ -32,8 +32,11 @@ import { useTutorialStore } from '../store/tutorialStore'
 import { TUTORIAL_PROJECT_ID, TOUR_STOPS } from '../../shared/tutorial'
 import { useHistoryStore } from '../store/historyStore'
 import '../styles/terminal.css'
+import '../styles/browser.css'
+import { setBrowserPanelOpener } from '../browserLinks'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
+const BrowserPanel = lazy(() => import('./BrowserPanel'))
 
 interface ToolbarProps {
   onSearch: () => void
@@ -62,10 +65,16 @@ export function Toolbar({
     : standaloneCode ? 320
     : reviewingChanges ? 580
     : explorerOpen ? 530 : 320
-  const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, panel, restoreMap, mapCollapsed, leading } = useWorkbenchSidebars(minWorkspaceWidth)
+  const { stackRef, agentOpen, terminalOpen, browserOpen, terminalMounted, browserMounted, order, setOpen, reset, panel, restoreMap, mapCollapsed, leading } = useWorkbenchSidebars(minWorkspaceWidth)
   const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
   const closeTerminal = useCallback(() => setOpen('terminal', false), [setOpen])
+  const closeBrowser = useCallback(() => setOpen('browser', false), [setOpen])
   const requestedConversation = useConversationPreferences(s => s.requested)
+  // Local links opened anywhere in Ambio show in the Browser panel.
+  useEffect(() => {
+    setBrowserPanelOpener(() => setOpen('browser', true))
+    return () => setBrowserPanelOpener(undefined)
+  }, [setOpen])
   // A session square folds the panel away when its conversation is the one open.
   useEffect(() => {
     const close = () => setOpen('agent', false)
@@ -99,6 +108,9 @@ export function Toolbar({
     'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
     'view.terminal': () => {
       if (!tutorialStop || tutorialStop.id === 'tools') setOpen('terminal')
+    },
+    'view.browser': () => {
+      if (!tutorialStop) setOpen('browser')
     },
     'map.lasso': () => { restoreMap(); setSelectionMode(!useGraphStore.getState().selectionMode) },
   })
@@ -217,6 +229,11 @@ export function Toolbar({
             </ChromeButton>
           </div>
           <div className="ambio-command-group ambio-segmented" role="group" aria-label="Right panels">
+            <ChromeButton onClick={() => emitCommand('view.browser')} label="Browser" active={browserOpen} ariaExpanded={browserOpen}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" />
+              </svg>
+            </ChromeButton>
             <ChromeButton onClick={() => emitCommand('view.terminal')} label="Terminal" tutorialTarget="terminal" active={terminalOpen} ariaExpanded={terminalOpen}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m4 5 6 6-6 6M12 19h8" /></svg>
             </ChromeButton>
@@ -265,8 +282,28 @@ export function Toolbar({
         )}
         {order.map(sidebar => {
           const resize = panel(sidebar)
-          return <WorkbenchSidebar key={sidebar} sidebar={sidebar} open={sidebar === 'agent' ? agentOpen : terminalOpen} width={resize.width}>
-            {visible => sidebar === 'agent'
+          const open = sidebar === 'agent' ? agentOpen : sidebar === 'terminal' ? terminalOpen : browserOpen
+          return <WorkbenchSidebar key={sidebar} sidebar={sidebar} open={open} width={resize.width}>
+            {visible => sidebar === 'browser'
+              ? browserMounted && <ErrorBoundary resetKey={workspaceId} fallback={
+                  <aside className="ambio-browser" aria-label="Browser" hidden={!visible}>
+                    <header className="ambio-workbench-sidebar__header">
+                      <div className="ambio-browser__tabs"><span className="ambio-terminal__idle">Browser</span></div>
+                      <div className="ambio-browser__actions">
+                        <button type="button" className="ambio-workbench-sidebar__action" aria-label="Hide browser" onClick={closeBrowser}>
+                          <InboxIcon name="close" />
+                        </button>
+                      </div>
+                    </header>
+                    <p role="alert" className="ambio-browser__error">The browser could not open. Restart Ambio and try again.</p>
+                  </aside>
+                }>
+                  <Suspense fallback={null}>
+                    <BrowserPanel key={workspaceId} workspaceId={workspaceId} open={browserOpen} visible={visible}
+                      resize={resize} onClose={closeBrowser} />
+                  </Suspense>
+                </ErrorBoundary>
+              : sidebar === 'agent'
               ? <SendToAgentDialog key={workspaceId} isOpen={agentOpen} visible={visible} onClose={closeAgent} tutorial={tutorialAgent}
                   onManageConnections={onManageAgentConnections} resize={resize} />
               // Harbor's practice shell must release the sample folder when the panel closes.

@@ -174,12 +174,14 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
   } finally { await app.close() }
 })
 
-test('images and videos the agent links in its reply show there, and missing ones say so', async () => {
+test('images, videos and pages the agent links in its reply show there, and missing ones say so', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-reply-image-'))
   const chart = path.join(dir, 'bundle sizes.png')
   fs.copyFileSync(path.resolve('docs/design-explorations/branding/comparison.png'), chart)
   const clip = path.join(dir, 'repro run.webm')
   fs.copyFileSync(path.resolve('tests/e2e/fixtures/reply-video.webm'), clip)
+  const mockup = path.join(dir, 'mockup.html')
+  fs.writeFileSync(mockup, '<title>Checkout mockup</title><h1>Checkout</h1>')
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
   try {
@@ -187,7 +189,7 @@ test('images and videos the agent links in its reply show there, and missing one
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1400, height: 900 })
     const now = Date.now()
-    const body = `Here are the bundle sizes.\n\n![Bundle sizes](<${chart.replace(/\\/g, '/')}>)\n\n![Old chart](<${path.join(dir, 'gone.png').replace(/\\/g, '/')}>)\n\n![The repro](<${clip.replace(/\\/g, '/')}>)\n\n![Old run](<${path.join(dir, 'gone.mp4').replace(/\\/g, '/')}>)\n\n![Size badge](https://example.com/badge.png)`
+    const body = `Here are the bundle sizes.\n\n![Bundle sizes](<${chart.replace(/\\/g, '/')}>)\n\n![Old chart](<${path.join(dir, 'gone.png').replace(/\\/g, '/')}>)\n\n![The repro](<${clip.replace(/\\/g, '/')}>)\n\n![Old run](<${path.join(dir, 'gone.mp4').replace(/\\/g, '/')}>)\n\n![Size badge](https://example.com/badge.png)\n\n![Checkout mockup](<${mockup.replace(/\\/g, '/')}>)`
     const message = { id: 'image-1', workspaceId: 'demo', sheetId: null, note: 'Chart the bundle sizes', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
       status: 'answered', threadId: 'image-1', createdAt: now - 60_000, deliveredTo: null, answerAnnotationId: null,
       reply: { agent: 'codex', body, createdAt: now - 30_000 } }
@@ -215,6 +217,13 @@ test('images and videos the agent links in its reply show there, and missing one
     await video.scrollIntoViewIfNeeded()
     await page.screenshot({ path: 'test-results/reply-video.png' })
     await page.screenshot({ path: 'test-results/reply-image.png' })
+    // An HTML file opens in the Browser panel.
+    await panel.getByRole('button', { name: /Checkout mockup.*Open in the Browser panel/ }).click()
+    const browser = page.getByRole('complementary', { name: 'Browser' })
+    await expect(browser.getByRole('tab', { name: /Checkout mockup/ })).toBeVisible()
+    await expect(browser.getByLabel('Address')).toHaveValue(/^ambio-page:\/\/[0-9a-f]+\/mockup\.html$/)
+    await page.screenshot({ path: 'test-results/reply-page.png' })
+    await browser.getByRole('button', { name: /^Close / }).first().click()
     await image.click()
     const lightbox = page.getByRole('dialog', { name: 'Bundle sizes' })
     await expect(lightbox.locator('img')).toBeVisible()

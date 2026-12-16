@@ -5,6 +5,7 @@ import type { CloneProgress } from '../src/shared/projectClone'
 import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatus } from '../src/shared/toolServers'
 import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
+import type { BrowserBounds, BrowserBridge, BrowserEvent } from '../src/shared/browser'
 import type { AgentToolSetup, DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
 import type { ResumeState } from '../src/shared/agentResume'
 import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings'
@@ -50,6 +51,48 @@ contextBridge.exposeInMainWorld('ambio', {
       return () => ipcRenderer.removeListener('terminal:event', handler)
     },
   } satisfies TerminalBridge,
+  browser: {
+    navigate: (id: string, url: string) => ipcRenderer.invoke('browser:navigate', id, url),
+    back: (id: string) => ipcRenderer.send('browser:back', id),
+    forward: (id: string) => ipcRenderer.send('browser:forward', id),
+    reload: (id: string) => ipcRenderer.send('browser:reload', id),
+    stop: (id: string) => ipcRenderer.send('browser:stop', id),
+    show: (id: string, bounds: BrowserBounds | null) => ipcRenderer.send('browser:show', id, bounds),
+    focus: (id: string) => ipcRenderer.send('browser:focus', id),
+    capture: (id: string) => ipcRenderer.invoke('browser:capture', id),
+    openExternal: (id: string) => ipcRenderer.send('browser:open-external', id),
+    find: (id: string, text: string, forward?: boolean, findNext?: boolean) => ipcRenderer.send('browser:find', id, text, forward, findNext),
+    zoom: (id: string, direction: 'in' | 'out' | 'reset') => ipcRenderer.send('browser:zoom', id, direction),
+    suggest: (text: string) => ipcRenderer.invoke('browser:suggest', text),
+    localServers: () => ipcRenderer.invoke('browser:local-servers'),
+    showDownload: (downloadId: string) => ipcRenderer.send('browser:show-download', downloadId),
+    cancelDownload: (downloadId: string) => ipcRenderer.send('browser:cancel-download', downloadId),
+    clearData: () => ipcRenderer.invoke('browser:clear-data'),
+    close: (id: string) => ipcRenderer.invoke('browser:close', id),
+    onEvent: (listener: (event: BrowserEvent) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, value: BrowserEvent) => listener(value)
+      ipcRenderer.on('browser:event', handler)
+      return () => ipcRenderer.removeListener('browser:event', handler)
+    },
+    onOpenRequest: (listener: (url: string) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, url: string) => listener(url)
+      ipcRenderer.on('browser:open-request', handler)
+      return () => ipcRenderer.removeListener('browser:open-request', handler)
+    },
+    openRequestUnhandled: (url: string) => ipcRenderer.send('browser:open-request-unhandled', url),
+    onAgentTab: (listener: (tab: { id: string; agent: boolean }) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, tab: { id: string; agent: boolean }) => listener(tab)
+      ipcRenderer.on('browser:agent-tab', handler)
+      return () => ipcRenderer.removeListener('browser:agent-tab', handler)
+    },
+    agentTabShown: (id: string, shown: boolean) => ipcRenderer.send('browser:agent-tab-shown', id, shown),
+    setControl: (id: string, control: 'agent' | 'person') => ipcRenderer.send('browser:set-control', id, control),
+    resetEmulation: (id: string) => ipcRenderer.send('browser:reset-emulation', id),
+    pick: (id: string) => ipcRenderer.invoke('browser:pick', id),
+    cancelPick: (id: string) => ipcRenderer.send('browser:cancel-pick', id),
+    answerDialog: (id: string, ok: boolean, text?: string, block?: boolean) => ipcRenderer.send('browser:answer-dialog', id, ok, text, block),
+    openPage: (file: string) => ipcRenderer.invoke('browser:open-page', file).then(() => undefined),
+  } satisfies BrowserBridge,
   agentSignIn: {
     status: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:status', hostId),
     start: (hostId: AgentSignInHost, method?: 'device-code'): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:start', hostId, method),
@@ -546,6 +589,7 @@ declare global {
   interface Window {
     ambio: {
       terminal: TerminalBridge
+      browser: BrowserBridge
       agentSignIn: {
         status(hostId: AgentSignInHost): Promise<AgentSignInState>
         start(hostId: AgentSignInHost, method?: 'device-code'): Promise<AgentSignInState>

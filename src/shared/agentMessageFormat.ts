@@ -277,11 +277,12 @@ export function messageImageSource(src: string | undefined, projectRoot?: string
 }
 
 /** An image or a video an agent linked in its reply, as the desktop shows them. */
-export type MessageMediaSource = MessageImageSource & { media: 'image' | 'video' }
+export type MessageMediaSource = MessageImageSource & { media: 'image' | 'video' | 'page' }
 
 /**
- * What an agent linked with ![caption](destination): an image, or a video
- * (MP4, WebM or MOV) the desktop plays. A web address is a video when its
+ * What an agent linked with ![caption](destination): an image, a video
+ * (MP4, WebM or MOV) the desktop plays, or an HTML file it opens in the
+ * Browser panel. A web address is a video when its
  * path ends like one, and an image otherwise.
  */
 export function messageMediaSource(src: string | undefined, projectRoot?: string): MessageMediaSource | null {
@@ -289,6 +290,8 @@ export function messageMediaSource(src: string | undefined, projectRoot?: string
   if (!source) return null
   const named = source.kind === 'file' ? source.path : (() => { try { return new URL(source.url).pathname } catch { return '' } })()
   if (isVideoPath(named)) return { ...source, media: 'video' }
+  // An HTML file (a chart or mockup) opens in the Browser panel.
+  if (source.kind === 'file' && /\.html?$/i.test(named)) return { ...source, media: 'page' }
   return source.kind === 'web' || isImagePath(named) ? { ...source, media: 'image' } : null
 }
 
@@ -309,7 +312,7 @@ export function localMediaPath(url: string): string | null {
  * What an agent Ambio runs is told about images, once per session: Ambio shows
  * what messageImageSource reads, and no agent knows that on its own.
  */
-export const IMAGE_INSTRUCTION = 'Ambio shows images and videos in your replies. When the person asks to see something, or a picture would explain it better than text (a chart, diagram, mockup or screenshot), save it as a PNG, JPG, GIF, WebP or SVG file and put it in your reply as ![short caption](path), with a path relative to the project or an absolute one. A screen recording goes the same way, as an MP4 or WebM file; it plays on the computer but not in the phone app, so also say in a sentence what it shows.'
+export const IMAGE_INSTRUCTION = 'Ambio shows images and videos in your replies. When the person asks to see something, or a picture would explain it better than text (a chart, diagram, mockup or screenshot), save it as a PNG, JPG, GIF, WebP or SVG file and put it in your reply as ![short caption](path), with a path relative to the project or an absolute one. A screen recording goes the same way, as an MP4 or WebM file; it plays on the computer but not in the phone app, so also say in a sentence what it shows. An interactive page (an HTML file, with its scripts and styles in the same folder) goes the same way and opens in the Browser panel in Ambio.'
 
 /**
  * Images an agent made but did not link (Codex's own image generation), as

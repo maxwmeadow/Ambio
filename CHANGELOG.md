@@ -11,6 +11,30 @@ in the app as "What's New" after updating, so write it for users.
 - The document reader reads READMEs the way GitHub shows them. Links to other files work: documents open in the reader, code opens in the code view (at `#L10-L20` lines), folders in your file manager, and `#section` links jump to the heading. Nested and task lists, footnotes, `> [!NOTE]` callouts, math, `:emoji:` shortcodes, Mermaid diagrams and README HTML (centred logos, `<details>`, `<kbd>`, line breaks) all render. Badges and other images on the web show as their words and open in your browser, since Ambio loads nothing from the internet.
 - Fixed **Try again** on failed or unanswered agent turns so clicking it sends a fresh turn in the same conversation with your original attachments, sheet, and options while keeping the failed run in history. Expired Claude Code logins now also show Ambio's sign-in prompt and can be retried in place after signing in via Ambio or the terminal.
 - On iPhone, answer a single question from Needs you or tap Write a reply to answer in the conversation. Working shows the current step and elapsed time. Swipe left to pin or archive on this phone, or hold to rename on both devices.
+- Agents can make you an interactive page, such as a chart you can hover or a
+  clickable mockup, as an HTML file. Its reply shows a button that opens the
+  page in the Browser panel, and agents can open such pages there themselves.
+- A Browser panel opens beside Message Agent and Terminal. Preview your app
+  on a local port (type `5173` or `localhost:5173`) or keep docs open while
+  you work, with tabs that each project remembers. Local links in agent
+  replies open there, Ctrl+click an address in Terminal to open it, and
+  Ctrl+F finds text in the page. New tabs list the dev servers running on
+  your computer, the address bar suggests pages you have visited, pages
+  zoom with Ctrl+ and Ctrl- per site, and downloads go straight to your
+  Downloads folder. Clear the browser's data in Settings, Privacy & Data.
+- Agents can use the Browser panel while you watch: open your app, read the
+  page, click, type, choose from lists, hover, scroll, wait for something to
+  appear, upload a file (you approve each upload), run JavaScript, check the
+  page's console and network requests, view it as a phone or tablet or in
+  dark mode, and take screenshots they can show you in their reply. Each
+  agent works in its own tab, marked with a sparkle, signed out of your
+  sites unless you choose otherwise in Settings, Privacy & Data; an agent
+  asks before using one of your tabs. Click in an agent's tab, or Take
+  control, to drive it yourself, then Hand back.
+- Comment on a page in the Browser panel: click an element or drag over an
+  area and write what should change; it goes to Message Agent with a picture.
+- Pages in the Browser panel can show alert, confirm and prompt dialogs, which
+  previously were silently cancelled. Closing the last tab closes the panel.
 
 - On iPhone, see the latest three steps while your agent works. Tap a step for
   details or the elapsed time to revisit earlier work after the reply arrives.

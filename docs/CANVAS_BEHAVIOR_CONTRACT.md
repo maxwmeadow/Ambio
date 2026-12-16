@@ -58,13 +58,15 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   It opens from a node's Properties menu item (or double-clicking a system);
   a link to the map elsewhere (a chip or link in a reply, a reference in the
   agent panel, Show on Map in Code) only selects the node and flies there.
-- The canvas ends at the combined edge of Message Agent and Terminal
-  (`--workbench-sidebar-inset`), so fits, search results, selections and chips
-  centre in the visible area. Opening a sidebar places it to the right of any
-  sidebar already open. Closing either returns its space to the workspace
-  while the other stays open. Each left divider adjusts its own saved width
-  within the available space. The minimum widths are 360 px for Message Agent
-  and 180 px for Terminal when space permits. When dragged within 12 px of
+- The canvas ends at the combined edge of the Message Agent, Terminal and
+  Browser sidebars (`--workbench-sidebar-inset`), so fits, search results,
+  selections and chips centre in the visible area. Opening a sidebar places it
+  to the right of any sidebar already open; when there is not room for its
+  minimum, the sidebar beside the map gives way first. Closing one returns its
+  space to the workspace while the others stay open. Each left divider adjusts
+  its own saved width within the available space. The minimum widths are
+  360 px for Message Agent, 180 px for Terminal and 320 px for Browser when
+  space permits, and shrink together in small windows. When dragged within 12 px of
   the window midpoint or two-thirds mark, a divider snaps there if its own
   width limits allow it. The divider pulses on capture and stays highlighted
   until the pointer pulls more than 24 px away or releases. Reduced motion
@@ -78,11 +80,12 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   rail to collapse the map. Only the rail, with Drawings, Infrastructure
   and a restore control, remains beside the panels. With both drawers
   closed, the Drawings and Infrastructure buttons, icons and label keep
-  their exact size and position across the snap. Either panel can fill
-  the space. With both open, their shared divider redistributes it. Closing
-  one expands the other. Closing the last panel restores the map.
-  Pull the rail or the leading divider right more than 20 px to reveal the
-  map, borrowing space from the second panel if needed. On release the
+  their exact size and position across the snap. Any panel can fill
+  the space. With several open, a divider between two panels resizes the
+  panel to its right and the leading panel takes up the difference, down to
+  its minimum. Closing one expands the leading panel. Closing the last panel
+  restores the map. Pull the rail or the leading divider right more than
+  20 px to reveal the map, borrowing space from the other panels if needed. On release the
   usual map minimum applies. The restore control or Map command returns to
   saved panel widths. A collapsed layout never replaces those preferences.
   On the leading divider, End collapses the map and Right reopens it.
@@ -106,6 +109,60 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Ctrl+` toggles the terminal on every
   platform, including when its input has focus. Shell editing, signals and Escape
   stay inside the terminal; the command palette remains available.
+  Browser shares the 34 px header: a tab strip with New tab and Hide, then a
+  navigation bar (Back, Forward, Reload or Stop, the address field, Open in
+  default browser). The address field loads URLs, host names and local dev
+  servers (`localhost:5173`, or a bare port), and searches anything else.
+  Pages open in a persistent profile shared by every project, only web
+  pages load, and a page's new windows open as tabs. Each project remembers
+  its tabs; pages stay alive while the panel is hidden and close when the
+  project changes. The page is a native view over the panel: while a menu,
+  dialog or list overlaps it, or a divider is dragged, a still picture of
+  the page stands in. While a page has focus, Ambio's shortcuts still work
+  except those the page needs (editing, Ctrl+K and Ctrl+Enter);
+  Ctrl+= / Ctrl+- / Ctrl+0 and Ctrl+wheel zoom the page, remembered per site,
+  with a percentage badge in the navigation bar that resets it;
+  Ctrl+L focuses the address, Ctrl+F opens Find in page (Enter and
+  Shift+Enter step through matches, Escape closes), F5 reloads, Alt+Left and
+  Alt+Right go back and forward, F12 opens the page's developer tools.
+  Local links (localhost, loopback and private network addresses, `.local`
+  and `.test` hosts) opened anywhere in Ambio open in the Browser panel,
+  reusing a tab already showing the page; other web links still open in the
+  default browser, as do local links when no project is open. In Terminal,
+  Ctrl+click (Cmd+click on macOS) on a printed address follows the same rule;
+  a plain click does not open it.
+  The address field suggests pages from the panel's history while typing
+  (Up and Down choose, Enter opens, Escape closes the list). A new tab lists
+  web servers answering on the usual development ports of this computer,
+  with their page titles, and recent pages. Downloads save straight to the
+  Downloads folder without replacing an existing file and show at the foot
+  of the panel with progress, Cancel, Show in folder and Dismiss. Settings,
+  Privacy & Data, Browsing data clears cookies, sign-ins, cache, history and
+  zoom after a confirmation; downloaded files stay. Closing the last tab
+  hides the panel, which opens again on an empty tab.
+  Agents use the panel through the `browser` tool. An agent's first page opens
+  in a tab of its own, marked with a sparkle icon (in place of an empty tab in
+  front), and every agent action brings the panel on screen with that tab in
+  front. With no project open the agent is told to open one. While an agent
+  works in a tab, a strip under the address bar says so with Take control;
+  the person's first click or key in the page also takes control, and the
+  strip then offers Hand back, until which the agent's actions are refused.
+  An agent that changed how the page shows (a phone size, dark mode) leaves a
+  badge in the navigation bar that shows the page as itself again. Agents
+  browse signed out of everything unless Settings, Privacy & Data, Agents in
+  the browser says Your sign-ins (or Off); an agent asks before using one of
+  the person's tabs, once per tab, and before each upload.
+  A page's alert, confirm or prompt shows over the page in the panel, with
+  the site's host, and the page waits; "Don't let this page show more
+  dialogs" quiets it until it loads again. Dialogs in a tab an agent drives
+  are answered for the agent instead.
+  An HTML file an agent links in its reply (`![caption](page.html)`) shows
+  as a button that opens it in the panel; a file that is gone says so.
+  Comment on the page (the speech-bubble button) lets the person click an
+  element or drag over an area, write a comment, and Add to message: the
+  comment and a picture of that part of the page go into Message Agent's
+  draft, and picking starts again until Done. Picking does not take control
+  from an agent.
 - Navigation from outside the canvas (a file chip in a reply, a row under To
   review, a system in the mapping review list) brings the node into view the
   way search does: it opens a collapsed system, selects the node and fits once
@@ -1214,8 +1271,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - The toolbar reads left to right as the screen is laid out (Max, November
   10): where you are (project, branch, open sheet name), as wide as the sheet
   rail under it; the canvas tool switch Select | Lasso | Note; Review Changes,
-  Investigations; then Search the project, Terminal and Message Agent grouped
-  at the right edge. Terminal and Message Agent each toggle their own sidebar.
+  Investigations; then Search the project, Browser, Terminal and Message Agent
+  grouped at the right edge. Browser, Terminal and Message Agent each toggle
+  their own sidebar.
   A one-choice row is drawn as one joined control. Fit sits at the base of the Depth fader.
 - Note arms placement on empty canvas. Click for the default size or drag
   from one corner to the other to draw the note at its initial size. The

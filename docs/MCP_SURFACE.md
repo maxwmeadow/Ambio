@@ -48,7 +48,7 @@ boundaries after a build, or during first-run review, is the bidirectional
 thesis, not a risk to be gated. `edit_systems` carries the longest description
 in the surface for exactly that reason.
 
-## Core profile - 5 tools
+## Core profile - 6 tools
 
 | Tool | Absorbs |
 |---|---|
@@ -57,6 +57,7 @@ in the surface for exactly that reason.
 | `edit_infra` | create, update, delete, connect, contents, require, decide, record |
 | `edit_sheet` | list, get, create, draw, add, move, rename, remove, connect, note, compare, bind, apply_nesting |
 | `investigation` | run, conclude, note - see INVESTIGATIONS.md |
+| `browser` | open, read, click, type, select, hover, scroll, key, wait, upload, dialog, evaluate, emulate, screenshot, console, network, tabs |
 
 Agents read and search code with their own tools, so Ambio offers no code
 reading tools: `search_symbols`, `get_symbols`, `trace_calls` and
@@ -100,6 +101,21 @@ drafting ops, and those ops still route for the ambio-map skill.
 `investigation` shows run, conclude and note: run opens the case and states a
 hypothesis, conclude records the verdict and root cause and saves the case.
 `debug_runtime` and its debug profile were deleted.
+
+`browser` (2026-12-15) is a new question, not a selector: it drives the
+workbench's Browser panel, which the person watches, through a loopback
+endpoint the app advertises in `~/.ambio/browser-endpoint.json`
+(`mcp/browserTool.ts`, `electron/browserAgent.ts`). It needs no project and
+records nothing on the map. Each agent gets its own tab, in a profile of its
+own unless the person chose otherwise; `tab` reaches one of the person's after
+they allow it. Every action returns the page again as text with numbered
+controls, about 6,000 characters at a time, so an agent rarely needs a second
+call; console errors, failed requests and dialogs the page showed are noted in
+that text, so an agent learns of them without asking. `open` also takes an
+`.html` file by full path, shown from its own folder (`electron/browserPages.ts`). `evaluate`, `network` and
+`emulate` go through the DevTools protocol (`electron/browserDevtools.ts`). `screenshot` saves a PNG under `~/.ambio/browser-screenshots` and returns
+its path with the picture, so an agent shows it with `![caption](path)` like
+any image. Mapping sessions do not see it.
 
 Agents do not declare their work. `start_work` and `update_work` were removed
 on 2026-11-18 (DECISIONS): Ambio opens a work session for every turn it runs,

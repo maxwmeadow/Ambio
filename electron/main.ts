@@ -14,8 +14,12 @@ import { ChatGPTAuth } from './chatgptAuth'
 import { CHATGPT_USAGE_URL } from '../src/shared/chatgpt'
 import { brandImage } from './branding'
 import { Terminals } from './terminals'
+import { BrowserTabs } from './browserTabs'
+import { BrowserData } from './browserData'
+import { BrowserAgent } from './browserAgent'
 import { detectTerminalProfiles } from './terminalProfiles'
 import type { TerminalStart } from '../src/shared/terminal'
+import { isLocalUrl, type BrowserBounds } from '../src/shared/browser'
 import { listModels, validModel, codexAvailableAccess, codexAccessPending } from './agentModels'
 import { antigravityRoute } from './antigravityTransport'
 import { AntigravityCatalog } from './antigravityCatalog'
@@ -60,6 +64,8 @@ import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '
 import { CHAT_DELIVERY, CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { mediaResponse } from './mediaProtocol'
+import { BrowserPages } from './browserPages'
+import { LOCAL_PAGE_SCHEME } from '../src/shared/browser'
 import { LOCAL_MEDIA_SCHEME } from '../src/shared/agentMessageFormat'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
@@ -222,6 +228,43 @@ function nameConversation({ workspaceId, threadId, title, source }: Conversation
   contents.send('history:changed', workspaceId)
 }
 const terminals = new Terminals()
+const browserData = new BrowserData(join(CONFIG_DIR, 'browser.json'))
+const browserPages = new BrowserPages()
+const browserTabs = new BrowserTabs(() => mainWindow, url => openExternalIfWeb(url), browserData, () => app.getPath('downloads'), join(__dirname, '../preload/browserPage.js'), browserPages, () => {
+  const ports = [archdPorts.api, archdPorts.ws, archdPorts.runtime]
+  if (DEV_SERVER_URL) ports.push(Number(new URL(DEV_SERVER_URL).port))
+  return ports
+})
+// Agents reach the panel through the browser MCP tool. The workbench adopts an
+// agent's tab and brings it on screen; with no project open it refuses.
+const agentTabWaits = new Map<string, (shown: boolean) => void>()
+const browserAgent = new BrowserAgent({
+  tabs: browserTabs,
+  access: () => readAppSettings().agentBrowser,
+  confirm: async (message, detail, allow) => {
+    const options = { type: 'question' as const, buttons: [allow, 'Cancel'], defaultId: 1, cancelId: 1, noLink: true, message, detail }
+    const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined
+    const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
+    return response === 0
+  },
+  screenshots: join(CONFIG_DIR, 'browser-screenshots'),
+  discoveryFile: join(CONFIG_DIR, 'browser-endpoint.json'),
+  pageAddress: file => browserPages.address(file),
+  reveal: (id, agent) => new Promise(resolve => {
+    const contents = mainWindow?.webContents
+    if (!contents || contents.isDestroyed()) { resolve(false); return }
+    const timer = setTimeout(() => finish(false), 5000)
+    const finish = (shown: boolean) => {
+      clearTimeout(timer)
+      if (agentTabWaits.get(id) === finish) agentTabWaits.delete(id)
+      if (shown) browserTabs.page(id)?.report()
+      resolve(shown)
+    }
+    agentTabWaits.get(id)?.(false)
+    agentTabWaits.set(id, finish)
+    contents.send('browser:agent-tab', { id, agent })
+  }),
+})
 let terminalGeneration = 0
 let archdProcess: ChildProcess | null = null
 let tray: Tray | null = null
@@ -335,6 +378,13 @@ function sanitizeProjectName(name: string): string {
 
 function projectRoots(): string[] {
   return loadRecentProjects().map(project => project.rootPath)
+}
+
+/** Local pages (dev servers, previews) open in the workbench's Browser panel; other web pages in the default browser. */
+function openLink(url: string): void {
+  const contents = mainWindow?.webContents
+  if (isLocalUrl(url) && contents && !contents.isDestroyed()) contents.send('browser:open-request', url)
+  else openExternalIfWeb(url)
 }
 
 // Only web pages leave for the browser; file:, javascript:, custom schemes
@@ -1105,7 +1155,7 @@ function createWindow(): void {
 
   // No second windows, and links leave the app for the browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    openExternalIfWeb(url)
+    openLink(url)
     return { action: 'deny' }
   })
 
@@ -1179,6 +1229,7 @@ function createWindow(): void {
     dictation.reset()
     terminalGeneration++
     terminals.close()
+    browserTabs.closeAll()
     console.error('[main] renderer process gone:', details.reason, details.exitCode)
   })
   mainWindow.on('unresponsive', () => {
@@ -1189,6 +1240,7 @@ function createWindow(): void {
     dictation.reset()
     terminalGeneration++
     terminals.close()
+    browserTabs.closeAll()
     mainWindow = null
     void agentSignIn?.cancelAll()
   })
@@ -1196,6 +1248,7 @@ function createWindow(): void {
     dictation.reset()
     terminalGeneration++
     terminals.close()
+    browserTabs.closeAll()
   })
 }
 
@@ -1253,6 +1306,57 @@ function setupIPC(): void {
     try { terminals.resize(terminalOwner(event), id, cols, rows) } catch { /* ignore stale/invalid geometry */ }
   })
   ipcMain.on('terminal:acknowledge', (event, id: string, count: number) => terminals.acknowledge(terminalOwner(event), id, count))
+  const browserOwner = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('The browser requires the Ambio workbench.')
+    return event.sender.id
+  }
+  ipcMain.handle('browser:navigate', (event, id: string, url: string) => browserTabs.navigate(browserOwner(event), id, url, message => {
+    if (!event.sender.isDestroyed()) event.sender.send('browser:event', message)
+  }))
+  ipcMain.on('browser:back', (event, id: string) => browserTabs.back(browserOwner(event), id))
+  ipcMain.on('browser:forward', (event, id: string) => browserTabs.forward(browserOwner(event), id))
+  ipcMain.on('browser:reload', (event, id: string) => browserTabs.reload(browserOwner(event), id))
+  ipcMain.on('browser:stop', (event, id: string) => browserTabs.stop(browserOwner(event), id))
+  ipcMain.on('browser:focus', (event, id: string) => browserTabs.focus(browserOwner(event), id))
+  ipcMain.on('browser:zoom', (event, id: string, direction: 'in' | 'out' | 'reset') => browserTabs.zoom(browserOwner(event), id, direction))
+  ipcMain.handle('browser:suggest', (event, text: string) => { browserOwner(event); return browserTabs.suggest(text) })
+  ipcMain.handle('browser:local-servers', event => { browserOwner(event); return browserTabs.localServers() })
+  ipcMain.on('browser:show-download', (event, id: string) => browserTabs.showDownload(browserOwner(event), id))
+  ipcMain.on('browser:cancel-download', (event, id: string) => browserTabs.cancelDownload(browserOwner(event), id))
+  ipcMain.handle('browser:clear-data', async event => {
+    browserOwner(event)
+    const answer = await dialog.showMessageBox(mainWindow!, {
+      type: 'warning', buttons: ['Clear', 'Cancel'], defaultId: 1, cancelId: 1,
+      message: 'Clear browsing data?',
+      detail: 'Signs you out of every site in Ambio\'s browser and deletes its cookies, site data, cache, history and zoom settings. Downloaded files stay.',
+    })
+    if (answer.response !== 0) return false
+    await browserTabs.clearData()
+    return true
+  })
+  ipcMain.on('browser:find', (event, id: string, text: string, forward?: boolean, findNext?: boolean) => browserTabs.find(browserOwner(event), id, text, forward, findNext))
+  ipcMain.on('browser:open-external', (event, id: string) => browserTabs.openInDefaultBrowser(browserOwner(event), id))
+  // No project is open to show the panel: the link goes to the default browser.
+  ipcMain.on('browser:open-request-unhandled', (event, url: string) => { browserOwner(event); openExternalIfWeb(url) })
+  ipcMain.on('browser:show', (event, id: string, bounds: BrowserBounds | null) => browserTabs.show(browserOwner(event), id, bounds))
+  ipcMain.handle('browser:capture', (event, id: string) => browserTabs.capture(browserOwner(event), id))
+  ipcMain.handle('browser:close', (event, id: string) => browserTabs.close(browserOwner(event), id))
+  // From a page's own preload, not the workbench: BrowserTabs finds the tab by its sender.
+  ipcMain.on('browser:page-dialog', (event, kind: unknown, message: unknown, value: unknown) => browserTabs.pageDialog(event, kind, message, value))
+  ipcMain.on('browser:answer-dialog', (event, id: string, ok: boolean, text?: string, block?: boolean) => browserTabs.answerDialog(browserOwner(event), id, ok, text, block))
+  // An HTML file a reply links: the workbench opens it in the panel like any local link.
+  ipcMain.handle('browser:open-page', (event, file: string) => {
+    browserOwner(event)
+    if (typeof file !== 'string') throw new Error('No file.')
+    event.sender.send('browser:open-request', browserPages.address(file))
+  })
+  ipcMain.on('browser:set-control', (event, id: string, control: 'agent' | 'person') => browserTabs.setControl(browserOwner(event), id, control))
+  ipcMain.on('browser:reset-emulation', (event, id: string) => browserTabs.resetEmulation(browserOwner(event), id))
+  ipcMain.handle('browser:pick', (event, id: string) => browserTabs.pick(browserOwner(event), id))
+  ipcMain.on('browser:cancel-pick', (event, id: string) => browserTabs.cancelPick(browserOwner(event), id))
+  ipcMain.on('browser:agent-tab-shown', (event, id: string, shown: boolean) => { browserOwner(event); agentTabWaits.get(id)?.(shown === true) })
+  void browserAgent.start().catch(() => {})
+  app.on('will-quit', () => browserAgent.stop())
   const chatDirectory = join(CONFIG_DIR, 'chat')
   const networkFetch = net.fetch.bind(net) as typeof fetch
   const credentialEncryption = {
@@ -3324,7 +3428,12 @@ until they do.
 
 // Videos in agent replies stream from disk so the player can seek (mediaProtocol.ts).
 // Not fetch- or CORS-enabled: pages may play these, never read them.
-protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } }])
+// HTML files shown in the Browser panel (browserPages.ts): a page may fetch the files beside it,
+// and only the panel's profiles serve the scheme.
+protocol.registerSchemesAsPrivileged([
+  { scheme: LOCAL_MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } },
+  { scheme: LOCAL_PAGE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+])
 
 // One Ambio per machine. A second copy would start a second archd that loses
 // the race for the local ports and leaves one window silently disconnected.
@@ -3472,6 +3581,8 @@ let appShutdownComplete = false
 app.on('before-quit', event => {
   dictation.reset()
   terminals.close()
+  browserTabs.closeAll()
+  browserData.flush()
   if (!appShutdownComplete) {
     event.preventDefault()
     quitting = true
@@ -3498,11 +3609,13 @@ process.on('SIGTERM', shutdownOnSignal)
 // elsewhere opens in the browser instead; embedded web views are refused.
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-navigate', (event, navigationUrl) => {
+    // Browser panel pages browse the web; their own handler keeps them to web pages.
+    if (browserTabs.owns(contents)) return
     const parsedUrl = new URL(navigationUrl)
     const devOrigin = DEV_SERVER_URL ? new URL(DEV_SERVER_URL).origin : null
     if (parsedUrl.origin !== devOrigin && !navigationUrl.startsWith('file://')) {
       event.preventDefault()
-      openExternalIfWeb(navigationUrl)
+      openLink(navigationUrl)
     }
   })
   contents.on('will-attach-webview', event => event.preventDefault())
