@@ -871,7 +871,7 @@ const CORE_TOOLS = [
       type: 'object',
       properties: {
         op: { type: 'string', enum: ['open', 'read', 'click', 'type', 'select', 'hover', 'scroll', 'key', 'wait', 'upload', 'dialog', 'evaluate', 'emulate', 'screenshot', 'console', 'network', 'tabs'] },
-        url: { type: 'string', description: 'open: an address or a local port' },
+        url: { type: 'string', description: 'open: an address, a local port, or an .html file by full path' },
         ref: { type: 'number', description: 'The [n] from read' },
         text: { type: 'string', description: 'type: text to put in; select: option; key: e.g. Enter, Control+A; scroll: down/up/top/bottom; wait: text to appear; dialog: accept/dismiss; evaluate: JS; emulate: words' },
         submit: { type: 'boolean', description: 'type: press Enter after' },

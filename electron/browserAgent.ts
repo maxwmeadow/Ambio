@@ -3,7 +3,8 @@ import http from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { basename, isAbsolute, join } from 'node:path'
 import { nativeImage, type WebContents } from 'electron'
-import { addressToUrl, isBrowsableUrl, type AgentBrowserAccess } from '../src/shared/browser'
+import { fileURLToPath } from 'node:url'
+import { addressToUrl, isBrowsableUrl, isLocalPagePath, isLocalPageUrl, type AgentBrowserAccess } from '../src/shared/browser'
 import { networkText } from './browserDevtools'
 import type { BrowserTabs } from './browserTabs'
 
@@ -33,6 +34,8 @@ export interface BrowserAgentOptions {
   confirm: (message: string, detail: string, allow: string) => Promise<boolean>
   screenshots: string
   discoveryFile?: string
+  /** The panel address of an HTML file on this computer (BrowserPages.address). */
+  pageAddress: (file: string) => string
 }
 
 /** The page as lines of text, each control numbered so an agent can name it. Same-site frames are read too. */
@@ -237,10 +240,15 @@ export class BrowserAgent {
   private async open(args: Record<string, unknown>, caller: string): Promise<BrowserAgentResult> {
     const address = String(args.url ?? '').trim()
     if (!address) throw new Error('open needs a url.')
-    // Another scheme (file:, data:, javascript:) is refused, not searched for.
+    // An HTML file on this computer opens through its folder's page address;
+    // any other scheme (file:, data:, javascript:) is refused, not searched for.
+    let file = /^file:/i.test(address) ? (() => { try { return fileURLToPath(address) } catch { return '' } })() : address
+    if (!/^([a-z]:[\\/]|[\\/])/i.test(file)) file = ''
     const scheme = /^([a-z][\w+.-]*):(?!\d)/i.exec(address)?.[1].toLowerCase()
-    const url = scheme && scheme !== 'http' && scheme !== 'https' ? null : addressToUrl(address)
-    if (!url || !isBrowsableUrl(url) || url === 'about:blank') throw new Error('Only http and https pages open in the browser.')
+    const url = file && isLocalPagePath(file) ? this.options.pageAddress(file)
+      : isLocalPageUrl(address) ? address
+      : scheme && scheme !== 'http' && scheme !== 'https' || file ? null : addressToUrl(address)
+    if (!url || !isBrowsableUrl(url) && !isLocalPageUrl(url) || url === 'about:blank') throw new Error('Only http and https pages, and .html files given by their full path, open in the browser.')
     let id = typeof args.tab === 'string' && args.tab ? this.target(args, caller) : this.own.get(caller)
     if (id && !this.options.tabs.page(id)) id = undefined
     if (!id) {

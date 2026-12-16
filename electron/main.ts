@@ -64,6 +64,8 @@ import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '
 import { CHAT_DELIVERY, CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { mediaResponse } from './mediaProtocol'
+import { BrowserPages } from './browserPages'
+import { LOCAL_PAGE_SCHEME } from '../src/shared/browser'
 import { LOCAL_MEDIA_SCHEME } from '../src/shared/agentMessageFormat'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
@@ -227,7 +229,8 @@ function nameConversation({ workspaceId, threadId, title, source }: Conversation
 }
 const terminals = new Terminals()
 const browserData = new BrowserData(join(CONFIG_DIR, 'browser.json'))
-const browserTabs = new BrowserTabs(() => mainWindow, url => openExternalIfWeb(url), browserData, () => app.getPath('downloads'), join(__dirname, '../preload/browserPage.js'), () => {
+const browserPages = new BrowserPages()
+const browserTabs = new BrowserTabs(() => mainWindow, url => openExternalIfWeb(url), browserData, () => app.getPath('downloads'), join(__dirname, '../preload/browserPage.js'), browserPages, () => {
   const ports = [archdPorts.api, archdPorts.ws, archdPorts.runtime]
   if (DEV_SERVER_URL) ports.push(Number(new URL(DEV_SERVER_URL).port))
   return ports
@@ -246,6 +249,7 @@ const browserAgent = new BrowserAgent({
   },
   screenshots: join(CONFIG_DIR, 'browser-screenshots'),
   discoveryFile: join(CONFIG_DIR, 'browser-endpoint.json'),
+  pageAddress: file => browserPages.address(file),
   reveal: (id, agent) => new Promise(resolve => {
     const contents = mainWindow?.webContents
     if (!contents || contents.isDestroyed()) { resolve(false); return }
@@ -1322,6 +1326,12 @@ function setupIPC(): void {
   // From a page's own preload, not the workbench: BrowserTabs finds the tab by its sender.
   ipcMain.on('browser:page-dialog', (event, kind: unknown, message: unknown, value: unknown) => browserTabs.pageDialog(event, kind, message, value))
   ipcMain.on('browser:answer-dialog', (event, id: string, ok: boolean, text?: string, block?: boolean) => browserTabs.answerDialog(browserOwner(event), id, ok, text, block))
+  // An HTML file a reply links: the workbench opens it in the panel like any local link.
+  ipcMain.handle('browser:open-page', (event, file: string) => {
+    browserOwner(event)
+    if (typeof file !== 'string') throw new Error('No file.')
+    event.sender.send('browser:open-request', browserPages.address(file))
+  })
   ipcMain.on('browser:set-control', (event, id: string, control: 'agent' | 'person') => browserTabs.setControl(browserOwner(event), id, control))
   ipcMain.on('browser:reset-emulation', (event, id: string) => browserTabs.resetEmulation(browserOwner(event), id))
   ipcMain.handle('browser:pick', (event, id: string) => browserTabs.pick(browserOwner(event), id))
@@ -3397,7 +3407,12 @@ until they do.
 
 // Videos in agent replies stream from disk so the player can seek (mediaProtocol.ts).
 // Not fetch- or CORS-enabled: pages may play these, never read them.
-protocol.registerSchemesAsPrivileged([{ scheme: LOCAL_MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } }])
+// HTML files shown in the Browser panel (browserPages.ts): a page may fetch the files beside it,
+// and only the panel's profiles serve the scheme.
+protocol.registerSchemesAsPrivileged([
+  { scheme: LOCAL_MEDIA_SCHEME, privileges: { standard: true, secure: true, stream: true } },
+  { scheme: LOCAL_PAGE_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
+])
 
 // One Ambio per machine. A second copy would start a second archd that loses
 // the race for the local ports and leaves one window silently disconnected.

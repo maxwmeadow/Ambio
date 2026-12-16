@@ -92,6 +92,7 @@ contextBridge.exposeInMainWorld('ambio', {
     cancelPick: (id: string) => ipcRenderer.send('browser:cancel-pick', id),
     captureArea: (id: string, rect: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('browser:capture-area', id, rect),
     answerDialog: (id: string, ok: boolean, text?: string, block?: boolean) => ipcRenderer.send('browser:answer-dialog', id, ok, text, block),
+    openPage: (file: string) => ipcRenderer.invoke('browser:open-page', file).then(() => undefined),
   } satisfies BrowserBridge,
   agentSignIn: {
     status: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:status', hostId),

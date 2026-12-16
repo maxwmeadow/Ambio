@@ -12,6 +12,9 @@ in the app as "What's New" after updating, so write it for users.
   it in the reply. A click opens an image full size, and videos play in place.
   Every agent Ambio runs is told it can do this, and images Codex generates
   appear at the end of its reply. Images and videos on the web stay links.
+- Agents can make you an interactive page, such as a chart you can hover or a
+  clickable mockup, as an HTML file. Its reply shows a button that opens the
+  page in the Browser panel, and agents can open such pages there themselves.
 - Fixed **Try again** on failed or unanswered agent turns so clicking it sends a fresh turn in the same conversation with your original attachments, sheet, and options while keeping the failed run in history. Expired Claude Code logins now also show Ambio's sign-in prompt and can be retried in place after signing in via Ambio or the terminal.
 - A Browser panel opens beside Message Agent and Terminal. Preview your app
   on a local port (type `5173` or `localhost:5173`) or keep docs open while

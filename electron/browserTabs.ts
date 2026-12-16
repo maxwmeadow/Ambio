@@ -2,7 +2,8 @@ import { Menu, WebContentsView, type IpcMainEvent, clipboard, shell, session as 
 import http from 'node:http'
 import net from 'node:net'
 import { commandForKey, type MenuPlatform } from '../src/shared/appMenu'
-import { MAX_BROWSER_TABS, isBrowsableUrl, type BrowserBounds, type BrowserPick, type BrowserDownload, type BrowserEvent, type BrowserTabState, type LocalServer } from '../src/shared/browser'
+import type { BrowserPages } from './browserPages'
+import { LOCAL_PAGE_SCHEME, MAX_BROWSER_TABS, isBrowsableUrl, isLocalPageUrl, sameLocalPage, type BrowserBounds, type BrowserPick, type BrowserDownload, type BrowserEvent, type BrowserTabState, type LocalServer } from '../src/shared/browser'
 import { stepZoom, uniqueDownloadPath, type BrowserData } from './browserData'
 import { PageDevtools } from './browserDevtools'
 
@@ -157,6 +158,7 @@ export class BrowserTabs {
     private data: BrowserData,
     private downloadsFolder: () => string,
     private pagePreload: string,
+    private localPages: BrowserPages,
     private ownPorts: () => number[],
   ) {}
 
@@ -170,6 +172,17 @@ export class BrowserTabs {
     // Some sites refuse browsers that name Electron or the app in their user agent.
     ses.setUserAgent(ses.getUserAgent().replace(/\s(?:Electron|ambio|Ambio)\/\S+/g, ''))
     ses.on('will-download', (_event, item, contents) => this.download(item, contents))
+    // HTML files on this computer, only in the panel's own profiles.
+    ses.protocol.handle(LOCAL_PAGE_SCHEME, request => this.localPages.respond(request.url))
+    // Electron neither holds a handled scheme to CORS nor passes it an Origin,
+    // so a local page's files load only for that page (a web page that learned
+    // the address gets nothing). Opening one is gated by will-navigate and loadURL.
+    ses.webRequest.onBeforeRequest({ urls: [`${LOCAL_PAGE_SCHEME}://*/*`] }, (details, callback) => {
+      if (details.resourceType === 'mainFrame') { callback({}); return }
+      let from = ''
+      try { from = details.frame?.url || details.webContents?.getURL() || '' } catch { /* frame gone */ }
+      callback({ cancel: !sameLocalPage(from, details.url) })
+    })
     this.configured.set(profile, ses)
     return ses
   }
@@ -214,7 +227,7 @@ export class BrowserTabs {
   }
 
   async navigate(owner: number, id: string, url: string, send: (event: BrowserEvent) => void): Promise<void> {
-    if (!isBrowsableUrl(url)) throw new Error('Only web pages can open in the browser.')
+    if (!isBrowsableUrl(url) && !isLocalPageUrl(url)) throw new Error('Only web pages can open in the browser.')
     const tab = this.owned(owner, id) ?? this.create(owner, id, send)
     tab.error = undefined
     try {
@@ -262,10 +275,12 @@ export class BrowserTabs {
       report()
     })
     contents.on('render-process-gone', () => { tab.error = 'The page stopped working. Reload to try again.'; report() })
-    contents.on('will-navigate', (event, url) => { if (!isBrowsableUrl(url)) event.preventDefault() })
-    contents.on('will-redirect', (event, url) => { if (!isBrowsableUrl(url)) event.preventDefault() })
+    // A local page's links may stay in its own folder; nothing else reaches one.
+    const allowed = (url: string) => isBrowsableUrl(url) || sameLocalPage(contents.getURL(), url)
+    contents.on('will-navigate', (event, url) => { if (!allowed(url)) event.preventDefault() })
+    contents.on('will-redirect', (event, url) => { if (!allowed(url)) event.preventDefault() })
     contents.setWindowOpenHandler(({ url }) => {
-      if (isBrowsableUrl(url) && url !== 'about:blank') send({ id, type: 'open', url })
+      if (allowed(url) && url !== 'about:blank') send({ id, type: 'open', url })
       return { action: 'deny' }
     })
     contents.on('before-input-event', (event, input) => {

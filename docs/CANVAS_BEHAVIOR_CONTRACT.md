@@ -154,6 +154,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   the site's host, and the page waits; "Don't let this page show more
   dialogs" quiets it until it loads again. Dialogs in a tab an agent drives
   are answered for the agent instead.
+  An HTML file an agent links in its reply (`![caption](page.html)`) shows
+  as a button that opens it in the panel; a file that is gone says so.
   Comment on the page (the speech-bubble button) lets the person click an
   element or drag over an area, write a comment, and Add to message: the
   comment and a picture of that part of the page go into Message Agent's

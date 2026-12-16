@@ -114,6 +114,8 @@ export interface BrowserBridge {
   cancelPick: (id: string) => void
   /** A PNG of part of the page, base64, around what was picked. */
   captureArea: (id: string, rect: BrowserPick['rect']) => Promise<string>
+  /** Shows an HTML file on this computer in the panel; rejects when it is not there. */
+  openPage: (file: string) => Promise<void>
   /** Answers the page's dialog; block keeps the page from showing more until it loads again. */
   answerDialog: (id: string, ok: boolean, text?: string, block?: boolean) => void
 }
@@ -123,6 +125,23 @@ export const MAX_BROWSER_TABS = 12
 const LOCAL_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0|[\w-]+\.localhost)(:\d{1,5})?(?:[/?#].*)?$/i
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}(:\d{1,5})?(?:[/?#].*)?$/
 const HOST_LIKE = /^[\w-]+(?:\.[\w-]+)+(:\d{1,5})?(?:[/?#].*)?$/
+
+/**
+ * HTML files on this computer show in the panel through this scheme, one
+ * address per folder (electron/browserPages.ts); never file:.
+ */
+export const LOCAL_PAGE_SCHEME = 'ambio-page'
+
+export const isLocalPagePath = (file: string) => /\.html?$/i.test(file)
+
+export function isLocalPageUrl(url: string): boolean {
+  return url.toLowerCase().startsWith(`${LOCAL_PAGE_SCHEME}://`)
+}
+
+/** Whether both addresses are the same local page's folder, which keeps a local page's links and loads inside it. */
+export function sameLocalPage(from: string, to: string): boolean {
+  try { return isLocalPageUrl(from) && isLocalPageUrl(to) && new URL(from).host === new URL(to).host } catch { return false }
+}
 
 export function isBrowsableUrl(url: string): boolean {
   if (url === 'about:blank') return true

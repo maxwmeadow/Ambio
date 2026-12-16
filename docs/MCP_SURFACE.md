@@ -111,7 +111,8 @@ own unless the person chose otherwise; `tab` reaches one of the person's after
 they allow it. Every action returns the page again as text with numbered
 controls, about 6,000 characters at a time, so an agent rarely needs a second
 call; console errors, failed requests and dialogs the page showed are noted in
-that text, so an agent learns of them without asking. `evaluate`, `network` and
+that text, so an agent learns of them without asking. `open` also takes an
+`.html` file by full path, shown from its own folder (`electron/browserPages.ts`). `evaluate`, `network` and
 `emulate` go through the DevTools protocol (`electron/browserDevtools.ts`). `screenshot` saves a PNG under `~/.ambio/browser-screenshots` and returns
 its path with the picture, so an agent shows it with `![caption](path)` like
 any image. Mapping sessions do not see it.

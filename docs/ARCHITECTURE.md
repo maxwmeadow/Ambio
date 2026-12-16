@@ -337,8 +337,17 @@ person hands it back. Commenting on a page runs a picker in isolated world
 name, a short selector, text) or dragged area, and does not count as taking
 control; the panel captures that area with `capturePage`, saves it as an
 attachment and sends it with the note through `ambio:open-agent-dispatch`.
-Only http and https addresses open; another scheme is refused rather than
-searched for, and no file-serving scheme is registered on either partition.
+Only http and https addresses open, plus HTML files on this computer: another
+scheme is refused rather than searched for, and `file:` never opens. An HTML
+file (from a reply's `![caption](page.html)`, `browser:open-page`, or the
+agent's `open` with a full path) gets an address `ambio-page://<random>/` for
+its folder (`electron/browserPages.ts`), served by `protocol.handle` on the
+panel's two partitions only, never the workbench's. It serves files inside
+that folder (symlinks resolved, nothing above it) for the life of the run.
+Electron neither applies CORS to a handled scheme nor passes it an Origin, so
+`webRequest.onBeforeRequest` cancels every request for such an address except
+a main-frame load and requests from a frame of that same address;
+`will-navigate` lets only a page's own address reach it.
 
 ## Integrated coding conversations
 
@@ -1598,7 +1607,8 @@ JSON stays in Ambio) and (for a fresh session) the conversation and a note that
 images it links are shown in its prompt (`electron/directTurn.ts`;
 `IMAGE_INSTRUCTION` and `messageImageSource` in `src/shared/agentMessageFormat.ts`
 say what it may link and how a reply reads it; videos play from disk through
-the `ambio-media:` scheme, `electron/mediaProtocol.ts`) → when the run completes, its last text is recorded as
+the `ambio-media:` scheme, `electron/mediaProtocol.ts`; HTML files open in the
+Browser panel through `ambio-page:`) → when the run completes, its last text is recorded as
 the reply (`/api/canvas/reply`); a run that stops or fails without one releases
 the claim (`/api/canvas/release`). Ambio compares the sent structure with the
 live architecture. Review Changes groups recorded edits by conversation.

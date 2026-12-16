@@ -226,6 +226,27 @@ test('an agent drives the Browser panel through the browser tool', async ({}, in
     await expect(a({ op: 'read' })).rejects.toThrow('turned off agent use of the browser')
     settings('own')
 
+    // An HTML file on this computer opens through its folder's own address: its
+    // scripts and data load, nothing above that folder does, and web pages cannot read it.
+    const chart = join(folder, 'chart'); mkdirSync(chart)
+    writeFileSync(join(chart, 'chart.html'), `<title>Agent chart</title><h1 id="h">Loading</h1><script src="draw.js"></script>`)
+    writeFileSync(join(chart, 'draw.js'), `fetch('data.json').then(r => r.json()).then(d => { document.getElementById('h').textContent = 'Sales ' + d.total })`)
+    writeFileSync(join(chart, 'data.json'), '{"total":42}')
+    writeFileSync(join(folder, 'outside.txt'), 'private')
+    const shown = await a({ op: 'open', url: join(chart, 'chart.html') })
+    expect(shown).toMatch(/URL: ambio-page:\/\/[0-9a-f]+\/chart\.html/)
+    expect(await a({ op: 'wait', text: 'Sales 42' })).toContain('# Sales 42')
+    expect(await a({ op: 'evaluate', text: 'fetch("../outside.txt").then(r => r.status)' })).toBe('404')
+    const pageUrl = /URL: (\S+)/.exec(shown)![1]
+    await a({ op: 'open', url: origin })
+    expect(await a({ op: 'evaluate', text: `fetch(${JSON.stringify(pageUrl)}).then(r => r.text()).then(t => t.includes('Agent chart') ? 'read' : 'refused', () => 'refused')` })).toBe('refused')
+    await expect(a({ op: 'open', url: join(folder, 'outside.txt') })).rejects.toThrow('Only http and https pages, and .html files')
+
+    // The person opens one from a reply's button: the same page, in the panel.
+    await page.evaluate(file => window.ambio.browser.openPage(file), join(chart, 'chart.html'))
+    await expect(tabs.filter({ hasText: 'Agent chart' })).toBeVisible()
+    await expect(page.evaluate(file => window.ambio.browser.openPage(file), join(chart, 'gone.html'))).rejects.toThrow('gone.html is not on this computer.')
+
     // Only web pages; a form still submits with Enter.
     await expect(a({ op: 'open', url: 'file:///C:/Windows/win.ini' })).rejects.toThrow('Only http and https')
     const back = await a({ op: 'open', url: origin })
