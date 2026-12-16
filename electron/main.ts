@@ -2766,6 +2766,7 @@ function setupIPC(): void {
     // Ambio chat's models are its connections' ("provider::model"), so a phone chooses the connection too.
     models: client => client === CHAT_DELIVERY ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
     attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
+    projectRoot: workspaceId => loadRecentProjects().find(project => project.id === workspaceId)?.rootPath,
     rename: (workspaceId, conversationId, title) => renameConversation(workspaceId, conversationId, title),
     usage: () => agentUsageFor?.() ?? Promise.resolve([]),
     resume: {

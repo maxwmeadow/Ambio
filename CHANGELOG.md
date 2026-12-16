@@ -75,6 +75,8 @@ in the app as "What's New" after updating, so write it for users.
   Minimize the window to keep Ambio available.
 - On Windows and macOS, Settings > Devices can keep this computer awake while
   it is plugged in and available for remote access. The display can still turn off.
+- The iPhone app shows the pictures agents put in their replies, as your
+  computer does. Tap one to see it full size.
 - Agents can show you pictures. Ask for a chart, diagram or mockup and the
   agent saves it as an image and links it; Message Agent shows it in the reply,
   and a click opens it full size. Every agent Ambio runs is told it can do

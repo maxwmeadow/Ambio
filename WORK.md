@@ -297,7 +297,6 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 - ⬜ `terminal-dark-color-e2e` The PTY test at `tests/e2e/terminal.spec.ts:93` expects rgb(23, 23, 25) in dark mode. The terminal renders #181818. An isolated run with that expectation passed. (2026-12-14)
 
-- ⬜ `mobile-reply-images` Show agents' reply images on the phone: `mobile/src/ui/Markdown.tsx` shows `[caption]` today. Needs a host call to read an image the reply names (the reverse of `attachment.put`, same size limit) with the desktop's `messageImageSource` rules. (2026-12-15, `agent-reply-images`)
 - ⬜ `reply-html-in-browser-pane` Once the browser pane lands (`claude/browser-pane`), open a local `.html` file an agent links in the pane, and tell agents so in `IMAGE_INSTRUCTION`: an agent's interactive chart or mockup then needs no new MCP tool. (2026-12-15, `agent-reply-images`)
 - ⬜ `tool-result-images` Images inside tool results (Claude Code reading a screenshot, Antigravity's `imagePath`, MCP image content) are dropped (`claudeToolResult` keeps only text). Show them in the step's disclosure. (2026-12-15, `agent-reply-images`)
 - ⬜ `node-recorder-transform-test` `adapters/node/recorder.test.mjs` "TypeScript that needs transforming (enums, parameter properties) records under its own lines" fails on main (0f2ecbd2, Windows). (2026-12-15)
@@ -599,6 +598,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-15 `mobile-reply-images` (built; device check open) The phone shows images agents put in replies, as the desktop does: web images load directly, and a file on the computer comes through `image.read` in upload-sized chunks, only when a reply in that turn names it, inside the project, a worktree of the conversation or Codex's `generated_images`, and an image of at most 20 MB; refusals are audited. Framed, as wide as the reply with its height capped, a spinner while loading, "<name> is not on this computer." when missing, and a full-screen view with pinch zoom on tap; SVGs say they show on the computer. Host and cache tests cover project-relative, absolute and Codex paths and the refusals; mobile typecheck and iOS export pass. Not run on a phone. (`claude/mobile-reply-images-8db2f6`)
 - 2026-12-14 `map-rail` Let Message Agent and Terminal fill the workspace down to a draggable Drawings and Infrastructure rail. Verified collapse, split, map camera restoration and Code view in Electron. (`codex/mobile-workbench`)
 
 - 2026-12-14 `team-mark-layout` Split three-client badges around a central Y on desktop and iPhone and placed four clients in quadrants. Kept the slash for two. (`abc8918f`)

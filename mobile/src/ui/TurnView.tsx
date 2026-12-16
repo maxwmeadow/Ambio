@@ -7,7 +7,7 @@ import type { TurnState } from '@shared/remote/projection.ts'
 import { elapsed, errorLine, remoteWorkItems, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '@shared/turnPresentation.ts'
 import { AgentMark, agentName } from './Artwork'
 import { Icon } from './Icon'
-import { Markdown, type FileLinks } from './Markdown'
+import { Markdown, type FileLinks, type ReplyImages } from './Markdown'
 import type { ResumeEntry } from '@shared/agentResume.ts'
 import { useRead } from '../remote/connection'
 import { usePalette, type Palette } from './theme'
@@ -54,7 +54,7 @@ function StepRow({ item, rootPath, working, palette }: { item: WorkItem; rootPat
   )
 }
 
-function Work({ items, rootPath, working, palette }: { items: WorkItem[]; rootPath?: string; working: boolean; palette: Palette }) {
+function Work({ items, rootPath, working, palette, images }: { items: WorkItem[]; rootPath?: string; working: boolean; palette: Palette; images?: ReplyImages }) {
   return (
     <View style={styles.work}>
       {activityBlocks(items).map(block => {
@@ -72,7 +72,7 @@ function Work({ items, rootPath, working, palette }: { items: WorkItem[]; rootPa
           case 'thinking': return <Text key={item.key} style={{ color: palette.muted, fontStyle: 'italic', fontSize: 14 }}>{normalizeThinkingText(item.text)}</Text>
           case 'error': return <Text key={item.key} style={{ color: palette.danger, fontSize: 14 }}>{errorLine(item.text, rootPath)}</Text>
           case 'sent': return <Text key={item.key} style={{ color: palette.ink, fontSize: 14 }}><Text style={{ color: palette.muted }}>You  </Text>{item.text}</Text>
-          default: return <Markdown key={item.key} text={item.text} rootPath={rootPath} size="small" />
+          default: return <Markdown key={item.key} text={item.text} rootPath={rootPath} size="small" images={images} />
         }
       })}
     </View>
@@ -110,6 +110,8 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
   const items = remoteWorkItems(turn.items)
   const answer = turn.ended?.answer?.trim() || undefined
   const files = useReplyFiles(conversationId, turn.id, answer, links)
+  // The computer reads an image only for a reply in this turn.
+  const images = useMemo<ReplyImages | undefined>(() => (conversationId ? { conversationId, turnId: turn.id } : undefined), [conversationId, turn.id])
   const ending = turnEnding({
     agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer,
     failure: turn.ended?.failure, items, detail: turn.ended?.detail, ...(resume ? { resume } : {}),
@@ -141,20 +143,20 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
       </View>
       {working
         ? <>
-            <Work items={work} rootPath={turn.rootPath} working palette={palette} />
+            <Work items={work} rootPath={turn.rootPath} images={images} working palette={palette} />
             <Text style={{ color: palette.accent }}>{items.length ? `Working for ${elapsed(now - turn.at)}` : 'Starting…'}</Text>
           </>
         : answer
           ? <>
               {work.length > 0 && (
                 <Disclosure title={workSummary(work, turn.at, turn.ended?.at)} palette={palette}>
-                  <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
+                  <Work items={work} rootPath={turn.rootPath} images={images} working={false} palette={palette} />
                 </Disclosure>
               )}
-              <Markdown text={answer} rootPath={turn.rootPath} files={files} />
+              <Markdown text={answer} rootPath={turn.rootPath} files={files} images={images} />
             </>
           : <>
-              <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
+              <Work items={work} rootPath={turn.rootPath} images={images} working={false} palette={palette} />
               {ending && <Text style={{ color: endingColour(ending, palette), fontWeight: '600' }}>{ending.text}</Text>}
               {signedOut && (
                 <View accessibilityRole="alert" style={[styles.signIn, { backgroundColor: palette.warningSurface }]}>

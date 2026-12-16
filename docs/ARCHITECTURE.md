@@ -826,6 +826,16 @@ name. `send` names uploads by id, and only the device's own finished ones in
 the same project resolve, so a device never names a path; the work order
 carries them as attachment references in its selection, as the desktop's
 composer does, and the turn records only their kinds and labels.
+Images agents put in replies come back the other way with `image.read`
+(`src/shared/remote/replyImages.ts`, `host/remote/replyImages.ts`): the phone
+names the image as the turn's reply wrote it, and the host resolves it with
+the desktop's `messageImageSource` against where the turn worked, serving it
+only when a reply in that turn shows it, it lies in the project (the desktop's
+`projectRoot`), a folder one of the conversation's turns worked in or Codex's
+`generated_images`, and it is an image within the uploads' 20 MB limit. It
+answers in chunks the size of an upload's, under a read grant and the upload
+rate budget; `ReplyImageCache` on the phone keeps each computer's images by
+path, and a missing file (`not-found`) as missing.
 `conversation.rename` sets the person's name for a conversation in main's
 `ConversationTitles`, which keeps the person's names apart from the agent's and
 answers with the person's first (the renderer imports its old local names once);

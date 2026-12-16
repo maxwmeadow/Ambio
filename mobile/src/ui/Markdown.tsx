@@ -1,10 +1,13 @@
-import { memo, useMemo, type ReactNode } from 'react'
-import { Linking, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native'
-import type { Nodes, Parents, Root, RootContent, PhrasingContent, Table } from 'mdast'
+import { memo, useMemo, useState, type ReactNode } from 'react'
+import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { Image as ImageNode, Nodes, Parents, Root, RootContent, PhrasingContent, Table } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
-import { fileLinkTarget, normalizeAgentText, remarkCodeReferences, safeMessageUrl } from '@shared/agentMessageFormat.ts'
+import { fileLinkTarget, messageImageSource, normalizeAgentText, remarkCodeReferences, safeMessageUrl } from '@shared/agentMessageFormat.ts'
+import { useReplyImage } from '../remote/replyImages'
+import { Icon } from './Icon'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '@shared/codeReference.ts'
 import { mono, usePalette, type Palette } from './theme'
 
@@ -15,21 +18,26 @@ import { mono, usePalette, type Palette } from './theme'
  * project, the same links allowed. Raw HTML is shown as text, never run.
  * With `files`, the project files the computer found in the text
  * (`files.resolve`) become links the desktop's way; those the conversation
- * changed open their change.
+ * changed open their change. Images show as on the desktop: web ones load
+ * directly, and with `images` a file on the computer is read from it
+ * (`image.read`).
  */
-export const Markdown = memo(function Markdown({ text, rootPath, size = 'body', files }: { text: string; rootPath?: string; size?: 'body' | 'small'; files?: FileLinks }) {
+export const Markdown = memo(function Markdown({ text, rootPath, size = 'body', files, images }: { text: string; rootPath?: string; size?: 'body' | 'small'; files?: FileLinks; images?: ReplyImages }) {
   const palette = usePalette()
   const paths = files?.paths
   const tree = useMemo(() => parse(text, rootPath, paths), [text, rootPath, paths])
   const base: TextStyle = size === 'body' ? { fontSize: 17, lineHeight: 24 } : { fontSize: 14, lineHeight: 20 }
-  const context: Context = { palette, base: { ...base, color: palette.ink }, rootPath, files }
+  const context: Context = { palette, base: { ...base, color: palette.ink }, rootPath, files, images }
   return <View style={styles.root}>{tree.children.map((node, index) => block(node, `${index}`, context))}</View>
 })
 
 /** Files a reply names: the indexed paths the computer found in it, and which of them open (the conversation changed them). */
 export interface FileLinks { paths: ReadonlySet<string>; opens: (relPath: string) => boolean; open: (reference: CodeReference) => void }
 
-interface Context { palette: Palette; base: TextStyle; rootPath?: string; files?: FileLinks }
+/** Which turn a reply belongs to, so the computer can check the images it names. */
+export interface ReplyImages { conversationId: string; turnId: string }
+
+interface Context { palette: Palette; base: TextStyle; rootPath?: string; files?: FileLinks; images?: ReplyImages }
 
 function parse(text: string, rootPath?: string, paths?: ReadonlySet<string>): Root {
   try {
@@ -48,8 +56,21 @@ const textOf = (node: Nodes): string => 'value' in node ? node.value : 'children
 function block(node: RootContent, key: string, context: Context): ReactNode {
   const { palette, base } = context
   switch (node.type) {
-    case 'paragraph':
-      return <Text key={key} selectable style={base}>{inline(node.children, key, context)}</Text>
+    case 'paragraph': {
+      if (!node.children.some(child => child.type === 'image')) return <Text key={key} selectable style={base}>{inline(node.children, key, context)}</Text>
+      // An image is a block of its own, as wide as the reply; the words around it stay text.
+      const parts: ReactNode[] = []
+      let run: PhrasingContent[] = []
+      const flush = () => {
+        if (run.some(child => child.type !== 'text' || child.value.trim())) parts.push(<Text key={`${key}.${parts.length}`} selectable style={base}>{inline(run, `${key}.${parts.length}`, context)}</Text>)
+        run = []
+      }
+      for (const child of node.children) {
+        if (child.type === 'image') { flush(); parts.push(<ReplyImage key={`${key}.${parts.length}`} node={child} context={context} />) } else run.push(child)
+      }
+      flush()
+      return <View key={key} style={styles.root}>{parts}</View>
+    }
     case 'heading':
       // Every level reads as one heading size, as on the desktop.
       return <Text key={key} selectable accessibilityRole="header" style={[base, styles.heading]}>{inline(node.children, key, context)}</Text>
@@ -143,6 +164,77 @@ function LinkText({ url, context, children }: { url: string; context: Context; c
   )
 }
 
+const IMAGE_MAX_HEIGHT = 360
+
+/** An image a reply shows: framed, as wide as the reply, its height capped; a tap shows it full size. */
+function ReplyImage({ node, context }: { node: ImageNode; context: Context }) {
+  const { palette, base, rootPath, images } = context
+  const caption = node.alt ?? ''
+  const source = messageImageSource(node.url, rootPath)
+  const asText = <Text selectable style={base}>{caption ? `[${caption}]` : ''}</Text>
+  if (!source) return asText
+  if (source.kind === 'web') return <FramedImage uri={source.url} caption={caption} palette={palette} />
+  const name = source.path.split('/').pop() ?? source.path
+  // React Native draws no SVG; the computer shows it.
+  if (/\.svg$/i.test(name)) return <Text style={[styles.missing, { borderColor: palette.line, color: palette.muted }]}>{caption || name} is an SVG, which shows on your computer.</Text>
+  if (!images) return asText
+  return <LocalReplyImage path={source.path} src={node.url} caption={caption} images={images} palette={palette} />
+}
+
+function LocalReplyImage({ path, src, caption, images, palette }: { path: string; src: string; caption: string; images: ReplyImages; palette: Palette }) {
+  const loaded = useReplyImage(path, src, images.conversationId, images.turnId)
+  if (loaded?.state === 'missing' || loaded?.state === 'failed') {
+    return <Text style={[styles.missing, { borderColor: palette.line, color: palette.muted }]}>{loaded.message}</Text>
+  }
+  if (!loaded) {
+    return (
+      <View accessibilityLabel={`Loading ${caption || path.split('/').pop()}`} style={[styles.frame, styles.placeholder, { borderColor: palette.line, backgroundColor: palette.code }]}>
+        <ActivityIndicator color={palette.muted} />
+      </View>
+    )
+  }
+  return <FramedImage uri={loaded.uri} caption={caption || loaded.name} palette={palette} />
+}
+
+function FramedImage({ uri, caption, palette }: { uri: string; caption: string; palette: Palette }) {
+  const [width, setWidth] = useState(0)
+  const [ratio, setRatio] = useState<number>()
+  const [failed, setFailed] = useState(false)
+  const [open, setOpen] = useState(false)
+  if (failed) return <Text style={[styles.missing, { borderColor: palette.line, color: palette.muted }]}>{caption ? `${caption} could not be shown.` : 'This image could not be shown.'}</Text>
+  const height = ratio && width ? Math.min(width / ratio, IMAGE_MAX_HEIGHT) : 140
+  return (
+    <>
+      <Pressable accessibilityRole="imagebutton" accessibilityLabel={caption ? `${caption}. Show it full size` : 'Show the image full size'}
+        onLayout={event => setWidth(event.nativeEvent.layout.width)} onPress={() => setOpen(true)}
+        style={[styles.frame, { borderColor: palette.line, backgroundColor: palette.code }]}>
+        <Image source={{ uri }} resizeMode="contain" style={{ width: '100%', height }} accessibilityIgnoresInvertColors
+          onLoad={event => { const { width: w, height: h } = event.nativeEvent.source; if (w && h) setRatio(w / h) }} onError={() => setFailed(true)} />
+      </Pressable>
+      {open && <ImageViewer uri={uri} caption={caption} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+/** An image full size, over everything; pinch to zoom, tap Close to go back. */
+function ImageViewer({ uri, caption, onClose }: { uri: string; caption: string; onClose: () => void }) {
+  const insets = useSafeAreaInsets()
+  return (
+    <Modal visible transparent={false} animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+      <View style={styles.viewer}>
+        <ScrollView style={StyleSheet.absoluteFill} contentContainerStyle={styles.viewerContent} maximumZoomScale={5} minimumZoomScale={1} centerContent
+          showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
+          <Image source={{ uri }} resizeMode="contain" style={styles.viewerImage} accessibilityLabel={caption} />
+        </ScrollView>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={[styles.viewerClose, { top: insets.top + 8 }]}>
+          <Icon name="close" color="#ffffff" size={18} />
+        </Pressable>
+        {!!caption && <Text numberOfLines={2} style={[styles.viewerCaption, { bottom: insets.bottom + 12 }]}>{caption}</Text>}
+      </View>
+    </Modal>
+  )
+}
+
 function TableView({ table, context }: { table: Table; context: Context }) {
   const { palette, base } = context
   return (
@@ -181,4 +273,12 @@ const styles = StyleSheet.create({
   table: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 6 },
   row: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
   cell: { minWidth: 90, maxWidth: 240, paddingHorizontal: 8, paddingVertical: 6 },
+  frame: { width: '100%', borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, overflow: 'hidden' },
+  placeholder: { height: 140, alignItems: 'center', justifyContent: 'center' },
+  missing: { alignSelf: 'flex-start', borderWidth: 1, borderStyle: 'dashed', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6, fontSize: 13 },
+  viewer: { flex: 1, backgroundColor: '#000000' },
+  viewerContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
+  viewerImage: { width: '100%', height: '100%' },
+  viewerClose: { position: 'absolute', right: 16, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.18)' },
+  viewerCaption: { position: 'absolute', left: 20, right: 20, color: '#ffffff', fontSize: 14, textAlign: 'center' },
 })
