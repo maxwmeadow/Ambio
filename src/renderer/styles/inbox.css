@@ -821,13 +821,15 @@
 /* Room under a reply for its tools, so the end of an answer never sits against what follows. */
 .ambio-inbox .ambio-turn { position: relative; }
 .ambio-inbox .ambio-inbox__reply.ambio-turn { margin-bottom: 14px; }
-.ambio-message-tools { display: flex; gap: 2px; opacity: 0; pointer-events: none; transition: opacity .12s ease; }
-.ambio-turn > .ambio-message-tools { position: absolute; z-index: 2; top: 100%; left: -5px; margin-top: 1px; }
+/* Hidden tools linger for a moment after the pointer leaves, so moving onto
+   them from the message does not make them vanish on the way. */
+.ambio-message-tools { display: flex; gap: 2px; opacity: 0; visibility: hidden; transition: opacity .15s ease .4s, visibility 0s linear .55s; }
+.ambio-turn > .ambio-message-tools { position: absolute; z-index: 2; top: 100%; left: -5px; padding-top: 1px; }
 .ambio-inbox__entry-label .ambio-message-tools { margin: -6px 4px -6px auto; }
 .ambio-inbox__entry-label .ambio-message-tools + time { margin-left: 0; }
 .ambio-inbox__user:is(:hover, :focus-within) .ambio-message-tools,
 .ambio-turn:is(:hover, :focus-within) > .ambio-message-tools,
-.ambio-message-tools[data-copied] { opacity: 1; pointer-events: auto; }
+.ambio-message-tools[data-copied] { opacity: 1; visibility: visible; transition-delay: 0s; }
 .ambio-inbox .ambio-message-tools button { display: inline-grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: light-dark(#607266, var(--dark-ink-muted)); cursor: pointer; }
 .ambio-inbox .ambio-message-tools button:hover { background: light-dark(rgba(45, 98, 92, .09), color-mix(in srgb, var(--dark-accent) 9%, transparent)); color: light-dark(#2d625c, var(--dark-accent)); }
 .ambio-inbox .ambio-message-tools button:focus-visible { outline: 1px solid light-dark(#2d625c, var(--dark-focus)); outline-offset: -1px; }
