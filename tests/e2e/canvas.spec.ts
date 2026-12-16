@@ -2753,10 +2753,10 @@ test('preserves tokenized app chrome geometry and toolbar interaction states', a
 test('searches the project index and navigates to a keyboard-selected file', async () => {
   const toolbar = page.locator('.ambio-toolbar')
   const searchButton = toolbar.getByRole('button', { name: 'Search the project', exact: true })
-  const terminalButton = toolbar.getByRole('button', { name: 'Terminal', exact: true })
+  const firstPanelButton = toolbar.getByRole('group', { name: 'Right panels' }).getByRole('button').first()
   const mapBounds = (await searchButton.boundingBox())!
-  const terminalBounds = (await terminalButton.boundingBox())!
-  expect(terminalBounds.x - mapBounds.x - mapBounds.width).toBeCloseTo(5, 0)
+  const panelBounds = (await firstPanelButton.boundingBox())!
+  expect(panelBounds.x - mapBounds.x - mapBounds.width).toBeCloseTo(5, 0)
   await toolbar.getByRole('button', { name: 'Code', exact: true }).click()
   expect(await searchButton.boundingBox()).toEqual(mapBounds)
   await searchButton.click()

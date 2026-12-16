@@ -9,12 +9,14 @@ test('license policy accepts permitted licenses and expressions', () => {
   assert.ok(licenseAllowed('(MIT OR WTFPL)'))
   assert.ok(licenseAllowed('(BSD-2-Clause OR MIT OR Apache-2.0)'))
   assert.ok(licenseAllowed('MIT AND Apache-2.0'))
+  // elkjs, taken under EPL-2.0 rather than its GPL alternative.
+  assert.ok(licenseAllowed('EPL-2.0 OR GPL-3.0-or-later'))
 })
 
 test('license policy stops incompatible or unknown licenses', () => {
-  assert.equal(licenseAllowed('EPL-2.0'), false)
+  assert.equal(licenseAllowed('SSPL-1.0'), false)
   assert.equal(licenseAllowed('GPL-2.0-only'), false)
-  assert.equal(licenseAllowed('MIT AND EPL-2.0'), false)
+  assert.equal(licenseAllowed('MIT AND GPL-2.0-only'), false)
   assert.equal(licenseAllowed(undefined), false)
   assert.equal(licenseAllowed('SEE LICENSE IN LICENSE.txt'), false)
 })

@@ -1,5 +1,5 @@
 import { decodeCanvasSnapshot } from './store/snapshotLoader'
-import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import React, { lazy, Suspense, useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 
 import { AmbioCanvas } from './canvas/AmbioCanvas'
@@ -7,7 +7,6 @@ import { subscribeToDeltaRefresh } from './canvas/deltaRefresh'
 import { Toolbar } from './components/Toolbar'
 import { DetailPanel } from './components/DetailPanel'
 import { SystemColorWheelHost } from './components/SystemColorPicker'
-import { DocumentsPanel } from './components/DocumentsPanel'
 import { BinDragGhostLayer } from './components/BinDragGhostLayer'
 import { SearchBar } from './components/SearchBar'
 import { useSourcePreviewStore } from './store/sourcePreviewStore'
@@ -68,6 +67,9 @@ import { demoSnapshot } from './demo/demoGraph'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { archdApi, waitForArchdPorts } from './archdEndpoint.ts'
 import { canRedo, canUndo, clearUndo, redoNext, undoLast } from './canvas/undoStack.ts'
+
+// The document reader parses HTML and emoji; it loads when Documents opens.
+const DocumentsPanel = lazy(() => import('./components/DocumentsPanel').then(module => ({ default: module.DocumentsPanel })))
 
 const APP_PARAMS = new URLSearchParams(window.location.search)
 const E2E_MODE = APP_PARAMS.get('e2e') === '1'
@@ -1156,7 +1158,7 @@ export default function App() {
     )
   }
 
-  const documentsPanel = documentsOpen && <DocumentsPanel onClose={() => setDocumentsOpen(false)} />
+  const documentsPanel = documentsOpen && <Suspense fallback={null}><DocumentsPanel onClose={() => setDocumentsOpen(false)} /></Suspense>
 
   if (!projectSurface && reviewActive) {
     projectSurface = (

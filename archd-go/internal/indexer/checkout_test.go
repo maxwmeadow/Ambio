@@ -93,7 +93,12 @@ func TestAFileWrittenBeforeHeadMovesIsStillTheSwitch(t *testing.T) {
 	go func() {
 		defer close(moved)
 		time.Sleep(200 * time.Millisecond)
-		_ = os.WriteFile(headFile, []byte("ref: refs/heads/feature\n"), 0o644)
+		// As Git does: write HEAD.lock and rename it over HEAD. Truncating
+		// HEAD in place leaves a moment where git ls-tree sees no repository.
+		lock := headFile + ".lock"
+		if os.WriteFile(lock, []byte("ref: refs/heads/feature\n"), 0o644) == nil {
+			_ = os.Rename(lock, headFile)
+		}
 	}()
 	defer func() { <-moved }()
 

@@ -26,6 +26,10 @@ export const COMPATIBLE = new Set([
   'MIT', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'BlueOak-1.0.0',
   'CC0-1.0', 'Unlicense', 'Python-2.0', 'MPL-2.0', 'Zlib', 'CC-BY-4.0', 'WTFPL',
   'LGPL-2.1-or-later', 'LGPL-3.0-or-later',
+  // File-level copyleft like MPL-2.0: elkjs, through Mermaid, taken under
+  // EPL-2.0 and never its GPL alternative. EPL asks that recipients be told
+  // where the source is, so the notices print it (Max, 2026-12-16).
+  'EPL-2.0',
   // Fonts: the OFL allows bundling fonts with any software; they stay under
   // their own license as a separate work (the interface fonts).
   'OFL-1.1',
@@ -93,11 +97,16 @@ function npmPackages() {
       let manifest = null
       try { manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) } catch { /* optional, not installed here */ }
       if (manifest && manifest.version === child.version) {
-        const license = typeof manifest.license === 'string'
-          ? manifest.license
-          : manifest.license?.type ?? manifest.licenses?.map(entry => entry.type ?? entry).join(' OR ')
         const texts = licenseTexts(dir)
-        found.set(key, { name, version: child.version, license, texts, source: 'npm' })
+        // A package that names no license is read from its license file, as
+        // Go modules are (khroma ships an MIT file and no license field).
+        const license = (typeof manifest.license === 'string'
+          ? manifest.license
+          : manifest.license?.type ?? manifest.licenses?.map(entry => entry.type ?? entry).join(' OR '))
+          || texts.map(spdxFromText).find(Boolean)
+        const repository = typeof manifest.repository === 'string' ? manifest.repository : manifest.repository?.url
+        const sourceUrl = /\bEPL-/.test(license ?? '') ? manifest.homepage ?? repository : undefined
+        found.set(key, { name, version: child.version, license, texts, source: 'npm', sourceUrl })
       }
       walk(child)
     }
@@ -191,6 +200,7 @@ function main() {
   const sections = packages.map(entry => [
     '-'.repeat(78),
     `${entry.name} ${entry.version}  (${entry.license})`,
+    ...(entry.sourceUrl ? [`Source code: ${entry.sourceUrl}`] : []),
     '',
     entry.texts.length > 0 ? entry.texts.join('\n\n') : `Licensed under ${entry.license}. No license file was included in the distributed package.`,
   ].join('\n'))

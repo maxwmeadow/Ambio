@@ -6,10 +6,11 @@ import path from 'node:path'
 import { appWindow } from './appWindow'
 
 /**
- * A daemon an agent started holds the data folder, but daemon.json names one
- * that is gone (a write that did not land, or a daemon that was killed). The
- * app's own archd steps aside; the app must find the running one rather than
- * give up, and archd must publish itself again.
+ * A daemon another app process started holds the data folder, but daemon.json
+ * names one that is gone (a write that did not land, or a daemon that was
+ * killed). The app's own archd steps aside; the app must find the running one
+ * rather than give up, and archd must publish itself again. (A headless daemon
+ * an agent started is asked to stop instead; see docs/DECISIONS.md.)
  */
 test('the app attaches to a running daemon whose daemon.json went stale', async () => {
   test.setTimeout(90_000)
@@ -18,7 +19,7 @@ test('the app attaches to a running daemon whose daemon.json went stale', async 
   fs.mkdirSync(data, { recursive: true })
   const info = path.join(data, 'daemon.json')
   const archd = path.resolve(__dirname, '..', '..', 'archd-go', process.platform === 'win32' ? 'archd.exe' : 'archd')
-  const daemon = spawn(archd, ['-data', data, '-headless', '-auto-ports'], { stdio: 'ignore', windowsHide: true })
+  const daemon = spawn(archd, ['-data', data, '-auto-ports'], { stdio: 'ignore', windowsHide: true })
   const read = () => { try { return JSON.parse(fs.readFileSync(info, 'utf8')) as { pid: number; apiPort: number } } catch { return null } }
   let app: Awaited<ReturnType<typeof electron.launch>> | undefined
   try {
@@ -41,7 +42,9 @@ test('the app attaches to a running daemon whose daemon.json went stale', async 
     const page = await appWindow(app)
     const ports = await page.evaluate(() => window.ambio.waitForArchdPorts())
     expect(ports?.api).toBe(published.apiPort)
-    expect(output).toContain(`archd pid ${daemon.pid} already owns the data folder; attaching`)
+    // Attached either before starting its own archd (the daemon republished
+    // daemon.json first) or after its own stepped aside.
+    expect(output).toMatch(new RegExp(`attaching to running archd pid ${daemon.pid}\\b|archd pid ${daemon.pid} already owns the data folder; attaching`))
     // The daemon puts its own description back.
     await expect.poll(() => read()?.pid, { timeout: 10_000 }).toBe(daemon.pid)
   } finally {

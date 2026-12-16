@@ -90,7 +90,7 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await expect(screen).toContainText('SIZE_OK')
     const signalChild = await runChild('signal-child.pid')
     await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
-    await expect(screen.locator('.xterm-viewport')).toHaveCSS('background-color', 'rgb(23, 23, 25)')
+    await expect(screen.locator('.xterm-viewport')).toHaveCSS('background-color', 'rgb(24, 24, 24)')
     await expect(screen).toContainText('SCROLLBACK_BOTTOM')
     expect(alive(signalChild)).toBe(true)
     await page.keyboard.press('Control+c')

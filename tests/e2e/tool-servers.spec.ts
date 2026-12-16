@@ -118,7 +118,10 @@ test('an MCP server pasted in Settings starts, shows its tools and reaches agent
     await expect(local).toHaveCount(0)
 
     // Turned off, then removed.
-    await server.getByRole('switch', { name: 'Offer echo to agents' }).uncheck()
+    // The switch follows the saved setting, which lands after the click.
+    const offer = server.getByRole('switch', { name: 'Offer echo to agents' })
+    await offer.click()
+    await expect(offer).not.toBeChecked()
     await expect(server).toContainText('Off')
     await server.getByRole('button', { name: 'Remove', exact: true }).click()
     await expect(dialog.getByRole('list', { name: 'MCP servers' })).toHaveCount(0)
