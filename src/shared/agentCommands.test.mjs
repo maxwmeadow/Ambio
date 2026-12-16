@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AMBIO_COMMANDS, commandCall, commandConnection, commandInput, commandLine, commandToken, matchCommands, typedCommand, validCommandCall } from './agentCommands.ts'
+import { AMBIO_COMMANDS, commandCall, commandConnection, commandInput, commandLine, commandToken, matchCommands, remoteCommandCall, typedCommand, validCommandCall } from './agentCommands.ts'
 
 test('the menu opens while a command name is typed at the start of the box', () => {
   assert.equal(typedCommand('/'), '')
@@ -51,4 +51,12 @@ test('a command call from the page is checked before it reaches an agent', () =>
   assert.equal(validCommandCall({ name: 'plan; rm -rf', args: '' }), undefined)
   assert.equal(validCommandCall({ name: 'plan', args: 'two\nlines' }), undefined)
   assert.equal(validCommandCall('plan'), undefined)
+})
+
+test('a remote message starting with a listed token names that command, without a path', () => {
+  const commands = [{ name: 'deploy', description: '', token: '$deploy' }, { name: 'plan', description: '', token: '/agent:plan' }]
+  assert.deepEqual(remoteCommandCall('$deploy staging', commands, 'codex'), { name: 'deploy', args: 'staging', standalone: true, hostId: 'codex' })
+  assert.deepEqual(remoteCommandCall('/agent:plan' + String.fromCharCode(10) + 'the cache', commands, 'codex'), { name: 'plan', args: '', standalone: false, hostId: 'codex' })
+  assert.equal(remoteCommandCall('/deploy staging', commands, 'codex'), null)
+  assert.equal(remoteCommandCall('deploy', commands, 'codex'), null)
 })

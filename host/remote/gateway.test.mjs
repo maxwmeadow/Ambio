@@ -18,6 +18,7 @@ import { RemoteGateway } from './gateway.ts'
 import { tailscaleAddresses } from './tailscale.ts'
 import { RemoteClient, pairWithHost } from '../../src/shared/remote/client/remoteClient.ts'
 import { parsePairingUrl } from '../../src/shared/remote/protocol.ts'
+import { nodeNoiseCrypto } from './noiseCrypto.ts'
 
 const dirs = []
 after(() => { for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true }) })
@@ -35,6 +36,20 @@ function devicePlatform() {
     verify: async (key, message, signature) => verify(null, Buffer.from(message), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: key }, format: 'jwk' }), Buffer.from(signature, 'base64url')),
     hmacSha256: async (key, message) => createHmac('sha256', key).update(message).digest('base64url'),
     newId: () => randomUUID(),
+  }
+}
+
+/** A phone that can run end-to-end sessions. */
+const securePlatform = () => ({ ...devicePlatform(), noise: { crypto: nodeNoiseCrypto, keyPair: nodeNoiseCrypto.generateKeyPair() } })
+
+/** A raw socket that records every frame on the wire, as a relay would see them. */
+function tappedWebSocket(wire) {
+  return class extends WebSocketImpl {
+    constructor(url) {
+      super(url)
+      this.addEventListener('message', event => wire.push(String(event.data)))
+    }
+    send(data) { wire.push(String(data)); super.send(data) }
   }
 }
 
@@ -96,6 +111,12 @@ test('pair, start a turn, follow it, answer its approval and stop it from the ph
   await host.worker.drain()
   await waitFor(() => view?.state?.summary.status === 'running', 'running')
   await waitFor(() => feed.conversations.some(item => item.id === conversationId && item.status === 'running'), 'feed update')
+  const previous = feed
+  const refreshed = client.refreshFeed()
+  assert.equal(feed, previous)
+  await refreshed
+  assert.notEqual(feed, previous)
+  assert.ok(feed.conversations.some(item => item.id === conversationId))
 
   host.service.report({ kind: 'engine.item', conversationId, turnId, item: { id: 'i1', kind: 'tool', text: 'npm test', tool: { name: 'Bash', status: 'running' } } })
   host.service.report({ kind: 'engine.attention', conversationId, attention: { id: 'p1', kind: 'permission', workspaceId: 'ws1', conversationId, title: 'Run npm test', requestHash: 'h1', askedAt: 1 } })
@@ -151,6 +172,29 @@ test('after a lost connection the phone reconnects and catches up from its curso
   assert.deepEqual(view.state, host.store.snapshot(conversationId))
 })
 
+test('a conversation the phone kept resumes from its rev: current at once when nothing changed, only the new changes otherwise', async t => {
+  const host = await startHost(t)
+  const { client } = await pairedClient(t, host)
+  const { conversationId, turnId } = await client.request('send', { workspaceId: 'ws1', text: 'Work', client: 'claude-code', access: 'edits' })
+  await host.worker.drain()
+  const kept = host.store.snapshot(conversationId)
+
+  // Opened again from what was kept, with nothing new: shown at once, then current without a snapshot.
+  let view
+  const off = client.followConversation('ws1', conversationId, next => { view = next }, kept)
+  assert.equal(view.stale, true)
+  assert.deepEqual(view.state, kept)
+  await waitFor(() => !view.stale, 'current')
+  assert.equal(view.state, kept)
+  off()
+
+  // Kept before more work: only what changed is sent, and the result matches the computer.
+  host.service.report({ kind: 'engine.item', conversationId, turnId, item: { id: 'i2', kind: 'text', text: 'More.' } })
+  client.followConversation('ws1', conversationId, next => { view = next }, kept)
+  await waitFor(() => !view.stale && view.state.rev > kept.rev, 'caught up')
+  assert.deepEqual(view.state, host.store.snapshot(conversationId))
+})
+
 test('revoking a device closes its connection and it cannot sign in again', async t => {
   const host = await startHost(t)
   const { client, paired, platform } = await pairedClient(t, host)
@@ -188,6 +232,22 @@ test('an unauthenticated connection can do nothing', async t => {
   assert.equal(frames[0].error.code, 'unauthenticated')
 })
 
+test('the gateway shuts down when a connection cannot answer its close frame', async t => {
+  const host = await startHost(t)
+  const socket = new WsClient(host.gateway.routes[0])
+  await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject) })
+  socket.pause()
+  let stopped = false
+  const stopping = host.gateway.stop().then(() => { stopped = true })
+  try {
+    await waitFor(() => stopped, 'gateway shutdown')
+    assert.deepEqual(host.gateway.routes, [])
+  } finally {
+    socket.terminate()
+    await stopping
+  }
+})
+
 test('the gateway listens on Tailscale addresses only', () => {
   const interfaces = {
     lo: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
@@ -197,4 +257,166 @@ test('the gateway listens on Tailscale addresses only', () => {
   }
   assert.deepEqual(tailscaleAddresses(interfaces), ['100.101.102.103', 'fd7a:115c:a1e0::1234'])
   assert.deepEqual(tailscaleAddresses({}), [])
+})
+
+test('pairing and reconnecting run end to end: the wire carries no protocol frame in the clear', async t => {
+  const host = await startHost(t)
+  const wire = []
+  const platform = { ...securePlatform(), WebSocket: tappedWebSocket(wire) }
+  const { link } = host.gateway.createPairing(['ws1'])
+  assert.equal(parsePairingUrl(host.gateway.createPairing(['ws1']).url).noiseKey, host.identity.noiseKey)
+  const paired = await pairWithHost(platform, link, 'Secure phone')
+  assert.equal(paired.noiseKey, host.identity.noiseKey)
+  assert.equal(host.devices.active(paired.deviceId).keys.noise, Buffer.from(platform.noise.keyPair.publicKey).toString('base64url'))
+
+  const client = new RemoteClient(platform, paired)
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'online', 'online')
+  const { conversationId } = await client.request('send', { workspaceId: 'ws1', text: 'A secret plan for Project ws1', client: 'claude-code', access: 'edits' })
+  let view
+  client.followConversation('ws1', conversationId, next => { view = next })
+  await waitFor(() => view?.state, 'conversation')
+
+  const frames = wire.map(text => JSON.parse(text))
+  assert.ok(frames.length > 6)
+  assert.deepEqual([...new Set(frames.map(frame => frame.t))].sort(), ['noise', 'sealed'])
+  for (const text of wire) assert.doesNotMatch(text, /secret plan|Project ws1|Secure phone|challenge|welcome/)
+})
+
+test('an end-to-end reconnect refuses another device key, and a phone paired in the clear learns the computer’s key', async t => {
+  const host = await startHost(t)
+  // Paired before end-to-end sessions: it learns the key from its welcome.
+  const platform = securePlatform()
+  const { link } = host.gateway.createPairing(['ws1'])
+  const paired = await pairWithHost({ ...platform, noise: undefined }, { ...link, noiseKey: undefined }, 'Old phone')
+  assert.equal(paired.noiseKey, undefined)
+  const plain = new RemoteClient(platform, paired)
+  const learned = []
+  plain.onLearned(update => { if (update.noiseKey) learned.push(update.noiseKey) })
+  plain.connect()
+  await waitFor(() => plain.connection.kind === 'online', 'online in the clear')
+  plain.close()
+  assert.deepEqual(learned, [host.identity.noiseKey])
+
+  // Now end to end; the first session records the device's Noise key.
+  const secure = new RemoteClient(platform, { ...paired, noiseKey: learned[0] })
+  t.after(() => secure.close())
+  secure.connect()
+  await waitFor(() => secure.connection.kind === 'online', 'online end to end')
+  secure.close()
+  assert.equal(host.devices.active(paired.deviceId).keys.noise, Buffer.from(platform.noise.keyPair.publicKey).toString('base64url'))
+
+  // The same device signature from a different Noise key is refused.
+  const impostor = new RemoteClient({ ...platform, noise: { crypto: nodeNoiseCrypto, keyPair: nodeNoiseCrypto.generateKeyPair() } }, { ...paired, noiseKey: learned[0] })
+  t.after(() => impostor.close())
+  impostor.connect()
+  await waitFor(() => impostor.connection.kind === 'unpaired', 'refused')
+
+  // A phone that expects another computer's key never opens the session.
+  const wrongHost = new RemoteClient(platform, { ...paired, noiseKey: Buffer.from(nodeNoiseCrypto.generateKeyPair().publicKey).toString('base64url') })
+  t.after(() => wrongHost.close())
+  wrongHost.connect()
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.notEqual(wrongHost.connection.kind, 'online')
+})
+
+test('an end-to-end pairing needs the code’s secret, and a sealed session refuses frames in the clear', async t => {
+  const host = await startHost(t)
+  const { link } = host.gateway.createPairing(['ws1'])
+  const wrong = Buffer.alloc(32, 7).toString('base64url')
+  await assert.rejects(pairWithHost(securePlatform(), { ...link, secret: wrong }, 'Phone'), error => error.code === 'unauthenticated')
+  // A code whose computer key is not this computer's is refused by the phone.
+  const { link: other } = host.gateway.createPairing(['ws1'])
+  await assert.rejects(pairWithHost(securePlatform(), { ...other, noiseKey: Buffer.from(nodeNoiseCrypto.generateKeyPair().publicKey).toString('base64url') }, 'Phone'))
+  assert.equal(host.devices.list().length, 0)
+
+  const paired = await pairWithHost(securePlatform(), host.gateway.createPairing(['ws1']).link, 'Phone')
+  assert.ok(paired.noiseKey)
+  const socket = new WebSocketImpl(host.gateway.routes[0])
+  await new Promise(resolve => { socket.onopen = resolve })
+  const closed = new Promise(resolve => { socket.onclose = event => resolve(event.code) })
+  socket.send(JSON.stringify({ t: 'noise', p: 'IK', m: 'AAAA' }))
+  assert.equal(await closed, 4003)
+})
+
+test('through a relay only: the phone pairs, works and reconnects end to end; the relay forwards what it cannot read', async t => {
+  const { startNodeRelay } = await import('../../relay/src/node.ts')
+  const relay = await startNodeRelay({ port: 0, host: '127.0.0.1' })
+  t.after(() => relay.close())
+  const host = await startHost(t)
+  await host.gateway.stop()
+  // No direct address at all: like a computer behind a router, reached from cellular.
+  const gateway = new RemoteGateway({ ...host.gateway.options, addresses: [], relay: relay.url })
+  await gateway.start()
+  t.after(() => gateway.stop())
+  await waitFor(() => gateway.relayState.kind === 'online', 'linked to the relay')
+  assert.deepEqual(gateway.routes, [`${relay.url}/v1/connect/${host.identity.id}`])
+
+  const wire = []
+  const platform = { ...securePlatform(), WebSocket: tappedWebSocket(wire) }
+  const { link } = gateway.createPairing(['ws1'])
+  const paired = await pairWithHost(platform, link, 'Cellular phone')
+  const client = new RemoteClient(platform, paired)
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'online', 'online through the relay')
+  const { conversationId } = await client.request('send', { workspaceId: 'ws1', text: 'Private words about Project ws1', client: 'claude-code', access: 'edits' })
+  let view
+  client.followConversation('ws1', conversationId, next => { view = next })
+  await waitFor(() => view?.state, 'conversation through the relay')
+  for (const text of wire) assert.doesNotMatch(text, /Private words|Project ws1|Cellular phone/)
+
+  // The relay restarts on the same port; both sides come back on their own.
+  const usage = relay.relay.usage()[host.identity.id]
+  assert.ok(usage.framesIn > 3 && usage.framesOut > 3)
+  await relay.close()
+  await waitFor(() => client.connection.kind !== 'online', 'offline while the relay is down')
+  const again = await startNodeRelay({ port: relay.port, host: '127.0.0.1' })
+  t.after(() => again.close())
+  await waitFor(() => client.connection.kind === 'online', 'back online', 60_000)
+  assert.equal((await client.request('conversation.read', { workspaceId: 'ws1', conversationId }).catch(error => error)).code !== 'unavailable', true)
+
+  // A phone that would speak in the clear is refused by the relay.
+  const plain = new RemoteClient({ ...devicePlatform() }, { ...paired, noiseKey: undefined })
+  t.after(() => plain.close())
+  plain.connect()
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.notEqual(plain.connection.kind, 'online')
+})
+
+test('a phone falls through a dead direct route to the relay at once, and learns the relay when it is added', async t => {
+  const { startNodeRelay } = await import('../../relay/src/node.ts')
+  const relay = await startNodeRelay({ port: 0, host: '127.0.0.1' })
+  t.after(() => relay.close())
+  const host = await startHost(t)
+  const { link } = host.gateway.createPairing(['ws1'])
+  const platform = securePlatform()
+  const paired = await pairWithHost(platform, link, 'Phone')
+  assert.equal(paired.routes.length, 1)
+
+  // The computer turns the relay on: a connected phone learns the new route.
+  const options = host.gateway.options
+  await host.gateway.stop()
+  const gateway = new RemoteGateway({ ...options, port: 0, relay: relay.url })
+  await gateway.start()
+  t.after(() => gateway.stop())
+  await waitFor(() => gateway.relayState.kind === 'online', 'linked')
+  const learned = []
+  const client = new RemoteClient(platform, { ...paired, routes: gateway.routes.slice(0, 1) })
+  client.onLearned(update => learned.push(update))
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'online', 'online directly')
+  assert.deepEqual(learned.at(-1).routes, gateway.routes)
+  client.close()
+
+  // Off home wifi: the direct address is gone, and the relay answers next, without a backoff.
+  const away = new RemoteClient(platform, { ...paired, routes: ['ws://127.0.0.1:1', gateway.routes.at(-1)] })
+  t.after(() => away.close())
+  const started = Date.now()
+  away.connect()
+  await waitFor(() => away.connection.kind === 'online', 'online through the relay', 5000)
+  assert.equal(away.connection.route, gateway.routes.at(-1))
+  assert.ok(Date.now() - started < 3000)
 })

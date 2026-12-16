@@ -5,19 +5,34 @@
  * The effective capability of a new turn is computed here from its route,
  * never taken from the client.
  */
-import type { CommittedChange, ConversationSummary, Principal } from '../../src/shared/remote/changes.ts'
+import { deskConversationId, type CommittedChange, type ConversationSummary, type Principal } from '../../src/shared/remote/changes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
 import { authorize, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
-import { effectiveCapability, ROUTES, startsRemotely, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
-import { AGENT_ACCESS, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
+import { CAPABILITY_ORDER, effectiveCapability, route, ROUTES, startsRemotely, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
+import { AGENT_ACCESS, CHAT_DELIVERY, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
 import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
 import type { AuditLog } from './audit.ts'
 import type { ArchdCall } from '../engines/deliveryEngine.ts'
 import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
 import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
+import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
+import { FileReferences } from './fileReferences.ts'
+import { PlanProblem, Plans } from './plans.ts'
+import type { ChatEngine } from '../engines/chatEngine.ts'
+import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
+import { createHash } from 'node:crypto'
+import { chatRouteModel } from '../../src/shared/agentChat.ts'
+import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, type AgentTeam, type TeamMember } from '../../src/shared/agentTeams.ts'
+import { teamFromDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
+import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
+import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
+import { STEER_MAX } from '../../src/shared/remote/changes.ts'
+import type { ClientUsage } from '../../src/shared/agentUsage.ts'
+import type { ResumeEntry } from '../../src/shared/agentResume.ts'
+import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
 
 export type RemoteResult =
   | { ok: true; result: unknown }
@@ -37,10 +52,46 @@ export interface ComputerReads {
   archd?: ArchdCall
   /** Whether this computer can run an agent now (installed, found). Default: every route. */
   available?: (client: string) => boolean
+  /** Where photos and files from phones are kept until a message names them. */
+  uploads?: AttachmentUploads
+  /** Keeps the name the person gave a conversation (by its desktop id); empty clears it. Every client hears it. */
+  rename?: (workspaceId: string, conversationId: string, title: string) => void
+  /** The agent's own slash commands and skills for a project (and conversation, by its desktop id). */
+  commands?: (workspaceId: string, client: string, conversationId?: string) => Promise<AgentCommand[]>
+  /** How much of each agent's plan limits is used (the desktop's /usage). */
+  usage?: () => Promise<ClientUsage[]>
+  /** Conversations waiting for their usage to reset (electron/resumeScheduler.ts). */
+  resume?: { list: () => ResumeEntry[]; now: (id: string) => Promise<void>; cancel: (id: string) => void }
+  /** Ambio chat, which sends through AgentChat rather than the decider (host/engines/chatEngine.ts). */
+  chat?: Pick<ChatEngine, 'send'>
+  /** Agent teams (docs/AGENT_TEAMS_PLAN.md): the saved ones, a conversation's team, and stopping a task. */
+  teams?: {
+    list(): TeamOffer[]
+    /** The team a conversation (by its desktop id) leads. */
+    session(workspaceId: string, conversationId: string): TeamStateView | undefined
+    stop(sessionId: string, taskId: string): Promise<unknown>
+    /** Every lead conversation in a project, with its tasks' conversations (desktop ids). */
+    leads(workspaceId: string): Array<{ conversationId: string; tasks: string[] }>
+    /** Saves a new team, checked as the desktop's editor checks it; throws why it cannot be saved. */
+    save?(team: AgentTeam): TeamOffer
+  }
 }
 
-/** What a client sends for `send`: the host decides `effective`. */
-export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective'>
+/** A saved team as the computer offers it now. */
+export interface TeamOffer {
+  id: string
+  name: string
+  /** Who would lead a new conversation now; unset when none of its leads can run. */
+  lead?: TeamMember
+  leadName: string
+  roles: string[]
+  /** Every member's team client id, lead first. */
+  clients: string[]
+}
+
+
+/** What a client sends for `send`: the host decides `effective`, and resolves the uploads it names. */
+export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective' | 'attachments' | 'command'> & { attachments?: string[]; command?: unknown }
 
 export class RemoteCommands {
   private readonly service: ConversationService
@@ -48,6 +99,12 @@ export class RemoteCommands {
   private readonly grantsFor: (principal: Principal) => DeviceGrants | undefined
   private readonly computer: ComputerReads
   private readonly preferences: AgentPreferenceStore | undefined
+  /** The commands last listed per project and agent, so a send names one without its path. */
+  private readonly listed = new Map<string, AgentCommand[]>()
+  private readonly files: FileReferences | undefined
+  private readonly plans: Plans | undefined
+  /** Ambio chat sends under way or answered, by principal and request, so a repeat gets the same answer. */
+  private readonly chatSends = new Map<string, Promise<RemoteResult>>()
 
   constructor(service: ConversationService, audit: AuditLog, grantsFor: (principal: Principal) => DeviceGrants | undefined, computer: ComputerReads = {}, preferences?: AgentPreferenceStore) {
     this.service = service
@@ -55,6 +112,14 @@ export class RemoteCommands {
     this.grantsFor = grantsFor
     this.computer = computer
     this.preferences = preferences
+    this.files = computer.archd ? new FileReferences(computer.archd) : undefined
+    this.plans = computer.archd ? new Plans(computer.archd) : undefined
+    // A conversation that went idle sends the first message queued in it.
+    this.service.subscribe(committed => {
+      const idle = new Set(committed.filter(item => item.change.kind === 'conversation.updated' && item.change.patch.status === 'idle'
+        && !!this.service.store.summary(item.conversationId)?.queued?.length).map(item => item.conversationId))
+      if (idle.size) setImmediate(() => { for (const id of idle) this.dispatchQueued(id) })
+    })
   }
 
   /**
@@ -100,7 +165,17 @@ export class RemoteCommands {
         }
         case 'conversations.list': {
           const workspaceId = text(input.workspaceId, 'workspaceId')
-          return this.read(principal, operation, workspaceId, () => this.service.store.listConversations(workspaceId))
+          return this.read(principal, operation, workspaceId, () => this.withUnread(principal, this.service.store.listConversations(workspaceId)))
+        }
+        case 'conversation.read': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          return this.read(principal, operation, summary.workspaceId, () => {
+            // Seen as it stands: what ended until now, never a turn that ends later.
+            this.service.store.markSeen(ownerOf(principal), conversationId, summary.lastEndedAt ?? summary.updatedAt)
+            return {}
+          })
         }
         case 'conversation.open':
           return this.open(principal, text(input.conversationId, 'conversationId'), input.afterRev === undefined ? undefined : Number(input.afterRev))
@@ -122,20 +197,244 @@ export class RemoteCommands {
           return readReviewFile(history, summary.workspaceId, conversationId, path, previousPath)
             .then(result => ({ ok: true as const, result }), error => refused('not-found', error instanceof Error ? error.message : 'That file could not be read'))
         }
-        case 'send': {
-          const send = input as unknown as SendArgs
-          const command: HostCommand = {
-            op: 'send', workspaceId: text(send.workspaceId, 'workspaceId'), text: text(send.text, 'text', 100_000),
-            client: text(send.client, 'client'),
-            ...(send.plan !== undefined ? { plan: flag(send.plan, 'plan') } : {}),
-            ...(send.conversationId !== undefined ? { conversationId: text(send.conversationId, 'conversationId') } : {}),
-            ...(send.model !== undefined ? { model: text(send.model, 'model') } : {}),
-            ...(send.thinking !== undefined ? { thinking: text(send.thinking, 'thinking') } : {}),
-            ...(send.access !== undefined ? { access: oneOf(send.access, AGENT_ACCESS.map(level => level.id), 'access') } : {}),
-            ...(send.where !== undefined ? { where: oneOf(send.where, ['here', 'worktree'] as const, 'where') } : {}),
-            effective: effectiveCapability(text(send.client, 'client'), send.access),
+        case 'commands.list': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const client = text(input.client, 'client')
+          const conversationId = input.conversationId === undefined ? undefined : text(input.conversationId, 'conversationId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const list = this.computer.commands
+          if (!list) return { ok: true, result: [] }
+          return list(workspaceId, client, conversationId && deskConversationId(conversationId)).then(commands => {
+            const key = JSON.stringify([workspaceId, client])
+            this.listed.set(key, [...commands, ...(this.listed.get(key) ?? []).filter(old => !commands.some(item => item.name === old.name))])
+            return { ok: true as const, result: commands.map((command): AgentCommandView => { const { path: _path, ...view } = command; return { ...view, token: commandToken(command, client) } }) }
+          }, () => ({ ok: true as const, result: [] }))
+        }
+        case 'files.resolve': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const reply = text(input.text, 'text', 200_000)
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          if (!this.files) return { ok: true, result: { paths: [] } }
+          // Where the agent worked, so absolute paths in its checkout or worktree count.
+          const rootPath = (this.service.store.snapshot(conversationId)?.turns ?? []).map(turn => turn.rootPath).filter(Boolean).at(-1)
+          return this.files.resolve(summary.workspaceId, reply, rootPath).then(paths => ({ ok: true as const, result: { paths } }))
+        }
+        case 'usage.read': {
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const usage = this.computer.usage
+          return usage ? usage().then(result => ({ ok: true as const, result }), () => ({ ok: true as const, result: [] })) : { ok: true, result: [] }
+        }
+        case 'plans.list': {
+          const plans = this.plans
+          if (!plans) return refused('unavailable', 'This computer cannot show plans')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          // Only the projects this device may see.
+          const projects = this.grantsFor(principal)?.projects ?? []
+          return plans.list(projects).then(result => ({ ok: true as const, result }), () => refused('unavailable', 'The plans could not be read'))
+        }
+        case 'plan.open':
+        case 'plan.decide': {
+          const plans = this.plans
+          if (!plans) return refused('unavailable', 'This computer cannot show plans')
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const sheetId = text(input.sheetId, 'sheetId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) {
+            if (operation === 'plan.decide') this.record(principal, operation, workspaceId, undefined, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
           }
+          const answer = (run: Promise<unknown>) => run.then(result => ({ ok: true as const, result }), error => {
+            const problem = error instanceof PlanProblem ? error : new PlanProblem('The plan could not be read', 'unavailable')
+            if (operation === 'plan.decide') this.record(principal, operation, workspaceId, undefined, undefined, 'rejected', problem.message)
+            return refused(problem.code, problem.message)
+          })
+          if (operation === 'plan.open') return answer(plans.open(workspaceId, sheetId))
+          const keys = list(input.keys, 'keys').map(key => text(key, 'keys'))
+          const decision = oneOf(input.decision, ['approved', 'rejected'] as const, 'decision')
+          if (typeof input.revision !== 'number') throw new InvalidInput('revision must be the plan revision reviewed')
+          if (input.reason !== undefined && (typeof input.reason !== 'string' || input.reason.length > 2000)) throw new InvalidInput('reason must be up to 2000 characters')
+          return answer(plans.decide(workspaceId, sheetId, input.revision, keys, decision, input.reason as string | undefined).then(view => {
+            this.record(principal, operation, workspaceId, undefined, undefined, 'accepted')
+            return view
+          }))
+        }
+        case 'team.state': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const conversationId = text(input.conversationId, 'conversationId')
+          return this.read(principal, operation, workspaceId, () => {
+            const session = this.computer.teams?.session(workspaceId, conversationId)
+            if (!session) return null
+            // What each task waits on, as its own conversation says.
+            return { ...session, tasks: session.tasks.map(task => {
+              const waiting = task.conversationId ? this.service.store.summary(task.conversationId)?.waiting ?? 0 : 0
+              return waiting ? { ...task, waiting } : task
+            }) }
+          })
+        }
+        case 'team.stop': {
+          const teams = this.computer.teams
+          if (!teams) return refused('unavailable', 'This computer has no teams')
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const conversationId = text(input.conversationId, 'conversationId')
+          const taskId = text(input.taskId, 'taskId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) {
+            this.record(principal, operation, workspaceId, conversationId, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          const session = teams.session(workspaceId, conversationId)
+          if (!session?.tasks.some(task => task.id === taskId)) return refused('not-found', 'No such task in this team')
+          this.record(principal, operation, workspaceId, conversationId, undefined, 'accepted')
+          return teams.stop(session.sessionId, taskId).then(() => ({ ok: true as const, result: {} }), error => refused('conflict', error instanceof Error ? error.message : 'The task could not be stopped'))
+        }
+        case 'team.save': {
+          const teams = this.computer.teams
+          if (!teams?.save) return refused('unavailable', 'This computer cannot make teams from another device. Update Ambio on it.')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const team = teamFromDraft(input.team)
+          if (typeof team === 'string') return refused('invalid', team)
+          try {
+            const offer = teams.save(team)
+            this.record(principal, operation, undefined, undefined, `team:${offer.id}`, 'accepted')
+            // Whether this device can start it: a lead that runs now, every member within its limit (as routes.list).
+            const startable = !!offer.lead && !!this.teamLevels(offer.clients, this.grantsFor(principal)?.ceiling)
+            return { ok: true, result: { ...offer, startable } }
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'The team could not be saved'
+            this.record(principal, operation, undefined, undefined, undefined, 'refused', message)
+            return refused('invalid', message)
+          }
+        }
+        case 'resume.list': {
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          // Only the projects this device may see; the error text stays on the computer.
+          const projects = this.grantsFor(principal)?.projects ?? []
+          const entries = (this.computer.resume?.list() ?? []).filter(entry => projects.includes(entry.workspaceId))
+          return { ok: true, result: entries.map(({ lastError: _error, ...entry }) => entry) }
+        }
+        case 'resume.now':
+        case 'resume.cancel': {
+          const resume = this.computer.resume
+          if (!resume) return refused('unavailable', 'This computer does not continue conversations by itself')
+          const id = text(input.id, 'id')
+          const entry = resume.list().find(item => item.id === id)
+          if (!entry) return refused('not-found', 'That conversation is no longer waiting')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, entry.workspaceId)
+          if (!allowed.ok) {
+            this.record(principal, operation, entry.workspaceId, entry.threadId, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          this.record(principal, operation, entry.workspaceId, entry.threadId, undefined, 'accepted')
+          if (operation === 'resume.cancel') { resume.cancel(id); return { ok: true, result: {} } }
+          return resume.now(id).then(() => ({ ok: true as const, result: {} }), error => refused('unavailable', error instanceof Error ? error.message : 'It could not continue'))
+        }
+        case 'conversation.rename': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          if (typeof input.title !== 'string' || input.title.length > 200) throw new InvalidInput('title must be a name of up to 200 characters, or empty to clear it')
+          const rename = this.computer.rename
+          if (!rename) return refused('unavailable', 'This computer cannot rename conversations')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
+          if (!allowed.ok) {
+            this.record(principal, operation, summary.workspaceId, conversationId, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          rename(summary.workspaceId, deskConversationId(conversationId), input.title)
+          this.record(principal, operation, summary.workspaceId, conversationId, undefined, 'accepted')
+          return { ok: true, result: {} }
+        }
+        case 'attachment.read': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const turnId = text(input.turnId, 'turnId')
+          const { position, index } = input
+          if (typeof position !== 'number' || !Number.isSafeInteger(position) || position < 0 ||
+              typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) throw new InvalidInput('Invalid attachment or part number')
+          const store = this.service.store
+          const summary = store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const sent = store.turn(conversationId, turnId)?.request.attachments?.[position]
+          const saved = store.savedRequest(conversationId, turnId) as Extract<HostCommand, { op: 'send' }> | undefined
+          const attachment = saved?.attachments?.[position]
+          if (!sent || !attachment || saved?.workspaceId !== summary.workspaceId || sent.label !== attachment.label ||
+              sent.kind !== attachment.kind) return refused('not-found', 'No such attachment on this message')
+          const result = this.computer.uploads?.read(summary.workspaceId, attachment, index)
+          if (!result) return refused('not-found', 'This attachment is no longer available on your computer.')
+          if (index === 0) this.record(principal, operation, summary.workspaceId, conversationId, undefined, 'accepted', `${result.size} bytes`)
+          return { ok: true, result }
+        }
+        case 'attachment.put': {
+          const uploads = this.computer.uploads
+          if (!uploads) return refused('unavailable', 'This computer cannot take attachments')
+          const chunk = parseChunk(input)
+          const allowed = authorize(principal, this.grantsFor(principal), operation, chunk.workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const result = uploads.put(ownerOf(principal), chunk)
+          if (result.done) this.record(principal, operation, chunk.workspaceId, undefined, chunk.uploadId, 'accepted', `${chunk.size} bytes`)
+          return { ok: true, result }
+        }
+        case 'send': {
+          const command = this.sendCommand(principal, input as unknown as SendArgs)
+          if (command.client === CHAT_DELIVERY) return this.chatSend(principal, requestId, command)
           return this.command(principal, requestId, command, command.workspaceId, command.effective)
+        }
+        case 'steer': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          if (summary.status !== 'running') return refused('conflict', 'The agent is not working now; send the message instead')
+          return this.command(principal, requestId, { op: 'steer', conversationId, text: text(input.text, 'text', STEER_MAX) }, summary.workspaceId, this.turnCapability(summary))
+        }
+        case 'queue': {
+          const send = this.sendCommand(principal, input as unknown as SendArgs)
+          const conversationId = send.conversationId
+          if (!conversationId) throw new InvalidInput('conversationId names the conversation to queue in')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          if (summary.client !== send.client) throw new InvalidInput('A conversation continues with the agent it started with')
+          const queued = this.command(principal, requestId, {
+            op: 'queue', conversationId, text: send.text, ...(send.plan ? { plan: true } : {}),
+            ...(send.attachments?.length ? { attachments: send.attachments.map(({ kind, label }) => ({ kind: kind === 'image' ? 'image' as const : 'file' as const, label })) } : {}),
+          }, summary.workspaceId, send.effective)
+          // What the turn will need, paths included, stays on the computer.
+          const queueId = queued.ok ? (queued.result as { queueId?: string } | undefined)?.queueId : undefined
+          if (queueId) this.service.store.setMeta(queueKey(queueId), JSON.stringify(send))
+          return queued
+        }
+        case 'unqueue': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const queueId = text(input.queueId, 'queueId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const removed = this.command(principal, requestId, { op: 'unqueue', conversationId, queueId }, summary.workspaceId, undefined)
+          if (removed.ok) this.service.store.deleteMeta(queueKey(queueId))
+          return removed
+        }
+        case 'queue.send': {
+          // Now, not when the turn ends: into the running turn where the agent takes one, else as the next turn.
+          const conversationId = text(input.conversationId, 'conversationId')
+          const queueId = text(input.queueId, 'queueId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const item = summary.queued?.find(queued => queued.id === queueId)
+          if (!item) return refused('conflict', 'That message has left the queue')
+          if (summary.status === 'idle') return this.sendQueued(principal, requestId, conversationId, queueId)
+          if (item.attachments?.length) return refused('conflict', 'A message with attachments waits for the turn to end')
+          const steered = this.command(principal, requestId, { op: 'steer', conversationId, text: item.text }, summary.workspaceId, this.turnCapability(summary))
+          if (!steered.ok) return steered
+          this.service.execute(principal, `${requestId}:unqueue`, { op: 'unqueue', conversationId, queueId })
+          this.service.store.deleteMeta(queueKey(queueId))
+          return steered
         }
         case 'stop':
         case 'decide':
@@ -152,7 +451,7 @@ export class RemoteCommands {
         }
       }
     } catch (error) {
-      if (error instanceof InvalidInput) return refused('invalid', error.message)
+      if (error instanceof InvalidInput || error instanceof UploadProblem) return refused('invalid', error.message)
       throw error
     }
   }
@@ -179,12 +478,229 @@ export class RemoteCommands {
       try { models = await this.computer.models?.(route.client) ?? [] } catch { /* the agent's default model */ }
       return { client: route.client, label: clientLabel(route.client), models, access, ...(offered ? {} : { unset: route.unset }), canSteer: route.canSteer }
     }))
-    return views.filter((view): view is AgentRouteView => !!view)
+    const agents = views.filter((view): view is AgentRouteView => !!view)
+    // Teams this device may start: a lead that can run now, every member within the limit.
+    const teams = (this.computer.teams?.list() ?? []).flatMap((team): AgentRouteView[] => {
+      const levels = team.lead ? this.teamLevels(team.clients, ceiling) : undefined
+      if (!levels) return []
+      return [{ client: `team:${team.id}`, label: team.name, models: [], access: [], unset: levels.effective, canSteer: false, team: { lead: team.leadName, roles: team.roles, clients: team.clients } }]
+    })
+    return [...agents, ...teams]
+  }
+
+  /**
+   * The level each member of a team runs at when a device starts it: the one
+   * the person set for that agent (else the highest it offers), lowered to fit
+   * the device's limit. undefined when a member cannot fit it.
+   */
+  private teamLevels(clients: string[], ceiling: EffectiveCapability | undefined): { teamAccess: Record<string, AgentAccess>; effective: EffectiveCapability } | undefined {
+    const saved = this.preferences?.get().access ?? {}
+    const teamAccess: Record<string, AgentAccess> = {}
+    let effective: EffectiveCapability = 'read-only'
+    for (const client of clients) {
+      const delivery = client === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : client
+      const offered = Object.keys(route(delivery)?.levels ?? {})
+      let reach: EffectiveCapability
+      if (offered.length) {
+        const top = AGENT_ACCESS.findIndex(level => level.id === (saved[delivery] ?? 'full'))
+        const level = AGENT_ACCESS.slice(0, top + 1).reverse().map(item => item.id)
+          .find(id => offered.includes(id) && (!ceiling || within(effectiveCapability(delivery, id), ceiling)))
+        if (!level) return undefined
+        teamAccess[client] = level
+        reach = effectiveCapability(delivery, level)
+      } else {
+        reach = effectiveCapability(delivery)
+        if (ceiling && !within(reach, ceiling)) return undefined
+      }
+      if (CAPABILITY_ORDER.indexOf(reach) > CAPABILITY_ORDER.indexOf(effective)) effective = reach
+    }
+    return { teamAccess, effective }
+  }
+
+  /** A new conversation with a team: sent to its lead, with the team and each member's level. */
+  private teamCommand(principal: Principal, command: Extract<HostCommand, { op: 'send' }>): Extract<HostCommand, { op: 'send' }> {
+    const team = this.computer.teams?.list().find(item => item.id === teamIdOf(command.client))
+    if (!team) throw new InvalidInput('That team is not on this computer any more')
+    if (command.conversationId) throw new InvalidInput('A team starts a new conversation; continue it with its lead')
+    if (!team.lead) throw new InvalidInput(`None of ${team.name}’s leads can run on the computer now`)
+    const lead = team.lead
+    const levels = this.teamLevels(team.clients, this.grantsFor(principal)?.ceiling)
+    const client = lead.client === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : lead.client
+    const access = levels?.teamAccess[lead.client]
+    const { model: _model, thinking: _thinking, access: _access, ...rest } = command
+    return {
+      ...rest, client, team: team.id, teamAccess: levels?.teamAccess ?? {},
+      ...(client === CHAT_DELIVERY
+        ? { ...(lead.connection ? { connection: lead.connection } : {}), ...(lead.connection && lead.model ? { model: chatRouteModel(lead.connection, lead.model) } : {}) }
+        : lead.model ? { model: lead.model } : {}),
+      ...(lead.thinking ? { thinking: lead.thinking } : {}), ...(access ? { access } : {}),
+      // A member that cannot fit the limit makes the whole team too much for this device.
+      effective: levels?.effective ?? 'full',
+    }
+  }
+
+  /** A command a phone sends, with the path the host listed for it: a device never names one. */
+  private commandFor(workspaceId: string, client: string, value: unknown): CommandCall {
+    const call = validCommandCall(value)
+    if (!call || (call.hostId && call.hostId !== client)) throw new InvalidInput('command must be one of the agent’s commands')
+    const known = this.listed.get(JSON.stringify([workspaceId, client]))?.find(item => item.name === call.name)
+    if (!known) throw new InvalidInput(`/${call.name} is not one of this agent’s commands here; open the command list again`)
+    const { path: _path, ...rest } = call
+    return { ...rest, hostId: client, ...(known.path ? { path: known.path } : {}) }
+  }
+
+  private attachments(principal: Principal, workspaceId: string, uploadIds: string[]) {
+    const uploads = this.computer.uploads
+    if (!uploads) throw new UploadProblem('This computer cannot take attachments')
+    return uploads.resolve(ownerOf(principal), workspaceId, uploadIds)
   }
 
   /** Hears committed changes, for subscriptions. */
   subscribe(listener: (changes: CommittedChange[]) => void) {
     return this.service.subscribe(listener)
+  }
+
+  /** Marks what ended since the reader last looked; a device has seen everything from before it was paired. */
+  withUnread(principal: Principal, summaries: ConversationSummary[]): ConversationSummary[] {
+    const reader = ownerOf(principal)
+    const seen = this.service.store.seen(reader)
+    const floor = principal.kind === 'device' ? this.service.store.devicePairedAt(principal.deviceId) ?? 0 : 0
+    const leads = new Map<string, Map<string, string[]>>()
+    const tasksOf = (summary: ConversationSummary) => {
+      if (!this.computer.teams) return []
+      let ofProject = leads.get(summary.workspaceId)
+      if (!ofProject) {
+        ofProject = new Map(this.computer.teams.leads(summary.workspaceId).map(lead => [lead.conversationId, lead.tasks]))
+        leads.set(summary.workspaceId, ofProject)
+      }
+      return ofProject.get(summary.id) ?? []
+    }
+    return summaries.map(summary => {
+      const ended = summary.lastEndedAt
+      const unread = !!ended && summary.status === 'idle' && ended > Math.max(floor, seen.get(summary.id) ?? 0)
+      const teamWaiting = tasksOf(summary).reduce((sum, task) => sum + (this.service.store.summary(task)?.waiting ?? 0), 0)
+      return unread || teamWaiting ? { ...summary, ...(unread ? { unread } : {}), ...(teamWaiting ? { teamWaiting } : {}) } : summary
+    })
+  }
+
+  /** The lead conversation a team task's conversation belongs to, if any. */
+  teamLeadOf(workspaceId: string, conversationId: string): string | undefined {
+    return this.computer.teams?.leads(workspaceId).find(lead => lead.tasks.includes(conversationId))?.conversationId
+  }
+
+  /** A send as a client asks for it: the uploads it names resolved, the command's path added, what the route can do decided. */
+  private sendCommand(principal: Principal, send: SendArgs): Extract<HostCommand, { op: 'send' }> {
+    const workspaceId = text(send.workspaceId, 'workspaceId')
+    const uploadIds = send.attachments === undefined ? [] : list(send.attachments, 'attachments')
+    // Names only this device's uploads in this project; authorization below still checks the project.
+    const attachments = uploadIds.length ? this.attachments(principal, workspaceId, uploadIds) : []
+    const command = {
+      op: 'send', workspaceId, text: text(send.text, 'text', 100_000),
+      ...(attachments.length ? { attachments } : {}),
+      ...(send.command !== undefined ? { command: this.commandFor(workspaceId, text(send.client, 'client'), send.command) } : {}),
+      client: text(send.client, 'client'),
+      ...(send.plan !== undefined ? { plan: flag(send.plan, 'plan') } : {}),
+      ...(send.conversationId !== undefined ? { conversationId: text(send.conversationId, 'conversationId') } : {}),
+      ...(send.model !== undefined ? { model: text(send.model, 'model') } : {}),
+      ...(send.thinking !== undefined ? { thinking: text(send.thinking, 'thinking') } : {}),
+      ...(send.access !== undefined ? { access: oneOf(send.access, AGENT_ACCESS.map(level => level.id), 'access') } : {}),
+      ...(send.where !== undefined ? { where: oneOf(send.where, ['here', 'worktree'] as const, 'where') } : {}),
+      effective: effectiveCapability(text(send.client, 'client'), send.access),
+    } as Extract<HostCommand, { op: 'send' }>
+    return isTeamChoice(command.client) ? this.teamCommand(principal, command) : command
+  }
+
+  /** Sends a queued message as the next turn, as `principal`, with what was kept for it. */
+  private sendQueued(principal: Principal, requestId: string, conversationId: string, queueId: string): RemoteResult | Promise<RemoteResult> {
+    const kept = this.service.store.meta(queueKey(queueId))
+    if (!kept) return refused('not-found', 'This message can no longer be sent from the queue; write it again')
+    const send = JSON.parse(kept) as Extract<HostCommand, { op: 'send' }>
+    if (send.client === CHAT_DELIVERY) {
+      // AgentChat sends it; the queue lets go of it once it went.
+      return this.chatSend(principal, requestId, { ...send, conversationId }).then(sent => {
+        if (sent.ok) {
+          this.service.execute(principal, `${requestId}:unqueue`, { op: 'unqueue', conversationId, queueId })
+          this.service.store.deleteMeta(queueKey(queueId))
+        }
+        return sent
+      })
+    }
+    const sent = this.command(principal, requestId, { ...send, conversationId, fromQueue: queueId }, send.workspaceId, send.effective)
+    if (sent.ok) this.service.store.deleteMeta(queueKey(queueId))
+    return sent
+  }
+
+  /**
+   * A message into Ambio chat: authorized and audited like any send, then
+   * sent through the chat engine, which creates the conversation when it is
+   * new and ingests the turn as the sender's. AgentChat's receipt, derived
+   * from the request, keeps a repeat from sending twice.
+   */
+  private chatSend(principal: Principal, requestId: string, send: Extract<HostCommand, { op: 'send' }>): Promise<RemoteResult> {
+    const key = JSON.stringify([ownerOf(principal), requestId])
+    const earlier = this.chatSends.get(key)
+    if (earlier) return earlier
+    const run = async (): Promise<RemoteResult> => {
+      const { workspaceId } = send
+      const allowed = authorize(principal, this.grantsFor(principal), 'send', workspaceId, send.effective)
+      if (!allowed.ok) {
+        this.record(principal, 'send', workspaceId, send.conversationId, undefined, 'refused', allowed.message)
+        return refused(allowed.code, allowed.message)
+      }
+      const chat = this.computer.chat
+      if (!chat) return refused('unavailable', 'Ambio chat is not available on this computer')
+      if (send.attachments?.length) return refused('invalid', 'Ambio chat takes no attachments from other devices yet')
+      if (send.conversationId) {
+        const summary = this.service.store.summary(send.conversationId)
+        if (!summary || summary.client !== CHAT_DELIVERY) return refused('not-found', 'No such Ambio chat conversation')
+        if (summary.status !== 'idle') return refused('conflict', 'A turn is already under way in this conversation')
+      }
+      // The connection: the chosen model's, else the first that offers one.
+      let choice = send.model ? chatRouteModelParts(send.model) : null
+      if (send.model && !choice) return refused('invalid', 'Choose a model from the list')
+      if (!choice && send.connection) choice = { providerId: send.connection, model: '' }
+      if (!choice && !send.conversationId) {
+        const first = (await this.computer.models?.(CHAT_DELIVERY).catch(() => []) ?? [])[0]
+        choice = first ? chatRouteModelParts(first.id) : null
+      }
+      try {
+        const { conversationId } = await chat.send(principal, {
+          workspaceId, text: send.text, requestId: receiptId(key),
+          ...(send.conversationId ? { conversationId: send.conversationId } : {}),
+          ...(choice ? { providerId: choice.providerId, ...(send.model ? { model: choice.model } : {}) } : {}),
+          ...(send.plan ? { plan: true } : {}), ...(send.thinking ? { thinking: send.thinking } : {}),
+          ...(send.team ? { team: send.team, teamAccess: send.teamAccess ?? {} } : {}),
+        })
+        this.record(principal, 'send', workspaceId, conversationId, undefined, 'accepted')
+        return { ok: true, result: { conversationId } }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Ambio chat could not send this message'
+        this.record(principal, 'send', workspaceId, send.conversationId, undefined, 'rejected', message)
+        // A refused send may be sent again under the same request.
+        this.chatSends.delete(key)
+        return refused('conflict', message)
+      }
+    }
+    const result = run()
+    this.chatSends.set(key, result)
+    for (const old of this.chatSends.keys()) { if (this.chatSends.size <= 500) break; this.chatSends.delete(old) }
+    return result
+  }
+
+  /**
+   * The first queued message, once its conversation is idle: sent as whoever
+   * queued it, with their grants checked again now. A turn that did not
+   * finish holds the queue, as does a send the policy refuses; the person
+   * sends or removes it.
+   */
+  private async dispatchQueued(conversationId: string) {
+    const summary = this.service.store.summary(conversationId)
+    const first = summary?.queued?.[0]
+    if (!summary || summary.status !== 'idle' || !first || first.held) return
+    const hold = (why: string) => { this.service.execute({ kind: 'scheduler' }, `hold:${first.id}:${summary.updatedAt}`, { op: 'unqueue', conversationId, queueId: first.id, hold: why }) }
+    if (summary.lastOutcome !== 'completed') return hold('The last turn did not finish, so this waits for you to send it')
+    const sent = await this.sendQueued(first.by, `queue:${first.id}`, conversationId, first.id)
+    if (!sent.ok) hold(sent.error.message)
   }
 
   private turnCapability(summary: ConversationSummary) {
@@ -225,9 +741,28 @@ class InvalidInput extends Error {}
 
 const refused = (code: ErrorCode, message: string): RemoteResult => ({ ok: false, error: { code, message } })
 
+/** AgentChat's receipt for a request: a UUID-shaped digest, the same for the same request. */
+function receiptId(key: string): string {
+  const hex = createHash('sha256').update(key).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+}
+
+/** Where a queued message's turn is kept until it is sent. */
+const queueKey = (queueId: string) => `queue:${queueId}`
+
 function text(value: unknown, name: string, max = 512): string {
   if (typeof value !== 'string' || !value || value.length > max) throw new InvalidInput(`${name} must be a string of 1 to ${max} characters`)
   return value
+}
+
+function list(value: unknown, name: string): string[] {
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || !item || item.length > 64)) throw new InvalidInput(`${name} must be a list of upload ids`)
+  return value as string[]
+}
+
+/** Whose uploads these are: one device's, never another's. */
+function ownerOf(principal: Principal): string {
+  return principal.kind === 'device' || principal.kind === 'member' ? `device:${principal.deviceId}` : principal.kind
 }
 
 function flag(value: unknown, name: string): boolean {

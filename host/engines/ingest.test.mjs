@@ -187,7 +187,7 @@ test('after a restart, runs started or ended while the host was away are ingeste
   second.close()
 })
 
-test('the phone cannot send into an Ambio chat conversation yet', t => {
+test('the decider leaves Ambio chat to the chat engine, which sends through AgentChat', t => {
   const w = world()
   const { service } = open(t, w)
   const receipt = service.execute(phone, 'r1', { op: 'send', workspaceId: 'ws1', text: 'Hi', client: '@chat', effective: 'read-only' })
@@ -200,6 +200,7 @@ function chat() {
   const conversations = new Map()
   const calls = []
   const snapshots = new Map()
+  const decisions = new Map()
   const source = {
     list: workspaceId => [...conversations.values()].filter(item => item.workspaceId === workspaceId),
     cached: id => ({ ...snapshots.get(id), approvals: [], questions: [] }),
@@ -207,9 +208,22 @@ function chat() {
     stop: async id => { calls.push(['stop', id]); snapshots.get(id).conversation.state = 'interrupted' },
     approve: async (id, requestId, allow) => { calls.push(['approve', id, requestId, allow]) },
     answer: async (id, requestId, answers) => { calls.push(['answer', id, requestId, answers]) },
+    decision: requestId => decisions.get(requestId),
+    create: async (workspaceId, providerId, model) => {
+      calls.push(['create', workspaceId, providerId, model])
+      const id = `new${calls.length}`
+      put({ conversation: conversation({ id, workspaceId, providerId, model: model ?? 'gpt-5', state: 'idle', title: 'New conversation' }), messages: [], approvals: [], questions: [] })
+      return { id, providerId }
+    },
+    send: async input => {
+      calls.push(['send', input])
+      const snapshot = snapshots.get(input.conversationId)
+      snapshot.conversation.state = 'working'
+      snapshot.messages.push({ id: `u${snapshot.messages.length}`, role: 'user', parts: [{ id: 'p', kind: 'text', text: input.text }], createdAt: NOW })
+    },
   }
   const put = snapshot => { conversations.set(snapshot.conversation.id, snapshot.conversation); snapshots.set(snapshot.conversation.id, snapshot); return snapshot }
-  return { source, put, calls }
+  return { source, put, calls, decisions }
 }
 
 const conversation = (overrides = {}) => ({ id: 'c1', workspaceId: 'ws1', rootPath: '/p', providerId: 'openai', model: 'gpt-5', title: 'Explain the map', plan: false, createdAt: 1, updatedAt: NOW, state: 'working', ...overrides })
@@ -250,7 +264,9 @@ test('Ambio chat conversations are ingested: turns per request, settled parts, w
   engine.snapshotted(snapshot)
   assert.equal(store.rev(id), rev)
 
-  // Approved on the computer, then done.
+  // Approved on the computer, then done: closed as allowed, the way AgentChat answered it.
+  c.decisions.set('perm1', 'allowed')
+  const before = store.rev(id)
   snapshot.approvals = []
   snapshot.messages[3] = { ...snapshot.messages[3], completedAt: 9, parts: [{ id: 'p3', kind: 'tool', tool: 'edit', state: 'completed', text: 'ok' }, { id: 'p4', kind: 'text', text: 'Edited.' }] }
   snapshot.conversation.state = 'idle'
@@ -260,6 +276,8 @@ test('Ambio chat conversations are ingested: turns per request, settled parts, w
   assert.equal(state.summary.waiting, 0)
   assert.equal(state.turns[1].ended.answer, 'Edited.')
   assert.equal(state.turns[1].items.length, 2)
+  const closed = store.open(id, before).changes.find(item => item.change.kind === 'attention.closed')
+  assert.equal(closed.change.outcome, 'allowed')
 })
 
 test('a decision on a chat conversation goes to AgentChat, not the permission desk', async t => {
@@ -297,4 +315,85 @@ test('a chat conversation that ended while the host was away settles from AgentC
   const summary = store.summary(chatConversationId('c1'))
   assert.equal(summary.status, 'idle')
   assert.equal(summary.lastOutcome, 'failed')
+})
+
+test('a phone starts and continues an Ambio chat conversation, its turns its own', async t => {
+  const { RemoteCommands } = await import('../remote/commands.ts')
+  const { AuditLog } = await import('../remote/audit.ts')
+  const { DEFAULT_GRANTS } = await import('../policy/authorization.ts')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const store = new HostStore(':memory:')
+  const service = new ConversationService(store, { now: () => NOW })
+  const c = chat()
+  const sending = []
+  const engine = new ChatEngine(service, { chat: c.source, now: () => NOW, sending: id => sending.push(id ?? 'new') })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-chat-'))
+  t.after(() => { store.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+  const device = { kind: 'device', deviceId: 'dev1', name: 'Phone' }
+  const grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }
+  const models = async () => [{ id: 'openai::gpt-5', label: 'gpt-5' }, { id: 'local::llama', label: 'llama' }]
+  const remote = new RemoteCommands(service, new AuditLog(dir), principal => (principal.kind === 'device' ? grants : undefined), { chat: engine, models })
+
+  // No model chosen: the first connection's default.
+  const started = await remote.run(device, 'r1', 'send', { workspaceId: 'ws1', text: 'Explain the map', client: '@chat' })
+  assert.equal(started.ok, true, JSON.stringify(started))
+  assert.deepEqual(c.calls[0], ['create', 'ws1', 'openai', undefined])
+  const id = started.result.conversationId
+  let state = store.snapshot(id)
+  assert.equal(state.summary.client, '@chat')
+  assert.equal(state.summary.status, 'running')
+  assert.equal(state.turns[0].by.deviceId, 'dev1')
+  assert.equal(state.turns[0].request.text, 'Explain the map')
+  assert.equal(state.turns[0].model, 'openai::gpt-5')
+
+  // The same request again sends nothing more.
+  await remote.run(device, 'r1', 'send', { workspaceId: 'ws1', text: 'Explain the map', client: '@chat' })
+  assert.equal(c.calls.filter(call => call[0] === 'send').length, 1)
+  assert.match(c.calls[1][1].requestId, /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/)
+
+  // A turn under way refuses another; once idle, a follow-up on the same connection goes.
+  assert.equal((await remote.run(device, 'r2', 'send', { workspaceId: 'ws1', conversationId: id, text: 'More', client: '@chat' })).error.code, 'conflict')
+  const snapshot = await c.source.snapshot(id.slice('chat:'.length))
+  snapshot.conversation.state = 'idle'
+  engine.snapshotted(snapshot)
+  assert.equal((await remote.run(device, 'r3', 'send', { workspaceId: 'ws1', conversationId: id, text: 'Use llama', client: '@chat', model: 'local::llama' })).error.code, 'conflict')
+  const next = await remote.run(device, 'r4', 'send', { workspaceId: 'ws1', conversationId: id, text: 'More', client: '@chat', model: 'openai::gpt-5', plan: true })
+  assert.equal(next.ok, true, JSON.stringify(next))
+  assert.deepEqual(c.calls.at(-1)[1], { conversationId: id.slice('chat:'.length), text: 'More', requestId: c.calls.at(-1)[1].requestId, plan: true, model: 'gpt-5' })
+  state = store.snapshot(id)
+  assert.equal(state.turns.length, 2)
+  assert.equal(state.turns[1].by.deviceId, 'dev1')
+  // The desktop's checks ran before each send: a new conversation, then this one.
+  assert.deepEqual([sending[0], sending.at(-1)], ['new', id.slice('chat:'.length)])
+})
+
+test('a team led by Ambio chat starts on its connection and leads the team from its first message', async t => {
+  const { RemoteCommands } = await import('../remote/commands.ts')
+  const { AuditLog } = await import('../remote/audit.ts')
+  const { DEFAULT_GRANTS } = await import('../policy/authorization.ts')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const store = new HostStore(':memory:')
+  const service = new ConversationService(store, { now: () => NOW })
+  const c = chat()
+  const led = []
+  const engine = new ChatEngine(service, { chat: c.source, now: () => NOW, lead: (...args) => led.push([...args, c.calls.length]) })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-chat-'))
+  t.after(() => { store.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+  const device = { kind: 'device', deviceId: 'dev1', name: 'Phone' }
+  const grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }
+  const team = { id: 't1', name: 'Thinkers', lead: { client: 'ambio-chat', connection: 'local' }, leadName: 'Ambio chat (Local)', roles: ['Researcher'], clients: ['ambio-chat'] }
+  const remote = new RemoteCommands(service, new AuditLog(dir), principal => (principal.kind === 'device' ? grants : undefined), {
+    chat: engine, models: async () => [{ id: 'openai::gpt-5', label: 'gpt-5' }],
+    teams: { list: () => [team], session: () => undefined, stop: async () => {} },
+  })
+  const sent = await remote.run(device, 'r1', 'send', { workspaceId: 'ws1', text: 'Look into it', client: 'team:t1' })
+  assert.equal(sent.ok, true, JSON.stringify(sent))
+  // Its own connection, not the first one offered; bound after it was created and before the message went.
+  assert.deepEqual(c.calls[0], ['create', 'ws1', 'local', undefined])
+  assert.deepEqual(led, [['ws1', 'new1', 't1', {}, 1]])
+  assert.equal(c.calls[1][0], 'send')
 })

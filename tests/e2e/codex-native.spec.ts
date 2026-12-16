@@ -214,7 +214,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await page.getByRole('button', { name: /^Message agent/ }).click()
     await expect(queue).toHaveCount(0)
     await expect(inbox.locator('.ambio-turn').last()).toContainText('finished without replying')
-    await expect(inbox).toContainText('12 input, 3 output tokens')
+    await expect(inbox).not.toContainText('output tokens')
     await expect(stopped.getByText('Fixture is reading the project.')).toBeVisible()
     setMode('complete')
     // /review runs Codex's native reviewer on the current changes.

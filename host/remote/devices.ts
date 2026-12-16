@@ -23,10 +23,12 @@ export interface DeviceRecord {
 export class DeviceRegistry {
   private readonly store: HostStore
   private readonly now: () => number
+  private readonly allProjects: () => string[]
 
-  constructor(store: HostStore, now: () => number = Date.now) {
+  constructor(store: HostStore, now: () => number = Date.now, allProjects: () => string[] = () => []) {
     this.store = store
     this.now = now
+    this.allProjects = allProjects
   }
 
   add(name: string, pairingKey: string, grants: DeviceGrants): DeviceRecord {
@@ -46,7 +48,7 @@ export class DeviceRegistry {
     const record = this.store.device<DeviceRecord>(id)
     if (!record || record.revokedAt) return undefined
     if (this.now() - (record.lastSeenAt ?? record.pairedAt) > DEVICE_EXPIRY_MS) return undefined
-    return record
+    return record.grants.allProjects ? { ...record, grants: { ...record.grants, projects: this.allProjects() } } : record
   }
 
   seen(id: string) {
@@ -60,6 +62,13 @@ export class DeviceRegistry {
     const next = { ...record, grants }
     this.store.transaction(() => this.store.saveDevice(id, next, record.pairedAt))
     return next
+  }
+
+  /** Records the device's static Noise key, from its first end-to-end session. */
+  setNoiseKey(id: string, noise: string) {
+    const record = this.store.device<DeviceRecord>(id)
+    if (!record || record.revokedAt || record.keys.noise === noise) return
+    this.store.transaction(() => this.store.saveDevice(id, { ...record, keys: { ...record.keys, noise } }, record.pairedAt))
   }
 
   revoke(id: string): boolean {

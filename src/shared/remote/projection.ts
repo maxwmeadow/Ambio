@@ -11,7 +11,7 @@ export interface TurnState {
   at: number
   by: Principal
   commandId: string
-  request: { text: string; plan: boolean }
+  request: Extract<ConversationChange, { kind: 'turn.started' }>['request']
   route: { client: string; transport?: string }
   model?: string
   thinking?: string

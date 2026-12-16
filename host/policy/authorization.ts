@@ -13,6 +13,8 @@ export type Grant = 'read' | 'converse' | 'approve' | 'git'
 /** What a paired device may do: the projects it may use and, on them, its grants. */
 export interface DeviceGrants {
   projects: string[]
+  /** Every project Ambio knows, now and later: `projects` is then filled in when the device is looked up. */
+  allProjects?: boolean
   read: true
   converse: boolean
   approve: boolean
@@ -28,15 +30,35 @@ export const DEFAULT_GRANTS: Omit<DeviceGrants, 'projects'> = { read: true, conv
 export const OPERATIONS = {
   'conversations.list': { grant: 'read' },
   'conversation.open': { grant: 'read' },
+  'conversation.read': { grant: 'read' },
   'routes.list': { grant: 'read' },
   'review.open': { grant: 'read' },
   'review.file': { grant: 'read' },
   'preferences.get': { grant: 'read' },
   'preferences.set': { grant: 'converse' },
+  'attachment.read': { grant: 'read' },
+  'attachment.put': { grant: 'converse' },
+  'conversation.rename': { grant: 'converse' },
+  'commands.list': { grant: 'read' },
+  'files.resolve': { grant: 'read' },
+  'usage.read': { grant: 'read' },
+  'resume.list': { grant: 'read' },
+  'team.state': { grant: 'read' },
+  'plans.list': { grant: 'read' },
+  'plan.open': { grant: 'read' },
+  'plan.decide': { grant: 'approve' },
+  'team.stop': { grant: 'converse' },
+  'team.save': { grant: 'converse' },
+  'resume.now': { grant: 'converse' },
+  'resume.cancel': { grant: 'converse' },
   send: { grant: 'converse', checksCeiling: true },
   stop: { grant: 'converse', checksCeiling: true },
   decide: { grant: 'approve', checksCeiling: true },
   answer: { grant: 'approve', checksCeiling: true },
+  steer: { grant: 'converse', checksCeiling: true },
+  queue: { grant: 'converse', checksCeiling: true },
+  unqueue: { grant: 'converse' },
+  'queue.send': { grant: 'converse', checksCeiling: true },
 } as const satisfies Record<string, { grant: Grant; checksCeiling?: boolean }>
 
 export type Operation = keyof typeof OPERATIONS

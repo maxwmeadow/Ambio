@@ -69,12 +69,25 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   width limits allow it. The divider pulses on capture and stays highlighted
   until the pointer pulls more than 24 px away or releases. Reduced motion
   uses the highlight without the pulse. The panel and workspace edges follow
-  the drag, and the other sidebar keeps its width. Releasing saves the width,
+  the drag. In the normal layout the other sidebar keeps its width. Releasing saves the width,
   rewraps the conversation transcript, and fits the terminal grid to the final
   size. Map and Code share this layout, with Code reserving room for Review
   Changes or the expanded explorer plus the editor so sidebars cannot cover
   Review Changes or squish Systems and Files.
-  Closing content is inert and slides underneath any sidebar to its right.
+- On Map, drag the divider beside the map within 64 px of the 28 px left
+  rail to collapse the map. Only the rail, with Drawings, Infrastructure
+  and a restore control, remains beside the panels. With both drawers
+  closed, the Drawings and Infrastructure buttons, icons and label keep
+  their exact size and position across the snap. Either panel can fill
+  the space. With both open, their shared divider redistributes it. Closing
+  one expands the other. Closing the last panel restores the map.
+  Pull the rail or the leading divider right more than 20 px to reveal the
+  map, borrowing space from the second panel if needed. On release the
+  usual map minimum applies. The restore control or Map command returns to
+  saved panel widths. A collapsed layout never replaces those preferences.
+  On the leading divider, End collapses the map and Right reopens it.
+  Switching to Code exits the collapsed layout.
+- Closing content is inert and slides underneath any sidebar to its right.
   The canvas edge follows the stack throughout opening and closing. Reduced
   motion applies the layout immediately.
   The workbench map pans horizontally as its width changes, keeping the same

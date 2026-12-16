@@ -2600,7 +2600,7 @@ a { color: var(--accent); text-decoration: none; }
   color: #fff;
 }
 
-.ambio-sheet-rail .ambio-sheet-rail__toggle:focus-visible {
+.ambio-sheet-rail__toggle-slot .ambio-sheet-rail__toggle:focus-visible {
   outline: 2px solid light-dark(#69a799, var(--dark-focus));
   outline-offset: -2px;
 }
@@ -8456,34 +8456,6 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   font-size: 11px;
   line-height: 1.45;
   resize: vertical;
-}
-
-.ambio-inbox__stages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 6px 12px;
-  border-bottom: 1px solid light-dark(#b9beba, var(--dark-rule));
-  background: light-dark(#e6e4dd, var(--dark-surface));
-}
-
-.ambio-inbox__stages button {
-  padding: 2px 7px;
-  border: 1px solid light-dark(#a9b0ac, var(--dark-rule));
-  background: light-dark(#f7f6f1, var(--dark-surface));
-  color: light-dark(#2b3833, var(--dark-ink));
-  font-size: 11px;
-}
-
-.ambio-inbox__stages button span {
-  margin-left: 3px;
-  color: light-dark(#68736e, var(--dark-ink-muted));
-  font-family: var(--font-mono);
-}
-
-.ambio-inbox__stages button[aria-pressed="true"] {
-  border-color: light-dark(#3c7d76, var(--dark-accent));
-  background: light-dark(#dfeae6, var(--dark-surface));
 }
 
 

@@ -5,7 +5,7 @@
 
 /* One thin tab on the sidebar's edge, at mid-height in both states: on the
    canvas edge when closed, on the sidebar's edge when open. */
-.ambio-infra-sidebar-tab {
+:is(.ambio-infra-sidebar-tab, .ambio-map-rail__infra) {
   position: absolute;
   left: 0;
   top: 50%;
@@ -34,8 +34,8 @@
   padding: 22px 0;
   transition: left var(--panel-enter);
 }
-.ambio-infra-sidebar-tab:hover { background: light-dark(#f6f4ee, #46494f); color: light-dark(#1d5048, #fff); }
-.ambio-infra-sidebar-tab:focus-visible { outline: 2px solid light-dark(#2f5f56, var(--dark-focus)); outline-offset: -3px; }
+:is(.ambio-infra-sidebar-tab, .ambio-map-rail__infra):hover { background: light-dark(#f6f4ee, #46494f); color: light-dark(#1d5048, #fff); }
+:is(.ambio-infra-sidebar-tab, .ambio-map-rail__infra):focus-visible { outline: 2px solid light-dark(#2f5f56, var(--dark-focus)); outline-offset: -3px; }
 .ambio-infra-sidebar-tab__chevron { font-size: 13px; line-height: 1; }
 .ambio-infra-sidebar-tab__label {
   writing-mode: vertical-rl;
@@ -46,12 +46,17 @@
   text-transform: uppercase;
   color: inherit;
 }
-.ambio-infra-sidebar-tab__dot {
+/* Keep the tab centered even when a pending find or alert adds a dot.
+   The mounted map still owns the status while the rail is showing. */
+.ambio-infra-sidebar-tab__dot,
+.ambio-map-rail__infra::after {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: light-dark(#3f8a6f, var(--dark-green));
 }
+.ambio-project-workbench[data-map-collapsed]:has(.ambio-infra-sidebar-tab__dot) .ambio-map-rail__infra::after { content: ''; }
+.ambio-project-workbench[data-map-collapsed]:has(.ambio-infra-sidebar-tab__dot[data-kind="alert"]) .ambio-map-rail__infra::after,
 .ambio-infra-sidebar-tab__dot[data-kind="alert"] { background: light-dark(#946015, var(--dark-gold)); }
 .ambio-infra-sidebar-tab[data-arriving] { animation: ambio-infra-tab-pulse 1.4s ease-out 1; }
 @keyframes ambio-infra-tab-pulse {

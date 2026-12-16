@@ -53,6 +53,21 @@ export function accessNote(agent: AgentRouteView, preferences: AgentPreferences)
 }
 
 /** What to remember after the person changed a choice, so the desktop starts from it too. */
+/**
+ * What an agent that offers no access levels always does when Ambio starts it
+ * (`AgentRouteView.unset`): Copilot, Cursor, Grok, Devin and Muse run with full
+ * access. Undefined for agents whose level the person chooses.
+ */
+export function fixedAccess(agent: AgentRouteView): { label: string; detail: string; warn: boolean } | undefined {
+  if (agent.access.length || !agent.unset) return undefined
+  switch (agent.unset) {
+    case 'full': return { label: 'Full access', warn: true, detail: `${agent.label} always runs with full access when Ambio starts it: it may change files and run commands without asking. Ambio cannot limit it.` }
+    case 'commands': return { label: 'Runs commands', warn: true, detail: `${agent.label} always edits files and runs commands without asking when Ambio starts it.` }
+    case 'edits': return { label: 'Edits files', warn: false, detail: `${agent.label} always edits files without asking when Ambio starts it, and asks before running commands.` }
+    case 'read-only': return { label: 'Read only', warn: false, detail: `${agent.label} only reads and answers when Ambio starts it; it changes nothing.` }
+  }
+}
+
 export function rememberedPatch(choice: TurnChoice, change: Partial<TurnChoice>): PreferencesPatch {
   const patch: PreferencesPatch = {}
   if (change.access) patch.access = { [choice.client]: change.access }

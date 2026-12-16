@@ -1,30 +1,56 @@
-import { useEffect, useRef, useState } from 'react'
-import { router, Stack } from 'expo-router'
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import { STEER_MAX } from '@shared/remote/changes.ts'
+import { forkedNote } from '@shared/conversationFork.ts'
+import { useDraft } from '../remote/useDraft'
+import { messageKey, withReply, type Fork, type Message } from '@shared/remote/messages.ts'
+import { ConversationSearch, MessageMenu, type MessageAction, type MessageSelection } from './MessageTools'
+import { useTranscript } from './useTranscript'
+import { tap } from './feedback'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated'
+import { router } from 'expo-router'
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ReviewView } from '@shared/remote/review.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
+import { remoteCommandCall, type AgentCommandView } from '@shared/agentCommands.ts'
+import type { ResumeEntry } from '@shared/agentResume.ts'
 import { accessNote, choiceFor, rememberedPatch, startingAgent, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
-import { useConnection, useConversation, useRead, useRequest } from '../remote/connection'
+import { rememberSent } from '../remote/sentAttachments'
+import { useDraftAttachments } from '../remote/attachments'
+import { useComputers, useConnection, useConversation, useHostParam, useRead, useRequest } from '../remote/connection'
+import { agentName, Lookout } from './Artwork'
+import { singleQuestion } from '@shared/remote/liveInbox.ts'
+import { QuestionComposer } from './InboxQuestion'
+import { useAnswers } from '../remote/inbox'
 import { AttentionCard } from './AttentionCard'
-import { ChangesCard } from './ChangesCard'
+import { ChatSkeleton } from './ChatSkeleton'
+import { NavigationBar, type MenuAction } from './NavigationBar'
 import { Composer } from './Composer'
 import { ConnectionBanner } from './ConnectionBanner'
-import { Picker } from './Picker'
-import { TurnView } from './TurnView'
+import { Icon } from './Icon'
+import { ProjectPicker } from './ProjectPicker'
+import { RenameSheet } from './RenameSheet'
+import { Button } from './Button'
+import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
+import { QueuedMessages } from './QueuedMessages'
+import { TeamTasks } from './TeamTasks'
 import { type, usePalette } from './theme'
+
+type InitialModel = Pick<TurnChoice, 'model' | 'thinking'>
 
 /**
  * The turn's choices for one agent: what the screen started from, then what
  * the person changed. A change is remembered on the computer, so the desktop
  * and the next conversation start from it.
  */
-function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | undefined) {
+function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | undefined, initial?: InitialModel) {
   const { preferences, savePreferences } = useConnection()
   const [own, setOwn] = useState<TurnChoice>()
-  const previous = last ? { model: last.model, thinking: last.thinking, access: last.access } : undefined
-  const choice = own && own.client === agent?.client ? own : agent ? choiceFor(agent, preferences, previous) : undefined
+  const previous = last ? { model: last.model, thinking: last.thinking, access: last.access } : initial
+  // A new chat can open before the host saves its model, including an explicit agent default.
+  const defaults = initial?.model === '' ? { ...preferences, models: {} } : preferences
+  const choice = own && own.client === agent?.client ? own : agent ? choiceFor(agent, defaults, previous) : undefined
   const change = (update: Partial<TurnChoice>) => {
     if (!choice) return
     const next = { ...choice, ...update }
@@ -32,18 +58,7 @@ function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | unde
     const patch = rememberedPatch(next, update)
     if (Object.keys(patch).length) void savePreferences(patch).catch(() => { /* kept on this phone for this conversation */ })
   }
-  return { choice, change }
-}
-
-/** The title in the header: the conversation's name over where it runs. */
-function HeaderTitle({ title, subtitle, onPress }: { title: string; subtitle: string; onPress?: () => void }) {
-  const palette = usePalette()
-  return (
-    <Pressable accessibilityRole={onPress ? 'button' : 'header'} disabled={!onPress} onPress={onPress} style={styles.title}>
-      <Text numberOfLines={1} style={{ color: palette.ink, fontSize: 16, fontWeight: '600' }}>{title}</Text>
-      <Text numberOfLines={1} style={{ color: palette.muted, fontSize: 12 }}>{subtitle}{onPress ? '  ▾' : ''}</Text>
-    </Pressable>
-  )
+  return { choice, change, setOwn }
 }
 
 /**
@@ -51,121 +66,377 @@ function HeaderTitle({ title, subtitle, onPress }: { title: string; subtitle: st
  * on, what it changed, and the composer. A new conversation is the same
  * screen with no turns yet; its first message creates it on the computer.
  */
-export function ChatScreen({ workspaceId: initialWorkspace, conversationId, client: wantedClient }: { workspaceId?: string; conversationId?: string; client?: string }) {
-  const { paired, status, agents, agentsProblem, preferences, savePreferences, refreshPreferences } = useConnection()
-  const { state, stale } = useConversation(initialWorkspace ?? '', conversationId ?? '')
+export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversationId: initialConversation, client: wantedClient, initialModel, fork: initialFork }: {
+  answerId?: string
+  fork?: Fork & { source: string; title?: string }
+  workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
+}) {
+  const { client: remote, paired, status, agents, agentsProblem, routesLoaded, preferences, savePreferences, refreshPreferences } = useConnection()
+  // Keep the same screen and input mounted across send, acknowledgement and the first subscription.
+  const [created, setCreated] = useState<{ workspaceId: string; conversationId: string }>()
+  const [first, setFirst] = useState<{ request: FirstRequest; client: string }>()
+  const conversationId = created?.conversationId ?? initialConversation
+  const fork = conversationId ? undefined : initialFork
   const { run, busy, error } = useRequest()
+  const hostParam = useHostParam()
   const palette = usePalette()
   const insets = useSafeAreaInsets()
-  const scroll = useRef<ScrollViewInstance>(null)
+  const transcript = useTranscript()
+  const [selected, setSelected] = useState<MessageSelection>()
+  const [search, setSearch] = useState(false)
+  const input = useRef<TextInputInstance>(null)
   const projects = paired?.grants.projects ?? []
-  const [workspaceId, setWorkspaceId] = useState(projects.find(item => item.id === initialWorkspace)?.id ?? projects[0]?.id ?? '')
+  const [draftProject, setDraftProject] = useState(initialWorkspace ?? projects[0]?.id)
   const [pickingProject, setPickingProject] = useState(false)
   const [draftClient, setDraftClient] = useState(wantedClient)
-  const [text, setText] = useState('')
-  const isNew = !conversationId
+  const [renaming, setRenaming] = useState(false)
+  const [space, setSpace] = useState(500)
+  const isNew = !conversationId && !first
+  const sendingFirst = !!first && !conversationId
+  const requestedProject = draftProject ?? projects[0]?.id
+  const workspaceId = conversationId ? created?.workspaceId ?? initialWorkspace ?? '' : projects.find(item => item.id === requestedProject)?.id ?? ''
+  const { state, stale } = useConversation(workspaceId, conversationId ?? '')
+  const draft = useDraft(paired?.host.id ?? '', workspaceId, conversationId,
+    fork && { id: fork.source + ':' + messageKey(fork.point), initial: fork.initial })
+  const { text, setText, reply } = draft
+  const outgoing = useMemo(() => withReply(text, reply), [text, reply])
+  const focus = () => requestAnimationFrame(() => input.current?.focus())
+  const respond = ({ text: quoted, author }: Message) => {
+    draft.update({ text, reply: { author, text: quoted } })
+    focus()
+  }
+  // Keep the turn props stable while the composer is edited. A later swipe
+  // must still preserve the very latest text.
+  const response = useRef(respond)
+  response.current = respond
+  const messageActions = useMemo(() => ({
+    menu: setSelected, reply: paired?.grants.converse && !busy ? (message: Message) => response.current(message) : undefined, target: transcript.target,
+  }), [paired?.grants.converse, busy, transcript.target])
+  const act = (message: Message, action: MessageAction) => {
+    if (action === 'fork') {
+      router.push({ pathname: '/new', params: { ...hostParam, workspaceId, source: conversationId, point: messageKey(message) } })
+    } else if (action === 'reply') respond(message)
+    else {
+      setText(text ? text + '\n\n' + message.text : message.text)
+      focus()
+    }
+  }
+  // A new conversation may start in any computer's project; choosing one elsewhere moves the screen to that computer.
+  const { computers, setActive } = useComputers()
+  const elsewhere = computers.filter(item => item.paired.host.id !== paired?.host.id && item.paired.grants.converse)
+  const projectOptions = [paired, ...elsewhere.map(item => item.paired)].flatMap(computer => computer ? computer.grants.projects.map(item => ({
+    value: `${computer.host.id}/${item.id}`, label: item.name,
+    ...(elsewhere.length ? { detail: computer.host.name } : {}),
+  })) : [])
+  const canPickProject = !fork && (projectOptions.length > 1 || (!workspaceId && projectOptions.length === 1))
+  const chooseProject = (value: string) => {
+    const at = value.indexOf('/')
+    const hostId = value.slice(0, at)
+    const id = value.slice(at + 1)
+    if (hostId === paired?.host.id) setDraftProject(id)
+    else router.setParams({ host: hostId, workspaceId: id })
+  }
+  const [answering, setAnswering] = useState(answerId)
+  const receipts = useAnswers(remote)
+  const request = state?.attention.find(item => item.id === answering && item.workspaceId === workspaceId && singleQuestion(item))
+  // Never retarget the answer box at a later request or use the ordinary message draft.
+  const custom = paired?.grants.approve && request && (!request.conversationId || request.conversationId === conversationId) ? request : undefined
+  useEffect(() => {
+    if (answering && state && !stale && !custom) setAnswering(undefined)
+  }, [answering, state, stale, custom])
   const turns = state?.turns ?? []
   const last = turns.at(-1)
-  const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client
+  const opening = !last ? first : undefined
+  useEffect(() => {
+    if (first && last) setFirst(undefined)
+  }, [first, last])
+  const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client ?? first?.client
   const agent = agents.find(item => item.client === client)
-  const { choice, change } = useTurnChoice(agent, isNew ? undefined : last)
-  const working = !!state && state.summary.status !== 'idle'
+  const { choice, change, setOwn } = useTurnChoice(agent, isNew ? undefined : last,
+    !last && client === wantedClient ? initialModel : undefined)
+  const attachments = useDraftAttachments(workspaceId)
+  const commands = useRead<AgentCommandView[]>('commands.list', { workspaceId, client, ...(conversationId ? { conversationId } : {}) },
+    `${workspaceId}:${client}:${conversationId ?? ''}`, !!workspaceId && !!client && !!paired?.grants.converse)
+  const working = !!opening || (!!state && state.summary.status !== 'idle')
   const online = status.kind === 'online'
+  // Past the relay allowance: reading, stopping and deciding still work; new messages wait.
+  const paused = status.kind === 'online' ? status.paused : undefined
   const canConverse = !!paired?.grants.converse
-  const project = projects.find(item => item.id === workspaceId)?.name ?? 'No project'
+  const project = projects.find(item => item.id === workspaceId)?.name ?? (isNew && canPickProject ? 'Choose a project' : 'Project unavailable')
   const host = paired?.host.name ?? 'your computer'
 
-  // The desktop may have changed a choice since the phone last asked.
+  // Both agent settings and the desktop's list of available teams may change.
   useEffect(() => { refreshPreferences() }, [refreshPreferences])
 
   // What the conversation changed, read again whenever a turn ends.
   const ended = turns.filter(turn => turn.ended).length
   const review = useRead<ReviewView>('review.open', { conversationId }, `${conversationId}:${ended}`, !isNew && ended > 0)
-  const showChanges = !isNew && !working && ended > 0 && !!review.data
 
-  const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: conversationId! } })
-  const switchAgent = (next: string) => {
-    if (isNew) { setDraftClient(next); return }
-    router.push({ pathname: '/new', params: { workspaceId, client: next } })
+  // A file a reply names opens its change when this conversation changed it.
+  const changed = review.data?.files
+  const fileLinks = useMemo(() => changed && conversationId ? {
+    opens: (relPath: string) => changed.some(file => file.path === relPath),
+    open: ({ relPath }: { relPath: string }) => {
+      const file = changed.find(item => item.path === relPath)
+      router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { ...hostParam, workspaceId, conversationId, path: relPath, ...(file?.previousPath ? { previousPath: file.previousPath } : {}) } })
+    },
+  } : undefined, [changed, conversationId, workspaceId])
+  // A conversation that ran out of usage, and when Ambio continues it.
+  const waiting = useRead<ResumeEntry[]>('resume.list', {}, `${conversationId}:${ended}`, !!conversationId)
+  const resume = waiting.data?.find(entry => entry.threadId === conversationId)
+  const resumeAct = async (op: 'resume.now' | 'resume.cancel') => {
+    if (!resume) return
+    tap()
+    if (await run(op, { id: resume.id })) waiting.reload()
+  }
+  const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: conversationId! } })
+  const switchAgent = (next: TurnChoice) => {
+    const target = agents.find(item => item.client === next.client)
+    if (!target) return
+    const same = next.client === choice?.client
+    const before = same ? choice : choiceFor(target, preferences)
+    if (next.model !== before?.model || next.thinking !== before?.thinking) {
+      const patch = rememberedPatch(next, { model: next.model, thinking: next.thinking })
+      void savePreferences(patch).catch(() => { /* keep the selection in the draft */ })
+    }
+    if (isNew || same) {
+      if (isNew) setDraftClient(next.client)
+      setOwn(next)
+      return
+    }
+    router.push({ pathname: '/new', params: { ...hostParam, workspaceId, client: next.client,
+      model: next.model ?? '', thinking: next.thinking ?? '' } })
   }
 
+  const sent = () => {
+    draft.sent()
+    transcript.latest()
+  }
   const send = async (sending: TurnChoice) => {
     const { model, thinking, access, plan, where } = sending
-    const result = await run<{ conversationId: string }>('send', {
-      workspaceId, text: text.trim(), client: sending.client, plan,
+    const command = fork || reply ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    const body = fork ? forkedNote(fork.transcript, outgoing) : outgoing
+    if (body.length > 100_000) {
+      Alert.alert('Message too long', fork ? 'This fork exceeds the message limit. Try an earlier message or quote just the part you need.' : 'Shorten your message or quote before sending.')
+      return
+    }
+    tap()
+    if (isNew) {
+      // Keep the actual draft intact until acknowledgement so a rejection restores it, including its uploads.
+      setFirst({ client: sending.client, request: {
+        text: body, plan,
+        attachments: attachments.items.map(({ kind, name, uri }) => ({ kind, label: name, uri })),
+      } })
+    }
+    const result = await run<{ conversationId: string; turnId?: string }>('send', {
+      workspaceId, text: body, client: sending.client, plan,
+      ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
+      ...(command ? { command } : {}),
       ...(conversationId ? { conversationId } : {}),
       ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}), ...(isNew && where ? { where } : {}),
     })
-    if (!result) return
-    setText('')
-    change({ plan: false })
-    if (isNew) {
-      void savePreferences({ lastClient: sending.client }).catch(() => {})
-      router.replace({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: result.conversationId } })
+    if (!result) {
+      if (isNew) setFirst(undefined)
+      return
     }
+    if (remote && result.turnId) rememberSent(remote, result.conversationId, result.turnId, attachments.items.filter(item => item.state === 'ready'))
+    sent()
+    attachments.clear()
+    if (isNew) {
+      // Carry over the exact settings sent, including access chosen on the way to Send.
+      setOwn({ client: sending.client, model, thinking, access, plan: false })
+      void savePreferences({ lastClient: sending.client }).catch(() => {})
+      // The next new conversation starts on this computer too.
+      if (paired) setActive(paired.host.id)
+      setCreated({ workspaceId, conversationId: result.conversationId })
+    } else change({ plan: false })
   }
 
-  const title = isNew ? 'New conversation' : state?.summary.title ?? 'New conversation'
-  const subtitle = isNew ? `${project} on ${host}` : [project, agent?.label].filter(Boolean).join(' with ')
+  // While the agent works: into the turn, or for when it ends.
+  const steer = async () => {
+    tap()
+    if (await run('steer', { conversationId, text: outgoing })) sent()
+  }
+  const queue = async (sending: TurnChoice) => {
+    const { model, thinking, access, plan } = sending
+    const command = fork || reply ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    tap()
+    const result = await run('queue', {
+      workspaceId, conversationId, text: outgoing, client: sending.client, plan,
+      ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
+      ...(command ? { command } : {}),
+      ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}),
+    })
+    if (!result) return
+    sent()
+    attachments.clear()
+    change({ plan: false })
+  }
+  const queued = state?.summary.queued ?? []
+
+  // Open on this phone: what has ended here is seen.
+  const endedAt = state?.summary.lastEndedAt
+  useEffect(() => {
+    if (!remote || !online || isNew || !conversationId || !endedAt) return
+    remote.request('conversation.read', { conversationId }).catch(() => {})
+  }, [remote, online, isNew, conversationId, endedAt])
+
+  const summary = state?.summary ?? (conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined)
+  const title = isNew && fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
+  const loading = !!conversationId && !state && !opening && online
+  const loadingAgents = online && !routesLoaded && !agents.length && !agentsProblem
+  // The message box rides the keyboard frame by frame, on the UI thread, instead of catching up after it.
+  const keyboard = useAnimatedKeyboard()
+  const keyboardRoom = useAnimatedStyle(() => ({ paddingBottom: keyboard.height.value }))
+  const footerRoom = useAnimatedStyle(() => ({ paddingBottom: Math.max(Math.max(insets.bottom, 10) - keyboard.height.value, 10) }))
+  const actions: MenuAction[] = [
+    { label: 'New conversation', icon: 'new', onPress: () => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } }) },
+    ...(turns.length ? [{ label: 'Find in conversation', icon: 'search' as const, onPress: () => setSearch(true) }] : []),
+    ...(canConverse && online && state ? [{ label: 'Rename', icon: 'rename' as const, onPress: () => setRenaming(true) }] : []),
+    ...(ended ? [{ label: 'Review changes', icon: 'changes' as const, onPress: openReview }] : []),
+  ]
+  const subtitle = isNew && fork ? project : isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
 
   return (
-    <KeyboardAvoidingView style={[styles.screen, { backgroundColor: palette.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Stack.Screen options={{ headerTitle: () => <HeaderTitle title={title} subtitle={subtitle} onPress={isNew && projects.length > 1 ? () => setPickingProject(true) : undefined} /> }} />
-      {!isNew && (
-        <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Conversation actions">
-            <Stack.Toolbar.MenuAction icon="doc.text.magnifyingglass" disabled={!ended} onPress={openReview}>Review changes</Stack.Toolbar.MenuAction>
-            <Stack.Toolbar.MenuAction icon="square.and.pencil" onPress={() => router.push({ pathname: '/new', params: { workspaceId } })}>New conversation</Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
-        </Stack.Toolbar>
-      )}
-      <ScrollView ref={scroll} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[styles.content, isNew && styles.empty]} onContentSizeChange={() => { if (!isNew) scroll.current?.scrollToEnd({ animated: false }) }}>
-        <ConnectionBanner status={status} stale={!isNew && stale} />
-        {isNew ? (
+    <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
+      <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined} />
+      {isNew ? (
+        <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
+          <ConnectionBanner status={status} />
           <View style={styles.welcome}>
-            <Text style={[type.title, { color: palette.ink, textAlign: 'center' }]}>{project}</Text>
-            <Text style={[type.body, { color: palette.muted, textAlign: 'center' }]}>
-              {agent ? `${agent.label} works on ${host} while you follow it here.` : agentsProblem ?? (online ? 'Asking your computer which agents this phone may start.' : `Connect to ${host} to start a conversation.`)}
-            </Text>
+            {fork ? <>
+              {space >= 205 && <View style={[styles.origin, { borderColor: palette.line }]}>
+                <View style={styles.originLabel}>
+                  <Icon name="thread" color={palette.muted} size={15} />
+                  <Text numberOfLines={1} style={[type.small, { flex: 1, color: palette.muted }]}>{fork.title || 'Original conversation'}</Text>
+                </View>
+                <Text numberOfLines={space >= 290 ? 3 : 1} style={[type.body, { color: palette.ink }]}>{fork.point.text}</Text>
+              </View>}
+              <View style={styles.branch}>
+                <Icon name="fork" color={palette.accent} size={20} />
+                <Text style={[type.heading, { color: palette.accent }]}>{fork.point.side === 'prompt' ? 'Edit your prompt' : 'Continue from this reply'}</Text>
+              </View>
+              {space >= 130 && <Text style={[type.small, styles.excerpt, { color: palette.muted }]}>{!fork.transcript
+                ? 'Sending starts a new conversation.'
+                : fork.point.side === 'prompt' ? 'Your new conversation keeps the messages before this prompt.' : 'Your new conversation includes everything through this reply.'}</Text>}
+            </> : <>
+              {space >= 290 && <Lookout miniature />}
+              {space >= 138 && <Text accessibilityRole="header" style={[type.title, styles.prompt, { color: palette.ink }]}>What’s next?</Text>}
+              <Pressable accessibilityRole={canPickProject ? 'button' : undefined}
+                accessibilityLabel={canPickProject ? `Choose project, ${project}` : undefined}
+                disabled={!canPickProject} onPress={() => setPickingProject(true)}
+                style={({ pressed }) => [styles.projectCard, { opacity: pressed ? 0.65 : 1 }]}>
+                <Icon name="folder" color={palette.accent} size={19} />
+                <Text numberOfLines={2} style={[type.heading, styles.projectTitle, { color: palette.accent }]}>{project}</Text>
+                {canPickProject && <Icon name="down" color={palette.accent} size={16} />}
+              </Pressable>
+            </>}
+            {!agent && online && !loadingAgents && <Text style={[type.body, { color: palette.muted, textAlign: 'center' }]}>
+              {agentsProblem ?? 'No agents are available on this computer.'}
+            </Text>}
           </View>
-        ) : !state ? (
-          <View style={styles.loading}>{online && <ActivityIndicator />}</View>
-        ) : <>
-          {turns.map(turn => <TurnView key={turn.id} turn={turn} />)}
-          {showChanges && <ChangesCard review={review.data!} onOpen={openReview}
-            onFile={(path, previousPath) => router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { workspaceId, conversationId: conversationId!, path, ...(previousPath ? { previousPath } : {}) } })} />}
-          {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
-            <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online}
-              onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
-              onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
-          ))}
-        </>}
+          <View style={styles.balance} />
+        </View>
+      ) : (
+        <View style={styles.screen}>
+          <ScrollView {...transcript.props} style={styles.screen} contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.content}>
+            <ConnectionBanner status={status} stale={!!state && stale} />
+            {loading && <ChatSkeleton />}
+            {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
+            {state && <>
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} receipts={receipts} record={transcript.record}
+                waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
+                actions={messageActions} conversationId={conversationId} files={fileLinks}
+                resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
+              {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
+                <View style={styles.resume}>
+                  <Button label="Continue now" kind="secondary" disabled={busy || !online || !!paused} onPress={() => { void resumeAct('resume.now') }} />
+                  {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
+                </View>
+              )}
+              {!isNew && !!conversationId && (
+                <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
+                  canStop={!!paired?.grants.converse && online}
+                  onStop={task => { tap(); void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
+              )}
+              {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
+                attention === custom
+                ? <Text key={attention.id} selectable style={{ color: palette.ink, fontSize: 17, lineHeight: 24 }}>{singleQuestion(attention)?.question}</Text>
+                : <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
+                  onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
+                  onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
+              ))}
+            </>}
+          </ScrollView>
+          {transcript.away && <Pressable accessibilityRole="button" accessibilityLabel="Jump to latest" onPress={() => transcript.latest()}
+            style={({ pressed }) => [styles.latest, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
+            <Icon name="latest" color={palette.accent} size={19} />
+          </Pressable>}
+        </View>
+      )}
+      {selected && <MessageMenu selection={selected} canWrite={canConverse && !busy} onClose={() => setSelected(undefined)} choose={action => act(selected.message, action)} />}
+      {search && <ConversationSearch turns={turns} onClose={() => setSearch(false)} jump={transcript.jump} />}
+      <Animated.View style={[styles.footer, footerRoom]}>
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
-      </ScrollView>
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-        {!canConverse ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This phone may follow conversations but not send to them.</Text>
-          : !isNew && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
-          : (
-            <Composer agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
-              text={text} onText={setText} onSend={sending => { void send(sending) }}
-              working={working} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
-              busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew} autoFocus={isNew}
-              placeholder={isNew ? (agent ? `Ask ${agent.label}` : 'What should the agent do?') : working ? 'The agent is working' : `Work on ${host}`}
-              accessNote={agent ? accessNote(agent, preferences) : undefined} />
-          )}
-      </View>
-      {isNew && <Picker title="Project" open={pickingProject} value={workspaceId} options={projects.map(item => ({ value: item.id, label: item.name }))} onChoose={setWorkspaceId} onClose={() => setPickingProject(false)} />}
-    </KeyboardAvoidingView>
+        {custom && conversationId && client
+          ? <QuestionComposer key={custom.id} request={custom} conversationId={conversationId} client={client}
+              turnId={state?.summary.activeTurnId ?? undefined} model={agent?.models.find(model => model.id === last?.model)?.label ?? last?.model} stale={stale}
+              close={() => setAnswering(undefined)} />
+          : <>
+            {!isNew && canConverse && (
+              <QueuedMessages queued={queued} busy={busy || !online}
+                canSendNow={item => !working || (!!agent?.canSteer && !item.attachments?.length && state?.summary.status === 'running')}
+                onSendNow={item => { tap(); void run('queue.send', { conversationId, queueId: item.id }) }}
+                onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
+            )}
+            {!sendingFirst && reply && canConverse && <View style={[styles.reply, { borderColor: palette.accent }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[type.small, { color: palette.accent }]}>{reply.author === 'You' ? 'Replying to yourself' : 'Replying to ' + reply.author}</Text>
+                <Text numberOfLines={1} style={[type.small, { color: palette.muted }]}>{reply.text}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove reply" disabled={busy} onPress={() => draft.update({ text })} style={styles.cancel}>
+                <Icon name="close" size={14} color={palette.muted} />
+              </Pressable>
+            </View>}
+            {!canConverse ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This phone may follow conversations but not send to them.</Text>
+              : loading || (loadingAgents && !opening) ? <ChatSkeleton composer />
+              : !isNew && !opening && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
+              : (
+                <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
+                  text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
+                  working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
+                  busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}
+                  placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
+                  accessNote={agent ? accessNote(agent, preferences) : undefined}
+                  attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply ? undefined : commands.data} />
+              )}
+        </>}
+      </Animated.View>
+      {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}
+        onRename={async name => { if (await run('conversation.rename', { conversationId, title: name })) setRenaming(false) }} />}
+      {isNew && <ProjectPicker open={pickingProject} value={`${paired?.host.id}/${workspaceId}`}
+        options={projectOptions} onChoose={chooseProject} onClose={() => setPickingProject(false)} />}
+    </Animated.View>
   )
 }
 
 const styles = StyleSheet.create({
+  latest: { position: 'absolute', alignSelf: 'center', bottom: 10, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1, boxShadow: '0 3px 10px #0002' },
+  reply: { flexDirection: 'row', marginLeft: 8, alignItems: 'center', borderLeftWidth: 3, paddingLeft: 10 },
+  cancel: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  origin: { width: '100%', maxWidth: 360, borderLeftWidth: 2, paddingLeft: 17, paddingBottom: 16, marginBottom: 10, gap: 7 },
+  originLabel: { flexDirection: 'row', gap: 7, alignItems: 'center' },
+  branch: { width: '100%', maxWidth: 360, flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: -10 },
+  excerpt: { width: '100%', maxWidth: 360, paddingLeft: 25, marginTop: 6 },
+  resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   screen: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 20 },
-  empty: { flexGrow: 1, justifyContent: 'center' },
-  welcome: { gap: 10, paddingHorizontal: 12 },
-  loading: { paddingTop: 80, alignItems: 'center' },
-  title: { alignItems: 'center', maxWidth: 240 },
-  footer: { paddingHorizontal: 10, paddingTop: 6 },
+  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 },
+  empty: { flex: 1, paddingHorizontal: 20 },
+  balance: { flex: 0.24 },
+  welcome: { flex: 1, justifyContent: 'center', width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center' },
+  prompt: { marginTop: 16, letterSpacing: -1 },
+  projectCard: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  projectTitle: { flexShrink: 1, textAlign: 'center' },
+  footer: { paddingHorizontal: 14, paddingTop: 6, gap: 8 },
 })

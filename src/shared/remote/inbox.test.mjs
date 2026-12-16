@@ -20,10 +20,24 @@ test('what waits on the person comes first, then each project, newest first, an 
 test('a conversation says how it stands in a word or two', () => {
   assert.deepEqual(standing(summary('a', { status: 'running', waiting: 1 })), { tone: 'attention', label: 'Needs you' })
   assert.deepEqual(standing(summary('a', { status: 'running', waiting: 2 })), { tone: 'attention', label: '2 requests' })
+  assert.deepEqual(standing(summary('a', { status: 'running', teamWaiting: 1 })), { tone: 'attention', label: 'A task needs you' })
   assert.deepEqual(standing(summary('a', { status: 'running' })), { tone: 'working', label: 'Working' })
   assert.deepEqual(standing(summary('a', { lastOutcome: 'launch-failed' })), { tone: 'failed', label: "Didn't start" })
   assert.deepEqual(standing(summary('a', { lastOutcome: 'completed' })), { tone: 'quiet', label: 'Finished' })
   assert.deepEqual(standing(summary('a')), { tone: 'quiet', label: '' })
+})
+
+test('selecting a project scopes conversations and approval requests together', () => {
+  const feed = [
+    summary('waiting-here', { waiting: 1 }),
+    summary('working-here', { status: 'running' }),
+    summary('waiting-elsewhere', { workspaceId: 'ws2', waiting: 1 }),
+  ]
+  const sections = inboxSections(feed, [{ id: 'ws1', name: 'Ambio' }])
+  assert.deepEqual(sections.map(section => section.conversations.map(item => item.id)), [
+    ['waiting-here'], ['working-here'],
+  ])
+  assert.deepEqual(inboxSections(feed, []), [])
 })
 
 test('times read as a person says them', () => {

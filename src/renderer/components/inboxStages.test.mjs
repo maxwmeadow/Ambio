@@ -48,12 +48,6 @@ test('requests that share a thread are one conversation, newest conversation fir
   assert.equal(threads[1].stage, 'answered')
 })
 
-test('the conversation menu counts conversations by where each stands', async () => {
-  const { conversationStageCounts } = await import('./inboxModel.ts')
-  assert.deepEqual(conversationStageCounts([{ stage: 'answered' }, { stage: 'accepted' }, { stage: 'working' }]),
-    { waiting: 0, working: 1, accepted: 1, answered: 1, cancelled: 0 })
-})
-
 test('a mapping turn reads as its title, not its brief', async () => {
   const { turnRequest, requestText, MAPPING_CONTRACT, MAPPING_TITLE } = await import('./inboxModel.ts')
   const note = `${MAPPING_CONTRACT}\n\n# Ambio - map this codebase's architecture\n...`
@@ -71,4 +65,15 @@ test('answered turns are complete, plans and builds with changes', async () => {
   assert.equal(workOrderStage(built), 'answered')
   assert.equal(inboxStatus(answered), 'Answered')
   assert.equal(inboxStatus(built), 'Answered')
+})
+
+test('a forked conversation carries the old one to the agent and shows only what was written', async () => {
+  const { forkedNote, forkTranscript, turnRequest, requestText } = await import('./inboxModel.ts')
+  const transcript = forkTranscript([{ you: 'Add 2 and 3', agent: 'Codex', reply: 'The sum is 5.' }, { you: 'Still there?' }])
+  assert.equal(transcript, 'You: Add 2 and 3\n\nCodex: The sum is 5.\n\nYou: Still there?')
+  const note = forkedNote(transcript, 'Now multiply them')
+  assert.ok(note.includes(transcript))
+  assert.deepEqual(turnRequest({ note }), { plan: false, text: 'Now multiply them', forked: true })
+  assert.equal(requestText(note), 'Now multiply them')
+  assert.deepEqual(turnRequest({ note: 'Plain' }), { plan: false, text: 'Plain' })
 })

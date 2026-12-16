@@ -1,0 +1,18 @@
+// useambio.com: Ambio's website, static pages served by Cloudflare.
+// Deploy from site/: npx wrangler deploy
+{
+  "$schema": "../accounts/node_modules/wrangler/config-schema.json",
+  "name": "ambio-site",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "useambio.com", "custom_domain": true },
+    { "pattern": "www.useambio.com", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "preview_urls": false
+}

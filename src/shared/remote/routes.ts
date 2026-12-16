@@ -105,8 +105,8 @@ export const ROUTES: readonly RouteCapabilities[] = [
   unenforced('muse'),
 ]
 
-/** Routes a device may start a new conversation on through the host. Ambio chat conversations start on the computer for now. */
-export const startsRemotely = (route: RouteCapabilities) => route.client !== CHAT_DELIVERY
+/** Routes a device may start a new conversation on through the host: every one, Ambio chat included. */
+export const startsRemotely = (_route: RouteCapabilities) => true
 
 /** An agent a device may start, as `routes.list` gives it: what the composer offers for it. */
 export interface AgentRouteView {
@@ -119,6 +119,13 @@ export interface AgentRouteView {
   /** For an agent that offers no levels: what it does, which is what every turn on it may do. */
   unset?: EffectiveCapability
   canSteer: boolean
+  /**
+   * Set when the choice is a team (`team:<id>`, docs/AGENT_TEAMS_PLAN.md): who
+   * leads it and its roles. It offers no models or levels: each member runs as
+   * the person set it, within this device's limit, and `unset` is the most any
+   * of them may do.
+   */
+  team?: { lead: string; roles: string[]; clients?: string[] }
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -146,7 +153,13 @@ export function parseAgentRoutes(value: unknown): AgentRouteView[] | undefined {
       }
     })
     const unset = CAPABILITY_ORDER.includes(item.unset as EffectiveCapability) ? item.unset as EffectiveCapability : undefined
-    views.push({ client: item.client, label: item.label, models, access, ...(unset ? { unset } : {}), canSteer: item.canSteer === true })
+    const team = record(item.team) && words(item.team.lead) && Array.isArray(item.team.roles)
+      ? {
+          lead: item.team.lead, roles: item.team.roles.filter(words),
+          // Older computers sent only the lead's display name and the roles.
+          ...(Array.isArray(item.team.clients) ? { clients: [...new Set(item.team.clients.filter(words))] } : {}),
+        } : undefined
+    views.push({ client: item.client, label: item.label, models, access, ...(unset ? { unset } : {}), canSteer: item.canSteer === true, ...(team ? { team } : {}) })
   }
   // An agent with no level this device may choose is usable only when it says what it does without one.
   return views.filter(view => view.access.length > 0 || view.unset)

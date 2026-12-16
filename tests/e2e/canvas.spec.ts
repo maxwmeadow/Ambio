@@ -5234,21 +5234,26 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await expect(menu.getByRole('menuitemradio')).toHaveCount(2)
   await expect(menu.getByRole('menuitemradio').nth(1)).toContainText('New reply')
   await expect(menu).not.toContainText('Needs review')
-  await menu.getByText('Filter conversations', { exact: true }).click()
-  const stages = menu.getByRole('group', { name: 'Show conversations' })
-  // The stage filters sit in one row of chips, and the open title stays readable.
-  const chips = await stages.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().top))
-  expect(new Set(chips.map(Math.round)).size).toBe(1)
+  // No filters and no stage names: the follow-up just sent says the agent is on it, and the answered one says nothing.
+  await expect(menu.getByText('Filter conversations')).toHaveCount(0)
+  await expect(menu.getByRole('menuitemradio').nth(0)).toContainText('Working')
+  await expect(menu).not.toContainText('Answered')
+  // The open title stays readable.
   const title = inbox.getByRole('button', { name: /^Conversation:/ }).locator('h2')
   expect(await title.evaluate(element => getComputedStyle(element).color)).toBe('rgb(244, 247, 242)')
+  // A conversation's actions float over the list rather than scrolling inside it.
+  // The first row's menu opens over the second row's ⋯, and nothing covers it.
+  const more = menu.locator('.ambio-inbox__conversation-actions summary').nth(0)
+  await more.click()
+  const rename = menu.getByRole('button', { name: 'Rename' })
+  await expect(rename).toBeVisible()
+  expect(await rename.evaluate(button => [...button.parentElement!.querySelectorAll('button')].every(item => {
+    const box = item.getBoundingClientRect()
+    return [box.x + 4, box.x + box.width / 2, box.right - 4].every(x => item.contains(document.elementFromPoint(x, box.y + box.height / 2)))
+  }))).toBe(true)
+  expect(await menu.evaluate(list => list.scrollHeight <= list.clientHeight + 1)).toBe(true)
   await page.screenshot({ path: 'test-results/conversation-menu.png' })
-  await expect(stages.getByRole('button', { name: /To review/ })).toHaveCount(0)
-  // The follow-up just sent waits for the agent; the other one is answered.
-  await expect(stages.getByRole('button', { name: 'Waiting 1' })).toBeVisible()
-  await stages.getByRole('button', { name: 'Answered 1' }).click()
-  await expect(menu.getByRole('menuitemradio')).toHaveCount(1)
-  await expect(menu.getByRole('menuitemradio')).toContainText('Add 2 and 3')
-  await stages.getByRole('button', { name: 'All 2' }).click()
+  await more.click()
   await menu.getByRole('menuitemradio').nth(1).click()
   await expect(inbox).toContainText('The sum is 5.')
   await expect(inbox).not.toContainText('Add a retry queue')
@@ -5269,6 +5274,42 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Something unrelated')
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
   await expect.poll(() => sent?.note).toBe('Something unrelated')
+  expect(sent?.threadId).toBeUndefined()
+
+  // Each message can be copied, a reply shows when it came, and Fork from here starts a new conversation that carries the old one.
+  await inbox.getByRole('button', { name: /^Conversation:/ }).click()
+  await inbox.getByRole('menu', { name: 'Conversations' }).getByRole('menuitemradio', { name: /Add 2 and 3/ }).click()
+  const reply = inbox.locator('.ambio-turn').filter({ hasText: 'The sum is 5.' })
+  await reply.hover()
+  await expect(reply.getByRole('button', { name: 'Copy reply' })).toBeVisible()
+  await expect(reply.locator('.ambio-turn__time')).toBeVisible()
+  // The tools float in the space under the reply: hidden, they leave no gap.
+  const tools = reply.locator('.ambio-message-tools')
+  expect(await tools.evaluate(element => element.getBoundingClientRect().top >= element.parentElement!.getBoundingClientRect().bottom - 1)).toBe(true)
+  await inbox.screenshot({ path: 'test-results/message-tools.png' })
+  // On the person's own message, Copy and Fork sit in its top line, inside the bubble.
+  const yours = inbox.locator('.ambio-inbox__user')
+  await yours.hover()
+  await expect(yours.getByRole('button', { name: 'Copy message' })).toBeVisible()
+  expect(await yours.evaluate(bubble => { const outer = bubble.getBoundingClientRect(); const box = bubble.querySelector('.ambio-message-tools')!.getBoundingClientRect()
+    return box.top >= outer.top && box.bottom <= outer.bottom && box.right <= outer.right })).toBe(true)
+  await inbox.screenshot({ path: 'test-results/message-tools-yours.png' })
+  // Forking from it starts a new conversation with that message back in the box to change.
+  await yours.getByRole('button', { name: 'Fork from here' }).click()
+  await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(0)
+  await expect(inbox.getByRole('textbox', { name: 'Instruction for your agent' })).toHaveValue('Add 2 and 3')
+  await expect(inbox.getByText('Forked conversation, sent with your message')).toHaveCount(0)
+  await inbox.getByRole('button', { name: /^Conversation:/ }).click()
+  await inbox.getByRole('menu', { name: 'Conversations' }).getByRole('menuitemradio', { name: /Add 2 and 3/ }).click()
+  await reply.hover()
+  await reply.getByRole('button', { name: 'Fork from here' }).click()
+  await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(0)
+  await expect(inbox.getByText('Forked conversation, sent with your message')).toBeVisible()
+  sent = undefined
+  await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Now multiply them')
+  await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
+  await expect.poll(() => sent?.note).toContain('You: Add 2 and 3\n\nCodex: The sum is 5.')
+  expect(sent?.note?.endsWith('Now multiply them')).toBe(true)
   expect(sent?.threadId).toBeUndefined()
 })
 
@@ -5383,7 +5424,8 @@ test(DICTATION_TEST, async () => {
   await expect(waveform).toBeVisible()
   await expect(attach).toHaveCount(0)
   expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
-  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  // Esc cancels dictation and keeps the draft as it was.
+  await box.press('Escape')
   await expect(waveform).toHaveCount(0)
   await expect(attach).toBeVisible()
   await expect(box).toHaveValue('Keep this draft.')
@@ -5443,7 +5485,8 @@ test(LIVE_DICTATION_TEST, async () => {
   await expect(waveform).toBeVisible()
   await expect(box).toHaveValue(/^Beginning .*fellow america.*(?:not what|country).* ending$/i, { timeout: 16_000 })
   expect(await page.evaluate(() => localStorage.getItem('ambio:inbox-draft:demo'))).toBe(draft)
-  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  // Esc cancels dictation and keeps the draft as it was.
+  await box.press('Escape')
   await expect(box).toHaveValue(draft)
 
   await start()

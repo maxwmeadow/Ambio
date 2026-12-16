@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
+import { DEFAULT_GRANTS } from './policy/authorization.ts'
+import { parseAgentRoutes } from '../src/shared/remote/routes.ts'
 import { HostRuntime } from './hostRuntime.ts'
 
 const dirs = []
@@ -27,6 +29,7 @@ test('remote access turns on and off, and stays as it was left across restarts',
   let runtime = await HostRuntime.open(options(directory))
   t.after(() => runtime.close())
   assert.equal(runtime.status().enabled, false)
+  assert.equal(runtime.status().keepAwakeWhilePluggedIn, false)
   assert.throws(() => runtime.pair(['ws1'], 'edits'), /Turn remote access on/)
 
   const on = await runtime.setEnabled(true)
@@ -35,13 +38,38 @@ test('remote access turns on and off, and stays as it was left across restarts',
   const { url, expiresAt } = runtime.pair(['ws1'], 'edits')
   assert.match(url, /#s=/)
   assert.ok(expiresAt > Date.now())
+  assert.equal(runtime.setKeepAwakeWhilePluggedIn(true).keepAwakeWhilePluggedIn, true)
 
   await runtime.close()
   runtime = await HostRuntime.open(options(directory))
   assert.equal(runtime.status().listening, true, 'reopened with remote access on')
+  assert.equal(runtime.status().keepAwakeWhilePluggedIn, true, 'restored the keep-awake preference')
   const off = await runtime.setEnabled(false)
   assert.equal(off.listening, false)
+  assert.equal(off.keepAwakeWhilePluggedIn, true, 'turning off remote access keeps the preference')
   assert.deepEqual(off.routes, [])
+})
+
+test('the phone sees saved teams through the runtime, subject to the device limit', async t => {
+  const teams = []
+  const runtime = await HostRuntime.open(options(tempDir(), { teams: { list: () => teams } }))
+  t.after(() => runtime.close())
+  const grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }
+  const device = runtime.devices.add('Phone', Buffer.alloc(32, 7).toString('base64url'), grants)
+  const phone = { kind: 'device', deviceId: device.id, name: device.name }
+  const routes = async id => parseAgentRoutes((await runtime.commands.run(phone, id, 'routes.list', {})).result)
+  const team = { id: 'pair', name: 'Plan and build', lead: { client: 'claude-code', model: 'opus' },
+    leadName: 'Claude Code', roles: ['Executor'], clients: ['claude-code', 'antigravity-cli'] }
+  assert.ok(!(await routes('before')).some(route => route.team))
+  teams.push(team)
+  runtime.devices.setGrants(device.id, { ...grants, ceiling: 'full' })
+  const offered = (await routes('after')).find(route => route.client === 'team:pair')
+  assert.equal(offered?.label, team.name)
+  assert.deepEqual(offered.team.clients, team.clients)
+  // A replacement executor with no read-only level cannot be offered.
+  team.clients[1] = 'codex'
+  runtime.devices.setGrants(device.id, { ...grants, ceiling: 'read-only' })
+  assert.ok(!(await routes('limited')).some(route => route.team))
 })
 
 test('without Tailscale, remote access says why it is not listening', async t => {
@@ -63,4 +91,28 @@ test('a vault that cannot open the key is reported, not thrown', async t => {
   t.after(() => runtime.close())
   assert.equal(runtime.status().listening, false)
   assert.match(runtime.status().problem, /keychain is locked/)
+})
+
+test('with a relay set, remote access runs without Tailscale and the pairing code offers the relay', async t => {
+  const { startNodeRelay } = await import('../relay/src/node.ts')
+  const { parsePairingUrl } = await import('../src/shared/remote/protocol.ts')
+  const relay = await startNodeRelay({ port: 0, host: '127.0.0.1' })
+  t.after(() => relay.close())
+  const runtime = await HostRuntime.open(options(tempDir(), { addresses: () => [] }))
+  t.after(() => runtime.close())
+  assert.match((await runtime.setEnabled(true)).problem, /Tailscale is not running/)
+  await assert.rejects(runtime.setRelay('http://relay.example.com'), /wss:\/\//)
+  const status = await runtime.setRelay(`${relay.url}/`)
+  assert.equal(status.listening, true)
+  assert.equal(status.relay.url, relay.url)
+  const deadline = Date.now() + 5000
+  while (runtime.status().relay.state !== 'online' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(runtime.status().relay.state, 'online')
+  const link = parsePairingUrl(runtime.pair(['ws1'], 'edits').url)
+  assert.deepEqual(link.routes, runtime.status().routes)
+  assert.match(link.routes[0], /\/v1\/connect\//)
+  assert.ok(link.noiseKey)
+  const cleared = await runtime.setRelay(undefined)
+  assert.equal(cleared.relay, undefined)
+  assert.equal(cleared.listening, false)
 })

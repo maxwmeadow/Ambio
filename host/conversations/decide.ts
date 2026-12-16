@@ -8,8 +8,12 @@
 import { CHAT_DELIVERY, type AgentAccess } from '../../src/shared/agentDelivery.ts'
 import { failureFrom, type AgentFailure } from '../../src/shared/agentFailure.ts'
 import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
-import type { Attention, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem, TurnOutcome } from '../../src/shared/remote/changes.ts'
+import { QUEUE_LIMIT, STEER_MAX, type Attention, type ConversationChange, type ConversationSummary, type EffectiveCapability, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
+import type { SentAttachment } from '../../src/shared/remote/attachments.ts'
+import { route } from '../../src/shared/remote/routes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
+import type { Attachment } from '../../src/shared/attachments.ts'
+import type { CommandCall } from '../../src/shared/agentCommands.ts'
 import type { EffectKind, OutboxEffect } from '../store/hostStore.ts'
 
 /** What a principal can ask for. */
@@ -25,13 +29,31 @@ export type HostCommand =
     /** What the route will actually be able to do; the gateway checks it against the principal's ceiling. */
     effective: EffectiveCapability
     where?: 'here' | 'worktree'
+    /** Photos and files the host keeps for this message (host/remote/uploads.ts). */
+    attachments?: Attachment[]
+    /** The agent command the text starts with, as the desktop sends one (src/shared/agentCommands.ts). */
+    command?: CommandCall
+    /** The queued message this send is, which leaves the queue as the turn starts. */
+    fromQueue?: string
+    /** The conversation leads this team from its first message (docs/AGENT_TEAMS_PLAN.md). */
+    team?: string
+    /** Each team member's level, by its team client id. */
+    teamAccess?: Record<string, AgentAccess>
+    /** Ambio chat: the connection to start on when no model names one. */
+    connection?: string
   }
   | { op: 'stop'; conversationId: string }
+  /** A message into the turn under way, for agents that take one while they work. */
+  | { op: 'steer'; conversationId: string; text: string }
+  /** A message for when the turn under way ends. */
+  | { op: 'queue'; conversationId: string; text: string; plan?: boolean; attachments?: SentAttachment[] }
+  /** Takes a message off the queue; with `hold`, keeps it and says why it was not sent. */
+  | { op: 'unqueue'; conversationId: string; queueId: string; hold?: string }
   | { op: 'decide'; conversationId: string; attentionId: string; allow: boolean; requestHash?: string }
   | { op: 'answer'; conversationId: string; attentionId: string; answers: Record<string, string> }
 
 /** Every command op, checked against HostCommand at compile time; the authorization table must cover each. */
-export const COMMAND_OPS = ['send', 'stop', 'decide', 'answer'] as const satisfies readonly HostCommand['op'][]
+export const COMMAND_OPS = ['send', 'stop', 'decide', 'answer', 'steer', 'queue', 'unqueue'] as const satisfies readonly HostCommand['op'][]
 type MissingOp = Exclude<HostCommand['op'], (typeof COMMAND_OPS)[number]>
 export const commandOpsComplete: MissingOp extends never ? true : never = true
 
@@ -114,7 +136,7 @@ const refuse = (code: ErrorCode, message: string, outcome: 'rejected' | 'conflic
 const ended = (turnId: string, now: number, outcome: TurnOutcome, extra: Partial<Extract<ConversationChange, { kind: 'turn.ended' }>> = {}, attention: Attention[] = []): ConversationChange[] => [
   ...attention.map(item => ({ kind: 'attention.closed' as const, id: item.id, outcome: 'cancelled' as const, delivered: true })),
   { kind: 'turn.ended', turnId, at: now, outcome, ...extra },
-  { kind: 'conversation.updated', patch: { status: 'idle', activeTurnId: null, lastOutcome: outcome } },
+  { kind: 'conversation.updated', patch: { status: 'idle', activeTurnId: null, lastOutcome: outcome, lastEndedAt: now } },
 ]
 
 export function decideCommand(state: DecisionState | undefined, command: HostCommand, ctx: DecideContext): Decision {
@@ -153,9 +175,10 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
       if (command.conversationId && !state) return refuse('not-found', 'No such conversation')
       if (state && state.summary.workspaceId !== command.workspaceId) return refuse('invalid', 'The conversation belongs to another project')
       if (state && state.summary.status !== 'idle') return refuse('conflict', 'A turn is already under way in this conversation', 'conflict')
+      if (command.fromQueue && !state?.summary.queued?.some(item => item.id === command.fromQueue)) return refuse('conflict', 'That message has left the queue', 'conflict')
       if (state && state.summary.client !== command.client) return refuse('invalid', 'A conversation continues with the agent it started with')
-      // Ambio chat sends through AgentChat, which the host does not drive yet (WORK.md `remote-chat-send`).
-      if (command.client === CHAT_DELIVERY) return refuse('unavailable', 'Continue Ambio chat conversations on the computer for now')
+      // Ambio chat sends through AgentChat: RemoteCommands hands it to the chat engine, never here.
+      if (command.client === CHAT_DELIVERY) return refuse('unavailable', 'Ambio chat sends through its own engine')
       const conversationId = state?.summary.id ?? ctx.newId('conv')
       // A conversation is named by its first turn, as archd names a thread by its first message.
       const turnId = state ? ctx.newId('turn') : conversationId
@@ -169,15 +192,19 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
       changes.push(
         {
           kind: 'turn.started', turnId, at: ctx.now, by: ctx.by, commandId: ctx.commandId,
-          request: { text: command.text, plan: !!command.plan }, route: { client: command.client },
+          request: { text: command.text, plan: !!command.plan, ...(command.attachments?.length ? { attachments: command.attachments.map(({ kind, label }) => ({ kind: kind === 'image' ? 'image' as const : 'file' as const, label })) } : {}) },
+          route: { client: command.client },
           ...(command.model ? { model: command.model } : {}), ...(command.thinking ? { thinking: command.thinking } : {}),
           ...(command.access ? { access: command.access } : {}), effective: command.effective, ...(command.where ? { where: command.where } : {}),
         },
-        { kind: 'conversation.updated', patch: { status: 'starting', activeTurnId: turnId } },
+        { kind: 'conversation.updated', patch: { status: 'starting', activeTurnId: turnId, ...(command.fromQueue ? { queued: state!.summary.queued!.filter(item => item.id !== command.fromQueue) } : {}) } },
       )
       const input: EffectInput = {
         workspaceId: command.workspaceId, conversationId, turnId, text: command.text, plan: !!command.plan, client: command.client,
         model: command.model, thinking: command.thinking, access: command.access, where: command.where,
+        ...(command.attachments?.length ? { attachments: command.attachments } : {}),
+        ...(command.command ? { command: command.command } : {}),
+        ...(command.team ? { team: command.team, teamAccess: command.teamAccess ?? {} } : {}),
       }
       return {
         conversationId, changes,
@@ -195,6 +222,41 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
         effects: [{ kind: 'stop', input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId }, idempotencyKey: `${turnId}:stop` }],
         result: { turnId },
       }
+    }
+    case 'steer': {
+      if (!state) return refuse('not-found', 'No such conversation')
+      const text = command.text.trim()
+      if (!text || text.length > STEER_MAX) return refuse('invalid', `Enter a message of up to ${STEER_MAX.toLocaleString('en-US')} characters`)
+      const turnId = state.summary.activeTurnId
+      if (state.summary.status !== 'running' || !turnId) return refuse('conflict', 'The agent is not working now; send the message instead', 'conflict')
+      if (!route(state.summary.client)?.canSteer) return refuse('invalid', 'This agent takes no messages while it works; queue it instead')
+      return {
+        changes: [],
+        effects: [{ kind: 'steer', input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId, text }, idempotencyKey: `${ctx.commandId}:steer` }],
+        result: { turnId },
+      }
+    }
+    case 'queue': {
+      if (!state) return refuse('not-found', 'No such conversation')
+      if (!command.text.trim()) return refuse('invalid', 'The message is empty')
+      if (state.summary.status === 'idle') return refuse('conflict', 'Nothing is running; send the message instead', 'conflict')
+      const queued = state.summary.queued ?? []
+      if (queued.length >= QUEUE_LIMIT) return refuse('conflict', `A conversation holds up to ${QUEUE_LIMIT} messages for later`, 'conflict')
+      const id = ctx.newId('queued')
+      const item = {
+        id, text: command.text, at: ctx.now, by: ctx.by,
+        ...(command.plan ? { plan: true } : {}), ...(command.attachments?.length ? { attachments: command.attachments } : {}),
+      }
+      return { changes: [{ kind: 'conversation.updated', patch: { queued: [...queued, item] } }], effects: [], result: { queueId: id } }
+    }
+    case 'unqueue': {
+      if (!state) return refuse('not-found', 'No such conversation')
+      const queued = state.summary.queued ?? []
+      if (!queued.some(item => item.id === command.queueId)) return refuse('conflict', 'That message has left the queue', 'conflict')
+      const next = command.hold !== undefined
+        ? queued.map(item => (item.id === command.queueId ? { ...item, held: command.hold } : item))
+        : queued.filter(item => item.id !== command.queueId)
+      return { changes: [{ kind: 'conversation.updated', patch: { queued: next } }], effects: [], result: {} }
     }
     case 'decide':
     case 'answer': {
@@ -329,6 +391,13 @@ function effectDecision(state: DecisionState | undefined, effect: OutboxEffect, 
       // The agent may have received the request. Never send it again (plan §7.3).
       const detail = outcome.status === 'unknown' ? outcome.detail : 'Ambio restarted while starting the agent. It may have received the request; check before sending it again.'
       return { changes: fail('unknown', detail), effects: [] }
+    }
+    case 'steer': {
+      // The agent's own record of the message arrives with the run's items; a message that never reached it says so.
+      if (outcome.status === 'done' || !turnId) return { changes: [], effects: [] }
+      const why = outcome.status === 'failed' ? outcome.error : outcome.status === 'unknown' ? outcome.detail : 'Ambio restarted before the agent took it in'
+      const text = typeof input.text === 'string' ? input.text : ''
+      return { changes: [{ kind: 'item.settled', turnId, item: { id: `steer:${effect.id}`, kind: 'error', text: `This message did not reach the agent (${why.replace(/[.]$/, '')}): ${text}` } }], effects: [] }
     }
     case 'stop': {
       // The engine reports the turn's end. If there was nothing to stop, the stop ends it here.

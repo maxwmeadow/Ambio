@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ambio — Agent Remote for iPhone</title>
+<link rel="icon" href="assets/ambio.svg">
+<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="app.css">
+<script src="art.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="assets/ambio.svg" alt="Ambio">Agent Remote</div>
+  <nav aria-label="Preview the same screen on all phones">
+    <button data-jump="home">Home</button><button data-jump="chat">Chat</button><button data-jump="new">Compose</button><button data-jump="review">Changes</button><button data-jump="machine">Computer</button><button data-jump="pair">Pair</button>
+  </nav>
+  <div class="tools">
+    <select id="theme" aria-label="Appearance"><option value="default">As designed</option><option value="light">All light</option><option value="dark">All dark</option></select>
+    <button id="reset" title="Reset all examples" aria-label="Reset all examples"></button>
+  </div>
+</header>
+<main>
+  <div id="switcher" aria-label="Choose a design"></div>
+  <div id="gallery"></div>
+  <footer><span>Interactive iPhone prototypes</span><span>Sample sessions only. Nothing is sent to your computer.</span></footer>
+</main>
+</body>
+</html>

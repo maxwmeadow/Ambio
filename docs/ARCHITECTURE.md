@@ -199,11 +199,19 @@ shared CSS inset at most once per animation frame. React commits the final
 width and saves it on release. The conversation clips the transcript at its
 starting wrap width during the drag. Terminal holds its rows and columns and
 reveals the selected tab at the final width. Width-only camera moves keep
-viewport and culling updates while skipping semantic zoom work. The stack preserves room for the workbench (`260 px` on Map, or `530 px` / `580 px` in Code when the explorer or Review Changes is open alongside the editor, `320 px` when collapsed) so sidebars cannot cover Review Changes or squish the explorer. Terminal has a 180 px minimum and Message
+viewport and culling updates while skipping semantic zoom work. In the normal layout the stack preserves room for the workbench (`260 px` on Map, or `530 px` / `580 px` in Code when the explorer or Review Changes is open alongside the editor, `320 px` when collapsed) so sidebars cannot cover Review Changes or squish the explorer. Terminal has a 180 px minimum and Message
 Agent has a 360 px minimum when space permits. Each keyed panel keeps its
 React state as it moves when the other panel opens or closes. Registered CSS
 widths animate each slot and sum to `--workbench-sidebar-inset`, which also
 sizes Map and Code.
+On Map, `WorkbenchSidebars` also supports a transient `mapCollapsed` layout.
+The panels fill the window except for a 28 px rail. The rail shares the
+map's Drawings toggle and Infrastructure tab styles. The map stays mounted
+and hidden at full width so the camera never has to fit a zero-width canvas.
+The rail and the leading panel share a resize handler. When the panels
+resize together, `data-sidebar-resizing` lists both so the transcript and
+terminal defer reflow until release. The rail layout leaves saved widths
+intact. Restoring Map or switching to Code fits those widths again.
 Closing content is inert and moves underneath any panel to its right.
 Reduced motion applies the new widths immediately.
 `useCanvasResizeCamera` observes the workbench canvas width
@@ -659,12 +667,24 @@ reached the agent ends its turn as `unknown`, and is never sent again. It
 reruns other cut-off effects under their idempotency keys, and ends turns
 whose agent is gone as interrupted. Readers use `open(conversation, afterRev)`,
 which returns the changes since a cursor, or a snapshot when the cursor is
-outside the window. The shared fold (`src/shared/remote/projection.ts`) gives
+outside the window. Over the gateway, a tail ends with a `current` frame
+(capability `resume`), so a reader whose cursor is already current is told
+so; the phone keeps its recent conversations and the feed on the device
+(`mobile/src/remote/cache.ts`) and subscribes from the kept rev. The shared fold (`src/shared/remote/projection.ts`) gives
 the same state as the store's snapshot, and a test checks it. A turn that did
 not start ends with its reason as `failure`, like a run's own; `detail` is only
 what the host inferred (`unknown`, stopped before starting). Once the agent
 starts, `turn.launched` records the folder it works in (`TurnState.rootPath`),
 so the phone shortens the project's paths as the desktop does.
+
+The phone keeps unsent text and quoted replies in the same per-computer
+cache, keyed by workspace and conversation or fork point. A successful
+send clears that draft. Search reads the conversation projection locally.
+Fork navigation carries only the source IDs. The phone builds a new first
+message with `src/shared/conversationFork.ts`, as desktop does, using only
+completed replies through the selected point. A fork from a prompt puts
+that prompt in the editor and excludes its reply. No host operation edits
+the original conversation.
 
 Electron main opens the host at startup (`electron/remoteHost.ts`, store in
 `~/.ambio/host/host.sqlite`) through `HostRuntime` (`host/hostRuntime.ts`).
@@ -721,7 +741,77 @@ Remote access (Settings, Devices) starts `RemoteGateway`
 addresses only (port 7750 when free). The host's Ed25519 key is sealed with
 the system keychain (`safeStorage`'s async calls) and pinned by the phone at
 pairing; a one-time QR secret (five minutes) and the device's own signature
-pair it, and the device signs a fresh challenge on every connection. Each
+pair it, and the device signs a fresh challenge on every connection.
+Sessions run end to end when both sides can (`src/shared/remote/secure.ts`,
+over `noise.ts`): the device opens with a Noise handshake, `XXpsk3` with the
+QR secret as the PSK when pairing (the QR's `nk` names the computer's Noise
+key, which the phone checks) and `IK` with the pinned key after, then every
+protocol frame travels sealed, split below Noise's 64 KiB message limit. The
+protocol inside is unchanged, so grants and signatures are checked the same
+way. The computer's X25519 key is derived from its identity key; the device's
+is recorded at pairing, or on its first end-to-end session for a phone paired
+before, which learns the computer's key from `welcome`. Plain frames still
+work over Tailscale; through the relay only sealed ones.
+
+The relay (`relay/`, plan §7.12) lets a phone reach a computer behind a router.
+Its core (`relay/src/relay.ts`) is portable, with a Node adapter
+(`relay/src/node.ts`) and WebCrypto (`webcrypto.ts`). On Cloudflare
+(`relay/src/cloudflare/worker.ts`, `relay/wrangler.jsonc`) each computer is one
+Durable Object named by its host id, using WebSocket Hibernation: what it must
+remember about a socket (role, channel, whether the computer signed in) lives
+in the socket's attachment, an alarm closes computers that never sign in, and
+the day's usage counts are its only storage. Accounts live in the accounts
+service (`accounts/`, a Worker on D1 with Better Auth, DECISIONS 2026-12-12):
+the phone signs in with Apple's native token or an email code
+(`mobile/src/remote/ambioAccount.ts`), the computer through the browser with
+the device flow (`host/remote/ambioAccount.ts`, the page in
+`accounts/src/devicePage.ts`); sign-ins never link by email. Every user has a
+personal organization holding the plan (Free or Pro, `billing.ts`), the
+monthly relay allowance and usage. `/v1/me` returns the account with a
+15-minute Ed25519 entitlement token (`accounts/src/entitlement.ts`), which the
+computer adds to its link and the phone to hosted relay routes
+(`ClientPlatform.routeUrl`); Tailscale and self-hosted relays never get it. The
+relay checks the token's signature alone (`ENTITLEMENT_PUBLIC_KEY`), requires
+the phone's account to be the computer's, and refuses an account it stopped
+until a token issued after the stop. Usage rides on each socket's attachment,
+which survives hibernation, and is reported to the accounts service's
+`/v1/usage` (`USAGE_SECRET`) every five minutes and on close; the answer names
+accounts past their allowance, whose phone sessions end then. The `Ledger`
+object keeps the relay's own daily frame limit for every relay. Ambio Pro
+from the App Store (`accounts/src/appstore.ts`): the phone buys with StoreKit
+2 (`expo-iap`), passing the organization's `appAccountToken` (a UUID derived
+from its id), and posts the signed transaction to `/v1/billing/apple`; App
+Store Server Notifications V2 arrive at `/v1/appstore/notifications`. The
+service checks each JWS's chain up to the pinned Apple Root CA G3, Apple's
+marker extensions and the signature, then the bundle id, product and
+organization, and records one `subscription` row per provider subscription
+with the date the provider signed it, so older news never overrides newer.
+Paddle (`accounts/src/paddle.ts`) writes the same rows from its signed
+webhooks; the desktop opens the checkout the service creates (custom_data
+names the organization) and Paddle's customer portal. Google Play would be one
+more adapter. Without an active subscription, an organization is Pro for
+`TRIAL_DAYS` (14) after it was made. Deleting a user (Better Auth's
+`delete-user`) also deletes the personal organization's membership, usage,
+purchases and App Store token. `/admin` (`admin.ts`) answers only requests
+carrying Cloudflare Access's signed assertion for its application. The
+website, useambio.com, is static pages in `site/` (Workers static assets);
+the apps link to its `/terms` and `/privacy`. Refusals close
+with codes the client turns into `account-required`, `account-mismatch`,
+`allowance-used` and `relay-busy`. Workers rate limiting caps connections per
+address. `relay/` has its own
+`package.json` (wrangler); `npm run test:cloudflare` there runs a gateway and a
+phone through it in workerd. A computer links out to `/v1/host/<hostId>` and signs the relay's
+challenge with its identity key; a phone connects to `/v1/connect/<hostId>` and
+becomes a channel on that link. The relay forwards only Noise and sealed frames
+from phones, stores nothing, and counts frames and bytes per computer for the
+pilot. On the computer, `RelayLink` (`host/remote/relayLink.ts`) turns each
+channel into a socket the gateway accepts as `relayed`, which must run end to
+end. The relay URL is set in Settings, Devices and kept in the host store
+(`remote-relay-url`); remote access then runs without Tailscale if need be.
+The gateway's routes list direct addresses first, then the relay; `welcome`
+carries them, so paired phones learn a relay set later. The client tries each
+route in turn with an 8-second connect timeout, falling through to the next at
+once, and backs off only after all have failed. Each
 request goes through `RemoteCommands` (`host/remote/commands.ts`), which
 checks the device's grants (projects, converse, approve, and a ceiling on
 what an agent it starts may do, `host/policy/`) against the route's effective
@@ -739,10 +829,81 @@ conversation's summary carries `waiting` (open permission requests and
 questions, committed as a patch with every attention change) and the title the
 desktop keeps for it (`ConversationTitles`, read by the delivery engine), so
 lists need not open conversations; `src/shared/remote/inbox.ts` sorts and words
-them for every client. Removing a device
+them for every client. A phone's photos and files go up with `attachment.put`
+(`src/shared/remote/attachments.ts`): base64 chunks of 36 KiB, below the
+end-to-end frame limit of plan §8.2, with their own rate budget in the gateway.
+`AttachmentUploads` (`host/remote/uploads.ts`) appends them to a part file and,
+at the last chunk, moves the file into a folder of its own in the project's
+attachments directory (`electron/attachments.ts`), keeping the person's file
+name. `send` names uploads by id, and only the device's own finished ones in
+the same project resolve, so a device never names a path; the work order
+carries them as attachment references in its selection, as the desktop's
+composer does, and the turn records only their kinds and labels.
+To reopen a sent upload, `attachment.read` checks the project's read grant and
+matches its position on the turn to the original save-work-order input in the
+host outbox. Only kept uploads in the project's attachment folder are served,
+one upload-sized chunk at a time. The phone reuses a picker's URI after send
+or rebuilds the file in its cache. The viewer pages through that message's
+attachments in order and uses the system share sheet for opening and saving.
+On first send, `ChatScreen` shows the outgoing prompt locally and keeps the draft
+until the host accepts it. It then subscribes to the returned conversation in
+the chosen workspace on the same screen. The first live turn replaces the
+local prompt. Only committed turns enter the conversation cache.
+`conversation.rename` sets the person's name for a conversation in main's
+`ConversationTitles`, which keeps the person's names apart from the agent's and
+answers with the person's first (the renderer imports its old local names once);
+the chat engine reads the same names. `commands.list` serves the desktop's
+per-project command list (`agentCommandsFor` in main) with each command's typed
+token and without its path; the host remembers what it listed, so a `send` names
+a command and the host adds the path. `files.resolve` reads the project's file
+index from archd's snapshot (cached for 30 seconds, `host/remote/fileReferences.ts`)
+and answers with only the indexed paths a reply resolves to, by
+`src/shared/codeReference.ts`; the phone links them with the desktop's
+`remarkCodeReferences`. `usage.read` serves the desktop's usage numbers, and
+`resume.list`, `resume.now` and `resume.cancel` the `ResumeScheduler`'s entries
+in the device's projects. `steer` puts a message into a running turn of an
+agent that takes one (a steer effect the delivery engine passes to
+`DeliveryRunner.steer`; the agent's own `sent` event shows it, and one that
+never arrived settles an error item). `queue` keeps a message on the
+conversation's summary (`queued`, up to five) and the send's details, paths
+included, in host meta; once a turn completes, `RemoteCommands` sends the first
+as whoever queued it with their grants checked again, and holds it with a reason
+when the turn did not finish or the policy refuses. `unqueue` and `queue.send`
+remove one or send it now. The host keeps what each reader has seen (`reads`,
+host schema 3; a device has seen what ended before it was paired): lists and the
+gateway's feed mark summaries `unread` for their reader, and `conversation.read`
+moves the mark. Ambio chat is not sent through the decider: a `send` for
+`@chat` goes to `ChatEngine.send`, which creates the conversation on the
+connection the model names (`provider::model`, `chatRouteModels`), sends through
+`AgentChat.send` with a receipt derived from the request, and ingests the new
+turn as the sender's. Teams come to devices as choices in `routes.list`
+(`team:<id>`, offered when the lead can run and every member fits the device's
+limit at the person's level for it); `RemoteCommands.teamCommand` sends a team
+choice to its lead with `team` and `teamAccess`, which main binds as it does the
+desktop's, and `team.state` / `team.stop` read the team engine's session for a
+lead conversation. `plans.list`, `plan.open` and `plan.decide` (`host/remote/plans.ts`)
+read agents' plan sheets from archd and decide their pending changes through
+the desktop's own archd endpoints, so the desktop's sheet updates from archd's
+broadcast. A lead's summary carries `teamWaiting`, the requests waiting in
+its tasks' conversations, and the gateway resends it when a task's summary
+changes. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
 from its cursors and never resends a command by itself.
+
+On Windows and macOS, Settings → Devices also offers *Keep this computer
+awake*, off by default and saved in the host store. Electron main holds a
+`prevent-app-suspension` blocker while the option is on, the gateway is
+listening, and the machine has AC power. The display can still turn off.
+Electron updates the blocker when the remote settings or power source change
+and releases it on quit.
+
+Remote access is available while the desktop app is open, including when
+minimized. Closing the last window begins the same shutdown as Quit on all
+platforms. Electron closes the host and gateway, stops desktop-managed
+agents, and then stops the archd process it owns. A device that misses the
+WebSocket close gets a short grace period before the gateway ends its socket.
+Reopening uses the saved remote access setting and paired devices.
 
 The **mobile app** (`mobile/`, Expo) is a separate npm project that EAS builds
 in the cloud; it is not part of the desktop package. It bundles code from
@@ -750,20 +911,55 @@ in the cloud; it is not part of the desktop package. It bundles code from
 code's packages from `mobile/node_modules`), and
 `src/shared/remote/portable.test.mjs` keeps every shared module it imports free
 of Node, DOM, Electron and package imports. It uses Expo Router
-(`mobile/src/app/`): pairing by QR (`pair.tsx`); home (`index.tsx`: the
-computer's status, then what needs you from any project, then each project
-with its conversations and a button to start one there, and a message box that
-opens a new chat); the computer (`machine.tsx`: projects, agents, what the phone
-may do, forget); and one screen for a chat, new or open (`ui/ChatScreen.tsx`,
-behind `new.tsx` and `conversation/`): a new conversation is a chat with no turns
-whose first message creates it, an open one shows its turns, approvals,
+(`mobile/src/app/`): pairing by QR (`pair.tsx`); Sessions (`index.tsx`: the
+current project or All projects, with session search and a computer picker).
+On the focused inbox, visible waiting and working rows follow their own computer’s
+conversation stream for the pending request, current step and turn start time.
+Only opening the chat marks a reply as read. Permission decisions still include
+the original request hash. A single question accepts a suggested answer or
+opens the chat with its attention ID. The dedicated answer composer keeps a
+separate draft per question and sends `answer` for the original conversation
+and attention ID. Multi-part and multi-select requests use the full chat form.
+The phone retains the last 50 accepted quick and custom replies in memory
+per client because the host reports the closure without echoing the text.
+
+Pin and archive preferences live in the paired computer’s local cache, keyed
+by host, workspace and conversation. Archiving hides the current turn from
+the inbox until a request, new turn or completion brings it back. Archived
+rows remain searchable and restorable. Rename uses `conversation.rename`.
+The artwork in `mobile/assets/remote/` is rendered offline with
+`node docs/design-explorations/ios/render.cjs`. Other screens include the computer (`machine.tsx`: projects, agents,
+usage, conversations waiting for usage, what the phone may do, forget, and the
+other paired computers; the phone keeps them all in the Keychain and stays
+connected to every one, `remote/connection.tsx`, merging their feeds on Sessions
+and scoping each screen to one computer by its `host` route parameter and
+`ComputerScope`); and one screen for a chat, new or open
+(`ui/ChatScreen.tsx`, behind `new.tsx` and `conversation/`). The first message
+creates the conversation in the selected project. An open chat shows turns, approvals,
 questions and, under the last answer, what it changed (`ui/ChangesCard.tsx`,
 from `review.open`), with Review and New conversation in the native header
 menu. The review (`review/`) shows architecture claims, the agents' notes, files
-and each file's diff. The composer (`ui/Composer.tsx`) is a pill that grows into
-a box with the agent and model, the access level, Plan first and a worktree of
-its own inside it; it offers every agent `routes.list` returns, and choosing
-another agent in an open conversation starts a new one, since a conversation
+and each file's diff. The composer (`ui/Composer.tsx`) keeps agent and
+model selection, access, message options and the send action in a persistent
+row below the input. In `ui/AgentPicker.tsx` the model list scrolls between
+the client strip and the action button. The phone stores client order locally
+in the Keychain, retaining positions for clients missing on another computer.
+The host supplies each team's distinct lead and role client IDs in
+`routes.list` when available. The phone and desktop share the diagonal mark
+geometry in `src/shared/clientBadge.ts`. Confirming another client in an
+existing chat opens a new draft in the same project with the chosen model
+and effort. The options sheet holds Plan first and a worktree. Its paperclip opens the photo library,
+the camera or Files (`mobile/src/remote/attachments.ts`); each pick uploads at
+once, its preview shows progress, and Send waits until every upload is done.
+Its microphone dictates (`ui/useDictation.ts`, `expo-speech-recognition`) with
+`requiresOnDeviceRecognition`, so the voice stays on the phone and nothing is
+recorded; the mic shows only where on-device recognition is available, and a
+language the phone cannot transcribe itself is refused rather than sent to
+Apple. Words go in live at the cursor with the desktop's rules
+(`dictatedDraft` in `src/shared/dictation.ts`) and stay an editable draft.
+Typing `/` (or `$`) at the start lists the agent's commands from `commands.list`.
+It offers every agent `routes.list`
+returns. Choosing another agent in an open conversation starts a new one, since a conversation
 continues with its agent. The choices start from the person's **agent
 preferences** (`src/shared/remote/preferences.ts`, `turnChoice.ts`), which the
 host keeps (`host/preferences/agentPreferences.ts`, one meta value) and serves
@@ -1588,13 +1784,21 @@ running, waiting, or streaming. Child collaboration and tool items carry
 agent path/name, task and status; unrelated threads and child prose stay hidden.
 Automatic approval-review lifecycle and rationale use the same activity items. Every agent's turn
 renders through `AgentTurn.tsx` (DECISIONS 2026-11-06), and on the phone through `mobile/src/ui/TurnView.tsx`.
-Both take every word from `src/shared/turnPresentation.ts` (with `src/shared/agentActivity.ts`), so a turn
-reads the same in both places: delivery events, Ambio chat parts and host turn items become the same
+Both use `src/shared/turnPresentation.ts` with `src/shared/agentActivity.ts`.
+Delivery events, Ambio chat parts and host turn items become the same
 `WorkItem`s; `stepView` words each step; `turnWork` drops the streamed answer, a printed-then-reported
 error and the error the ending already says; `turnEnding` gives the one sentence under a turn that ended
 without an answer. Its reason is the run's `failure` (`AgentFailure`), which the runner now records for
 every failed or launch-failed run (`failureFrom`), else the agent's last error; a run's `detail` is a
-status note and is not shown as a reason. Work items stream into the reply card while the agent works, then fold into a "Worked for …"
+status note and is not shown as a reason.
+
+On the phone, `src/shared/remote/activity.ts` groups consecutive successful reads by the same
+agent and selects three recent steps, keeping a running or waiting operation visible.
+`TurnActivity` puts the animated Lookout beside the clock while the agent works. Rows
+expand inline. When the reply arrives, the clock stays in place and opens the full
+activity history. The phone derives this view from the turn without extra relay events.
+
+On desktop, work items stream into the reply card while the agent works, then fold into a "Worked for …"
 disclosure (with usage and the run's output) above the answer. The same timeline
 opens automatically under Working while the agent runs. Thinking appears inline,
 adjacent tools share a disclosure, and single calls appear directly. The active

@@ -39,6 +39,16 @@ export type ErrorCode =
   | 'rate-limited'
   | 'presence-required'
   | 'unauthenticated'
+  /** The hosted relay: sign in to Ambio on the phone (or the computer) first. */
+  | 'account-required'
+  /** The hosted relay: the account's relay allowance for the month is used. */
+  | 'allowance-used'
+  /** The hosted relay: the phone and the computer are signed in to different Ambio accounts. */
+  | 'account-mismatch'
+  /** The hosted relay is at its daily limit, or this address connected too often. */
+  | 'relay-busy'
+  /** The relay allowance is used and the running turns have finished: the computer is online, but nothing crosses the relay until the reset (4416). */
+  | 'relay-paused'
 
 export interface HostInfo {
   /** The host's id: a hash of its identity key. */
@@ -46,6 +56,8 @@ export interface HostInfo {
   name: string
   /** The host's Ed25519 identity key, base64url. */
   key: string
+  /** The host's static Noise key (X25519), base64url, for end-to-end sessions (secure.ts). */
+  noise?: string
 }
 
 export interface DeviceGrantsView {
@@ -72,7 +84,8 @@ export type HostFrame =
   /** `signature`: the host key's signature over challengeTranscript(nonce, host.id, v). */
   | { t: 'challenge'; v: number; host: HostInfo; nonce: string; signature: string }
   | { t: 'paired'; deviceId: string; grants: DeviceGrantsView }
-  | { t: 'welcome'; v: number; host: HostInfo; deviceId: string; grants: DeviceGrantsView; capabilities: string[] }
+  /** `routes`: how to reach the host now, so a device keeps up as routes change (a relay set, a new address). */
+  | { t: 'welcome'; v: number; host: HostInfo; deviceId: string; grants: DeviceGrantsView; capabilities: string[]; routes?: string[] }
   | { t: 'res'; id: string; ok: true; result: unknown }
   | { t: 'res'; id: string; ok: false; error: { code: ErrorCode; message: string } }
   | { t: 'snapshot'; stream: StreamRef; rev: number; state: ConversationState | FeedState }
@@ -80,8 +93,17 @@ export type HostFrame =
   /** Ephemeral live text, never committed (plan §7.4). */
   | { t: 'append'; stream: StreamRef; itemId: string; text: string }
   | { t: 'reset'; stream: StreamRef; reason: 'cursor-expired' | 'gap' | 'budget' }
+  /** After the changes a `sub` with `afterRev` asked for (none, when nothing changed): the reader is now at `rev`. Hosts with the 'resume' capability send it. */
+  | { t: 'current'; stream: StreamRef; rev: number }
   | { t: 'error'; error: { code: ErrorCode; message: string } }
   | { t: 'pong'; at: number }
+  /**
+   * What this connection may do. `paused`: the Ambio account's relay allowance
+   * is used until `until`. `finishing`: the turns running when it ran out still
+   * stream here until they end (then the computer closes the relay link with
+   * 4416); nothing new starts. Sent after welcome when paused, and when it changes.
+   */
+  | { t: 'limits'; paused?: { reason: 'allowance-used'; until: number; finishing?: boolean } }
 
 /** The attention feed: summaries of the conversations a device may see. It may be partial (plan §7.4). */
 export interface FeedState {
@@ -96,16 +118,21 @@ export const authTranscript = (nonce: string, hostId: string, deviceId: string, 
 /** What the pairing proof covers: both keys, the nonce and the version (plan §8.2). */
 export const pairingTranscript = (nonce: string, hostKey: string, deviceKey: string, version: number) => `ambio-remote-pair:${version}:${hostKey}:${deviceKey}:${nonce}`
 
+/** A route through a relay (relay/src/relay.ts relayRoute): usable only end to end. */
+export const isRelayRoute = (route: string) => /^wss?:\/\/[^?#]+\/v1\/connect\/[A-Za-z0-9_-]+$/.test(route)
+
 /** The QR code's link. The secret rides in the fragment, so it never reaches a server if opened on the web. */
 export interface PairingLink {
   version: number
   hostId: string
   hostKey: string
   hostName: string
-  /** Routes to try, in order: `ws://<tailscale address>:<port>` in Phases A-B. */
+  /** Routes to try, in order: `ws://<tailscale address>:<port>`, then the relay's `wss://…/v1/connect/<hostId>`. */
   routes: string[]
   expiresAt: number
   secret: string
+  /** The host's static Noise key: when present, pairing runs end to end (secure.ts). */
+  noiseKey?: string
 }
 
 // Hand-rolled query handling: React Native's URLSearchParams has been incomplete.
@@ -113,6 +140,7 @@ const pairs = (entries: [string, string][]) => entries.map(([key, value]) => `${
 
 export function pairingUrl(link: PairingLink): string {
   const entries: [string, string][] = [['v', String(link.version)], ['h', link.hostId], ['ik', link.hostKey], ['n', link.hostName], ['e', String(link.expiresAt)]]
+  if (link.noiseKey) entries.push(['nk', link.noiseKey])
   for (const route of link.routes) entries.push(['r', route])
   return `ambio://pair?${pairs(entries)}#s=${link.secret}`
 }
@@ -137,5 +165,6 @@ export function parsePairingUrl(url: string): PairingLink | undefined {
   const hostName = one('n')
   const routes = (values.get('r') ?? []).filter(route => /^wss?:\/\//.test(route))
   if (!Number.isFinite(version) || !Number.isFinite(expiresAt) || !hostId || !hostKey || !hostName || !routes.length) return undefined
-  return { version, hostId, hostKey, hostName, routes, expiresAt, secret: match[2] }
+  const noiseKey = one('nk')
+  return { version, hostId, hostKey, hostName, routes, expiresAt, secret: match[2], ...(noiseKey && /^[A-Za-z0-9_-]{43}$/.test(noiseKey) ? { noiseKey } : {}) }
 }

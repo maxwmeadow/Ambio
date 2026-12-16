@@ -7,6 +7,7 @@
 import type { AgentAccess, DeliveryRun, DeliveryUsage } from '../agentDelivery.ts'
 import type { AgentFailure } from '../agentFailure.ts'
 import type { AgentFileTarget } from '../agentFileActivity.ts'
+import type { SentAttachment } from './attachments.ts'
 
 /** Who asked for something. Every command and decision records one (plan §14.4). */
 export type Principal =
@@ -30,6 +31,8 @@ export function principalKey(principal: Principal): string {
 /** Ambio chat conversations are named `chat:<id>` in the host, as everywhere else (plan §7.3). */
 export const CHAT_CONVERSATION_PREFIX = 'chat:'
 export const isChatConversation = (conversationId: string) => conversationId.startsWith(CHAT_CONVERSATION_PREFIX)
+/** The id the desktop knows a conversation by: an Ambio chat's own id, without the host's prefix. */
+export const deskConversationId = (conversationId: string) => (isChatConversation(conversationId) ? conversationId.slice(CHAT_CONVERSATION_PREFIX.length) : conversationId)
 
 /** What a route will actually be able to do, whatever its access label says (plan §7.7). */
 export type EffectiveCapability = 'read-only' | 'edits' | 'commands' | 'full'
@@ -41,6 +44,8 @@ export interface TurnItem {
   tool?: { name: string; target?: string; input?: string; output?: string; diff?: string; exitCode?: number | null; status?: string }
   fileTargets?: AgentFileTarget[]
   failure?: AgentFailure
+  /** The agent is signed out; the desktop offers its sign-in there, which only the computer can do. */
+  signIn?: boolean
 }
 
 /** One thing an agent asks, as archd's permission desk carries it. */
@@ -77,6 +82,23 @@ export interface ReviewRef {
 
 export type TurnOutcome = DeliveryRun['state'] | 'unknown'
 
+/** Most messages a conversation holds for later. */
+export const QUEUE_LIMIT = 5
+/** Longest message a running agent takes in, as the desktop's runner allows. */
+export const STEER_MAX = 16_000
+
+/** A message waiting for the turn under way to end; the host sends it then, as whoever queued it. */
+export interface QueuedMessage {
+  id: string
+  text: string
+  at: number
+  by: Principal
+  plan?: boolean
+  attachments?: SentAttachment[]
+  /** Why the host held it instead of sending it, when it could not. */
+  held?: string
+}
+
 /** Where a conversation stands, for lists and the attention feed. */
 export interface ConversationSummary {
   id: string
@@ -88,8 +110,16 @@ export interface ConversationSummary {
   /** The turn under way; null once it ends (null, not absent, so a patch can clear it). */
   activeTurnId?: string | null
   lastOutcome?: TurnOutcome
+  /** When the last turn ended. */
+  lastEndedAt?: number
+  /** For the reader a list is for: the last turn ended after they last looked. Lists only. */
+  unread?: boolean
   /** Permission requests and questions waiting on a person. */
   waiting?: number
+  /** For a team's lead: those waiting in its tasks' own conversations (docs/AGENT_TEAMS_PLAN.md §7.1). */
+  teamWaiting?: number
+  /** Messages waiting for the turn under way to end, oldest first (the host sends them). */
+  queued?: QueuedMessage[]
   createdAt: number
   updatedAt: number
 }
@@ -99,8 +129,8 @@ export type ConversationChange =
   | { kind: 'conversation.updated'; patch: Partial<Omit<ConversationSummary, 'id' | 'workspaceId'>> }
   | {
     kind: 'turn.started'; turnId: string; at: number; by: Principal; commandId: string
-    /** plan: sent with /plan, so the agent plans without changing files. */
-    request: { text: string; plan: boolean }
+    /** plan: sent with /plan, so the agent plans without changing files. attachments: what the message carried, without paths. */
+    request: { text: string; plan: boolean; attachments?: SentAttachment[] }
     route: { client: string; transport?: string }; model?: string; thinking?: string; access?: AgentAccess
     effective: EffectiveCapability; where?: 'here' | 'worktree'
   }

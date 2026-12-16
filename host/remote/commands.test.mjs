@@ -152,3 +152,244 @@ test('a phone reads and changes the agent choices the desktop made, only up to i
   // Kept across a restart of the host.
   assert.equal(new AgentPreferenceStore(store).get().lastClient, 'claude-code')
 })
+
+test('a phone renames a conversation in its project through the desktop’s names; a chat by its own id', t => {
+  const renamed = []
+  const { remote, service } = setup(t, undefined, { rename: (...args) => renamed.push(args) })
+  const { conversationId } = remote.run(phone, 'r1', 'send', sendArgs()).result
+  assert.equal(remote.run(phone, 'n1', 'conversation.rename', { conversationId, title: 'Login bug' }).ok, true)
+  assert.equal(remote.run(phone, 'n2', 'conversation.rename', { conversationId, title: '' }).ok, true)
+  service.report({ kind: 'engine.observed', conversationId: 'chat:abc', workspaceId: 'ws1', turnId: 't1', at: 1, by: { kind: 'desktop' }, client: 'ambio-chat', request: { text: 'Hi', plan: false }, effective: 'full', running: false })
+  assert.equal(remote.run(phone, 'n3', 'conversation.rename', { conversationId: 'chat:abc', title: 'Chat' }).ok, true)
+  assert.deepEqual(renamed, [['ws1', conversationId, 'Login bug'], ['ws1', conversationId, ''], ['ws1', 'abc', 'Chat']])
+  assert.equal(remote.run(phone, 'n4', 'conversation.rename', { conversationId, title: 'x'.repeat(201) }).error.code, 'invalid')
+  assert.equal(remote.run(phone, 'n5', 'conversation.rename', { conversationId: 'missing', title: 'x' }).error.code, 'not-found')
+  assert.equal(remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'n6', 'conversation.rename', { conversationId, title: 'x' }).error.code, 'forbidden')
+  assert.equal(renamed.length, 3)
+})
+
+test('a phone lists an agent’s commands without their paths and sends one the host resolves', async t => {
+  const asked = []
+  const commands = async (...args) => { asked.push(args); return [{ name: 'review', description: 'Review' }, { name: 'deploy', description: 'Ship it', path: '/home/me/.codex/skills/deploy/SKILL.md' }] }
+  const { remote, store } = setup(t, { ...DEFAULT_GRANTS, projects: ['ws1'], ceiling: 'full' }, { commands })
+  const listed = await remote.run(phone, 'c1', 'commands.list', { workspaceId: 'ws1', client: 'codex' })
+  assert.deepEqual(listed.result, [{ name: 'review', description: 'Review', token: '/review' }, { name: 'deploy', description: 'Ship it', token: '$deploy' }])
+  assert.equal((await remote.run(phone, 'c2', 'commands.list', { workspaceId: 'ws9', client: 'codex' })).error.code, 'forbidden')
+  const sent = remote.run(phone, 's1', 'send', sendArgs({ client: 'codex', access: 'confirm', text: '$deploy staging', command: { name: 'deploy', args: 'staging', path: '/etc/passwd' } }))
+  assert.equal(sent.ok, true, JSON.stringify(sent))
+  const effect = store.effects().find(item => item.kind === 'save-work-order' && item.input.conversationId === sent.result.conversationId)
+  assert.deepEqual(effect.input.command, { name: 'deploy', args: 'staging', hostId: 'codex', path: '/home/me/.codex/skills/deploy/SKILL.md' })
+  assert.equal(remote.run(phone, 's2', 'send', sendArgs({ client: 'codex', access: 'confirm', text: '/unknown', command: { name: 'unknown', args: '' } })).error.code, 'invalid')
+  assert.equal(remote.run(phone, 's3', 'send', sendArgs({ client: 'codex', access: 'confirm', text: '/review', command: { name: 'review', args: '', hostId: 'claude-code' } })).error.code, 'invalid')
+  // A conversation's commands are asked by its desktop id.
+  await remote.run(phone, 'c3', 'commands.list', { workspaceId: 'ws1', client: 'codex', conversationId: 'chat:x' })
+  assert.deepEqual(asked.at(-1), ['ws1', 'codex', 'x'])
+})
+
+test('a phone learns which indexed files a reply names, and nothing else of the index', async t => {
+  const files = ['src/auth/login.ts', 'src/auth/session.ts', 'docs/README.md', 'a/util.ts', 'b/util.ts'].map(relPath => ({ relPath }))
+  const archd = async path => (path === '/api/snapshot/ws1' ? { status: 200, body: { files } } : { status: 404, body: {} })
+  const { remote } = setup(t, undefined, { archd })
+  const { conversationId } = remote.run(phone, 'r1', 'send', sendArgs()).result
+  const reply = 'Fixed `login.ts:12` and [session](src/auth/session.ts#L4). See docs/README.md, util.ts and nothing.py.'
+  const resolved = await remote.run(phone, 'f1', 'files.resolve', { conversationId, text: reply })
+  // util.ts ends two indexed paths, so it names neither.
+  assert.deepEqual(resolved.result.paths.sort(), ['docs/README.md', 'src/auth/login.ts', 'src/auth/session.ts'])
+  assert.equal((await remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'f2', 'files.resolve', { conversationId, text: reply })).error.code, 'forbidden')
+})
+
+test('a phone sees usage and its projects’ waiting conversations, and continues or cancels one', async t => {
+  const entries = [
+    { id: 'r1', workspaceId: 'ws1', kind: 'cli', threadId: 't1', client: 'codex', nextCheckAt: 1, attempts: 0, createdAt: 1, failedTurn: 'm1', state: 'scheduled', resetAt: '2026-12-10T15:40:00Z', lastError: 'secret' },
+    { id: 'r2', workspaceId: 'ws9', kind: 'cli', threadId: 't2', client: 'codex', nextCheckAt: 1, attempts: 0, createdAt: 1, failedTurn: 'm2', state: 'scheduled' },
+  ]
+  const acted = []
+  const resume = { list: () => entries, now: async id => { acted.push(['now', id]) }, cancel: id => acted.push(['cancel', id]) }
+  const usage = async () => [{ hostId: 'codex', label: 'Codex', state: 'read', windows: [{ label: 'Weekly', usedPercent: 40 }], note: '' }]
+  const { remote } = setup(t, undefined, { resume, usage })
+  assert.equal((await remote.run(phone, 'u1', 'usage.read', {})).result[0].windows[0].usedPercent, 40)
+  const listed = remote.run(phone, 'l1', 'resume.list', {}).result
+  assert.deepEqual(listed.map(entry => entry.id), ['r1'])
+  assert.equal('lastError' in listed[0], false)
+  assert.equal((await remote.run(phone, 'n1', 'resume.now', { id: 'r1' })).ok, true)
+  assert.equal(remote.run(phone, 'c1', 'resume.cancel', { id: 'r1' }).ok, true)
+  assert.equal(remote.run(phone, 'c2', 'resume.cancel', { id: 'r2' }).error.code, 'forbidden')
+  assert.deepEqual(acted, [['now', 'r1'], ['cancel', 'r1']])
+})
+
+const tick = () => new Promise(resolve => setImmediate(resolve))
+/** A sent turn the agent has started on. */
+function running(remote, service, overrides = {}) {
+  const { conversationId, turnId } = remote.run(phone, `r${Math.random()}`, 'send', sendArgs(overrides)).result
+  service.report({ kind: 'engine.started', conversationId, turnId })
+  return { conversationId, turnId }
+}
+
+test('a phone steers a running turn of an agent that takes messages, and only then', t => {
+  const { remote, service, store } = setup(t, { ...DEFAULT_GRANTS, projects: ['ws1'], ceiling: 'full' })
+  const { conversationId, turnId } = running(remote, service)
+  assert.equal(remote.run(phone, 's1', 'steer', { conversationId, text: 'Also the tests' }).ok, true)
+  const effect = store.effects().find(item => item.kind === 'steer')
+  assert.deepEqual([effect.input.turnId, effect.input.text], [turnId, 'Also the tests'])
+  // Codex takes no message while it works.
+  const codex = running(remote, service, { client: 'codex', access: 'confirm' })
+  assert.equal(remote.run(phone, 's2', 'steer', { conversationId: codex.conversationId, text: 'x' }).error.code, 'invalid')
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  assert.equal(remote.run(phone, 's3', 'steer', { conversationId, text: 'late' }).error.code, 'conflict')
+})
+
+test('a queued message goes as the next turn once the turn finishes, and waits when it did not', async t => {
+  const { remote, service, store } = setup(t)
+  const { conversationId, turnId } = running(remote, service)
+  const queued = remote.run(phone, 'q1', 'queue', sendArgs({ conversationId, text: 'Then update the docs', plan: true }))
+  assert.equal(queued.ok, true)
+  const summary = store.summary(conversationId)
+  assert.deepEqual(summary.queued.map(item => [item.text, item.plan, item.by.deviceId]), [['Then update the docs', true, 'dev1']])
+  assert.equal(remote.run(phone, 'q2', 'queue', sendArgs({ conversationId, client: 'codex' })).error.code, 'invalid')
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  await tick()
+  const after = store.snapshot(conversationId)
+  assert.equal(after.summary.queued.length, 0)
+  assert.equal(after.turns.length, 2)
+  assert.deepEqual(after.turns[1].request, { text: 'Then update the docs', plan: true })
+  assert.equal(after.turns[1].by.deviceId, 'dev1')
+
+  // A stopped turn holds the queue until the person sends it.
+  service.report({ kind: 'engine.started', conversationId, turnId: after.turns[1].id })
+  const held = remote.run(phone, 'q3', 'queue', sendArgs({ conversationId, text: 'And release' })).result.queueId
+  service.report({ kind: 'engine.ended', conversationId, turnId: after.turns[1].id, outcome: 'stopped' })
+  await tick()
+  assert.match(store.summary(conversationId).queued[0].held, /did not finish/)
+  assert.equal(store.snapshot(conversationId).turns.length, 2)
+  assert.equal(remote.run(phone, 'q4', 'queue.send', { conversationId, queueId: held }).ok, true)
+  assert.equal(store.snapshot(conversationId).turns.length, 3)
+  assert.equal(store.summary(conversationId).queued.length, 0)
+})
+
+test('a queued message whose sender lost the project is held, and can be removed', async t => {
+  const { remote, service, store, current } = setup(t)
+  const { conversationId, turnId } = running(remote, service)
+  const { queueId } = remote.run(phone, 'q1', 'queue', sendArgs({ conversationId, text: 'Later' })).result
+  current.grants = { ...DEFAULT_GRANTS, projects: [] }
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  await tick()
+  assert.match(store.summary(conversationId).queued[0].held, /project/)
+  current.grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }
+  assert.equal(remote.run(phone, 'u1', 'unqueue', { conversationId, queueId }).ok, true)
+  assert.deepEqual(store.summary(conversationId).queued, [])
+  assert.equal(store.meta(`queue:${queueId}`), undefined)
+})
+
+test('Send now steers a queued message into the running turn', t => {
+  const { remote, service, store } = setup(t)
+  const { conversationId } = running(remote, service)
+  const { queueId } = remote.run(phone, 'q1', 'queue', sendArgs({ conversationId, text: 'Use the new API' })).result
+  assert.equal(remote.run(phone, 'n1', 'queue.send', { conversationId, queueId }).ok, true)
+  assert.equal(store.effects().filter(item => item.kind === 'steer').at(-1).input.text, 'Use the new API')
+  assert.deepEqual(store.summary(conversationId).queued, [])
+})
+
+test('a conversation is unread for a device once a turn ends after it last looked', t => {
+  let now = 1000
+  const { remote, service } = setup(t)
+  const unread = () => remote.run(phone, `l${now}`, 'conversations.list', { workspaceId: 'ws1' }).result.map(item => !!item.unread)
+  const { conversationId, turnId } = running(remote, service)
+  assert.deepEqual(unread(), [false])
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  assert.deepEqual(unread(), [true])
+  assert.equal(remote.run(phone, 'r1', 'conversation.read', { conversationId }).ok, true)
+  assert.deepEqual(unread(), [false])
+  // The desktop's own reading is its own.
+  assert.equal(remote.withUnread(desktop, [service.store.summary(conversationId)])[0].unread, true)
+  now++
+})
+
+test('a phone starts a team within its limit, sent to the lead with each member at its level, and follows its tasks', async t => {
+  const team = { id: 't1', name: 'Builders', lead: { client: 'claude-code', model: 'opus' }, leadName: 'Claude Code, opus', roles: ['Executor'], clients: ['claude-code', 'codex'] }
+  const stopped = []
+  const session = {
+    sessionId: 'team-1', name: 'Builders', lead: 'Claude Code, opus',
+    tasks: [{ id: 'task-1', title: 'Write tests', role: 'Executor', who: 'Codex', state: 'working', conversationId: 'thread-9' }],
+  }
+  const teams = {
+    list: () => [team],
+    session: (workspaceId, conversationId) => (workspaceId === 'ws1' && conversationId === 'lead-thread' ? session : undefined),
+    stop: async (sessionId, taskId) => { stopped.push([sessionId, taskId]) },
+    leads: workspaceId => (workspaceId === 'ws1' ? [{ conversationId: 'lead-thread', tasks: [session.tasks[0].conversationId] }] : []),
+  }
+  const { remote, store, service, current } = setup(t, undefined, { teams })
+
+  // Codex runs commands even when it asks, beyond an edits limit: the team is not offered, nor started.
+  assert.equal((await remote.run(phone, 'r1', 'routes.list', {})).result.some(view => view.client === 'team:t1'), false)
+  assert.equal((await remote.run(phone, 'r2', 'send', { workspaceId: 'ws1', text: 'Build it', client: 'team:t1' })).error.code, 'ceiling')
+
+  current.grants = { ...current.grants, ceiling: 'commands' }
+  const offered = (await remote.run(phone, 'r3', 'routes.list', {})).result.find(view => view.client === 'team:t1')
+  assert.deepEqual(offered, { client: 'team:t1', label: 'Builders', models: [], access: [], unset: 'commands', canSteer: false, team: { lead: 'Claude Code, opus', roles: ['Executor'], clients: ['claude-code', 'codex'] } })
+  const sent = await remote.run(phone, 'r4', 'send', { workspaceId: 'ws1', text: 'Build it', client: 'team:t1' })
+  assert.equal(sent.ok, true, JSON.stringify(sent))
+  const effect = store.effects().find(item => item.kind === 'save-work-order' && item.input.conversationId === sent.result.conversationId)
+  assert.equal(effect.input.client, 'claude-code')
+  assert.equal(effect.input.model, 'opus')
+  assert.equal(effect.input.access, 'auto')
+  assert.equal(effect.input.team, 't1')
+  assert.deepEqual(effect.input.teamAccess, { 'claude-code': 'auto', codex: 'confirm' })
+
+  // A team starts conversations; it is not sent into one.
+  assert.equal((await remote.run(phone, 'r5', 'send', { workspaceId: 'ws1', conversationId: sent.result.conversationId, text: 'More', client: 'team:t1' })).error.code, 'invalid')
+
+  assert.deepEqual((await remote.run(phone, 'r6', 'team.state', { workspaceId: 'ws1', conversationId: 'lead-thread' })).result, session)
+  assert.equal((await remote.run(phone, 'r7', 'team.state', { workspaceId: 'ws1', conversationId: 'other' })).result, null)
+  assert.equal((await remote.run(phone, 'r8', 'team.state', { workspaceId: 'ws2', conversationId: 'lead-thread' })).ok, false)
+  assert.equal((await remote.run(phone, 'r9', 'team.stop', { workspaceId: 'ws1', conversationId: 'lead-thread', taskId: 'nope' })).error.code, 'not-found')
+  assert.equal((await remote.run(phone, 'r10', 'team.stop', { workspaceId: 'ws1', conversationId: 'lead-thread', taskId: 'task-1' })).ok, true)
+  assert.deepEqual(stopped, [['team-1', 'task-1']])
+
+  // A task asks: its row and its lead say so; the task's own conversation is the one that needs you.
+  const lead = sent.result.conversationId
+  const child = (await remote.run(phone, 'r11', 'send', { workspaceId: 'ws1', text: 'Task', client: 'claude-code', access: 'edits' })).result.conversationId
+  session.tasks[0].conversationId = child
+  teams.session = (workspaceId, conversationId) => (conversationId === lead ? session : undefined)
+  teams.leads = () => [{ conversationId: lead, tasks: [child] }]
+  service.report({ kind: 'engine.attention', conversationId: child, attention: { id: 'p1', kind: 'permission', workspaceId: 'ws1', title: 'Run tests', askedAt: 1 } })
+  assert.equal((await remote.run(phone, 'r12', 'team.state', { workspaceId: 'ws1', conversationId: lead })).result.tasks[0].waiting, 1)
+  const [leadRow, childRow] = remote.withUnread(phone, [store.summary(lead), store.summary(child)])
+  assert.equal(leadRow.teamWaiting, 1)
+  assert.equal(childRow.teamWaiting, undefined)
+  assert.equal(remote.teamLeadOf('ws1', child), lead)
+})
+
+test('a phone makes a team: read from its draft, checked and saved by the computer, then offered', async t => {
+  const saved = []
+  const teams = {
+    list: () => saved.map(team => ({ id: team.id, name: team.name, lead: team.lead[0], leadName: 'Claude Code', roles: team.roles.map(role => role.name), clients: [...new Set([team.lead[0].client, ...team.roles.map(role => role.candidates[0].client)])] })),
+    session: () => undefined, stop: async () => {}, leads: () => [],
+    save: team => {
+      if (!team.name.trim()) throw new Error('Give the team a name.')
+      const kept = { ...team, id: `team-${saved.length + 1}` }
+      saved.push(kept)
+      return teams.list().at(-1)
+    },
+  }
+  const { remote, current } = setup(t, undefined, { teams })
+  const draft = { name: 'Builders', lead: { client: 'claude-code', model: 'opus' }, roles: [{ name: 'Executor', member: { client: 'claude-code' } }, { name: 'Reviewer', member: { client: 'codex', model: 'gpt-5' } }], maxChildren: 2, isolation: 'worktree' }
+
+  const made = await remote.run(phone, 'r1', 'team.save', { team: draft })
+  assert.equal(made.ok, true, JSON.stringify(made))
+  assert.equal(made.result.id, 'team-1')
+  // Codex may run commands, beyond this phone's edits limit: saved, but not one it can start.
+  assert.equal(made.result.startable, false)
+  assert.deepEqual(saved[0].lead, [{ client: 'claude-code', model: 'opus' }])
+  assert.deepEqual(saved[0].roles.map(role => [role.id, role.candidates]), [['executor', [{ client: 'claude-code' }]], ['reviewer', [{ client: 'codex', model: 'gpt-5' }]]])
+  // A known role keeps the desktop's guidance for it.
+  assert.match(saved[0].roles[1].purpose, /Reviews finished work/)
+  assert.equal(saved[0].isolation, 'worktree')
+  assert.equal(saved[0].maxChildren, 2)
+
+  // What the computer refuses comes back as the reason.
+  assert.equal((await remote.run(phone, 'r2', 'team.save', { team: { ...draft, name: ' ' } })).error.message, 'Give the team a name.')
+  assert.equal((await remote.run(phone, 'r3', 'team.save', { team: { ...draft, lead: {} } })).error.code, 'invalid')
+  // Making teams needs the converse grant.
+  current.grants = { ...current.grants, converse: false }
+  assert.equal((await remote.run(phone, 'r4', 'team.save', { team: draft })).error.code, 'forbidden')
+})

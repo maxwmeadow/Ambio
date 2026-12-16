@@ -34,12 +34,12 @@ interface Session { id: string; profile: TerminalProfile; exitCode?: number }
 function observeTerminalSize(element: HTMLElement, resize: () => void) {
   const workbench = element.closest<HTMLElement>('.ambio-project-workbench')
   const update = () => {
-    if (workbench?.dataset.sidebarResizing !== 'terminal') resize()
+    if (!workbench?.dataset.sidebarResizing?.includes('terminal')) resize()
   }
   const observer = new ResizeObserver(update)
   observer.observe(element)
   const dragEnd = new MutationObserver(records => {
-    if (records.some(record => record.oldValue === 'terminal')) update()
+    if (records.some(record => record.oldValue?.includes('terminal'))) update()
   })
   if (workbench) dragEnd.observe(workbench, { attributeFilter: ['data-sidebar-resizing'], attributeOldValue: true })
   return {

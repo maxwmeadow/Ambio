@@ -1,0 +1,22 @@
+{
+  "name": "ambio-accounts",
+  "private": true,
+  "description": "Ambio accounts and Ambio Pro: sign-in, plans, entitlements and payments for the services Ambio hosts. Ambio itself never needs it.",
+  "license": "MPL-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test:cloudflare": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/accounts.e2e.mjs",
+    "check:live": "node --test src/live.check.mjs"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "better-auth": "^1.7.30"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}

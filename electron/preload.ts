@@ -83,6 +83,8 @@ contextBridge.exposeInMainWorld('ambio', {
   changeHistoryFiles: (workspaceId: string, source: HistorySource): Promise<ChangedFile[]> => ipcRenderer.invoke('history:files', workspaceId, source),
   changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string): Promise<HistoryFileVersions> => ipcRenderer.invoke('history:versions', workspaceId, source, path, previousPath),
   conversationTitles: (workspaceId: string): Promise<Record<string, string>> => ipcRenderer.invoke('agent:conversation-titles', workspaceId),
+  personTitles: (workspaceId: string): Promise<Record<string, string>> => ipcRenderer.invoke('agent:person-titles', workspaceId),
+  renameConversation: (workspaceId: string, conversationId: string, title: string): Promise<void> => ipcRenderer.invoke('agent:rename-conversation', workspaceId, conversationId, title),
   onConversationTitles: (callback: (workspaceId: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, workspaceId: string) => callback(workspaceId)
     ipcRenderer.on('agent:conversation-titles', listener)
@@ -227,7 +229,17 @@ contextBridge.exposeInMainWorld('ambio', {
   remote: {
     status: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:status'),
     setEnabled: (enabled: boolean): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-enabled', enabled),
-    pair: (projects: string[], ceiling: EffectiveCapability): Promise<RemotePairing> => ipcRenderer.invoke('remote:pair', projects, ceiling),
+    setKeepAwakeWhilePluggedIn: (enabled: boolean): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-keep-awake', enabled),
+    setRelay: (url: string | null): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-relay', url),
+    signIn: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-sign-in'),
+    signOut: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-sign-out'),
+    cancelSignIn: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-cancel'),
+    refreshAccount: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-refresh'),
+    buyPro: (interval: 'monthly' | 'yearly'): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-buy-pro', interval),
+    managePro: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-manage-pro'),
+    deleteAccount: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-delete'),
+    addSignIn: (provider: 'apple' | 'google' | 'github'): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-add-sign-in', provider),
+    pair: (projects?: string[], ceiling?: EffectiveCapability): Promise<RemotePairing> => ipcRenderer.invoke('remote:pair', projects, ceiling),
     revoke: (deviceId: string): Promise<RemoteStatus> => ipcRenderer.invoke('remote:revoke', deviceId),
     setGrants: (deviceId: string, change: RemoteGrantChange): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-grants', deviceId, change),
     onChanged: (callback: () => void) => {
@@ -563,6 +575,8 @@ declare global {
       changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string) => Promise<HistoryFileVersions>
       /** What agents named this project's conversations, by conversation id. */
       conversationTitles: (workspaceId: string) => Promise<Record<string, string>>
+      personTitles: (workspaceId: string) => Promise<Record<string, string>>
+      renameConversation: (workspaceId: string, conversationId: string, title: string) => Promise<void>
       /** An agent named one of this project's conversations. */
       onConversationTitles: (callback: (workspaceId: string) => void) => () => void
       deleteChat: (id: string) => Promise<void>
@@ -629,7 +643,18 @@ declare global {
       remote: {
         status: () => Promise<RemoteStatus>
         setEnabled: (enabled: boolean) => Promise<RemoteStatus>
-        pair: (projects: string[], ceiling: EffectiveCapability) => Promise<RemotePairing>
+        setKeepAwakeWhilePluggedIn: (enabled: boolean) => Promise<RemoteStatus>
+        setRelay: (url: string | null) => Promise<RemoteStatus>
+        /** Ambio account: only Ambio's hosted relay needs it. Signs in through the browser. */
+        signIn: () => Promise<RemoteStatus>
+        signOut: () => Promise<RemoteStatus>
+        cancelSignIn: () => Promise<RemoteStatus>
+        refreshAccount: () => Promise<RemoteStatus>
+        buyPro: (interval: 'monthly' | 'yearly') => Promise<RemoteStatus>
+        managePro: () => Promise<RemoteStatus>
+        deleteAccount: () => Promise<RemoteStatus>
+        addSignIn: (provider: 'apple' | 'google' | 'github') => Promise<RemoteStatus>
+        pair: (projects?: string[], ceiling?: EffectiveCapability) => Promise<RemotePairing>
         revoke: (deviceId: string) => Promise<RemoteStatus>
         setGrants: (deviceId: string, change: RemoteGrantChange) => Promise<RemoteStatus>
         onChanged: (callback: () => void) => () => void

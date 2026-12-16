@@ -22,6 +22,7 @@ import { currentClientId } from '../../src/shared/agentDelivery.ts'
 import { isChatConversation, type AgentQuestion, type Attention, type Principal, type TurnItem } from '../../src/shared/remote/changes.ts'
 import { effectiveCapability } from '../../src/shared/remote/routes.ts'
 import { eventKind } from '../../src/shared/turnPresentation.ts'
+import { attachmentReference, type Attachment } from '../../src/shared/attachments.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { EffectInput, EffectOutcome, EngineReport } from '../conversations/decide.ts'
 import type { EffectHandler } from '../effects/effectWorker.ts'
@@ -36,6 +37,8 @@ export interface RunSource {
   list(workspaceId: string): DeliveryRun[]
   events(workspaceId: string, key: string, after?: number): DeliveryEvent[]
   stop(workspaceId: string, key: string): Promise<unknown>
+  /** A message into a running turn (DeliveryRunner.steer). */
+  steer?(workspaceId: string, key: string, text: string): Promise<void>
 }
 
 export interface DeliveryEngineOptions {
@@ -103,6 +106,7 @@ export function turnItem(runKey: string, index: number, event: DeliveryEvent): T
   }
   if (event.fileTargets?.length) item.fileTargets = event.fileTargets
   if (event.failure) item.failure = event.failure
+  if (event.signIn) item.signIn = true
   return item
 }
 
@@ -144,6 +148,7 @@ export class DeliveryEngine {
       'save-work-order': effect => this.saveWorkOrder(effect),
       launch: effect => this.launch(effect),
       stop: effect => this.stop(effect),
+      steer: effect => this.steer(effect),
       decide: effect => this.decide(effect),
     }
   }
@@ -376,11 +381,13 @@ export class DeliveryEngine {
   }
 
   private async saveWorkOrder(effect: OutboxEffect): Promise<EffectOutcome> {
-    const input = effect.input as EffectInput & { text: string; plan: boolean }
+    const input = effect.input as EffectInput & { text: string; plan: boolean; attachments?: Attachment[] }
+    // Attachments travel as the desktop's do: references in the message's selection (src/shared/attachments.ts).
+    const selection = JSON.stringify((input.attachments ?? []).map(attachmentReference))
     // The message id makes a retry after a lost response safe: archd returns the message it already has.
     const response = await this.options.archd('/api/canvas/send', {
       method: 'POST',
-      body: JSON.stringify({ id: input.turnId, workspaceId: input.workspaceId, note: input.text, selection: '[]', threadId: input.conversationId, plan: input.plan, deliveryMode: 'addressed' }),
+      body: JSON.stringify({ id: input.turnId, workspaceId: input.workspaceId, note: input.text, selection, threadId: input.conversationId, plan: input.plan, deliveryMode: 'addressed' }),
     })
     if (response.status !== 200 && response.status !== 201) {
       return { status: 'failed', error: typeof response.body?.error === 'string' ? `Ambio could not save the request: ${response.body.error}` : 'Ambio could not save the request.' }
@@ -389,13 +396,15 @@ export class DeliveryEngine {
   }
 
   private async launch(effect: OutboxEffect): Promise<EffectOutcome> {
-    const input = effect.input as EffectInput & { client: string; model?: string; thinking?: string; access?: DeliveryRequest['access']; where?: DeliveryRequest['where'] }
+    const input = effect.input as EffectInput & { client: string; model?: string; thinking?: string; access?: DeliveryRequest['access']; where?: DeliveryRequest['where']; command?: DeliveryRequest['command']; team?: string; teamAccess?: DeliveryRequest['teamAccess'] }
     const turnId = input.turnId!
     try {
       const { run } = await this.options.deliver({
         workspaceId: input.workspaceId, messageId: turnId, hostId: input.client,
         ...(input.model ? { model: input.model } : {}), ...(input.thinking ? { thinking: input.thinking } : {}),
         ...(input.access ? { access: input.access } : {}), ...(input.where ? { where: input.where } : {}),
+        ...(input.command ? { command: input.command } : {}),
+        ...(input.team ? { team: input.team, teamAccess: input.teamAccess ?? {} } : {}),
       })
       if (run.state === 'launch-failed') return { status: 'failed', error: run.failure?.message || run.detail || 'The agent did not start.' }
       void this.ingest(run)
@@ -420,6 +429,19 @@ export class DeliveryEngine {
     }
     this.runUpdated(run.workspaceId, run.key)
     return { status: 'done', result: { ended: false } }
+  }
+
+  private async steer(effect: OutboxEffect): Promise<EffectOutcome> {
+    const input = effect.input as EffectInput & { text: string }
+    const run = this.runFor(input.workspaceId, input.turnId!, item => ACTIVE.has(item.state))
+    if (!run || !this.options.runs.steer) return { status: 'failed', error: 'The agent had stopped' }
+    try {
+      await this.options.runs.steer(input.workspaceId, run.key, input.text)
+    } catch (error) {
+      return { status: 'failed', error: message(error) }
+    }
+    this.runUpdated(run.workspaceId, run.key)
+    return { status: 'done' }
   }
 
   private async decide(effect: OutboxEffect): Promise<EffectOutcome> {

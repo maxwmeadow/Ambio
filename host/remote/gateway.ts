@@ -1,7 +1,9 @@
 /**
  * The remote gateway (docs/REMOTE_AND_MOBILE_PLAN.md §7.8): a WebSocket
- * listener on the Tailscale interface only, while remote access is on.
- * Tailscale encrypts and authenticates the machines; the gateway
+ * listener on the Tailscale interface only, and a link out to a relay when
+ * one is set (relayLink.ts), while remote access is on. Tailscale encrypts
+ * and authenticates the machines; through the relay every session must be
+ * end to end (secure.ts). Either way the gateway
  * authenticates the device by a signature with the key it registered at
  * pairing and binds the connection to it. Every request then goes through
  * RemoteCommands, which authorizes, runs and audits it.
@@ -21,6 +23,11 @@ import type { RemoteCommands, RemoteResult } from './commands.ts'
 import type { DeviceRecord, DeviceRegistry } from './devices.ts'
 import { base64url, ed25519PublicKey, keyId, verifyEd25519, type HostIdentity } from './identity.ts'
 import { wsRoute } from './tailscale.ts'
+import { Handshake, type NoiseTransport } from '../../src/shared/remote/noise.ts'
+import { Unsealer, fromBase64url as fromB64, isSecureFrame, noisePrologue, pairingPsk, pairingTag, sealFrame, toBase64url, type SecureFrame } from '../../src/shared/remote/secure.ts'
+import { nodeNoiseCrypto } from './noiseCrypto.ts'
+import { RelayLink, type GatewaySocket, type RelayState } from './relayLink.ts'
+import { relayRoute } from '../../relay/src/relay.ts'
 
 export const GATEWAY_PORT = 7750
 const PAIRING_TTL_MS = 5 * 60 * 1000
@@ -29,8 +36,13 @@ const MAX_FRAME_BYTES = 1024 * 1024
 const SUBSCRIBER_BUDGET_BYTES = 8 * 1024 * 1024
 const HELLO_TIMEOUT_MS = 10_000
 const HEARTBEAT_MS = 30_000
+/** A sleeping phone has a short grace period to acknowledge a close. */
+const CLOSE_TIMEOUT_MS = 1_000
 /** Failed pairing or sign-in attempts allowed per address in ten minutes. */
 const FAILURE_LIMIT = 5
+/** Attachment chunks per second (about 2 MB/s of 36 KiB chunks), and the burst allowed. */
+const UPLOAD_PER_SECOND = 60
+const UPLOAD_BURST = 60
 const FAILURE_WINDOW_MS = 10 * 60 * 1000
 
 export interface GatewayOptions {
@@ -41,8 +53,13 @@ export interface GatewayOptions {
   hostName: string
   /** The project names a device's grants show it. */
   projectName: (workspaceId: string) => string | undefined
-  /** Where to listen: Tailscale's addresses (tailscale.ts); tests pass loopback. */
+  /** Where to listen: Tailscale's addresses (tailscale.ts); tests pass loopback. May be empty when a relay is set. */
   addresses: string[]
+  /** A relay's base URL (`wss://…`): phones reach this computer through it as well. */
+  relay?: string
+  /** The Ambio account's entitlement token for the hosted relay (relayLink.ts). */
+  relayToken?: () => Promise<string | undefined>
+  onRelayState?: (state: RelayState) => void
   /** The port to try first; another is chosen when it is taken. */
   port?: number
   onPaired?: (device: DeviceRecord) => void
@@ -53,22 +70,45 @@ interface PairingOffer { secret: string; grants: DeviceGrants; expiresAt: number
 
 interface Subscription { stream: StreamRef; feedRev: number }
 
+/**
+ * What a phone may still do through the hosted relay once the account's
+ * allowance is used, while the turns running then finish: follow them, stop
+ * them and answer their requests. Nothing new starts, and nothing else is read.
+ */
+const FINISHING_OPS = new Set(['stop', 'decide', 'answer', 'conversation.read'])
+/** The relay link closed after the last running turn ended: nothing more crosses the relay until the reset. The computer is still online. */
+const RELAY_PAUSED = { code: 4416, reason: 'The relay is paused until next month. Home Wi-Fi and Tailscale still work.' }
+
 interface Connection {
-  socket: WebSocket
+  socket: GatewaySocket
   address: string
+  /** Through the relay: only end-to-end sessions are accepted. */
+  relayed: boolean
   nonce?: string
   deviceId?: string
   principal?: Principal
   subscriptions: Map<string, Subscription>
   /** Token bucket for requests. */
   tokens: number
+  /** Attachment chunks draw on their own budget: a photo is dozens of them. */
+  uploadTokens: number
+  uploadRefilledAt: number
   refilledAt: number
   alive: boolean
+  /** An end-to-end session (secure.ts): its handshake while it runs, then its transport. */
+  handshake?: Handshake
+  secure?: { transport: NoiseTransport; unsealer: Unsealer; remoteStatic: string }
+  /** The pairing code an XXpsk3 handshake proved. */
+  offerSecret?: string
 }
 
 const streamKey = (stream: StreamRef) => (stream.kind === 'feed' ? 'feed' : `conversation:${stream.conversationId}`)
 
 export class RemoteGateway {
+  /** Past the relay allowance: the conversations whose turns were running then, still streaming until they end. */
+  private finishing: Set<string> | undefined
+  /** Past the relay allowance with no turn left running: limited relay links are closed until the reset. */
+  private relayPaused = false
   readonly options: GatewayOptions
   private readonly servers: WebSocketServer[] = []
   private readonly connections = new Set<Connection>()
@@ -77,6 +117,8 @@ export class RemoteGateway {
   private unsubscribe?: () => void
   private heartbeat?: ReturnType<typeof setInterval>
   private boundPort = 0
+  private started = false
+  private relayLink: RelayLink | undefined
   private readonly now: () => number
 
   constructor(options: GatewayOptions) {
@@ -85,27 +127,40 @@ export class RemoteGateway {
   }
 
   get host(): HostInfo {
-    return { id: this.options.identity.id, name: this.options.hostName, key: this.options.identity.publicKey }
+    return { id: this.options.identity.id, name: this.options.hostName, key: this.options.identity.publicKey, noise: this.options.identity.noiseKey }
   }
 
-  /** The routes a device can reach this host on, in order. */
+  /** The routes a device can reach this host on, in order: direct ones first, then the relay. */
   get routes(): string[] {
-    return this.boundPort ? this.options.addresses.map(address => wsRoute(address, this.boundPort)) : []
+    const direct = this.boundPort ? this.options.addresses.map(address => wsRoute(address, this.boundPort)) : []
+    return this.started && this.options.relay ? [...direct, relayRoute(this.options.relay, this.host.id)] : direct
   }
+
+  /** Whether remote access is running: listening, or linked to a relay. */
+  get running() { return this.started }
+
+  get relayState(): RelayState { return this.relayLink?.state ?? { kind: 'off' } }
 
   get port() { return this.boundPort }
 
   async start(): Promise<string[]> {
-    if (this.servers.length) return this.routes
-    if (!this.options.addresses.length) throw new Error('Tailscale is not running on this computer. Start Tailscale, then turn remote access on.')
-    let port = this.options.port ?? GATEWAY_PORT
-    try {
-      await this.listenAll(port)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
-      port = 0
-      await this.listenAll(port)
+    if (this.started) return this.routes
+    if (!this.options.addresses.length && !this.options.relay) throw new Error('Tailscale is not running on this computer. Start Tailscale, or set a relay, then turn remote access on.')
+    if (this.options.addresses.length) {
+      let port = this.options.port ?? GATEWAY_PORT
+      try {
+        await this.listenAll(port)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
+        port = 0
+        await this.listenAll(port)
+      }
     }
+    if (this.options.relay) {
+      this.relayLink = new RelayLink({ url: this.options.relay, identity: this.options.identity, ...(this.options.relayToken ? { token: this.options.relayToken } : {}), accept: (socket, address) => this.accept(socket, address, true), onState: state => this.options.onRelayState?.(state) })
+      this.relayLink.start()
+    }
+    this.started = true
     this.unsubscribe = this.options.service.subscribe(changes => this.forward(changes))
     this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS)
     this.heartbeat.unref?.()
@@ -115,6 +170,9 @@ export class RemoteGateway {
   async stop() {
     this.unsubscribe?.()
     if (this.heartbeat) clearInterval(this.heartbeat)
+    this.relayLink?.stop()
+    this.relayLink = undefined
+    this.started = false
     for (const connection of this.connections) connection.socket.close(1001, 'Remote access was turned off')
     await Promise.all(this.servers.map(server => new Promise<void>(resolve => server.close(() => resolve()))))
     this.servers.length = 0
@@ -125,12 +183,12 @@ export class RemoteGateway {
 
   /** A one-time pairing link for the QR code. The projects and limit are chosen on the desktop. */
   createPairing(projects: string[], grants: Partial<Omit<DeviceGrants, 'projects'>> = {}): { link: PairingLink; url: string } {
-    if (!this.servers.length) throw new Error('Turn remote access on before pairing a device.')
+    if (!this.started) throw new Error('Turn remote access on before pairing a device.')
     if (!projects.length) throw new Error('Choose at least one project the device may use.')
     const secret = base64url(randomBytes(32))
     const expiresAt = this.now() + PAIRING_TTL_MS
     this.offers.set(secret, { secret, expiresAt, grants: { ...DEFAULT_GRANTS, ...grants, read: true, projects: [...new Set(projects)] } })
-    const link: PairingLink = { version: PROTOCOL_VERSION, hostId: this.host.id, hostKey: this.host.key, hostName: this.host.name, routes: this.routes, expiresAt, secret }
+    const link: PairingLink = { version: PROTOCOL_VERSION, hostId: this.host.id, hostKey: this.host.key, hostName: this.host.name, routes: this.routes, expiresAt, secret, noiseKey: this.options.identity.noiseKey }
     return { link, url: pairingUrl(link) }
   }
 
@@ -166,29 +224,84 @@ export class RemoteGateway {
       throw error
     }
     for (const server of opened) {
-      server.on('connection', (socket, request) => this.accept(socket, request))
+      server.on('connection', (socket, request) => this.accept(socket as WebSocket & GatewaySocket, request.socket.remoteAddress ?? 'unknown', false))
       this.servers.push(server)
     }
   }
 
-  private accept(socket: WebSocket, request: IncomingMessage) {
-    const address = request.socket.remoteAddress ?? 'unknown'
+  private accept(socket: GatewaySocket, address: string, relayed: boolean) {
     if (this.blocked(address)) {
       socket.close(4029, 'Too many failed attempts. Try again later.')
       return
     }
-    const connection: Connection = { socket, address, subscriptions: new Map(), tokens: 20, refilledAt: this.now(), alive: true }
+    if (relayed && socket.limited && this.relayPaused) {
+      socket.close(RELAY_PAUSED.code, RELAY_PAUSED.reason)
+      return
+    }
+    // A relayed phone the allowance does not limit (Ambio Pro, a new month): the pause is over.
+    if (relayed && !socket.limited) { this.relayPaused = false; this.finishing = undefined }
+    const connection: Connection = { socket, address, relayed, subscriptions: new Map(), tokens: 20, refilledAt: this.now(), uploadTokens: UPLOAD_BURST, uploadRefilledAt: this.now(), alive: true }
     this.connections.add(connection)
     const helloTimer = setTimeout(() => { if (!connection.nonce) socket.close(4000, 'No hello') }, HELLO_TIMEOUT_MS)
     socket.on('pong', () => { connection.alive = true })
+    socket.on('limited', () => { if (connection.principal) this.limit(connection) })
     socket.on('close', () => { clearTimeout(helloTimer); this.connections.delete(connection) })
     socket.on('error', () => socket.close())
     socket.on('message', (data, isBinary) => {
       if (isBinary) return this.fail(connection, 'invalid', 'Frames are JSON text')
-      let frame: ClientFrame
+      let frame: ClientFrame | SecureFrame
       try { frame = JSON.parse(String(data)) } catch { return this.fail(connection, 'invalid', 'Frames are JSON text') }
-      this.handle(connection, frame)
+      if (frame && typeof frame === 'object' && isSecureFrame(frame)) return this.secureFrame(connection, frame)
+      // Once a session is end to end, everything must be sealed; through the relay, from the start.
+      if (connection.relayed) return this.fail(connection, 'unauthenticated', 'The relay carries only end-to-end sessions. Update Ambio on this device.', true)
+      if (connection.secure || connection.handshake) return this.fail(connection, 'invalid', 'Frames must be sealed', true)
+      this.handle(connection, frame as ClientFrame)
     })
+  }
+
+  /** A Noise handshake message, or a sealed protocol frame (secure.ts). */
+  private secureFrame(connection: Connection, frame: SecureFrame) {
+    if (frame.t === 'sealed') {
+      if (!connection.secure) return this.fail(connection, 'invalid', 'Start a secure session first', true)
+      let text: string | undefined
+      try { text = connection.secure.unsealer.open(frame) } catch { return connection.socket.close(4003, 'The secure session broke') }
+      if (text === undefined) return
+      let inner: ClientFrame
+      try { inner = JSON.parse(text) } catch { return this.fail(connection, 'invalid', 'Frames are JSON text') }
+      return this.handle(connection, inner)
+    }
+    if (connection.secure || connection.nonce) return this.fail(connection, 'invalid', 'The session has already started', true)
+    try {
+      if (!connection.handshake) {
+        const options = { initiator: false, prologue: noisePrologue(), s: this.options.identity.noise }
+        if (frame.p === 'IK') connection.handshake = new Handshake(nodeNoiseCrypto, { ...options, pattern: 'IK' })
+        else if (frame.p === 'XXpsk3') {
+          const now = this.now()
+          const offer = [...this.offers.values()].find(candidate => candidate.expiresAt >= now && typeof frame.o === 'string' && pairingTag(nodeNoiseCrypto, candidate.secret) === frame.o)
+          if (!offer) {
+            this.failed(connection.address, 'no current pairing code matches the secure session')
+            return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
+          }
+          connection.offerSecret = offer.secret
+          connection.handshake = new Handshake(nodeNoiseCrypto, { ...options, pattern: 'XXpsk3', psk: pairingPsk(offer.secret) })
+        } else return this.fail(connection, 'invalid', 'Unknown secure session pattern', true)
+      }
+      const handshake = connection.handshake
+      if (typeof frame.m !== 'string') throw new Error('malformed')
+      handshake.readMessage(fromB64(frame.m))
+      if (!handshake.done) this.sendRaw(connection, { t: 'noise', m: toBase64url(handshake.writeMessage()) })
+      if (!handshake.done) return
+      const transport = handshake.transport()
+      connection.secure = { transport, unsealer: new Unsealer(transport, MAX_FRAME_BYTES), remoteStatic: toBase64url(transport.remoteStatic) }
+      connection.handshake = undefined
+    } catch (error) {
+      this.failed(connection.address, `secure session (${frame.p ?? 'continued'}) did not start: ${error instanceof Error ? error.message : String(error)}`)
+      connection.socket.close(4003, 'The secure session could not start')
+    }
+  }
+
+  private sendRaw(connection: Connection, frame: SecureFrame) {
+    if (connection.socket.readyState === connection.socket.OPEN) connection.socket.send(JSON.stringify(frame))
   }
 
   private handle(connection: Connection, frame: ClientFrame) {
@@ -227,7 +340,11 @@ export class RemoteGateway {
     const transcript = key ? pairingTranscript(connection.nonce!, this.host.key, key, PROTOCOL_VERSION) : ''
     const offer = key ? [...this.offers.values()].find(candidate => equal(hmac(candidate.secret, transcript), frame.proof)) : undefined
     if (!key || !offer || !verifyEd25519(key, transcript, frame.signature)) {
-      this.failed(connection.address)
+      this.failed(connection.address, 'pairing proof or signature did not match a current code')
+      return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
+    }
+    if (connection.offerSecret && connection.offerSecret !== offer.secret) {
+      this.failed(connection.address, 'pairing used a different code than its secure session')
       return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
     }
     // The secret is consumed: the code works once.
@@ -235,6 +352,7 @@ export class RemoteGateway {
     const existing = this.options.devices.active(keyId(key))
     const device = existing ?? this.options.devices.add(typeof frame.name === 'string' ? frame.name : 'Phone', key, offer.grants)
     if (existing) this.options.devices.setGrants(existing.id, offer.grants)
+    if (connection.secure) this.options.devices.setNoiseKey(device.id, connection.secure.remoteStatic)
     this.bind(connection, this.options.devices.active(device.id)!)
     this.send(connection, { t: 'paired', deviceId: device.id, grants: this.grantsView(offer.grants) })
     this.welcome(connection)
@@ -244,8 +362,19 @@ export class RemoteGateway {
   private authenticate(connection: Connection, frame: Extract<ClientFrame, { t: 'auth' }>) {
     const device = typeof frame.deviceId === 'string' ? this.options.devices.active(frame.deviceId) : undefined
     if (!device || typeof frame.signature !== 'string' || !verifyEd25519(device.keys.pairing, authTranscript(connection.nonce!, this.host.id, device.id, PROTOCOL_VERSION), frame.signature)) {
-      this.failed(connection.address)
+      this.failed(connection.address, 'unknown device or bad sign-in signature')
       return this.fail(connection, 'unauthenticated', 'This device is not paired with this computer. Pair it again.', true)
+    }
+    if (connection.secure) {
+      // The session's key must be the one this device uses. A device paired
+      // before end-to-end sessions records its key on its first one: its
+      // signature above, inside a session only the real computer can answer,
+      // proves the key is the device's.
+      if (device.keys.noise && device.keys.noise !== connection.secure.remoteStatic) {
+        this.failed(connection.address, 'device signed in with a different Noise key than it paired with')
+        return this.fail(connection, 'unauthenticated', 'This device is not paired with this computer. Pair it again.', true)
+      }
+      this.options.devices.setNoiseKey(device.id, connection.secure.remoteStatic)
     }
     this.bind(connection, device)
     this.welcome(connection)
@@ -259,7 +388,38 @@ export class RemoteGateway {
 
   private welcome(connection: Connection) {
     const device = this.options.devices.active(connection.deviceId!)!
-    this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions'] })
+    this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions', 'resume'], routes: this.routes })
+    if (connection.socket.limited) this.limit(connection)
+  }
+
+  /**
+   * The account's relay allowance is used. The turns running at that moment
+   * keep streaming to the phone until they end (FINISHING_OPS); then every
+   * limited relay link closes, and nothing more crosses the relay until the
+   * reset. Without a running turn that happens at once.
+   */
+  private limit(connection: Connection) {
+    if (this.relayPaused) return connection.socket.close(RELAY_PAUSED.code, RELAY_PAUSED.reason)
+    if (!this.finishing) {
+      const device = this.options.devices.active(connection.deviceId!)
+      const running = (device?.grants.projects ?? []).flatMap(workspaceId => this.options.service.store.listConversations(workspaceId)).filter(summary => summary.status !== 'idle')
+      this.finishing = new Set(running.map(summary => summary.id))
+    }
+    if (!this.finishing.size) return this.pauseRelay()
+    const now = new Date(this.now())
+    this.send(connection, { t: 'limits', paused: { reason: 'allowance-used', until: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1), finishing: true } })
+  }
+
+  /** The last running turn has ended: limited relay links close until the reset. */
+  private pauseRelay() {
+    this.finishing = undefined
+    this.relayPaused = true
+    for (const connection of this.connections) if (connection.socket.limited) connection.socket.close(RELAY_PAUSED.code, RELAY_PAUSED.reason)
+  }
+
+  /** While limited, only the conversations finishing their turns cross the relay. */
+  private carries(connection: Connection, conversationId: string) {
+    return !connection.socket.limited || !!this.finishing?.has(conversationId)
   }
 
   private grantsView(grants: DeviceGrants): DeviceGrantsView {
@@ -271,10 +431,19 @@ export class RemoteGateway {
 
   private request(connection: Connection, frame: Extract<ClientFrame, { t: 'req' }>) {
     if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 128 || typeof frame.op !== 'string') return this.fail(connection, 'invalid', 'A request needs an id and an op')
-    if (!this.take(connection)) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
+    if (!(frame.op === 'attachment.put' || frame.op === 'attachment.read' ? this.takeUpload(connection) : this.take(connection))) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
+    if (connection.socket.limited && !FINISHING_OPS.has(frame.op)) {
+      return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'allowance-used', message: 'This month’s relay is used up, so this phone can only follow the turn under way. At home or over Tailscale, everything works.' } })
+    }
     const answer = (result: RemoteResult) => this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
     // Reads that ask the computer answer later; a closed connection just drops the answer.
-    void Promise.resolve(this.options.commands.run(connection.principal!, frame.id, frame.op, frame.args)).then(answer, error => {
+    // Seen on one connection is seen on every connection of the device: their lists update.
+    const seen = (result: RemoteResult) => {
+      const conversationId = (frame.args as { conversationId?: unknown } | undefined)?.conversationId
+      if (frame.op === 'conversation.read' && result.ok && typeof conversationId === 'string') this.resendSummary(connection.deviceId, conversationId)
+      return result
+    }
+    void Promise.resolve(this.options.commands.run(connection.principal!, frame.id, frame.op, frame.args)).then(seen).then(answer, error => {
       console.error('[host] a remote request failed', error)
       answer({ ok: false, error: { code: 'unavailable', message: 'The computer could not answer that. Try again.' } })
     })
@@ -283,10 +452,12 @@ export class RemoteGateway {
   private subscribe(connection: Connection, device: DeviceRecord, stream: StreamRef, afterRev?: number) {
     if (!stream || (stream.kind !== 'feed' && stream.kind !== 'conversation')) return this.fail(connection, 'invalid', 'Unknown stream')
     if (stream.kind === 'feed') {
-      const conversations = device.grants.projects.flatMap(workspaceId => this.options.service.store.listConversations(workspaceId))
+      const conversations = this.options.commands.withUnread(connection.principal!, device.grants.projects.flatMap(workspaceId => this.options.service.store.listConversations(workspaceId)))
+        .filter(summary => this.carries(connection, summary.id))
       connection.subscriptions.set('feed', { stream, feedRev: 0 })
       return this.send(connection, { t: 'snapshot', stream, rev: 0, state: { conversations } })
     }
+    if (!this.carries(connection, String(stream.conversationId))) return this.send(connection, { t: 'error', error: { code: 'allowance-used', message: 'This month’s relay is used up.' } })
     const opened = this.options.commands.open(connection.principal!, String(stream.conversationId), afterRev)
     if (!opened.ok) return this.send(connection, { t: 'error', error: opened.error })
     const result = opened.result as OpenResult
@@ -296,6 +467,7 @@ export class RemoteGateway {
       return this.send(connection, { t: 'snapshot', stream, rev: result.rev, state: result.state })
     }
     for (const change of result.changes) this.send(connection, { t: 'change', stream, rev: change.rev, change })
+    this.send(connection, { t: 'current', stream, rev: result.rev })
   }
 
   /** Sends committed changes to the connections following them. */
@@ -306,6 +478,14 @@ export class RemoteGateway {
       const summary = this.options.service.store.summary(conversationId)
       if (!summary) continue
       const touchesSummary = list.some(change => change.change.kind === 'conversation.created' || change.change.kind === 'conversation.updated')
+      let lead: ConversationSummary | null | undefined
+      const lead_ = (of: ConversationSummary) => {
+        if (lead === undefined) {
+          const id = this.options.commands.teamLeadOf(of.workspaceId, of.id)
+          lead = (id && this.options.service.store.summary(id)) || null
+        }
+        return lead
+      }
       for (const connection of this.connections) {
         if (!connection.deviceId) continue
         const device = this.options.devices.active(connection.deviceId)
@@ -315,17 +495,39 @@ export class RemoteGateway {
           connection.subscriptions.delete(`conversation:${conversationId}`)
           continue
         }
+        if (!this.carries(connection, conversationId)) continue
         const sub = connection.subscriptions.get(`conversation:${conversationId}`)
         if (sub) for (const change of list) this.send(connection, { t: 'change', stream: sub.stream, rev: change.rev, change })
         const feed = connection.subscriptions.get('feed')
-        if (feed && touchesSummary) this.sendFeed(connection, feed, summary)
+        if (feed && touchesSummary) {
+          this.sendFeed(connection, feed, summary)
+          // A team task's requests show on its lead too.
+          const lead = lead_(summary)
+          if (lead) this.sendFeed(connection, feed, lead)
+        }
       }
+    }
+    // A finishing turn that has ended is the last of it; when none is left, the relay pauses.
+    if (this.finishing) {
+      for (const id of [...this.finishing]) if ((this.options.service.store.summary(id)?.status ?? 'idle') === 'idle') this.finishing.delete(id)
+      if (!this.finishing.size) this.pauseRelay()
     }
   }
 
   private sendFeed(connection: Connection, feed: Subscription, summary: ConversationSummary) {
     feed.feedRev++
-    this.send(connection, { t: 'change', stream: feed.stream, rev: feed.feedRev, change: { kind: 'conversation', summary } })
+    const [forReader] = this.options.commands.withUnread(connection.principal!, [summary])
+    this.send(connection, { t: 'change', stream: feed.stream, rev: feed.feedRev, change: { kind: 'conversation', summary: forReader } })
+  }
+
+  /** A conversation's summary again, to a device's feeds, after what it has seen changed. */
+  private resendSummary(deviceId: string | undefined, conversationId: string) {
+    const summary = this.options.service.store.summary(conversationId)
+    if (!summary || !deviceId) return
+    for (const connection of this.connections) {
+      const feed = connection.deviceId === deviceId ? connection.subscriptions.get('feed') : undefined
+      if (feed) this.sendFeed(connection, feed, summary)
+    }
   }
 
   private send(connection: Connection, frame: HostFrame) {
@@ -333,11 +535,17 @@ export class RemoteGateway {
     if (socket.readyState !== socket.OPEN) return
     if (socket.bufferedAmount > SUBSCRIBER_BUDGET_BYTES && (frame.t === 'change' || frame.t === 'snapshot' || frame.t === 'append')) {
       // Too far behind: drop the subscriptions and say so; the client reopens from its cursors.
-      for (const sub of connection.subscriptions.values()) socket.send(JSON.stringify({ t: 'reset', stream: sub.stream, reason: 'budget' } satisfies HostFrame))
+      for (const sub of connection.subscriptions.values()) this.write(connection, JSON.stringify({ t: 'reset', stream: sub.stream, reason: 'budget' } satisfies HostFrame))
       connection.subscriptions.clear()
       return
     }
-    socket.send(JSON.stringify(frame))
+    this.write(connection, JSON.stringify(frame))
+  }
+
+  /** Sends a frame's text, sealed when the session is end to end. */
+  private write(connection: Connection, text: string) {
+    if (connection.secure) for (const part of sealFrame(connection.secure.transport, text)) connection.socket.send(part)
+    else connection.socket.send(text)
   }
 
   private fail(connection: Connection, code: ErrorCode, message: string, close = false) {
@@ -354,7 +562,17 @@ export class RemoteGateway {
     return true
   }
 
-  private failed(address: string) {
+  private takeUpload(connection: Connection): boolean {
+    const now = this.now()
+    connection.uploadTokens = Math.min(UPLOAD_BURST, connection.uploadTokens + ((now - connection.uploadRefilledAt) / 1000) * UPLOAD_PER_SECOND)
+    connection.uploadRefilledAt = now
+    if (connection.uploadTokens < 1) return false
+    connection.uploadTokens--
+    return true
+  }
+
+  private failed(address: string, reason: string) {
+    console.warn(`[remote] refused ${address}: ${reason}`)
     const now = this.now()
     this.failures.set(address, [...(this.failures.get(address) ?? []).filter(at => now - at < FAILURE_WINDOW_MS), now])
   }
@@ -375,7 +593,8 @@ export class RemoteGateway {
 
 function listen(host: string, port: number): Promise<WebSocketServer> {
   return new Promise((resolve, reject) => {
-    const server = new WebSocketServer({ host, port, maxPayload: MAX_FRAME_BYTES, perMessageDeflate: false })
+    const options = { host, port, maxPayload: MAX_FRAME_BYTES, perMessageDeflate: false, closeTimeout: CLOSE_TIMEOUT_MS }
+    const server = new WebSocketServer(options)
     server.once('listening', () => resolve(server))
     server.once('error', reject)
   })

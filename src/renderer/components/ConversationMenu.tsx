@@ -1,13 +1,13 @@
-import { DisclosureSummary } from './ui/Chevron'
 import { useEffect, useRef, useState } from 'react'
-import { conversationStageCounts, WORK_ORDER_STAGES, type WorkOrderStage } from './inboxModel'
 import { InboxIcon } from './InboxIcon'
 import { SESSION_STRIP_ACTIONS } from '../../shared/appMenu'
 import type { RailChoice } from '../store/conversationPreferences'
 
 export interface ConversationEntry {
-  id: string; title: string; lastAt: number; stage?: WorkOrderStage; detail: string
-  chat?: boolean; replyAt: number; active: boolean; unread?: boolean
+  id: string; title: string; lastAt: number
+  chat?: boolean; replyAt: number
+  /** The agent is working on it, or waiting to start. */
+  active: boolean; unread?: boolean
 }
 
 export function ConversationMenu({ entries, currentId, disabled, onOpen, onRename, onDelete, railOf, onRail }: {
@@ -18,13 +18,14 @@ export function ConversationMenu({ entries, currentId, disabled, onOpen, onRenam
   onRail?: (id: string, choice: RailChoice | null) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [stage, setStage] = useState<WorkOrderStage | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [deleting, setDeleting] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const [actions, setActions] = useState<string | null>(null)
+  // A conversation's actions float over the list, below its ⋯, rather than inside the list where they would scroll.
+  const [actionsAt, setActionsAt] = useState({ top: 0, right: 0 })
   const anchor = useRef<HTMLDivElement>(null)
   const current = entries.find(entry => entry.id === currentId)
   useEffect(() => {
@@ -33,9 +34,7 @@ export function ConversationMenu({ entries, currentId, disabled, onOpen, onRenam
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
-  const counts = conversationStageCounts(entries.filter((entry): entry is ConversationEntry & { stage: WorkOrderStage } => !!entry.stage))
   const unread = entries.filter(entry => entry.unread && entry.id !== currentId).length
-  const listed = stage ? entries.filter(entry => entry.stage === stage) : entries
   return <div ref={anchor} className="ambio-inbox__heading ambio-inbox__conversations" onKeyDown={event => {
     if (event.key === 'Escape' && open) { event.stopPropagation(); event.nativeEvent.stopImmediatePropagation(); setOpen(false); setEditing(null); setDeleting(null); setActions(null) }
   }}>
@@ -45,16 +44,9 @@ export function ConversationMenu({ entries, currentId, disabled, onOpen, onRenam
       {unread > 0 && <span className="ambio-inbox__conversation-unread">{unread} new {unread === 1 ? 'reply' : 'replies'}</span>}
       {entries.length > 0 && <InboxIcon name="chevron" size={11} />}
     </button>
-    {open && <div className="ambio-inbox__conversation-menu" role="menu" aria-label="Conversations">
-      <details className="ambio-inbox__conversation-filters"><DisclosureSummary>Filter conversations</DisclosureSummary>
-        <div className="ambio-inbox__stages" role="group" aria-label="Show conversations">
-          <button type="button" aria-pressed={stage === null} onClick={() => setStage(null)}>All <span>{entries.length}</span></button>
-          {WORK_ORDER_STAGES.filter(item => counts[item.stage] > 0 || stage === item.stage).map(item => <button key={item.stage} type="button" aria-pressed={stage === item.stage} onClick={() => setStage(stage === item.stage ? null : item.stage)}>{item.label} <span>{counts[item.stage]}</span></button>)}
-        </div>
-      </details>
+    {open && <div className="ambio-inbox__conversation-menu" role="menu" aria-label="Conversations" onScroll={() => setActions(null)}>
       {failure && <p role="alert">{failure}</p>}
-      {listed.length === 0 && <p className="ambio-inbox__notice">No conversations to show.</p>}
-      {listed.map(entry => <div className="ambio-inbox__conversation-row" key={entry.id}>
+      {entries.map(entry => <div className="ambio-inbox__conversation-row" key={entry.id}>
         {editing === entry.id ? <form onSubmit={event => { event.preventDefault(); if (title.trim()) { onRename(entry.id, title.trim()); setEditing(null) } }}>
           <input autoFocus aria-label="Conversation name" value={title} maxLength={120} onChange={event => setTitle(event.target.value)} />
           <button type="submit" disabled={!title.trim()}>Save</button><button type="button" onClick={() => setEditing(null)}>Cancel</button>
@@ -63,15 +55,22 @@ export function ConversationMenu({ entries, currentId, disabled, onOpen, onRenam
             onClick={() => { onOpen(entry.id); setOpen(false); setActions(null) }} title={entry.title}>
             <strong>{entry.title}</strong>
             <time title={new Date(entry.lastAt).toLocaleString()}>{new Date(entry.lastAt).toLocaleDateString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>
-            {(entry.unread || entry.active) && <small data-attention={entry.unread || undefined}>{entry.unread && <span>New reply</span>}{entry.active && <span>{entry.detail || 'Working'}</span>}</small>}
+            {(entry.unread || entry.active) && <small data-attention={entry.unread || undefined}>{entry.unread && <span>New reply</span>}{entry.active && <span>Working</span>}</small>}
           </button>
-          <details className="ambio-inbox__conversation-actions" open={actions === entry.id}><summary aria-label={`Actions for ${entry.title}`} onClick={event => { event.preventDefault(); setActions(actions === entry.id ? null : entry.id) }}>⋯</summary>
+          <details className="ambio-inbox__conversation-actions" open={actions === entry.id}><summary aria-label={`Actions for ${entry.title}`} onClick={event => {
+              event.preventDefault()
+              const at = event.currentTarget.getBoundingClientRect()
+              setActionsAt({ top: at.bottom + 2, right: window.innerWidth - at.right })
+              setActions(actions === entry.id ? null : entry.id)
+            }}>⋯</summary>
+            <div className="ambio-inbox__conversation-actions-menu" style={actionsAt}>
             <button type="button" disabled={disabled || busy} onClick={() => { setTitle(entry.title); setEditing(entry.id); setDeleting(null); setActions(null) }}>Rename</button>
             {railOf && onRail && (rail => <>
               <button type="button" onClick={() => { onRail(entry.id, rail.pinned ? null : 'pinned'); setActions(null) }}>{rail.pinned ? SESSION_STRIP_ACTIONS.unpin : SESSION_STRIP_ACTIONS.pin}</button>
               {!rail.pinned && <button type="button" onClick={() => { onRail(entry.id, rail.onStrip ? 'hidden' : 'shown'); setActions(null) }}>{rail.onStrip ? SESSION_STRIP_ACTIONS.remove : SESSION_STRIP_ACTIONS.show}</button>}
             </>)(railOf(entry.id))}
             <button type="button" disabled={disabled || busy || entry.active} title={entry.active ? 'Stop this conversation before deleting it' : undefined} onClick={() => { setDeleting(entry.id); setFailure(''); setActions(null) }}>Delete conversation</button>
+            </div>
           </details>
         </>}
         {deleting === entry.id && <div className="ambio-inbox__conversation-delete"><p>Delete this conversation? Its messages will be removed. Sheets and code are kept.</p>

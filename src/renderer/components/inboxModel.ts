@@ -1,3 +1,6 @@
+import { forkedRequest } from '../../shared/conversationFork.ts'
+export { forkedNote, forkedRequest, forkTranscript } from '../../shared/conversationFork.ts'
+
 export function canvasReference(type: string, id: string, label: string): string {
   return `ambio://${type}/${encodeURIComponent(id)}?label=${encodeURIComponent(label)}`
 }
@@ -102,16 +105,17 @@ export const MAPPING_TITLE = 'Map this project\u2019s architecture'
 
 /** The person-facing text of a request: a mapping turn reads as its title. */
 export function requestText(text: string): string {
-  return text.startsWith(MAPPING_CONTRACT) ? MAPPING_TITLE : text
+  return text.startsWith(MAPPING_CONTRACT) ? MAPPING_TITLE : forkedRequest(text).text
 }
 
 /**
  * A turn as the person wrote it, and whether it was a /plan turn. A mapping
  * turn reads as its title and is labelled as nothing in particular.
  */
-export function turnRequest(message: { note: string; plan?: boolean }): { plan: boolean; text: string } {
+export function turnRequest(message: { note: string; plan?: boolean }): { plan: boolean; text: string; forked?: boolean } {
   if (message.note.startsWith(MAPPING_CONTRACT)) return { plan: false, text: MAPPING_TITLE }
-  return { plan: message.plan === true, text: message.note }
+  const { text, forked } = forkedRequest(message.note)
+  return { plan: message.plan === true, text, ...(forked ? { forked } : {}) }
 }
 
 /**
@@ -149,9 +153,3 @@ export function conversations<T extends ConversationTurn>(messages: T[], now = D
   }).sort((a, b) => b.lastAt - a.lastAt || (a.id < b.id ? 1 : -1))
 }
 
-/** How many conversations stand at each stage, for the overview in the conversation menu. */
-export function conversationStageCounts(threads: Array<{ stage: WorkOrderStage }>): Record<WorkOrderStage, number> {
-  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, accepted: 0, answered: 0, cancelled: 0 }
-  for (const thread of threads) counts[thread.stage]++
-  return counts
-}

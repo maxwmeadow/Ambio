@@ -10,6 +10,130 @@ in the app as "What's New" after updating, so write it for users.
 - Images in a project's READMEs and other Markdown documents now show in the document reader instead of their alt text, when the image is a file in the project.
 - The document reader reads READMEs the way GitHub shows them. Links to other files work: documents open in the reader, code opens in the code view (at `#L10-L20` lines), folders in your file manager, and `#section` links jump to the heading. Nested and task lists, footnotes, `> [!NOTE]` callouts, math, `:emoji:` shortcodes, Mermaid diagrams and README HTML (centred logos, `<details>`, `<kbd>`, line breaks) all render. Badges and other images on the web show as their words and open in your browser, since Ambio loads nothing from the internet.
 - Fixed **Try again** on failed or unanswered agent turns so clicking it sends a fresh turn in the same conversation with your original attachments, sheet, and options while keeping the failed run in history. Expired Claude Code logins now also show Ambio's sign-in prompt and can be retried in place after signing in via Ambio or the terminal.
+- On iPhone, answer a single question from Needs you or tap Write a reply to answer in the conversation. Working shows the current step and elapsed time. Swipe left to pin or archive on this phone, or hold to rename on both devices.
+
+- On iPhone, see the latest three steps while your agent works. Tap a step for
+  details or the elapsed time to revisit earlier work after the reply arrives.
+
+- On iPhone, the first message appears in place of the new conversation artwork.
+  If sending fails, the text and attachments return to the composer.
+
+- On iPhone, tap a sent photo to zoom and swipe through the message’s attachments.
+  Preview text files or share and save documents. Small phone and laptop icons
+  show where you sent each message.
+
+- On iPhone, feel a light tap when you send or approve a request and a
+  quieter tick when you change models or drag a client into a new position.
+
+- On iPhone, scroll back while an agent works and tap the down arrow to catch
+  up. A small laptop marks messages sent from your computer.
+  Search within a conversation, swipe left to reply, or hold a message
+  for a pop-up menu to copy, reuse or fork it. Text drafts stay on your
+  phone. Code snippets now have syntax highlighting, a copy button and a
+  full-screen view.
+
+- Make an agent team from your phone: in the agent picker, open Teams and
+  tap New team, name it, choose who leads and who does each role, and it is
+  saved on your computer for the phone and desktop alike.
+- The phone keeps your conversation list and recently opened conversations,
+  so they open at once and stay readable while your computer is out of
+  reach; reconnecting fetches only what changed. When the computer can't be
+  reached, a quiet line says so instead of a flickering banner, and the
+  phone no longer asks you to sign in on every launch when you already are.
+  In the camera sheet, pinch to zoom and tap 1× to zoom back out.
+- On the phone, the camera opens in a sheet over the conversation, and a
+  photo you take joins the message at once. The message box moves with the
+  keyboard instead of trailing it. The Add sheet puts Camera, Photos and
+  Files on top, with Access, Plan first and Own worktree as switches below.
+  The conversation's ⋯ button drops a small menu, and Rename and Changes
+  are redrawn.
+- On the phone, agent teams set up on your computer show up in the agent
+  picker. Pull down on a project to check for new chats. The project menu
+  shows recent projects first, a conversation opens with placeholders
+  while it loads, and the review cards and session count are gone.
+- Drag Message Agent or Terminal all the way left to tuck the map into a
+  narrow rail. The Drawings and Infrastructure tabs stay in place as
+  the map snaps closed. Use either panel alone or split the space between
+  them. Drag any empty part of the rail to the right to reveal the map,
+  or click the bottom arrow to return to your saved panel widths.
+
+- In conversations on the desktop, each reply shows when it came, and hovering
+  a message or reply shows Copy and Fork from here. Forking a reply starts a
+  new conversation that carries the old one up to that reply; forking your
+  own message carries what came before it and puts the message back in the
+  box to change. Token
+  counts and Show output are gone.
+- On iPhone, dictating shows a live waveform that moves with your voice,
+  with a Done button. The message box is one row under what you type: a plus
+  for photos, files, access, Plan first and worktrees, then the model,
+  dictation and send. Problems show as an alert instead of coloured text.
+- Running out of this month's free relay no longer cuts your phone off
+  mid-turn. What your computer is working on keeps streaming to the phone
+  until it finishes; then the relay pauses until the reset, and the phone
+  still shows your computer as connected. The phone tells you once, in an
+  alert, instead of a banner that stays.
+- On iPhone, swipe through your agents and hold a logo to drag it into
+  place. Choose a model and its reasoning effort in one sheet. Teams show
+  the same split logos as on your computer.
+
+- Settings has an Account section: sign in or create your Ambio account, see
+  your plan and this month's relay use, get or manage Ambio Pro, see your ways
+  to sign in, sign out, and delete the account.
+- The Ambio app opens on signing in or creating your free account, then walks
+  you through connecting your computer step by step. Tailscale or your own
+  relay, without an account, is still there at the bottom of the first screen.
+  Pairing a phone asks nothing: it can use all your projects, and each chat
+  chooses what its agent may do.
+- Phones can reach your computer without Tailscale, through a relay you set in
+  Settings, Devices. Sessions between the phone and the computer are now
+  encrypted end to end, so the relay cannot read them. The relay can be
+  self-hosted (`relay/`).
+- Ambio's relay works with a free Ambio account: sign in on the phone (Apple
+  or an email code) and on the computer (Settings, Devices, through the
+  browser), to the same account. Free includes a monthly relay allowance;
+  Ambio Pro, bought in the iPhone app or on the computer, lifts it, and new
+  accounts start with 14 days of Pro. Running out stops only the relay.
+  Ambio itself, Tailscale and self-hosted relays need no account.
+- The iPhone app can attach photos and files to a message: tap the paperclip to
+  choose from your photos, take a photo, or pick a file. Each one uploads to your
+  computer while you write, and the agent receives it like an attachment from the desktop.
+- The iPhone app has dictation: tap the microphone in the message box and speak.
+  Your words appear in the draft as you talk, transcribed on the iPhone itself, and
+  nothing is sent until you tap Send.
+- The iPhone app can start a conversation with a team and follow its tasks: who
+  does each, how it stands, open it, or stop it. A task waiting on you says so,
+  on its row and on the team's conversation in the list.
+- The iPhone app shows plans agents drew that wait for you; approve them, or say
+  what should change, and the agent goes on.
+- The iPhone app can be paired with several computers and shows all their
+  conversations in one list, each project named with its computer. Start a
+  conversation in any computer's project; the Computer screen shows each one and
+  when it was last connected.
+- The iPhone app can start and continue Ambio chat conversations, choosing the
+  connection and model; they show on the desktop like any other.
+- While an agent works, the iPhone app can send it a message straight away (for agents
+  that take one, such as Claude Code) or queue it for when the agent finishes. Your
+  computer sends queued messages itself, and holds them if the turn was stopped or failed.
+- The iPhone app marks conversations with something new since you last looked.
+- When an agent is signed out, the iPhone app says to sign in on your computer.
+- A chat permission answered on the computer now shows on the iPhone as allowed or
+  denied rather than cancelled.
+- In the iPhone app you can rename a conversation from its menu, and the name shows
+  on the desktop too (and a desktop rename shows on the phone).
+- Typing / in the iPhone app's message box lists the agent's own commands and skills
+  (Codex skills with $), as on the desktop.
+- File names in an agent's reply on the iPhone link to that file's change.
+- The iPhone app's Computer screen shows each agent's usage and the conversations
+  waiting for it to reset; a waiting conversation offers Continue now and Don't continue.
+- The iPhone app shows what an agent without access levels may do, such as full access.
+- The iPhone app opens on a project with a day or night lookout illustration.
+  Switch to All projects for a searchable inbox, or answer a permission
+  request from the project screen. Model, access and message options stay
+  visible while you chat.
+- Closing Ambio ends remote access and stops its agents on all desktop platforms.
+  Minimize the window to keep Ambio available.
+- On Windows and macOS, Settings > Devices can keep this computer awake while
+  it is plugged in and available for remote access. The display can still turn off.
 - Ambio has a dark mode. Choose System, Light or Dark in Settings, Appearance;
   System follows Windows or macOS. Dark is near-black and grey with Ambio's
   teal for what you can act on, and the map goes dark with it: systems keep

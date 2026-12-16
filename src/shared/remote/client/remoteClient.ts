@@ -19,9 +19,12 @@
 import { applyChange, type ConversationState } from '../projection.ts'
 import type { CommittedChange, ConversationSummary } from '../changes.ts'
 import {
-  PROTOCOL_VERSION, authTranscript, challengeTranscript, pairingTranscript,
+  PROTOCOL_VERSION, authTranscript, challengeTranscript, isRelayRoute, pairingTranscript,
   type ClientFrame, type DeviceGrantsView, type ErrorCode, type FeedChange, type FeedState, type HostFrame, type HostInfo, type PairingLink, type StreamRef,
 } from '../protocol.ts'
+import type { KeyPair, NoiseCrypto } from '../noise.ts'
+import { fromBase64url, pairingPsk, pairingTag, toBase64url } from '../secure.ts'
+import { SecureSocket } from './secureSocket.ts'
 
 /** What the client needs from the platform. */
 export interface ClientPlatform {
@@ -33,6 +36,10 @@ export interface ClientPlatform {
   verify(publicKey: string, message: string, signature: string): Promise<boolean>
   hmacSha256(key: string, message: string): Promise<string>
   newId(): string
+  /** The URL to open for a route: the phone adds its relay account token to relay routes. */
+  routeUrl?: (route: string) => string
+  /** Noise primitives and this device's static key, for end-to-end sessions. Without them only plain routes work. */
+  noise?: { crypto: NoiseCrypto; keyPair: KeyPair }
   now?: () => number
   setTimeout?: (fn: () => void, ms: number) => unknown
   clearTimeout?: (handle: unknown) => void
@@ -54,11 +61,14 @@ export interface PairedHost {
   host: HostInfo
   deviceId: string
   routes: string[]
+  /** The host's static Noise key, base64url: reconnects run end to end (IK) when it is known. */
+  noiseKey?: string
 }
 
 export type ConnectionStatus =
   | { kind: 'connecting'; attempt: number }
-  | { kind: 'online'; route: string; grants: DeviceGrantsView }
+  /** `paused`: the account's relay allowance is used; reading works, the computer refuses new messages until `until`. */
+  | { kind: 'online'; route: string; grants: DeviceGrantsView; paused?: { reason: 'allowance-used'; until: number; finishing?: boolean } }
   | { kind: 'offline'; retryAt?: number; error?: { code: ErrorCode; message: string } }
   /** The host refused this device: it must pair again. No retries. */
   | { kind: 'unpaired'; message: string }
@@ -81,9 +91,18 @@ interface Follower<T> { stream: StreamRef; view: T; listeners: Set<(view: T) => 
 const OPEN = 1
 const BACKOFF_MIN_MS = 500
 const BACKOFF_MAX_MS = 30_000
+const PAUSED_RETRY_MS = 10 * 60_000
 const STABLE_MS = 30_000
 const PROBE_MS = 3_000
 const REQUEST_TIMEOUT_MS = 30_000
+/** A route that has not answered by then is given up for the next: an address only Tailscale reaches can hang on cellular. */
+const CONNECT_TIMEOUT_MS = 8_000
+
+/** What a device learned about a host while connected, to keep with its pairing. */
+export interface PairingUpdate { noiseKey?: string; routes?: string[] }
+
+const validRoutes = (routes: unknown): string[] | undefined =>
+  Array.isArray(routes) && routes.length && routes.length <= 8 && routes.every(route => typeof route === 'string' && /^wss?:\/\//.test(route)) ? routes as string[] : undefined
 
 /**
  * Pairs with a host from its QR link. Resolves with what to keep (in the
@@ -93,15 +112,23 @@ export async function pairWithHost(platform: ClientPlatform, link: PairingLink, 
   if (link.version !== PROTOCOL_VERSION) throw new RemoteError('version', 'This pairing code is for another version of Ambio. Update the older side.')
   if ((platform.now ?? Date.now)() > link.expiresAt) throw new RemoteError('unauthenticated', 'This pairing code has expired. Show a new one on the computer.')
   let lastError: unknown
-  for (const route of link.routes) {
+  // The relay carries only end-to-end sessions.
+  const secureCapable = !!(link.noiseKey && platform.noise)
+  for (const route of link.routes.filter(route => secureCapable || !isRelayRoute(route))) {
     try {
       return await new Promise((resolve, reject) => {
-        const socket = new platform.WebSocket(route)
+        const raw = new platform.WebSocket(platform.routeUrl?.(route) ?? route)
+        const timer = (platform.setTimeout ?? setTimeout)(() => done(new RemoteError('unavailable', `Could not reach ${route}`)), CONNECT_TIMEOUT_MS)
+        // End to end when both sides can: the QR code's secret is the PSK, and the computer must hold the key the code names.
+        const secure = link.noiseKey && platform.noise
+          ? new SecureSocket(raw, { crypto: platform.noise.crypto, s: platform.noise.keyPair, pattern: 'XXpsk3', psk: pairingPsk(link.secret), tag: pairingTag(platform.noise.crypto, link.secret), remoteKey: fromBase64url(link.noiseKey) })
+          : undefined
+        const socket: WebSocketLike = secure ?? raw
         let grants: DeviceGrantsView | undefined
-        const done = (error?: Error) => { socket.onmessage = null; socket.onclose = null; if (error) { reject(error); try { socket.close() } catch { /* closed */ } } }
+        const done = (error?: Error) => { (platform.clearTimeout ?? (handle => clearTimeout(handle as ReturnType<typeof setTimeout>)))(timer); socket.onmessage = null; socket.onclose = null; if (error) { reject(error); try { socket.close() } catch { /* closed */ } } }
         socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] } satisfies ClientFrame))
         socket.onerror = () => done(new RemoteError('unavailable', `Could not reach ${route}`))
-        socket.onclose = event => done(new RemoteError('unavailable', event.reason || `Could not reach ${route}`))
+        socket.onclose = event => done(new RemoteError(relayRefusal(event.code) ?? 'unavailable', event.reason || `Could not reach ${route}`))
         socket.onmessage = async event => {
           const frame = parse(event.data)
           if (!frame) return done(new RemoteError('invalid', 'The computer sent something unreadable'))
@@ -120,7 +147,8 @@ export async function pairWithHost(platform: ClientPlatform, link: PairingLink, 
           if (frame.t === 'welcome') {
             done()
             socket.close(1000, 'Paired')
-            resolve({ host: frame.host, deviceId: frame.deviceId, routes: link.routes, grants: grants ?? frame.grants })
+            const noiseKey = secure?.remoteStatic ? toBase64url(secure.remoteStatic) : undefined
+            resolve({ host: frame.host, deviceId: frame.deviceId, routes: link.routes, grants: grants ?? frame.grants, ...(noiseKey ? { noiseKey } : {}) })
           }
         }
       })
@@ -136,17 +164,26 @@ export async function pairWithHost(platform: ClientPlatform, link: PairingLink, 
 export class RemoteClient {
   private readonly platform: ClientPlatform
   private readonly paired: PairedHost
+  private readonly learnedListeners = new Set<(update: PairingUpdate) => void>()
+  private connectTimer?: unknown
+  /** Routes tried since the last success or backoff: the next is tried at once until all have been. */
+  private triedThisRound = 0
+  /** Why the relay last refused, until a connection succeeds. */
+  private relayProblem: { code: ErrorCode; message: string } | undefined
   private socket?: WebSocketLike
   private status: ConnectionStatus = { kind: 'offline' }
   private readonly statusListeners = new Set<(status: ConnectionStatus) => void>()
   private readonly pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: unknown }>()
   private readonly conversations = new Map<string, Follower<ConversationView>>()
   private feed?: Follower<FeedView>
+  private finishRefresh?: () => void
   private attempt = 0
   private retryTimer?: unknown
   private stableTimer?: unknown
   private probeTimer?: unknown
   private routeIndex = 0
+  /** The host continues a stream from a reader's rev and says when it is current: what was kept can be resumed. */
+  private resumes = false
   private closed = true
   private readonly now: () => number
   private readonly setTimer: (fn: () => void, ms: number) => unknown
@@ -160,12 +197,28 @@ export class RemoteClient {
     this.clearTimer = platform.clearTimeout ?? (handle => clearTimeout(handle as ReturnType<typeof setTimeout>))
   }
 
+  /** The inbox already has the title before the first turn snapshot arrives. */
+  feedSummary(workspaceId: string, conversationId: string) {
+    return this.feed?.view.conversations.find(item => item.workspaceId === workspaceId && item.id === conversationId)
+  }
+
   get connection(): ConnectionStatus { return this.status }
 
   onStatus(listener: (status: ConnectionStatus) => void): () => void {
     this.statusListeners.add(listener)
     listener(this.status)
     return () => this.statusListeners.delete(listener)
+  }
+
+  /**
+   * What the host told this device to keep with its pairing: its Noise key,
+   * learned over a plain route by a device paired before end-to-end sessions,
+   * and its current routes (a relay set later, a new address). Kept, later
+   * connections run end to end and can use the relay.
+   */
+  onLearned(listener: (update: PairingUpdate) => void): () => void {
+    this.learnedListeners.add(listener)
+    return () => this.learnedListeners.delete(listener)
   }
 
   connect() {
@@ -176,7 +229,8 @@ export class RemoteClient {
 
   close() {
     this.closed = true
-    for (const timer of [this.retryTimer, this.stableTimer, this.probeTimer]) if (timer) this.clearTimer(timer)
+    this.finishRefresh?.()
+    for (const timer of [this.retryTimer, this.stableTimer, this.probeTimer, this.connectTimer]) if (timer) this.clearTimer(timer)
     this.socket?.close(1000, 'Closed')
     this.socket = undefined
     this.failPending('The connection was closed')
@@ -200,6 +254,16 @@ export class RemoteClient {
     this.probeTimer = this.setTimer(() => this.reconnectNow(), PROBE_MS)
   }
 
+  /**
+   * Connects again with a fresh account token, so sending resumes once the
+   * relay allows it again (Ambio Pro bought, or a new month), and a relay
+   * refused for want of a token is tried again once the token has arrived.
+   */
+  renew() {
+    if (this.closed) return
+    if ((this.status.kind === 'online' && this.status.paused) || this.relayProblem?.code === 'relay-paused' || (this.status.kind !== 'online' && this.relayProblem?.code === 'account-required')) this.reconnectNow()
+  }
+
   /** Runs an operation on the host. Pass the same `id` to retry a command safely. */
   request<T = unknown>(op: string, args: unknown, id = this.platform.newId()): Promise<T> {
     if (this.status.kind !== 'online') return Promise.reject(new RemoteError('unavailable', 'Not connected to the computer', id))
@@ -214,12 +278,16 @@ export class RemoteClient {
   }
 
   /** Follows a conversation; the listener gets its folded state on every change. */
-  followConversation(workspaceId: string, conversationId: string, listener: (view: ConversationView) => void): () => void {
+  /**
+   * `cached`: what this device kept from before, shown (stale) until the host
+   * answers, which then sends only what changed after it.
+   */
+  followConversation(workspaceId: string, conversationId: string, listener: (view: ConversationView) => void, cached?: ConversationState): () => void {
     let follower = this.conversations.get(conversationId)
     if (!follower) {
-      follower = { stream: { kind: 'conversation', workspaceId, conversationId }, view: { stale: true }, listeners: new Set() }
+      follower = { stream: { kind: 'conversation', workspaceId, conversationId }, view: cached ? { state: cached, stale: true } : { stale: true }, listeners: new Set() }
       this.conversations.set(conversationId, follower)
-      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: follower.stream })
+      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: follower.stream, ...this.cursor(follower.view) })
     }
     follower.listeners.add(listener)
     listener(follower.view)
@@ -232,10 +300,30 @@ export class RemoteClient {
     }
   }
 
+  /** Replace the feed subscription in place. Keep the current rows until the
+   * host sends its new, permission-filtered snapshot. */
+  refreshFeed(): Promise<void> {
+    this.finishRefresh?.()
+    if (!this.feed || this.closed) return Promise.resolve()
+    const stream = this.feed.stream
+    return new Promise(resolve => {
+      const done = () => {
+        this.clearTimer(timer)
+        this.finishRefresh = undefined
+        resolve()
+      }
+      const timer = this.setTimer(done, 8000)
+      this.finishRefresh = done
+      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream })
+      else this.probe() // A reconnect subscribes to the feed automatically.
+    })
+  }
+
   /** Follows the list of conversations this device may see. */
-  followFeed(listener: (view: FeedView) => void): () => void {
+  /** `cached`: the list this device kept from before, shown (stale) until the host sends its own. */
+  followFeed(listener: (view: FeedView) => void, cached: ConversationSummary[] = []): () => void {
     if (!this.feed) {
-      this.feed = { stream: { kind: 'feed' }, view: { conversations: [], stale: true }, listeners: new Set() }
+      this.feed = { stream: { kind: 'feed' }, view: { conversations: cached, stale: true }, listeners: new Set() }
       if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: this.feed.stream })
     }
     const feed = this.feed
@@ -244,20 +332,43 @@ export class RemoteClient {
     return () => {
       feed.listeners.delete(listener)
       if (feed.listeners.size) return
+      this.finishRefresh?.()
       this.feed = undefined
       if (this.status.kind === 'online') this.sendFrame({ t: 'unsub', stream: feed.stream })
     }
   }
 
+  /** The routes this device can use: the relay's only end to end. */
+  private usableRoutes(): string[] {
+    const secure = !!(this.paired.noiseKey && this.platform.noise)
+    return this.paired.routes.filter(route => secure || !isRelayRoute(route))
+  }
+
   private open() {
     if (this.closed) return
-    const routes = this.paired.routes
-    const route = routes[this.routeIndex % routes.length]
+    const routes = this.usableRoutes()
+    if (!routes.length) return this.scheduleRetry()
+    const route = routes[this.routeIndex % routes.length]!
+    this.triedThisRound++
     this.attempt++
     this.setStatus({ kind: 'connecting', attempt: this.attempt })
     let socket: WebSocketLike
-    try { socket = new this.platform.WebSocket(route) } catch { return this.scheduleRetry() }
+    try {
+      const raw = new this.platform.WebSocket(this.platform.routeUrl?.(route) ?? route)
+      const noise = this.platform.noise
+      socket = this.paired.noiseKey && noise
+        ? new SecureSocket(raw, { crypto: noise.crypto, s: noise.keyPair, pattern: 'IK', remoteKey: fromBase64url(this.paired.noiseKey) })
+        : raw
+    } catch { return this.scheduleRetry() }
     this.socket = socket
+    if (this.connectTimer) this.clearTimer(this.connectTimer)
+    this.connectTimer = this.setTimer(() => {
+      if (this.socket !== socket || this.status.kind === 'online') return
+      this.socket = undefined
+      socket.onclose = null
+      try { socket.close(4000, 'No answer') } catch { /* gone */ }
+      this.lost()
+    }, CONNECT_TIMEOUT_MS)
     socket.onopen = () => this.sendFrame({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] })
     socket.onerror = () => { /* the close event follows */ }
     socket.onclose = event => {
@@ -283,13 +394,29 @@ export class RemoteClient {
         this.sendFrame({ t: 'auth', deviceId: this.paired.deviceId, signature })
         return
       }
-      case 'welcome':
+      case 'welcome': {
+        if (this.connectTimer) this.clearTimer(this.connectTimer)
+        this.triedThisRound = 0
+        this.relayProblem = undefined
+        const update: PairingUpdate = {}
+        if (!this.paired.noiseKey && typeof frame.host.noise === 'string' && /^[A-Za-z0-9_-]{43}$/.test(frame.host.noise)) {
+          this.paired.noiseKey = update.noiseKey = frame.host.noise
+        }
+        const routes = validRoutes(frame.routes)
+        if (routes && routes.join('\n') !== this.paired.routes.join('\n')) {
+          this.paired.routes = update.routes = routes
+          // Stay on the route that answered.
+          this.routeIndex = Math.max(0, this.usableRoutes().indexOf(route))
+        }
+        if (update.noiseKey || update.routes) for (const listener of this.learnedListeners) listener(update)
+        this.resumes = Array.isArray(frame.capabilities) && frame.capabilities.includes('resume')
         this.setStatus({ kind: 'online', route, grants: frame.grants })
         this.stableTimer = this.setTimer(() => { this.attempt = 0 }, STABLE_MS)
         // Resume every followed stream from its cursor.
         if (this.feed) this.sendFrame({ t: 'sub', stream: this.feed.stream })
-        for (const follower of this.conversations.values()) this.sendFrame({ t: 'sub', stream: follower.stream, ...(follower.view.state ? { afterRev: follower.view.state.rev } : {}) })
+        for (const follower of this.conversations.values()) this.sendFrame({ t: 'sub', stream: follower.stream, ...this.cursor(follower.view) })
         return
+      }
       case 'res': {
         const pending = this.pending.get(frame.id)
         if (!pending) return
@@ -303,6 +430,21 @@ export class RemoteClient {
       case 'change':
       case 'reset':
         return this.streamFrame(frame)
+      case 'current': {
+        if (frame.stream?.kind !== 'conversation') return
+        const follower = this.conversations.get(frame.stream.conversationId)
+        if (!follower?.view.state || !follower.view.stale || follower.view.state.rev !== frame.rev) return
+        follower.view = { ...follower.view, stale: false }
+        for (const listener of follower.listeners) listener(follower.view)
+        return
+      }
+      case 'limits': {
+        if (this.status.kind !== 'online') return
+        const { paused: _, ...online } = this.status
+        const paused = frame.paused && typeof frame.paused.until === 'number' ? { reason: 'allowance-used' as const, until: frame.paused.until, ...(frame.paused.finishing ? { finishing: true } : {}) } : undefined
+        this.setStatus(paused ? { ...online, paused } : online)
+        return
+      }
       case 'pong':
         if (this.probeTimer) this.clearTimer(this.probeTimer)
         this.probeTimer = undefined
@@ -310,6 +452,7 @@ export class RemoteClient {
       case 'error':
         if (frame.error.code === 'unauthenticated') {
           this.closed = true
+          this.finishRefresh?.()
           this.setStatus({ kind: 'unpaired', message: frame.error.message })
         } else if (this.status.kind === 'online') {
           // A refused subscription; the stream stays stale.
@@ -332,6 +475,7 @@ export class RemoteClient {
         feed.view = { conversations: [summary, ...feed.view.conversations.filter(item => item.id !== summary.id)], stale: false }
       } else return
       for (const listener of feed.listeners) listener(feed.view)
+      if (frame.t === 'snapshot') this.finishRefresh?.()
       return
     }
     const follower = this.conversations.get(frame.stream.conversationId)
@@ -360,10 +504,21 @@ export class RemoteClient {
     this.markStale()
     if (code === 4001 || code === 4003) {
       this.closed = true
+      this.finishRefresh?.()
       this.setStatus({ kind: 'unpaired', message: reason || 'This device is no longer paired. Pair it again.' })
       return
     }
+    if (this.connectTimer) this.clearTimer(this.connectTimer)
     this.routeIndex++
+    // The hosted relay said why it refused: keep the reason for the person while trying the other routes.
+    const refusal = relayRefusal(code)
+    if (refusal) this.relayProblem = { code: refusal, message: reason || 'The relay refused the connection' }
+    // Another route not yet tried this round (cellular after Tailscale, say): try it now.
+    if (this.triedThisRound < this.usableRoutes().length) {
+      this.setStatus({ kind: 'connecting', attempt: this.attempt })
+      this.retryTimer = this.setTimer(() => this.open(), 50)
+      return
+    }
     this.scheduleRetry()
   }
 
@@ -379,10 +534,12 @@ export class RemoteClient {
 
   private scheduleRetry() {
     if (this.closed) return
-    const ceiling = Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(this.attempt, 10))
+    this.triedThisRound = 0
+    // Paused relay: the computer is there, but nothing will cross until the reset. Look in now and then, to keep showing it is online.
+    const ceiling = this.relayProblem?.code === 'relay-paused' ? PAUSED_RETRY_MS : Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(this.attempt, 10))
     const delay = Math.round(ceiling / 2 + (this.platform.random ?? Math.random)() * (ceiling / 2))
     const retryAt = this.now() + delay
-    this.setStatus({ kind: 'offline', retryAt })
+    this.setStatus({ kind: 'offline', retryAt, ...(this.relayProblem ? { error: this.relayProblem } : {}) })
     this.retryTimer = this.setTimer(() => this.open(), delay)
   }
 
@@ -403,6 +560,14 @@ export class RemoteClient {
     }
   }
 
+  /**
+   * Where a stream resumes from. A host that cannot say a reader is current
+   * would leave an unchanged conversation stale, so it sends everything.
+   */
+  private cursor(view: ConversationView): { afterRev?: number } {
+    return view.state && this.resumes ? { afterRev: view.state.rev } : {}
+  }
+
   private sendFrame(frame: ClientFrame) {
     if (this.socket?.readyState === OPEN) this.socket.send(JSON.stringify(frame))
   }
@@ -420,4 +585,9 @@ function parse(data: unknown): HostFrame | undefined {
   } catch {
     return undefined
   }
+}
+
+/** The hosted relay's close codes (relay/src/relay.ts CLOSE) as errors the app can explain. */
+function relayRefusal(code: number | undefined): ErrorCode | undefined {
+  return code === 4410 ? 'account-required' : code === 4412 ? 'allowance-used' : code === 4413 ? 'account-mismatch' : code === 4416 ? 'relay-paused' : code === 4503 || code === 4429 ? 'relay-busy' : undefined
 }

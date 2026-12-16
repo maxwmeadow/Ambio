@@ -4,7 +4,7 @@ import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
 import { ResumeScheduler } from './resumeScheduler'
 import { TeamEngine, TeamEndpoint } from './agentTeams'
-import { AMBIO_CHAT_CLIENT, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
+import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
@@ -24,7 +24,7 @@ import type { AgentSignInPhase } from '../src/shared/agentSignIn'
 import { AgentChat } from './agentChat'
 import { ChatProviders } from './chatProviders'
 import { ChatProviderProxy } from './chatProviderProxy'
-import type { ChatProviderInput, ChatSendInput } from '../src/shared/agentChat'
+import { chatProviderUsable, chatRouteModels, type ChatProviderInput, type ChatSendInput } from '../src/shared/agentChat'
 import { readWindowState, restorableBounds, writeWindowState } from './windowState'
 import { initUpdates } from './updates'
 import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './fileAccess'
@@ -57,10 +57,11 @@ import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/sh
 import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
-import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
+import { CHAT_DELIVERY, CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
+import type { ClientUsage } from '../src/shared/agentUsage'
 import { commandCall, commandConnection, commandInput, nativeMaintenance, validCommandCall, type AgentCommand, type AgentCommandScope } from '../src/shared/agentCommands'
 import { discoverAppClients } from './agentClientDiscovery'
 import { readExecutableOverrides, setExecutableOverride, clearExecutableOverride } from './agentExecutableOverrides'
@@ -134,6 +135,9 @@ let teamResume: ((entry: ResumeEntry) => Promise<void> | undefined) | undefined
 let agentSignIn: AgentSignIn | undefined
 /** The host core: conversations a phone can follow and drive (docs/REMOTE_AND_MOBILE_PLAN.md). */
 let hostRuntime: HostRuntime | undefined
+let agentUsageFor: ((hostId?: string) => Promise<ClientUsage[]>) | undefined
+let agentCommandsFor: ((workspaceId: string, hostId: string, scope?: AgentCommandScope) => Promise<AgentCommand[]>) | undefined
+let hostStartup: Promise<void> | undefined
 deliveryRunner.changed = (workspaceId, key) => hostRuntime?.engine.runChanged(workspaceId, key)
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
@@ -194,6 +198,18 @@ function sendAgentFileStep(step: import('../src/shared/agentFileActivity').Agent
 function sendDeliveryUpdated(workspaceId: string, key: string): void {
   const contents = mainWindow?.webContents
   if (contents && !contents.isDestroyed()) contents.send('agent:delivery-updated', { workspaceId, key })
+}
+/**
+ * Keeps the name the person gave a conversation, from the desktop or a phone,
+ * and tells the window and the host, so every client shows it.
+ */
+function renameConversation(workspaceId: string, conversationId: string, title: string): void {
+  if (!conversationTitles.rename(workspaceId, conversationId, title)) return
+  hostRuntime?.retitle(workspaceId, conversationId)
+  const contents = mainWindow?.webContents
+  if (!contents || contents.isDestroyed()) return
+  contents.send('agent:conversation-titles', workspaceId)
+  contents.send('history:changed', workspaceId)
 }
 /** Keeps a name an agent gave its conversation, and tells the window when one changes. */
 function nameConversation({ workspaceId, threadId, title, source }: ConversationTitle): void {
@@ -593,7 +609,7 @@ function installAmbioTools(hosts = buildHosts(undefined, undefined, process.plat
 }
 
 function startArchd(): void {
-  if (archdProcess) return
+  if (quitting || archdProcess) return
   archdPortsConfirmed = false
 
   const binary = archdBinaryPath()
@@ -659,12 +675,21 @@ function startArchd(): void {
     archdPortsConfirmed = false
     if (quitting) return
     if (code !== 3) { handleArchdCrash(code); return }
-    // Exit 3: another archd already holds this data folder (an agent started
-    // one a moment earlier). Use it rather than treating this as a crash.
-    // A project opening meanwhile waits for this search (publishedArchdPorts).
-    archdPortPublication = findRunningDaemon().then(running => {
+    // Exit 3: another archd already holds this data folder. An agent can
+    // start one headless in the moment between an old daemon stopping and
+    // ours starting; that one is stopped and ours started again, a few times
+    // at most. Anything else is used rather than treated as a crash. A
+    // project opening meanwhile waits for this search (publishedArchdPorts).
+    archdPortPublication = findRunningDaemon().then(async running => {
       if (quitting) return
       if (!running) { handleArchdCrash(code); return }
+      if (running.headless && headlessTakeovers < 3) {
+        headlessTakeovers++
+        console.log(`[main] an agent's archd pid ${running.pid} took the data folder first; asking it to stop`)
+        await stopRunningDaemon(running)
+        startArchd()
+        return
+      }
       console.log(`[main] archd pid ${running.pid} already owns the data folder; attaching`)
       attachedDaemon = running
       setArchdPorts(running.ports)
@@ -679,13 +704,15 @@ function startArchd(): void {
 // ─── Attaching to a daemon that is already running ─────────────────────────
 //
 // An agent can start archd headless while Ambio is closed (see daemonAuth.ts).
-// When the app then opens it uses that daemon instead of starting a second
-// one that would lose the race for the ports. A daemon from another Ambio
-// version is asked to step aside first.
+// When the app opens it asks that daemon to stop and runs its own, so the app
+// always owns the daemon it works with; agents find the new one through
+// daemon.json. A daemon from another Ambio version steps aside the same way.
+// The app attaches only to a daemon another app process started.
 
 interface RunningDaemon { pid: number; version: string; headless: boolean; ports: ArchdPorts }
 
 let attachedDaemon: RunningDaemon | null = null
+let headlessTakeovers = 0
 let attachedWatch: ReturnType<typeof setInterval> | null = null
 
 function readDaemonFile(): RunningDaemon | null {
@@ -765,27 +792,34 @@ async function daemonAnswers(ports: ArchdPorts = archdPorts): Promise<boolean> {
 async function startOrAttachArchd(): Promise<void> {
   const running = readDaemonFile()
   if (running && processAlive(running.pid) && await daemonAnswers(running.ports)) {
-    if (running.version === app.getVersion()) {
-      console.log(`[main] attaching to running archd pid ${running.pid}${running.headless ? ' (started by an agent)' : ''}`)
+    if (running.version === app.getVersion() && !running.headless) {
+      console.log(`[main] attaching to running archd pid ${running.pid}`)
       attachedDaemon = running
       setArchdPorts(running.ports)
       watchAttachedDaemon()
       return
     }
-    console.log(`[main] archd ${running.version} is running; asking it to stop for ${app.getVersion()}`)
-    try {
-      await fetch(`http://127.0.0.1:${running.ports.api}/api/daemon/shutdown`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${readDaemonToken()}` },
-        signal: AbortSignal.timeout(2000),
-      })
-    } catch { /* it may already be going */ }
-    const deadline = Date.now() + 5000
-    while (processAlive(running.pid) && Date.now() < deadline) {
-      await new Promise(resolve => setTimeout(resolve, 100))
-    }
+    console.log(running.headless
+      ? `[main] an agent's archd pid ${running.pid} is running; asking it to stop`
+      : `[main] archd ${running.version} is running; asking it to stop for ${app.getVersion()}`)
+    await stopRunningDaemon(running)
   }
   startArchd()
+}
+
+/** Ask a daemon the app did not start to stop, and wait briefly for it to go. */
+async function stopRunningDaemon(running: RunningDaemon): Promise<void> {
+  try {
+    await fetch(`http://127.0.0.1:${running.ports.api}/api/daemon/shutdown`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${readDaemonToken()}` },
+      signal: AbortSignal.timeout(2000),
+    })
+  } catch { /* it may already be going */ }
+  const deadline = Date.now() + 5000
+  while (processAlive(running.pid) && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
 }
 
 // An attached daemon is not our child, so its exit is noticed by polling. If
@@ -967,6 +1001,7 @@ function applyWindowAppearance() {
 }
 
 function createWindow(): void {
+  if (quitting) return
   nativeTheme.themeSource = readAppSettings().theme
   titleBarHeight = 32
   titleBarDimmed = false
@@ -1234,7 +1269,15 @@ function setupIPC(): void {
   // Review Changes: every agent turn Ambio runs, with the checkout before and after it.
   ipcMain.handle('agent:conversation-titles', (_event, workspaceId: unknown) => {
     if (typeof workspaceId !== 'string') throw new Error('Invalid workspace.')
-    return Object.fromEntries(Object.entries(conversationTitles.all(workspaceId)).map(([id, stored]) => [id, stored.title]))
+    return conversationTitles.names(workspaceId)
+  })
+  ipcMain.handle('agent:person-titles', (_event, workspaceId: unknown) => {
+    if (typeof workspaceId !== 'string') throw new Error('Invalid workspace.')
+    return conversationTitles.people(workspaceId)
+  })
+  ipcMain.handle('agent:rename-conversation', (_event, workspaceId: unknown, conversationId: unknown, title: unknown) => {
+    if (typeof workspaceId !== 'string' || typeof conversationId !== 'string' || typeof title !== 'string' || title.length > 1000) throw new Error('Invalid name.')
+    renameConversation(workspaceId, conversationId, title)
   })
   const changeHistory = new ChangeHistory(join(CONFIG_DIR, 'history'), {
     title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
@@ -2199,7 +2242,9 @@ function setupIPC(): void {
     return runs.filter(run => run.rootPath !== canonical && fs.existsSync(run.rootPath))
       .sort((a, b) => b.startedAt - a.startedAt)[0]?.rootPath ?? root
   }
-  ipcMain.handle('agent:commands', async (_event, workspaceId: string, hostId: string, scope: AgentCommandScope = {}) => {
+  // The chosen agent's own commands and skills for a project's conversation, for the
+  // desktop's message box and, through the host, the phone's.
+  agentCommandsFor = async (workspaceId: string, hostId: string, scope: AgentCommandScope = {}): Promise<AgentCommand[]> => {
     const project = loadRecentProjects().find(item => item.id === workspaceId)
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
     if (!project || !target?.launcher) return []
@@ -2227,12 +2272,14 @@ function setupIPC(): void {
       initial: hostId === 'antigravity-cli' && root === project.rootPath ? antigravityCatalog.read(target.launcher).commands : undefined,
     })
     return [...nativeMaintenance(connection, !!session), ...commands]
-  })
+  }
+  ipcMain.handle('agent:commands', (_event, workspaceId: string, hostId: string, scope: AgentCommandScope = {}) => agentCommandsFor!(workspaceId, hostId, scope))
   // How much of an agent's plan limits is used: the one asked for (/usage), or
   // every agent Ambio can start (/usage-all). Asking starts each client once.
-  ipcMain.handle('agent:usage', (_event, hostId?: string) => Promise.all(availableTargets()
+  agentUsageFor = (hostId?: string) => Promise.all(availableTargets()
     .filter(host => host.route === 'run' && host.available && (typeof hostId !== 'string' || host.id === hostId))
-    .map(host => clientUsage(host.id, host.label, host.launcher))))
+    .map(host => clientUsage(host.id, host.label, host.launcher)))
+  ipcMain.handle('agent:usage', (_event, hostId?: string) => agentUsageFor!(hostId))
   ipcMain.handle('agent:models', (_event, hostId: string) => modelsFor(hostId))
   // The user's Refresh models: ask the agent itself now, past every cache, so
   // an updated CLI's list shows at once (or plainly comes from the CLI).
@@ -2616,6 +2663,17 @@ function setupIPC(): void {
   const usageCache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<typeof clientUsage>> | undefined> }>()
   const activeRuns = (workspaceId: string, threadId: string) => deliveryRunner.list(workspaceId).filter(run => run.threadId === threadId && ['starting', 'running', 'stopping'].includes(run.state))
   const chatIdOf = (threadId: string) => threadId.startsWith('chat:') ? threadId.slice('chat:'.length) : undefined
+  /** A saved team as a paired device is offered it. */
+  const teamOffer = (team: AgentTeam) => {
+    const lead = teamLead(team, teamMemberAvailable)
+    return {
+      id: team.id, name: team.name || 'Team', ...(lead ? { lead } : {}), leadName: memberName(lead ?? team.lead[0]!),
+      roles: team.roles.map(role => role.name), clients: teamClientIds(team, teamMemberAvailable),
+    }
+  }
+  const teamMemberAvailable = (member: TeamMember) => member.client === AMBIO_CHAT_CLIENT
+    ? chatProviders.list().some(item => item.id === member.connection)
+    : availableTargets().some(host => host.id === member.client && host.route === 'run' && host.available)
   teamEngine = new TeamEngine(CONFIG_DIR, {
     startTurn: async input => {
       const member = input.member
@@ -2666,9 +2724,7 @@ function setupIPC(): void {
       if (chatId) { await agentChat!.stop(chatId).catch(() => {}); return }
       for (const run of activeRuns(workspaceId, threadId)) await deliveryRunner.stop(workspaceId, run.key).catch(() => {})
     },
-    available: member => member.client === AMBIO_CHAT_CLIENT
-      ? chatProviders.list().some(item => item.id === member.connection)
-      : availableTargets().some(host => host.id === member.client && host.route === 'run' && host.available),
+    available: teamMemberAvailable,
     usage: client => {
       if (client === AMBIO_CHAT_CLIENT) return Promise.resolve(undefined)
       // A /usage reading can start the client; one every few minutes is plenty.
@@ -2728,12 +2784,22 @@ function setupIPC(): void {
   })
   // The host core runs host turns through the same `deliver` as the desktop.
   // A host that cannot open leaves the rest of Ambio working.
-  void startRemoteHost({
+  hostStartup = startRemoteHost({
     configDir: CONFIG_DIR,
     archd: archdJson,
     deliver: request => deliver(request),
     runs: deliveryRunner,
-    models: modelsFor,
+    // Ambio chat's models are its connections' ("provider::model"), so a phone chooses the connection too.
+    models: client => client === CHAT_DELIVERY ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
+    attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
+    rename: (workspaceId, conversationId, title) => renameConversation(workspaceId, conversationId, title),
+    usage: () => agentUsageFor?.() ?? Promise.resolve([]),
+    resume: {
+      list: () => resumeScheduler?.list() ?? [],
+      now: id => resumeScheduler?.continueNow(id) ?? Promise.resolve(),
+      cancel: id => resumeScheduler?.cancelId(id),
+    },
+    commands: (workspaceId, client, conversationId) => agentCommandsFor?.(workspaceId, client, conversationId ? { threadId: conversationId } : {}) ?? Promise.resolve([]),
     history: {
       conversation: (workspaceId, conversationId) => changeHistory.conversation(workspaceId, conversationId),
       // A conversation's versions come from its own snapshots, wherever it worked; the root is not used.
@@ -2742,10 +2808,42 @@ function setupIPC(): void {
     title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
     // Every conversation in the desktop's projects is ingested, not only the phone's.
     workspaces: () => loadRecentProjects().map(project => project.id),
-    available: client => availableTargets().some(host => host.id === client && host.route === 'run' && host.available),
+    available: client => client === CHAT_DELIVERY
+      ? !!agentChat && !changingChatGPT && chatProviders.list().some(chatProviderUsable)
+      : availableTargets().some(host => host.id === client && host.route === 'run' && host.available),
     chat: agentChat!,
+    // As the desktop's chat:send: a conversation started with a team leads it from its first message.
+    chatLead: (workspaceId, chatId, teamId, teamAccess) => { teamEngine?.bindLead(workspaceId, `chat:${chatId}`, teamId, { memberAccess: teamAccess }) },
+    teams: {
+      list: () => (teamEngine?.list() ?? []).map(teamOffer),
+      save: team => teamOffer(teamEngine!.save(team)),
+      session: (workspaceId, conversationId) => {
+        const session = teamEngine?.snapshot(workspaceId).find(item => item.lead.threadId === conversationId)
+        if (!session) return undefined
+        return {
+          sessionId: session.id, name: session.team.name || 'Team', lead: memberName(session.lead.member),
+          tasks: session.tasks.map(task => {
+            const attempt = task.attempts.at(-1)
+            return {
+              id: task.id, title: task.title, role: session.team.roles.find(role => role.id === task.role)?.name ?? task.role,
+              who: attempt ? memberName(attempt.member) : '', state: task.state,
+              ...(attempt?.threadId ? { conversationId: attempt.threadId } : {}),
+              ...(task.result?.summary ? { summary: task.result.summary.slice(0, 8000) } : {}),
+            }
+          }),
+        }
+      },
+      stop: (sessionId, taskId) => teamEngine!.cancel(sessionId, taskId),
+      leads: workspaceId => (teamEngine?.snapshot(workspaceId) ?? []).map(session => ({
+        conversationId: session.lead.threadId,
+        tasks: session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId).filter(Boolean)),
+      })),
+    },
+    // As the desktop's chat:send: not while ChatGPT's connection changes, and a planned resume gives way to the person.
+    chatSending: id => { ensureChatReady(); if (id) resumeScheduler?.cancelThread(`chat:${id}`) },
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
     knownProject: id => loadRecentProjects().some(project => project.id === id),
+    projects: () => loadRecentProjects().map(project => project.id),
     window: () => mainWindow ?? undefined,
     // Tests pair over loopback with an unsealed key: CI has no Tailscale, and Linux CI no keychain.
     ...(IS_E2E && process.env.AMBIO_E2E_REMOTE_LOOPBACK === '1' ? {
@@ -3229,6 +3327,7 @@ if (!hasInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', (_event, argv, workingDirectory) => {
+    if (quitting) return
     if (!mainWindow || mainWindow.isDestroyed()) createWindow()
     if (!IS_E2E) {
       if (mainWindow?.isMinimized()) mainWindow.restore()
@@ -3346,21 +3445,29 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    quitting = true
-    stopArchd()
-    app.quit()
-  }
+  // The last window closing is an explicit quit, including on macOS.
+  if (!quitting) app.quit()
 })
 
-let chatShutdownComplete = false
+let appShutdown: Promise<PromiseSettledResult<unknown>[]> | undefined
+function stopAppServices() {
+  return appShutdown ??= Promise.allSettled([
+    hostStartup?.then(() => hostRuntime?.close()),
+    deliveryRunner.stopAll(),
+    agentChat?.close(),
+    toolsGateway.stop(),
+    agentSignIn?.cancelAll(),
+  ])
+}
+
+let appShutdownComplete = false
 app.on('before-quit', event => {
   dictation.reset()
   terminals.close()
-  if (!chatShutdownComplete) {
+  if (!appShutdownComplete) {
     event.preventDefault()
     quitting = true
-    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll(), hostRuntime?.close()]).then(() => { chatShutdownComplete = true; app.quit() })
+    void stopAppServices().then(() => { appShutdownComplete = true; app.quit() })
     return
   }
   quitting = true
@@ -3374,7 +3481,7 @@ const shutdownOnSignal = () => {
   dictation.reset()
   terminals.close()
   quitting = true
-  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll(), hostRuntime?.close()]).then(() => { stopArchd(); process.exit(0) })
+  void stopAppServices().then(() => { stopArchd(); process.exit(0) })
 }
 process.on('SIGINT', shutdownOnSignal)
 process.on('SIGTERM', shutdownOnSignal)

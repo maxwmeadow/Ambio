@@ -312,3 +312,13 @@ test('effects committed after an idle drain still run without another explicit d
   for (let i = 0; i < 100 && calls.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 5))
   assert.deepEqual(calls, [['save', turnId], ['launch', turnId]])
 })
+
+test('a message steered into a turn that never reached the agent says so in the turn', async () => {
+  const { decideEffect } = await import('./decide.ts')
+  const state = { summary: { id: 'c1', workspaceId: 'ws1', client: 'claude-code', status: 'running', activeTurnId: 't1', createdAt: 0, updatedAt: 0 }, attention: [] }
+  const effect = { id: 'e1', kind: 'steer', input: { workspaceId: 'ws1', conversationId: 'c1', turnId: 't1', text: 'Also the docs' } }
+  assert.deepEqual(decideEffect(state, effect, { status: 'done' }, 1).changes, [])
+  const [change] = decideEffect(state, effect, { status: 'failed', error: 'This run is not accepting input.' }, 1).changes
+  assert.equal(change.item.kind, 'error')
+  assert.match(change.item.text, /did not reach the agent \(This run is not accepting input\): Also the docs/)
+})

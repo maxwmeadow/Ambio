@@ -9,7 +9,6 @@
   min-height: 0;
   position: relative;
   overflow: hidden;
-  --drawings-toggle-width: 28px;
   --drawings-tab-overhang: max(0px, calc(var(--drawings-toggle-width) - var(--drawings-inset)));
   transition: --drawings-inset var(--panel-exit);
 }
@@ -38,6 +37,7 @@
 @property --workbench-agent-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --workbench-terminal-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
 .ambio-project-workbench {
+  --drawings-toggle-width: var(--map-rail-width, 28px);
   --workbench-agent-layout-width: var(--workbench-agent-visible-width);
   --workbench-sidebar-inset: calc(var(--workbench-agent-layout-width) + var(--workbench-terminal-visible-width));
 }
@@ -83,12 +83,43 @@ body[data-detail-panel-state='closing'] {
   --sidebar-content-width: var(--sidebar-committed-width);
   width: max(var(--sidebar-content-width), var(--sidebar-visible-width)); pointer-events: auto;
 }
-.ambio-project-workbench[data-sidebar-resizing='agent'] [data-sidebar='agent'] > .ambio-workbench-sidebar__body,
-.ambio-project-workbench[data-sidebar-resizing='terminal'] [data-sidebar='terminal'] > .ambio-workbench-sidebar__body {
+.ambio-project-workbench[data-sidebar-resizing~='agent'] [data-sidebar='agent'] > .ambio-workbench-sidebar__body,
+.ambio-project-workbench[data-sidebar-resizing~='terminal'] [data-sidebar='terminal'] > .ambio-workbench-sidebar__body {
   --sidebar-content-width: var(--sidebar-visible-width);
 }
 .ambio-workbench-sidebar[data-sidebar='terminal'] .ambio-workbench-sidebar__body { background: light-dark(#202b28, var(--dark-surface)); }
 .ambio-workbench-sidebar[hidden] { display: none; }
+
+/* Keep the map mounted at a useful size while the two panels use its space.
+   The rail has the same edge as the Drawings toggle. Its entire blank area
+   is a second hit target for the leading divider. */
+.ambio-map-rail { visibility: hidden; }
+.ambio-project-workbench[data-map-collapsed] .ambio-map-workspace {
+  visibility: hidden;
+  --workbench-sidebar-inset: 0px;
+}
+.ambio-project-workbench[data-map-collapsed] :is(.ambio-session-strip, .ambio-floor-branch, .ambio-branch-notices) { visibility: hidden; }
+.ambio-project-workbench[data-map-collapsed] .ambio-workspace-overlays { inset-inline: 0 !important; }
+.ambio-project-workbench[data-map-collapsed] :is(.ambio-inbox, .ambio-terminal) { box-shadow: none; }
+.ambio-project-workbench[data-map-collapsed] .ambio-map-rail { visibility: visible; }
+.ambio-map-rail {
+  position: absolute; inset: 0 100% 0 auto; width: var(--map-rail-width);
+  pointer-events: auto; background: light-dark(#deddd7, var(--dark-dock-surface)); color: light-dark(#36554e, var(--dark-ink));
+}
+.ambio-map-rail > .ambio-workbench-sidebar__resize {
+  width: 100%; z-index: 0;
+}
+.ambio-map-rail > .ambio-sheet-rail__titlebar {
+  --drawings-tab-overhang: 0px;
+  z-index: 1;
+}
+.ambio-map-rail__restore {
+  position: absolute; bottom: 0; left: 0; width: 100%; height: 34px; cursor: pointer;
+  display: grid; place-items: center; padding: 0; border: 0; color: inherit; z-index: 1;
+  background: transparent;
+}
+.ambio-map-rail__restore:hover { background: light-dark(#c1d6cb, var(--dark-surface-hover)); color: light-dark(#164f45, var(--dark-ink)); }
+.ambio-map-rail__restore:focus-visible { outline: 2px solid light-dark(#39786d, var(--dark-focus)); outline-offset: -3px; }
 .ambio-workbench-sidebar[data-closing] .ambio-workbench-sidebar__body { pointer-events: none; }
 .ambio-workbench-sidebar[data-closing] :is(.ambio-inbox, .ambio-terminal) { box-shadow: none; }
 .ambio-workbench-sidebars[data-code-view] :is(.ambio-inbox, .ambio-terminal) {

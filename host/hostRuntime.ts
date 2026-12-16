@@ -8,10 +8,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { EffectiveCapability } from '../src/shared/remote/changes.ts'
-import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings.ts'
+import { relayUrlProblem, type RemoteGrantChange, type RemotePairing, type RemoteStatus } from '../src/shared/remote/settings.ts'
 import { ConversationService } from './conversations/conversationService.ts'
 import { EffectWorker } from './effects/effectWorker.ts'
-import { ChatEngine, type ChatSource } from './engines/chatEngine.ts'
+import { ChatEngine, chatConversationId, type ChatEngineOptions, type ChatSource } from './engines/chatEngine.ts'
 import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
 import type { EffectHandler } from './effects/effectWorker.ts'
 import type { EffectKind } from './store/hostStore.ts'
@@ -19,15 +19,25 @@ import { isChatConversation } from '../src/shared/remote/changes.ts'
 import { AuditLog } from './remote/audit.ts'
 import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
 import { DeviceRegistry } from './remote/devices.ts'
+import { AttachmentUploads } from './remote/uploads.ts'
 import { RemoteGateway } from './remote/gateway.ts'
+import type { RelayState } from './remote/relayLink.ts'
 import { HostIdentity, type KeyVault } from './remote/identity.ts'
+import { AmbioAccount } from './remote/ambioAccount.ts'
+import { allowanceNotice, isHostedRelay, type AllowanceNotice } from '../src/shared/remote/accounts.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
 import { AgentPreferenceStore } from './preferences/agentPreferences.ts'
 
-export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd'> {
+export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd' | 'uploads' | 'chat'> {
+  /** Where a project's attachments are kept (electron/attachments.ts); without it, phones cannot attach files. */
+  attachmentsDirectory?: (workspaceId: string) => string
   /** Holds host.sqlite. */
   directory: string
+  /** Every project Ambio knows, for devices paired with all projects. */
+  projects?: () => string[]
+  /** Shows a system notification about the relay allowance; each notice once (allowanceNotice). */
+  notify?: (notice: AllowanceNotice) => void
   /** Holds the audit log. */
   auditDirectory: string
   vault: KeyVault
@@ -38,8 +48,14 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
   port?: number
   /** Something about remote access changed (a device paired, the gateway started). */
   onChange?: () => void
+  /** Opens a page in the browser: signing in to the Ambio account. */
+  openUrl?: (url: string) => void
   /** Ambio chat, whose conversations are ingested like every other. */
   chat?: ChatSource
+  /** Before another device sends into Ambio chat (ChatEngineOptions.sending). */
+  chatSending?: (chatId?: string) => void
+  /** A chat another device started with a team leads it (ChatEngineOptions.lead). */
+  chatLead?: ChatEngineOptions['lead']
 }
 
 /** Each effect goes to the engine that runs its conversation: AgentChat for `chat:` conversations, the delivery runner otherwise. */
@@ -52,6 +68,8 @@ function byConversation(delivery: Partial<Record<EffectKind, EffectHandler>>, ch
 }
 
 const ENABLED_KEY = 'remote-enabled'
+const KEEP_AWAKE_KEY = 'remote-keep-awake-while-plugged-in'
+const RELAY_KEY = 'remote-relay-url'
 
 export class HostRuntime {
   readonly store: HostStore
@@ -63,6 +81,8 @@ export class HostRuntime {
   readonly audit: AuditLog
   readonly commands: RemoteCommands
   readonly preferences: AgentPreferenceStore
+  /** Only Ambio's hosted relay needs it. */
+  readonly account: AmbioAccount
   private readonly options: HostRuntimeOptions
   private gateway: RemoteGateway | undefined
   private identity: HostIdentity | undefined
@@ -74,12 +94,23 @@ export class HostRuntime {
     this.store = new HostStore(path.join(options.directory, 'host.sqlite'))
     this.service = new ConversationService(this.store)
     this.engine = new DeliveryEngine(this.service, options)
-    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}) }) : undefined
+    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}), ...(options.chatLead ? { lead: options.chatLead } : {}) }) : undefined
     this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
-    this.devices = new DeviceRegistry(this.store)
+    this.devices = new DeviceRegistry(this.store, Date.now, () => this.options.projects?.() ?? [])
     this.audit = new AuditLog(options.auditDirectory)
     this.preferences = new AgentPreferenceStore(this.store)
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}) }, this.preferences)
+    this.account = new AmbioAccount({ store: this.store, vault: options.vault, ...(options.openUrl ? { openUrl: options.openUrl } : {}), onChange: () => this.accountChanged() })
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(options.rename ? { rename: options.rename } : {}), ...(options.commands ? { commands: options.commands } : {}), ...(options.usage ? { usage: options.usage } : {}), ...(options.resume ? { resume: options.resume } : {}), ...(options.teams ? { teams: options.teams } : {}), ...(this.chat ? { chat: this.chat } : {}) }, this.preferences)
+  }
+
+  /**
+   * The person renamed a conversation (desktop id: a chat's own id): every
+   * client hears its new name, or the agent's again when the name was cleared.
+   */
+  retitle(workspaceId: string, conversationId: string) {
+    const id = [conversationId, chatConversationId(conversationId)].find(candidate => this.store.summary(candidate)?.workspaceId === workspaceId)
+    const title = id ? this.options.title?.(workspaceId, conversationId) : undefined
+    if (id && title) this.service.report({ kind: 'engine.titled', conversationId: id, title })
   }
 
   /** Opens the host and settles what the last run left unfinished. */
@@ -96,6 +127,8 @@ export class HostRuntime {
     runtime.chat?.start()
     void runtime.worker.drain().catch(error => console.error('[host] effects failed', error))
     try { runtime.audit.prune() } catch { /* pruned next start */ }
+    // Offline is fine: the account is fetched again before each relay connection.
+    await runtime.account.open().catch(() => {})
     if (runtime.store.meta(ENABLED_KEY) === 'true') await runtime.startGateway()
     return runtime
   }
@@ -106,11 +139,14 @@ export class HostRuntime {
     const connected = new Set(this.gateway?.connected() ?? [])
     return {
       enabled: this.enabled,
-      listening: !!this.gateway?.port,
+      keepAwakeWhilePluggedIn: this.store.meta(KEEP_AWAKE_KEY) === 'true',
+      listening: !!this.gateway?.running,
       routes: this.gateway?.routes ?? [],
       ...(this.problem ? { problem: this.problem } : {}),
+      ...(this.relayUrl ? { relay: { url: this.relayUrl, ...relayView(this.gateway?.relayState) } } : {}),
+      account: this.account.view(),
       devices: this.devices.list().filter(device => !device.revokedAt && this.devices.active(device.id)).map(device => ({
-        id: device.id, name: device.name, grants: device.grants, pairedAt: device.pairedAt,
+        id: device.id, name: device.name, grants: this.devices.active(device.id)!.grants, pairedAt: device.pairedAt,
         ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}), connected: connected.has(device.id),
       })),
     }
@@ -124,10 +160,36 @@ export class HostRuntime {
     return this.status()
   }
 
+  get relayUrl(): string | undefined { return this.store.meta(RELAY_KEY) || undefined }
+
+  /** Sets or clears the relay; remote access restarts to use it. */
+  async setRelay(url: string | undefined): Promise<RemoteStatus> {
+    const next = url?.trim().replace(/\/+$/, '') || undefined
+    const problem = next ? relayUrlProblem(next) : undefined
+    if (problem) throw new Error(problem)
+    this.store.transaction(() => this.store.setMeta(RELAY_KEY, next ?? ''))
+    if (this.enabled) { await this.stopGateway(); await this.startGateway() }
+    this.options.onChange?.()
+    return this.status()
+  }
+
+  setKeepAwakeWhilePluggedIn(enabled: boolean): RemoteStatus {
+    this.store.transaction(() => this.store.setMeta(KEEP_AWAKE_KEY, String(enabled)))
+    this.options.onChange?.()
+    return this.status()
+  }
+
   /** A one-time pairing link for the QR code. */
-  pair(projects: string[], ceiling: EffectiveCapability): RemotePairing {
-    if (!this.gateway?.port) throw new Error(this.problem ?? 'Turn remote access on before pairing a device.')
-    const { link, url } = this.gateway.createPairing(projects, { ceiling })
+  /**
+   * A one-time pairing link. Without projects, the device may use every
+   * project and choose each chat's access itself, up to full access.
+   */
+  pair(projects?: string[], ceiling: EffectiveCapability = 'full'): RemotePairing {
+    if (!this.gateway?.running) throw new Error(this.problem ?? 'Turn remote access on before pairing a device.')
+    const all = !projects
+    const chosen = projects ?? this.options.projects?.() ?? []
+    if (!chosen.length) throw new Error('Open a project in Ambio before pairing a phone.')
+    const { link, url } = this.gateway.createPairing(chosen, { ceiling, ...(all ? { allProjects: true } : {}) })
     return { url, expiresAt: link.expiresAt }
   }
 
@@ -149,7 +211,55 @@ export class HostRuntime {
     return this.status()
   }
 
+  /** Starts signing in to the Ambio account in the browser. */
+  async signIn(): Promise<RemoteStatus> {
+    await this.account.signIn()
+    return this.status()
+  }
+
+  async signOut(): Promise<RemoteStatus> {
+    await this.account.signOut()
+    return this.status()
+  }
+
+  /** Adds a sign-in method to the account, in the browser. */
+  async addSignIn(provider: string): Promise<RemoteStatus> {
+    await this.account.addSignIn(provider)
+    return this.status()
+  }
+
+  /** Deletes the Ambio account; the hosted relay stops reaching this computer. */
+  async deleteAccount(): Promise<RemoteStatus> {
+    await this.account.deleteAccount()
+    return this.status()
+  }
+
+  /** Stops waiting for the browser sign-in. */
+  cancelSignIn(): RemoteStatus {
+    this.account.cancel()
+    return this.status()
+  }
+
+  /** Opens Ambio Pro's checkout (Paddle) in the browser. */
+  async buyPro(interval: 'monthly' | 'yearly'): Promise<RemoteStatus> {
+    await this.account.buyPro(interval)
+    return this.status()
+  }
+
+  /** Opens the page to change or cancel Ambio Pro bought on a computer. */
+  async managePro(): Promise<RemoteStatus> {
+    await this.account.managePro()
+    return this.status()
+  }
+
+  /** The account's plan and usage, fetched again for Settings. */
+  async refreshAccount(): Promise<RemoteStatus> {
+    await this.account.refresh().catch(() => {})
+    return this.status()
+  }
+
   async close() {
+    this.account.close()
     this.engine.close()
     this.chat?.close()
     this.worker.close()
@@ -158,11 +268,12 @@ export class HostRuntime {
   }
 
   private async startGateway() {
-    if (this.gateway?.port) return
+    if (this.gateway?.running) return
     this.problem = undefined
     const addresses = (this.options.addresses ?? (() => tailscaleAddresses()))()
-    if (!addresses.length) {
-      this.problem = 'Tailscale is not running on this computer. Install it and sign in, then turn remote access on again.'
+    const relay = this.relayUrl
+    if (!addresses.length && !relay) {
+      this.problem = 'Tailscale is not running on this computer. Install it and sign in, or set a relay, then turn remote access on again.'
       return
     }
     try {
@@ -175,6 +286,9 @@ export class HostRuntime {
       service: this.service, commands: this.commands, devices: this.devices, identity: this.identity,
       hostName: this.options.hostName ?? os.hostname(), projectName: this.options.projectName,
       addresses, ...(this.options.port ? { port: this.options.port } : {}),
+      ...(relay ? { relay, onRelayState: () => this.options.onChange?.() } : {}),
+      // Ambio's hosted relay needs the account; other relays never see it.
+      ...(relay && isHostedRelay(relay) ? { relayToken: () => this.account.entitlement() } : {}),
       onPaired: () => this.options.onChange?.(),
     })
     try {
@@ -186,10 +300,32 @@ export class HostRuntime {
     }
   }
 
+  /** Signed in or out: the hosted relay link starts again with the new account. */
+  private accountChanged() {
+    this.options.onChange?.()
+    const notice = allowanceNotice(this.account.view())
+    if (notice && this.options.notify && this.store.meta('relay-allowance-notice') !== notice.key) {
+      this.store.setMeta('relay-allowance-notice', notice.key)
+      this.options.notify(notice)
+    }
+    const relay = this.relayUrl
+    const signedIn = this.account.view().signedIn
+    if (signedIn === this.lastSignedIn) return
+    this.lastSignedIn = signedIn
+    if (this.gateway && relay && isHostedRelay(relay)) void this.stopGateway().then(() => this.startGateway()).then(() => this.options.onChange?.())
+  }
+
+  private lastSignedIn: boolean | undefined
+
   private async stopGateway() {
     const gateway = this.gateway
     this.gateway = undefined
     this.problem = undefined
     await gateway?.stop()
   }
+}
+
+function relayView(state: RelayState | undefined): { state: 'off' | 'connecting' | 'online' | 'offline'; error?: string; code?: number } {
+  if (!state) return { state: 'off' }
+  return state.kind === 'offline' && (state.error || state.code) ? { state: 'offline', ...(state.error ? { error: state.error } : {}), ...(state.code ? { code: state.code } : {}) } : { state: state.kind }
 }

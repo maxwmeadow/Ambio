@@ -37,9 +37,9 @@ Playwright with Edge on Windows or installed Chromium on other platforms;
 native icon containers are assembled from the rendered PNG representations.
 Generated assets are checked in, so normal builds need no browser or font tools.
 Electron Builder copies these into `resources/branding` outside asar and uses
-the platform icon for packaged applications. The native tray remains present
-while the app runs and restores the window on click; background agent presence
-and a close-to-tray preference remain separate planned work.
+the platform icon for packaged applications. The native tray is present while
+the app runs and restores the minimized window on click. Closing the last
+window quits the app and removes the tray icon.
 
 ## Verification and exploration history
 

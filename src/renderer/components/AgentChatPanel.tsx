@@ -9,7 +9,8 @@ import { chatWorkItems } from '../../shared/turnPresentation'
 import { agentTurnDetails } from './AgentTurnDetails'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { useSheetStore, type CanvasMessage } from '../store/sheetStore'
-import { inboxStatus, requestText, turnLabel } from './inboxModel'
+import { forkedRequest, forkTranscript, inboxStatus, requestText, turnLabel } from './inboxModel'
+import { MessageTools } from './MessageTools'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { isAmbioToolsPermission } from '../../shared/toolServers'
 import type { ChatTurnDraft } from './agentMessageQueue'
@@ -173,8 +174,10 @@ export function chatUserTurn(text: string): { text: string; workOrderId?: string
 
 /** The service a conversation uses, as the panel names it. */
 
-export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, between }: {
+export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, between, onFork }: {
   chat: AgentChatState; workspaceId: string; workOrders: CanvasMessage[]; agentLabel: string
+  /** Start a new conversation carrying this one up to a reply, or up to a message with it back in the box. */
+  onFork?: (transcript: string, draft?: string) => void
   /** A team's lead: its finished tasks, placed before or after each turn (AGENT_TEAMS_PLAN §8). */
   between?: (turns: { createdAt?: number; text?: string }[]) => { before: ReactNode; after: ReactNode }[]
 }) {
@@ -187,7 +190,19 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
     else turns[turns.length - 1].replies.push(message)
   }
   const state = snapshot.conversation.state
-  const saidOf = (user?: ChatMessage) => user ? chatUserTurn(user.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n')) : null
+  const saidOf = (user?: ChatMessage) => {
+    if (!user) return null
+    const said = chatUserTurn(user.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n'))
+    const { text, forked } = forkedRequest(said.text)
+    return { ...said, text, forked }
+  }
+  const answerOf = (index: number) => {
+    const turn = turns[index]
+    const current = index === turns.length - 1
+    return !turn.user?.stopped && (!current || state === 'idle') ? chatMessageAnswer(turn.replies.at(-1)) : ''
+  }
+  const forkAt = (index: number, fromMessage = false) => onFork?.(forkTranscript(turns.slice(0, fromMessage ? index : index + 1).map((turn, at) => ({ you: saidOf(turn.user)?.text ?? '', agent: agentLabel, reply: answerOf(at) }))),
+    fromMessage ? saidOf(turns[index].user)?.text : undefined)
   const places = between?.(turns.map(turn => ({ createdAt: turn.user?.createdAt, text: saidOf(turn.user)?.text })))
   return <>
     {turns.map((turn, index) => {
@@ -205,9 +220,10 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       return <article key={turn.user?.id ?? `turn-${index}`} className="ambio-inbox__message">
         {/* Results going back to a team's lead show in their task rows. */}
         {places?.[index]?.before}
-        {said && !isTeamWake(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}</span><p>{said.text}</p></div>}
+        {said && !isTeamWake(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
-          startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined} footer={details} />}
+          startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined}
+          answeredAt={answer ? lastAt : undefined} onFork={onFork && answer ? () => forkAt(index) : undefined} footer={details} />}
         {order && <>
           {!stopped && <div className="ambio-inbox__meta"><span className={`ambio-inbox__status ambio-inbox__status--${order.status}`}>{inboxStatus(order)}</span></div>}
           {order.codeChecks && order.codeChecks.length > 0 && <WorkOrderCodeChecks checks={order.codeChecks} />}
