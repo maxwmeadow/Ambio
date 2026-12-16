@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, splitInlineNumberedLists } from './agentMessageFormat.ts'
+import { architectureLinkTarget, fileLinkTarget, localMediaPath, localMediaUrl, messageImageSource, messageMediaSource, normalizeAgentText, safeMessageUrlFor, splitInlineNumberedLists } from './agentMessageFormat.ts'
 import { codeReferenceFromText } from './codeReference.ts'
 
 const inlineFilePath = (text, files) => codeReferenceFromText(text, files)?.relPath ?? null
@@ -47,6 +47,44 @@ test('a file link is read as a project path with its line range', () => {
   assert.deepEqual(fileLinkTarget('file:///C:/elsewhere/notes%20one.md', root), { absolute: 'C:/elsewhere/notes one.md' })
   assert.equal(fileLinkTarget('file:///home/me/shop/a.ts', '/home/me/shop')?.relPath, 'a.ts')
   assert.equal(fileLinkTarget('https://example.com', root), null)
+})
+
+test('an image the agent linked is found however it named the file', () => {
+  const root = 'C:\\Users\\me\\shop'
+  const file = path => ({ kind: 'file', path })
+  // The reply has already had the project folder taken off its paths.
+  assert.deepEqual(messageImageSource('docs/chart.png', root), file('C:/Users/me/shop/docs/chart.png'))
+  assert.deepEqual(messageImageSource('./out/flow%20map.svg', root), file('C:/Users/me/shop/out/flow map.svg'))
+  assert.deepEqual(messageImageSource('out\\chart.PNG', root), file('C:/Users/me/shop/out/chart.PNG'))
+  assert.deepEqual(messageImageSource('C:\\Temp\\shot.jpg', root), file('C:/Temp/shot.jpg'))
+  assert.deepEqual(messageImageSource('file:///C:/Temp/shot%201.webp', root), file('C:/Temp/shot 1.webp'))
+  assert.deepEqual(messageImageSource('/tmp/plot.gif', '/home/me/shop'), file('/tmp/plot.gif'))
+  assert.deepEqual(messageImageSource('https://example.com/a.png'), { kind: 'web', url: 'https://example.com/a.png' })
+  // Not an image, another scheme, or a relative path with no project: not shown.
+  for (const src of ['docs/notes.md', 'data:image/png;base64,AAAA', 'javascript:alert(1)', '', undefined]) assert.equal(messageImageSource(src, root), null, String(src))
+  assert.equal(messageImageSource('docs/chart.png'), null)
+})
+
+test('a video the agent linked plays from disk through Ambio\'s media address', () => {
+  const root = 'C:\\Users\\me\\shop'
+  assert.deepEqual(messageMediaSource('out/repro.mp4', root), { kind: 'file', path: 'C:/Users/me/shop/out/repro.mp4', media: 'video' })
+  assert.deepEqual(messageMediaSource('C:/Temp/run.WEBM', root), { kind: 'file', path: 'C:/Temp/run.WEBM', media: 'video' })
+  assert.deepEqual(messageMediaSource('docs/chart.png', root), { kind: 'file', path: 'C:/Users/me/shop/docs/chart.png', media: 'image' })
+  assert.deepEqual(messageMediaSource('https://example.com/clip.mp4?x=1'), { kind: 'web', url: 'https://example.com/clip.mp4?x=1', media: 'video' })
+  assert.deepEqual(messageMediaSource('https://img.shields.io/badge/x'), { kind: 'web', url: 'https://img.shields.io/badge/x', media: 'image' })
+  assert.equal(messageMediaSource('out/notes.md', root), null)
+  // The image rules the phone shares are unchanged: a video is not an image.
+  assert.equal(messageImageSource('out/repro.mp4', root), null)
+  const path = 'C:/Users/me/shop/out/a b#1.mp4'
+  assert.equal(localMediaPath(localMediaUrl(path)), path)
+  for (const url of ['ambio-media://file/', 'ambio-media://other/x.mp4', 'https://file/x.mp4', 'ambio-media://file/a/b']) assert.equal(localMediaPath(url), null, url)
+})
+
+test('an image may be named by a Windows path, which the link filter otherwise drops', () => {
+  assert.equal(safeMessageUrlFor('C:/Temp/shot.png', 'src'), 'C:/Temp/shot.png')
+  assert.equal(safeMessageUrlFor('C:/Temp/shot.png', 'href'), '')
+  assert.equal(safeMessageUrlFor('javascript:alert(1)', 'src'), '')
+  assert.equal(safeMessageUrlFor('https://example.com/a.png', 'src'), 'https://example.com/a.png')
 })
 
 test('inline code naming an indexed file is recognised, in either slash style', () => {

@@ -1594,8 +1594,11 @@ sheet, build spec and comparison in one transaction → Ambio holds the turn for
 the agent it runs (`holdTurn` in `electron/main.ts`: claim by ID with a
 15-minute lease, renewed every five minutes) → the agent is given the request,
 attachments, sheet (its frozen build plan, notes and context names; the frozen
-JSON stays in Ambio) and (for a fresh session) the conversation in its prompt
-(`electron/directTurn.ts`) → when the run completes, its last text is recorded as
+JSON stays in Ambio) and (for a fresh session) the conversation and a note that
+images it links are shown in its prompt (`electron/directTurn.ts`;
+`IMAGE_INSTRUCTION` and `messageImageSource` in `src/shared/agentMessageFormat.ts`
+say what it may link and how a reply reads it; videos play from disk through
+the `ambio-media:` scheme, `electron/mediaProtocol.ts`) → when the run completes, its last text is recorded as
 the reply (`/api/canvas/reply`); a run that stops or fails without one releases
 the claim (`/api/canvas/release`). Ambio compares the sent structure with the
 live architecture. Review Changes groups recorded edits by conversation.

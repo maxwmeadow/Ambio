@@ -13,7 +13,9 @@ const fontPackages = ['@fontsource/ibm-plex-sans', '@fontsource/jetbrains-mono',
 
 // Content Security Policy for the packaged renderer. The page may only run
 // its own scripts (plus the WebAssembly the code highlighter uses), talk to
-// archd on loopback, and load nothing from the internet. Development keeps
+// archd on loopback, and load nothing from the internet. Videos agents link
+// play from disk through Ambio's own media scheme (electron/mediaProtocol.ts,
+// LOCAL_MEDIA_SCHEME in src/shared/agentMessageFormat.ts). Development keeps
 // Vite's inline scripts working by applying this to builds only.
 export const RENDERER_CSP = [
   "default-src 'self'",
@@ -21,6 +23,7 @@ export const RENDERER_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
+  "media-src 'self' ambio-media:",
   "connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*",
   "worker-src 'self' blob:",
   "object-src 'none'",

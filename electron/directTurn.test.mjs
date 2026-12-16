@@ -7,23 +7,32 @@ import { directTurnPrompt, turnAnswer } from './directTurn.ts'
 import { attachmentReference } from '../src/shared/attachments.ts'
 
 const place = { withConversation: true }
+/** The prompt without the images note a new session is given, which follows the request. */
+const asked = prompt => prompt.split('\n\n## Showing images\n\n')[0]
 
 test('a turn is exactly what the person wrote: no inbox, no lead-in, no reply format', () => {
   for (const note of ['How does checkout talk to payments?', 'Add a retry to the payment client']) {
     const prompt = directTurnPrompt({ note }, place)
-    assert.equal(prompt, note)
+    assert.equal(asked(prompt), note)
   }
   const prompt = directTurnPrompt({ note: 'Add a retry' }, place)
   for (const word of ['get_inbox', 'reply_to_canvas', 'messageHandle', 'work order', 'lease', 'claim', 'This is a', '## Request', 'You are working on', 'Say what you did']) assert.ok(!prompt.includes(word), word)
 })
 
 test('a request that starts with a command keeps its heading, so it never reads as a second command', () => {
-  assert.equal(directTurnPrompt({ note: '/goal Fix the fixture' }, place), '## Request' + String.fromCharCode(10, 10) + '/goal Fix the fixture')
+  assert.equal(asked(directTurnPrompt({ note: '/goal Fix the fixture' }, place)), '## Request' + String.fromCharCode(10, 10) + '/goal Fix the fixture')
 })
 
 test('only /plan says anything before the request', () => {
-  const plan = directTurnPrompt({ note: 'Split the store into its own system', plan: true }, place)
+  const plan = asked(directTurnPrompt({ note: 'Split the store into its own system', plan: true }, place))
   assert.match(plan, /^Plan this first, without changing any files\. Draw the plan on an Ambio sheet[^\n]*\n\nSplit the store into its own system$/)
+})
+
+test('a new session is told once that its images are shown; a continued one already knows', () => {
+  const fresh = directTurnPrompt({ note: 'Chart the bundle sizes' }, place)
+  assert.ok(fresh.startsWith('Chart the bundle sizes\n\n## Showing images\n\n'), 'the request still comes first, as typed')
+  assert.match(fresh, /!\[short caption\]\(path\)/)
+  assert.ok(!directTurnPrompt({ note: 'Chart the bundle sizes' }, { withConversation: false }).includes('Showing images'))
 })
 
 test('a fresh session is given the conversation so far; a continued one is not', () => {

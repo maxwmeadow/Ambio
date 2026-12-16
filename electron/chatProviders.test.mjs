@@ -96,6 +96,9 @@ test('chat agents keep the OpenCode coding prompt and carry the Ambio rules per 
   assert.match(chatSystemPrompt(true), /They asked for a plan first\. Do not modify files/)
   assert.match(chatSystemPrompt(false), /Do what the person asks, whether that is an answer, a plan or a change/)
   assert.match(chatSystemPrompt(true, true), /FINAL action/)
+  // Ambio chat is told its images are shown; a mapping session has no reply to show them in.
+  for (const plan of [true, false]) assert.match(chatSystemPrompt(plan), /Ambio shows images and videos in your replies/)
+  assert.doesNotMatch(chatSystemPrompt(true, true), /images/)
 })
 
 test('the project instruction file is the first OpenCode would read, by absolute path', t => {
