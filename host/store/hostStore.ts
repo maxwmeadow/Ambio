@@ -425,6 +425,13 @@ export class HostStore {
     return row ? toEffect(row) : undefined
   }
 
+  /** The durable input to the original send survives upload expiry and host restarts. */
+  savedRequest(conversationId: string, turnId: string): unknown {
+    const row = this.db.prepare("SELECT input FROM outbox WHERE lane = ? AND kind = 'save-work-order' AND idempotency_key = ?")
+      .get(conversationId, `${turnId}:save-work-order`) as Row | undefined
+    return parse(row?.input as string)
+  }
+
   effects(state?: EffectState): OutboxEffect[] {
     const rows = (state
       ? this.db.prepare('SELECT * FROM outbox WHERE state = ? ORDER BY seq').all(state)

@@ -1,5 +1,6 @@
 import { forkedRequest } from '@shared/conversationFork.ts'
 import { messagesOf, messageKey, splitReply } from '@shared/remote/messages.ts'
+import { MessageAttachments } from './MessageAttachments'
 import { MessageBody, type MessageActions } from './MessageTools'
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
@@ -130,9 +131,9 @@ export const TurnView = memo(function TurnView({ turn, conversationId, files: li
     <View style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
       <MessageBody message={prompt} actions={actions}>
         <View style={[styles.request, { backgroundColor: palette.accent }]}>
-          {turn.by.kind === 'desktop' && (
+          {(turn.by.kind === 'desktop' || turn.by.kind === 'device') && (
             <View style={styles.origin} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <Icon name="computer" color={palette.faint} size={15} />
+              <Icon name={turn.by.kind === 'desktop' ? 'computer' : 'phone'} color={palette.faint} size={15} />
             </View>
           )}
           {quote && <View style={[styles.quote, { borderColor: palette.onAccent }]}>
@@ -143,15 +144,7 @@ export const TurnView = memo(function TurnView({ turn, conversationId, files: li
             accessibilityActions={[{ name: 'actions', label: 'Message actions' }]} onAccessibilityAction={() => actions.menu({ message: prompt })}
             style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{body}</Text>
           {!!turn.request.attachments?.length && (
-            <View style={styles.attachments}>
-              {turn.request.attachments.map((attachment, index) => (
-                <View key={`${index}:${attachment.label}`} accessibilityLabel={`Attached ${attachment.kind === 'image' ? 'photo' : 'file'}, ${attachment.label}`}
-                  style={[styles.attachment, { backgroundColor: palette.surface, borderColor: palette.line }]}>
-                  <Icon name={attachment.kind === 'image' ? 'photo' : 'document'} color={palette.accent} size={13} />
-                  <Text numberOfLines={1} style={{ color: palette.ink, fontSize: 13, flexShrink: 1 }}>{attachment.label}</Text>
-                </View>
-              ))}
-            </View>
+            <MessageAttachments conversationId={conversationId ?? ''} turnId={turn.id} items={turn.request.attachments} />
           )}
           {(turn.request.plan || forked) && <Text style={{ color: palette.onAccent, opacity: 0.84, fontSize: 12 }}>{[forked ? 'Forked' : '', turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
         </View>
@@ -203,8 +196,6 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
   origin: { position: 'absolute', right: '100%', marginRight: 8, bottom: 7 },
   request: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 23, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },
-  attachments: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 },
-  attachment: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8, paddingVertical: 4, maxWidth: '100%' },
   work: { gap: 8 },
   group: { gap: 6 },
   groupToggle: { flexDirection: 'row', alignItems: 'center', gap: 6 },

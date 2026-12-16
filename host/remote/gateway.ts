@@ -431,7 +431,7 @@ export class RemoteGateway {
 
   private request(connection: Connection, frame: Extract<ClientFrame, { t: 'req' }>) {
     if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 128 || typeof frame.op !== 'string') return this.fail(connection, 'invalid', 'A request needs an id and an op')
-    if (!(frame.op === 'attachment.put' ? this.takeUpload(connection) : this.take(connection))) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
+    if (!(frame.op === 'attachment.put' || frame.op === 'attachment.read' ? this.takeUpload(connection) : this.take(connection))) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
     if (connection.socket.limited && !FINISHING_OPS.has(frame.op)) {
       return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'allowance-used', message: 'This month’s relay is used up, so this phone can only follow the turn under way. At home or over Tailscale, everything works.' } })
     }

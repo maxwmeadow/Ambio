@@ -16,6 +16,7 @@ import { remoteCommandCall, type AgentCommandView } from '@shared/agentCommands.
 import type { ResumeEntry } from '@shared/agentResume.ts'
 import { accessNote, choiceFor, rememberedPatch, startingAgent, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
+import { rememberSent } from '../remote/sentAttachments'
 import { useDraftAttachments } from '../remote/attachments'
 import { useComputers, useConnection, useConversation, useHostParam, useRead, useRequest } from '../remote/connection'
 import { agentName, Lookout } from './Artwork'
@@ -198,7 +199,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
       return
     }
     tap()
-    const result = await run<{ conversationId: string }>('send', {
+    const result = await run<{ conversationId: string; turnId?: string }>('send', {
       workspaceId, text: body, client: sending.client, plan,
       ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
       ...(command ? { command } : {}),
@@ -206,6 +207,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
       ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}), ...(isNew && where ? { where } : {}),
     })
     if (!result) return
+    if (remote && result.turnId) rememberSent(remote, result.conversationId, result.turnId, attachments.items.filter(item => item.state === 'ready'))
     sent()
     attachments.clear()
     change({ plan: false })

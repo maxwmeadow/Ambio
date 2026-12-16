@@ -68,6 +68,45 @@ test('a photo uploaded in chunks is kept under its own name and goes with the me
   assert.equal(attachment.kind, 'image')
 })
 
+test('an authorized phone can reopen exactly the sent photo and file after uploads expire', t => {
+  const grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }
+  const { remote, store, service, root } = setup(t, { grants })
+  const bytes = Buffer.alloc(UPLOAD_CHUNK_BYTES + 8, 42)
+  upload(remote, phone, 'photo-001', bytes)
+  upload(remote, phone, 'notes-001', Buffer.from('hello'), { name: 'notes.txt' })
+  const { conversationId, turnId } = remote.run(phone, 'send', 'send', {
+    workspaceId: 'ws1', text: 'Read both', client: 'claude-code', access: 'edits', attachments: ['photo-001', 'notes-001'],
+  }).result
+  // No in-memory upload handles and no permission to send.
+  grants.converse = false
+  const reopened = new RemoteCommands(service, new AuditLog(tempDir()), () => grants, {
+    uploads: new AttachmentUploads(id => path.join(root, id)),
+  })
+  const read = patch => reopened.run(otherPhone, 'read', 'attachment.read', { conversationId, turnId, position: 0, index: 0, ...patch })
+  assert.deepEqual([read({}).result, read({ index: 1 }).result], base64Chunks(bytes.toString('base64')).map((data, index) => ({ data, size: bytes.length, index })))
+  assert.equal(Buffer.from(read({ position: 1 }).result.data, 'base64').toString(), 'hello')
+  assert.equal(read({ position: -1 }).error.code, 'invalid')
+  assert.equal(read({ index: 0.5 }).error.code, 'invalid')
+  assert.equal(read({ position: 2 }).error.code, 'not-found')
+  assert.equal(read({ turnId: 'other' }).error.code, 'not-found')
+  assert.equal(read({ index: 2 }).error.code, 'not-found')
+  grants.read = false
+  assert.equal(read({}).error.code, 'forbidden')
+  grants.read = true
+  grants.projects = ['elsewhere']
+  assert.equal(read({}).error.code, 'forbidden')
+  grants.projects = ['ws1']
+  const [photo, notes] = store.savedRequest(conversationId, turnId).attachments
+  fs.unlinkSync(photo.path)
+  assert.equal(read({ path: notes.path }).error.code, 'not-found')
+  const folder = path.dirname(photo.path)
+  fs.rmdirSync(folder)
+  const elsewhere = tempDir()
+  fs.writeFileSync(path.join(elsewhere, path.basename(photo.path)), 'outside')
+  fs.symlinkSync(elsewhere, folder, 'junction')
+  assert.equal(read({}).error.code, 'not-found')
+})
+
 test('a chunk sent again is kept once, and parts out of order are refused', t => {
   const { remote } = setup(t)
   const data = Buffer.alloc(10, 1).toString('base64')

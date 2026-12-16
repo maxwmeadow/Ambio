@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, tap a sent photo to zoom and swipe through the message’s attachments.
+  Preview text files or share and save documents. Small phone and laptop icons
+  show where you sent each message.
+
 - On iPhone, feel a light tap when you send or approve a request and a
   quieter tick when you change models or drag a client into a new position.
 

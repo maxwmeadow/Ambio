@@ -16,6 +16,8 @@ const icons = {
   rename: { ios: 'pencil', android: 'edit', web: 'edit' },
   check: { ios: 'checkmark', android: 'check', web: 'check' },
   close: { ios: 'xmark', android: 'close', web: 'close' },
+  phone: { ios: 'iphone', android: 'smartphone', web: 'smartphone' },
+  share: { ios: 'square.and.arrow.up', android: 'share', web: 'share' },
   computer: { ios: 'laptopcomputer', android: 'laptop', web: 'laptop' },
   document: { ios: 'doc', android: 'description', web: 'description' },
   down: { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' },

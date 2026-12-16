@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { isImagePath, type Attachment } from '../../src/shared/attachments.ts'
 import {
   REMOTE_ATTACHMENT_MAX_BYTES, REMOTE_ATTACHMENTS_PER_MESSAGE, UPLOAD_CHUNK_BYTES, isUploadId,
-  type AttachmentChunk, type AttachmentProgress,
+  type AttachmentChunk, type AttachmentProgress, type SentAttachmentChunk,
 } from '../../src/shared/remote/attachments.ts'
 
 /** An upload left unfinished this long is dropped. */
@@ -100,6 +100,24 @@ export class AttachmentUploads {
       if (!upload.attachment) throw new UploadProblem('An attachment is still uploading.')
       return upload.attachment
     })
+  }
+
+  /** Read only a kept upload. A link replacing the folder or file cannot take the read elsewhere. */
+  read(workspaceId: string, attachment: Attachment, index: number): SentAttachmentChunk | undefined {
+    const folder = path.dirname(attachment.path)
+    if (!path.basename(folder).startsWith('phone-') || path.dirname(folder) !== path.resolve(this.directory(workspaceId))) return
+    try {
+      if (!fs.lstatSync(folder).isDirectory() || !fs.lstatSync(attachment.path).isFile()) return
+      const fd = fs.openSync(attachment.path, 'r')
+      try {
+        const { size } = fs.fstatSync(fd)
+        if (size > REMOTE_ATTACHMENT_MAX_BYTES || index >= Math.max(1, Math.ceil(size / UPLOAD_CHUNK_BYTES))) return
+        const start = index * UPLOAD_CHUNK_BYTES
+        const bytes = Buffer.alloc(Math.min(UPLOAD_CHUNK_BYTES, size - start))
+        if (bytes.length && fs.readSync(fd, bytes, 0, bytes.length, start) !== bytes.length) return
+        return { size, index, data: bytes.toString('base64') }
+      } finally { fs.closeSync(fd) }
+    } catch { return undefined }
   }
 
   private keep(upload: Upload): Attachment {

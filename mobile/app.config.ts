@@ -57,6 +57,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-camera', { cameraPermission: CAMERA_USE, microphonePermission: MICROPHONE_USE, recordAudioAndroid: false }],
     ['expo-image-picker', { cameraPermission: CAMERA_USE, photosPermission: 'Ambio opens your photos so you can attach them to a message for your agent.', microphonePermission: MICROPHONE_USE }],
     'expo-secure-store',
+    'expo-sharing',
     'expo-apple-authentication',
     // Ambio Pro (StoreKit 2), checked by accounts/src/appstore.ts.
     'expo-iap',

@@ -352,6 +352,27 @@ export class RemoteCommands {
           this.record(principal, operation, summary.workspaceId, conversationId, undefined, 'accepted')
           return { ok: true, result: {} }
         }
+        case 'attachment.read': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const turnId = text(input.turnId, 'turnId')
+          const { position, index } = input
+          if (typeof position !== 'number' || !Number.isSafeInteger(position) || position < 0 ||
+              typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) throw new InvalidInput('Invalid attachment or part number')
+          const store = this.service.store
+          const summary = store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const sent = store.turn(conversationId, turnId)?.request.attachments?.[position]
+          const saved = store.savedRequest(conversationId, turnId) as Extract<HostCommand, { op: 'send' }> | undefined
+          const attachment = saved?.attachments?.[position]
+          if (!sent || !attachment || saved?.workspaceId !== summary.workspaceId || sent.label !== attachment.label ||
+              sent.kind !== attachment.kind) return refused('not-found', 'No such attachment on this message')
+          const result = this.computer.uploads?.read(summary.workspaceId, attachment, index)
+          if (!result) return refused('not-found', 'This attachment is no longer available on your computer.')
+          if (index === 0) this.record(principal, operation, summary.workspaceId, conversationId, undefined, 'accepted', `${result.size} bytes`)
+          return { ok: true, result }
+        }
         case 'attachment.put': {
           const uploads = this.computer.uploads
           if (!uploads) return refused('unavailable', 'This computer cannot take attachments')

@@ -36,6 +36,7 @@ export const OPERATIONS = {
   'review.file': { grant: 'read' },
   'preferences.get': { grant: 'read' },
   'preferences.set': { grant: 'converse' },
+  'attachment.read': { grant: 'read' },
   'attachment.put': { grant: 'converse' },
   'conversation.rename': { grant: 'converse' },
   'commands.list': { grant: 'read' },

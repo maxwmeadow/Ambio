@@ -839,6 +839,12 @@ name. `send` names uploads by id, and only the device's own finished ones in
 the same project resolve, so a device never names a path; the work order
 carries them as attachment references in its selection, as the desktop's
 composer does, and the turn records only their kinds and labels.
+To reopen a sent upload, `attachment.read` checks the project's read grant and
+matches its position on the turn to the original save-work-order input in the
+host outbox. Only kept uploads in the project's attachment folder are served,
+one upload-sized chunk at a time. The phone reuses a picker's URI after send
+or rebuilds the file in its cache. The viewer pages through that message's
+attachments in order and uses the system share sheet for opening and saving.
 `conversation.rename` sets the person's name for a conversation in main's
 `ConversationTitles`, which keeps the person's names apart from the agent's and
 answers with the person's first (the renderer imports its old local names once);

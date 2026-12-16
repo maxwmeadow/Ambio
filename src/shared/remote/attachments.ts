@@ -41,6 +41,13 @@ export interface AttachmentChunk {
   data: string
 }
 
+/** One part of an attachment on a sent turn. Only its position, never a path, comes from the phone. */
+export interface SentAttachmentChunk {
+  index: number
+  size: number
+  data: string
+}
+
 /** What the host answers for each chunk: `done` once the last one is kept. */
 export interface AttachmentProgress {
   uploadId: string
