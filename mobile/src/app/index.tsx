@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { Redirect, router, useIsFocused } from 'expo-router'
-import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { inboxSections, standing } from '@shared/remote/inbox.ts'
-import type { ConversationSummary } from '@shared/remote/changes.ts'
+import { inboxSections } from '@shared/remote/inbox.ts'
+import { homeSections, liveActivity, sessionKey, singleQuestion, type Session } from '@shared/remote/liveInbox.ts'
+import { useFiling } from '../remote/inbox'
+import { InboxQuestion } from '../ui/InboxQuestion'
+import { RenameForm } from '../ui/RenameSheet'
+import { tap, tick } from '../ui/feedback'
 import { ComputerScope, useComputers, useConnection, useConversation, useFeeds, useRequest } from '../remote/connection'
 import { AgentMark, agentName, Lookout } from '../ui/Artwork'
 import { AttentionCard } from '../ui/AttentionCard'
@@ -13,29 +17,34 @@ import { Icon } from '../ui/Icon'
 import { useAmbioAccount } from '../remote/ambioAccount'
 import { ProjectPicker } from '../ui/ProjectPicker'
 import { MachineStatus, connectionWord } from '../ui/MachineStatus'
-import { Picker, Sheet, SheetSearch, type PickerOption } from '../ui/Picker'
+import { Picker, Sheet, SheetOption, SheetSearch, type PickerOption } from '../ui/Picker'
 import { type, usePalette } from '../ui/theme'
 
 // Keep host-local IDs intact for routing and delivery. Only list keys are composite.
 const keyOf = (hostId: string, id: string) => `${hostId}/${id}`
-type Session = ConversationSummary & { hostId: string }
-
-function openConversation(item: Session) {
+function openConversation(item: Session, answerId?: string) {
   router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: {
-    host: item.hostId, workspaceId: item.workspaceId, conversationId: item.id,
+    host: item.hostId, workspaceId: item.workspaceId, conversationId: item.id, ...(answerId ? { answerId } : {}),
   } })
 }
 
-/** Only the leading request in the current workspace needs a transcript subscription.
- * Questions stay in the chat so switching projects cannot discard a partial answer. */
-function Waiting({ item, now }: { item: Session; now: number }) {
+/** Only follow visible, active conversations. A subscription doesn't mark a turn as read. */
+function LiveRow({ item, row, project }: {
+  item: Session; row: ComponentProps<typeof ConversationRow>; project?: string
+}) {
   const { paired, status } = useConnection()
   const { state, stale } = useConversation(item.workspaceId, item.id)
   const { busy, error, run } = useRequest()
   const palette = usePalette()
   const request = state?.attention.find(entry => entry.kind === 'permission' || entry.kind === 'question')
-  if (paired?.host.id !== item.hostId || !request || request.kind !== 'permission' || stale || status.kind !== 'online') {
-    return <ConversationRow summary={item} now={now} first last onPress={() => openConversation(item)} />
+  if (paired?.host.id !== item.hostId || stale || status.kind !== 'online' || !state || state.summary.id !== item.id ||
+      state.summary.workspaceId !== item.workspaceId || state.summary.activeTurnId !== item.activeTurnId) return <ConversationRow {...row} />
+  if (!item.waiting) return <ConversationRow {...row} activity={liveActivity(item, state)} />
+  if (!request || request.workspaceId !== item.workspaceId || (request.conversationId && request.conversationId !== item.id)) return <ConversationRow {...row} />
+  if (request.kind === 'question') {
+    if (!singleQuestion(request) || !paired.grants.approve) return <ConversationRow {...row} />
+    return <InboxQuestion key={request.id} request={request} item={item} project={project} now={row.now}
+      open={id => openConversation(item, id)} />
   }
   return (
     <View style={styles.lead}>
@@ -44,7 +53,7 @@ function Waiting({ item, now }: { item: Session; now: number }) {
           <Pressable accessibilityRole="button" accessibilityLabel={`Open ${item.title || 'conversation'} with ${agentName(item.client)}`}
             onPress={() => openConversation(item)} style={styles.byline}>
             <AgentMark client={item.client} />
-            <Text numberOfLines={2} style={[styles.name, { color: palette.muted }]}>{agentName(item.client)} needs you</Text>
+            <Text numberOfLines={2} style={[styles.name, { color: palette.muted }]}>{[agentName(item.client), project].filter(Boolean).join(', ')}</Text>
             <Icon name="next" color={palette.faint} size={13} />
           </Pressable>
         }
@@ -57,6 +66,24 @@ function Waiting({ item, now }: { item: Session; now: number }) {
   )
 }
 
+function Actions({ item, pinned, pin, archive, close }: {
+  item: Session; pinned: boolean; pin: () => void; archive: () => void; close: () => void
+}) {
+  const { paired, status } = useConnection()
+  const [renaming, setRenaming] = useState(false)
+  const { run, error, busy } = useRequest()
+  const canRename = paired?.host.id === item.hostId && paired.grants.converse && status.kind === 'online'
+  return <Sheet open title={renaming ? 'Rename' : item.title || 'Conversation'} onClose={close} note={error}>
+    {renaming ? <RenameForm title={item.title ?? ''} busy={busy || !canRename}
+      onRename={async title => { if (await run('conversation.rename', { conversationId: item.id, title })) close() }} />
+      : <>
+        <SheetOption label={pinned ? 'Unpin' : 'Pin'} icon={pinned ? 'unpin' : 'pin'} onPress={pin} />
+        {canRename && <SheetOption label="Rename" icon="rename" onPress={() => setRenaming(true)} />}
+        <SheetOption label="Archive" icon="archive" onPress={archive} />
+      </>}
+  </Sheet>
+}
+
 export default function Home() {
   const { loading, computers, active } = useComputers()
   const { signedIn, withoutAccount } = useAmbioAccount()
@@ -66,12 +93,28 @@ export default function Home() {
   const palette = usePalette()
   const insets = useSafeAreaInsets()
   const focused = useIsFocused()
+  const { width } = useWindowDimensions()
   const [now, setNow] = useState(Date.now)
-  const [projectId, setProjectId] = useState<string>()
+  const [projectId, setProjectId] = useState('')
+  const { placement, file } = useFiling(computers.map(entry => entry.paired.host.id))
+  const [revealed, setRevealed] = useState('')
+  const [menu, setMenu] = useState<Session>()
+  const [undo, setUndo] = useState<{ item: Session; pinned: boolean }>()
+  const [inView, setInView] = useState(new Set<string>())
+  const track = useCallback(({ viewableItems }: { viewableItems: { item: Session }[] }) => {
+    const keys = viewableItems.filter(entry => entry.item?.id).map(entry => sessionKey(entry.item))
+    setInView(current => current.size === keys.length && keys.every(key => current.has(key)) ? current : new Set(keys))
+  }, [])
+  useEffect(() => {
+    if (!undo) return
+    const timer = setTimeout(() => setUndo(undefined), 5000)
+    return () => clearTimeout(timer)
+  }, [undo])
   const [refreshing, setRefreshing] = useState(false)
   const [picking, setPicking] = useState(false)
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
+  const [archiveOnly, setArchiveOnly] = useState(false)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(timer)
@@ -91,27 +134,31 @@ export default function Home() {
     return inboxSections(view.conversations, granted).flatMap(section => section.conversations.map(item => ({ ...item, hostId })))
   })
   const all = visible.filter(item => !project || project.id === keyOf(item.hostId, item.workspaceId)).sort((a, b) => b.updatedAt - a.updatedAt)
-  const needs: Session[] = [], working: Session[] = [], recent: Session[] = []
-  for (const item of all) {
-    const { tone } = standing(item)
-    if (tone === 'attention') needs.push(item)
-    else if (tone === 'working') working.push(item)
-    else recent.push(item)
+  const { sections: sessions, archived } = homeSections(all, placement)
+  const pin = (item: Session) => {
+    tick()
+    file(item, placement(item) === 'pinned' ? undefined : 'pinned')
+    setMenu(undefined)
+    setRevealed('')
   }
-  const sessions = [
-    { key: 'needs', title: 'Needs you', data: needs },
-    { key: 'working', title: 'In progress', data: working },
-    { key: 'recent', title: 'Recent', data: recent },
-  ].filter(section => section.data.length)
+  const archive = (item: Session) => {
+    tap()
+    file(item, 'archived')
+    setRevealed('')
+    setMenu(undefined)
+    setUndo({ item, pinned: placement(item) === 'pinned' })
+  }
   const search = query.trim().toLowerCase()
   const matches = searching ? all.filter(item => [item.title, nameOf(item), agentName(item.client)]
     .some(value => value?.toLowerCase().includes(search))) : []
+  const archivedSet = new Set(archived)
+  const matchingArchive = matches.filter(item => archivedSet.has(item))
   const unreachable = !!useSettledStatus(machine?.state.status ?? { kind: 'offline' })
 
   if (loading) return <View style={[styles.center, { backgroundColor: palette.background }]}><ActivityIndicator color={palette.accent} /></View>
   if (!machine) return <Redirect href={signedIn || withoutAccount ? '/pair' : '/welcome'} />
   const { paired, state: { status } } = machine
-  const paper = project ? palette.background : palette.chat
+  const paper = palette.background
   const start = project ?? projects.find(entry => entry.converse && entry.hostId === active) ?? projects.find(entry => entry.converse)
   const waitingElsewhere = project && visible.some(item => item.waiting && keyOf(item.hostId, item.workspaceId) !== project.id)
   const openComputer = (host: string) => router.push({ pathname: '/machine', params: { host } })
@@ -128,8 +175,25 @@ export default function Home() {
     value: entry.id, label: entry.name, detail: several ? entry.hostName : undefined,
   }))
   const title = project?.name ?? (projects.length ? 'All projects' : 'Sessions')
-  const closeSearch = () => { setSearching(false); setQuery('') }
-  const intro = (key: string) => key === 'needs' && project && focused && !stale && !searching && !picking
+  const closeSearch = () => { setSearching(false); setQuery(''); setArchiveOnly(false) }
+  const render = (item: Session, index: number, count: number, key: string) => {
+    const id = sessionKey(item)
+    const row = {
+      summary: item, project: nameOf(item), now, first: key === 'needs' || index === 0, last: key === 'needs' || index === count - 1,
+      onPress: () => { if (revealed) setRevealed(''); else openConversation(item) },
+      actions: key === 'needs' ? undefined : {
+        placement: placement(item), revealed: revealed === id, reveal: (show: boolean) => setRevealed(show ? id : ''),
+        menu: () => { tap(); setRevealed(''); setMenu(item) }, pin: () => pin(item), archive: () => archive(item),
+      },
+    }
+    const active = !!item.waiting || key === 'working'
+    if (!active || !focused || searching || picking || !inView.has(id) || feeds.find(e => e.hostId === item.hostId)?.view.stale) {
+      return <ConversationRow {...row} />
+    }
+    return <ComputerScope key={id} hostId={item.hostId}>
+      <LiveRow item={item} row={row} project={names.get(keyOf(item.hostId, item.workspaceId))} />
+    </ComputerScope>
+  }
 
   return (
     <View style={[styles.screen, { backgroundColor: paper }]}>
@@ -146,7 +210,7 @@ export default function Home() {
           accessibilityLabel={projects.length > 1 ? `Switch project, ${title}` : title}
           disabled={projects.length < 2} onPress={() => setPicking(true)}
           style={({ pressed }) => [styles.project, { opacity: pressed ? 0.72 : 1 }]}>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62} style={[type.display, styles.title]}>{title}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62} style={[type.display, styles.title, { fontSize: Math.min(32, width * 0.082) }]}>{title}</Text>
           {projects.length > 1 && <Icon name="down" color="white" size={19} />}
         </Pressable>
         <View style={[styles.lip, { backgroundColor: paper }]} />
@@ -154,7 +218,9 @@ export default function Home() {
       <SectionList
         key={project?.id ?? ''}
         sections={sessions}
-        keyExtractor={item => keyOf(item.hostId, item.id)}
+        keyExtractor={sessionKey}
+        onViewableItemsChanged={track}
+        onScrollBeginDrag={() => setRevealed('')}
         stickySectionHeadersEnabled={false}
         contentInsetAdjustmentBehavior="never"
         alwaysBounceVertical
@@ -168,20 +234,31 @@ export default function Home() {
             ))}
           </View>
         }
-        renderSectionHeader={({ section }) => intro(section.key) ? null : (
+        renderSectionHeader={({ section }) => (
           <Text accessibilityRole="header" style={[styles.heading, { color: palette.ink }]}>{section.title}</Text>
         )}
-        renderItem={({ item, index, section }) => intro(section.key) && index === 0
-          ? <ComputerScope key={keyOf(item.hostId, item.id)} hostId={item.hostId}><Waiting item={item} now={now} /></ComputerScope>
-          : <ConversationRow summary={item} project={nameOf(item)} now={now}
-              first={index === (intro(section.key) ? 1 : 0)} last={index === section.data.length - 1}
-              onPress={() => openConversation(item)} />}
+        renderItem={({ item, index, section }) => render(item, index, section.data.length, section.key)}
+        ListFooterComponent={archived.length ? (
+          <Pressable accessibilityRole="button" onPress={() => { setArchiveOnly(true); setSearching(true) }} style={styles.archived}>
+            <Icon name="archive" color={palette.muted} size={16} />
+            <Text style={{ color: palette.muted }}>Archived ({archived.length})</Text>
+          </Pressable>
+        ) : undefined}
         ListEmptyComponent={<Text style={[type.body, styles.none, { color: palette.muted }]}>
           {!projects.length ? 'No projects are available to this phone.'
             : unreachable ? `${paired.host.name} isn’t reachable, and nothing from it is saved on this phone yet. Open Ambio on it to see your conversations here.`
-            : stale ? 'Loading conversations…' : 'No conversations yet.'}
+            : stale ? 'Loading conversations…' : archived.length ? 'All conversations are archived.' : 'No conversations yet.'}
         </Text>}
       />
+      {undo && <View style={[styles.undo, { backgroundColor: palette.raised }]}>
+        <Text style={{ flex: 1, color: palette.ink }} accessibilityLiveRegion="polite">Conversation archived</Text>
+        <Pressable accessibilityRole="button" style={styles.restore} onPress={() => { tick(); file(undo.item, undo.pinned ? 'pinned' : undefined); setUndo(undefined) }}>
+          <Text style={{ color: palette.accent, fontWeight: '600' }}>Undo</Text>
+        </Pressable>
+      </View>}
+      {menu && <ComputerScope hostId={menu.hostId}>
+        <Actions item={menu} pinned={placement(menu) === 'pinned'} pin={() => pin(menu)} archive={() => archive(menu)} close={() => setMenu(undefined)} />
+      </ComputerScope>}
       {start?.converse && <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 14) }]}>
         <Pressable accessibilityRole="button" accessibilityLabel="New conversation"
           onPress={() => router.push({ pathname: '/new', params: { host: start.hostId, workspaceId: start.workspaceId } })}
@@ -196,11 +273,23 @@ export default function Home() {
         onChoose={openComputer} onClose={() => setChoosingComputer(false)} />
       <ProjectPicker open={picking} value={project?.id ?? ''} options={options} includeAll waitingElsewhere={waitingElsewhere}
         onChoose={setProjectId} onClose={() => setPicking(false)} />
-      <Sheet title="Search sessions" open={searching} onClose={closeSearch}
+      <Sheet title={archiveOnly ? 'Archived' : 'Search sessions'} open={searching} onClose={closeSearch}
         controls={<SheetSearch label="Search by title, project or agent" value={query} onChange={setQuery} />}>
-        {matches.map((item, index) => <ConversationRow key={keyOf(item.hostId, item.id)} summary={item} now={now} first={!index} last={index === matches.length - 1}
+        {!archiveOnly && matches.filter(item => !archivedSet.has(item)).map((item, index, rows) => <ConversationRow key={sessionKey(item)} summary={item} now={now} first={!index} last={index === rows.length - 1}
           project={nameOf(item)} onPress={() => { closeSearch(); openConversation(item) }} />)}
-        {!matches.length && <Text style={[styles.none, { color: palette.muted }]}>No matching sessions</Text>}
+        {!archiveOnly && matchingArchive.length > 0 && <Text style={[styles.heading, { color: palette.ink }]}>Archived</Text>}
+        {matchingArchive.map(item => (
+          <View key={sessionKey(item)} style={styles.byline}>
+            <Pressable accessibilityRole="button" style={styles.name} onPress={() => { closeSearch(); openConversation(item) }}>
+              <Text style={{ color: palette.ink, fontSize: 16 }}>{item.title || 'New conversation'}</Text>
+              <Text style={{ color: palette.muted }}>{nameOf(item) || agentName(item.client)}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => { tick(); file(item); setUndo(undefined); if (archiveOnly && archived.length === 1) closeSearch() }} style={styles.restore}>
+              <Text style={{ color: palette.accent }}>Restore</Text>
+            </Pressable>
+          </View>
+        ))}
+        {!(archiveOnly ? matchingArchive : matches).length && <Text style={[styles.none, { color: palette.muted }]}>No matching sessions</Text>}
       </Sheet>
     </View>
   )
@@ -209,10 +298,13 @@ export default function Home() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  hero: { paddingHorizontal: 21, paddingBottom: 39 },
+  hero: { paddingHorizontal: 21, paddingBottom: 35 },
+  archived: { flexDirection: 'row', gap: 8, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  undo: { marginHorizontal: 16, paddingHorizontal: 16, borderRadius: 16, flexDirection: 'row', alignItems: 'center' },
+  restore: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
   search: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#0b35365c', borderWidth: 1, borderColor: '#ffffff55', justifyContent: 'center', alignItems: 'center' },
-  project: { marginTop: 18, minHeight: 44, maxWidth: '72%', flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 9 },
+  project: { marginTop: 6, minHeight: 44, maxWidth: '72%', flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 9 },
   title: { color: 'white', flexShrink: 1, letterSpacing: -1.4,
     textShadowColor: '#051d2366', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   lip: { position: 'absolute', left: 0, right: 0, bottom: -1, height: 21, borderTopLeftRadius: 21, borderTopRightRadius: 21 },

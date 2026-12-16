@@ -20,6 +20,9 @@ import { rememberSent } from '../remote/sentAttachments'
 import { useDraftAttachments } from '../remote/attachments'
 import { useComputers, useConnection, useConversation, useHostParam, useRead, useRequest } from '../remote/connection'
 import { agentName, Lookout } from './Artwork'
+import { singleQuestion } from '@shared/remote/liveInbox.ts'
+import { QuestionComposer } from './InboxQuestion'
+import { useAnswers } from '../remote/inbox'
 import { AttentionCard } from './AttentionCard'
 import { ChatSkeleton } from './ChatSkeleton'
 import { NavigationBar, type MenuAction } from './NavigationBar'
@@ -63,7 +66,8 @@ function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | unde
  * on, what it changed, and the composer. A new conversation is the same
  * screen with no turns yet; its first message creates it on the computer.
  */
-export function ChatScreen({ workspaceId: initialWorkspace, conversationId: initialConversation, client: wantedClient, initialModel, fork: initialFork }: {
+export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversationId: initialConversation, client: wantedClient, initialModel, fork: initialFork }: {
+  answerId?: string
   fork?: Fork & { source: string; title?: string }
   workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
 }) {
@@ -132,6 +136,14 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId: init
     if (hostId === paired?.host.id) setDraftProject(id)
     else router.setParams({ host: hostId, workspaceId: id })
   }
+  const [answering, setAnswering] = useState(answerId)
+  const receipts = useAnswers(remote)
+  const request = state?.attention.find(item => item.id === answering && item.workspaceId === workspaceId && singleQuestion(item))
+  // Never retarget the answer box at a later request or use the ordinary message draft.
+  const custom = paired?.grants.approve && request && (!request.conversationId || request.conversationId === conversationId) ? request : undefined
+  useEffect(() => {
+    if (answering && state && !stale && !custom) setAnswering(undefined)
+  }, [answering, state, stale, custom])
   const turns = state?.turns ?? []
   const last = turns.at(-1)
   const opening = !last ? first : undefined
@@ -333,7 +345,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId: init
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
             {state && <>
-              {turns.map(turn => <TurnView key={turn.id} turn={turn} record={transcript.record}
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} receipts={receipts} record={transcript.record}
+                waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
                 actions={messageActions} conversationId={conversationId} files={fileLinks}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
               {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
@@ -348,7 +361,9 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId: init
                   onStop={task => { tap(); void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
               )}
               {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
-                <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
+                attention === custom
+                ? <Text key={attention.id} selectable style={{ color: palette.ink, fontSize: 17, lineHeight: 24 }}>{singleQuestion(attention)?.question}</Text>
+                : <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
                   onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
                   onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
               ))}
@@ -364,33 +379,39 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId: init
       {search && <ConversationSearch turns={turns} onClose={() => setSearch(false)} jump={transcript.jump} />}
       <Animated.View style={[styles.footer, footerRoom]}>
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
-        {!isNew && canConverse && (
-          <QueuedMessages queued={queued} busy={busy || !online}
-            canSendNow={item => !working || (!!agent?.canSteer && !item.attachments?.length && state?.summary.status === 'running')}
-            onSendNow={item => { tap(); void run('queue.send', { conversationId, queueId: item.id }) }}
-            onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
-        )}
-        {!sendingFirst && reply && canConverse && <View style={[styles.reply, { borderColor: palette.accent }]}>
-          <View style={{ flex: 1 }}>
-            <Text style={[type.small, { color: palette.accent }]}>{reply.author === 'You' ? 'Replying to yourself' : 'Replying to ' + reply.author}</Text>
-            <Text numberOfLines={1} style={[type.small, { color: palette.muted }]}>{reply.text}</Text>
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Remove reply" disabled={busy} onPress={() => draft.update({ text })} style={styles.cancel}>
-            <Icon name="close" size={14} color={palette.muted} />
-          </Pressable>
-        </View>}
-        {!canConverse ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This phone may follow conversations but not send to them.</Text>
-          : loading || (loadingAgents && !opening) ? <ChatSkeleton composer />
-          : !isNew && !opening && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
-          : (
-            <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
-              text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
-              working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
-              busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}
-              placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
-              accessNote={agent ? accessNote(agent, preferences) : undefined}
-              attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply ? undefined : commands.data} />
-          )}
+        {custom && conversationId && client
+          ? <QuestionComposer key={custom.id} request={custom} conversationId={conversationId} client={client}
+              turnId={state?.summary.activeTurnId ?? undefined} model={agent?.models.find(model => model.id === last?.model)?.label ?? last?.model} stale={stale}
+              close={() => setAnswering(undefined)} />
+          : <>
+            {!isNew && canConverse && (
+              <QueuedMessages queued={queued} busy={busy || !online}
+                canSendNow={item => !working || (!!agent?.canSteer && !item.attachments?.length && state?.summary.status === 'running')}
+                onSendNow={item => { tap(); void run('queue.send', { conversationId, queueId: item.id }) }}
+                onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
+            )}
+            {!sendingFirst && reply && canConverse && <View style={[styles.reply, { borderColor: palette.accent }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[type.small, { color: palette.accent }]}>{reply.author === 'You' ? 'Replying to yourself' : 'Replying to ' + reply.author}</Text>
+                <Text numberOfLines={1} style={[type.small, { color: palette.muted }]}>{reply.text}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove reply" disabled={busy} onPress={() => draft.update({ text })} style={styles.cancel}>
+                <Icon name="close" size={14} color={palette.muted} />
+              </Pressable>
+            </View>}
+            {!canConverse ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This phone may follow conversations but not send to them.</Text>
+              : loading || (loadingAgents && !opening) ? <ChatSkeleton composer />
+              : !isNew && !opening && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
+              : (
+                <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
+                  text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
+                  working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
+                  busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}
+                  placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
+                  accessNote={agent ? accessNote(agent, preferences) : undefined}
+                  attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply ? undefined : commands.data} />
+              )}
+        </>}
       </Animated.View>
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}
         onRename={async name => { if (await run('conversation.rename', { conversationId, title: name })) setRenaming(false) }} />}

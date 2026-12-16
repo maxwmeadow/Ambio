@@ -60,7 +60,7 @@ function LiveDot({ color }: { color: string }) {
 }
 
 /** Isolate the clock so ticking never rebuilds a tool list, Markdown or a prompt. */
-function Clock({ start, end, color }: { start: number; end?: number; color: string }) {
+export function Clock({ start, end, color }: { start: number; end?: number; color: string }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (end !== undefined) return
@@ -130,21 +130,22 @@ interface Props {
   end?: number
   rootPath?: string
   work?: WorkItem[]
+  waiting?: boolean
   onMenu?: () => void
 }
 
-export function TurnActivity({ client, start, end, rootPath, work, onMenu }: Props) {
+export function TurnActivity({ client, start, end, rootPath, work, waiting, onMenu }: Props) {
   const palette = usePalette()
   const working = end === undefined
-  const phase = working ? 'running' : 'finished'
-  const [expandedFor, setExpandedFor] = useState<'running' | 'finished'>()
+  const phase = waiting ? 'waiting' : working ? 'running' : 'finished'
+  const [expandedFor, setExpandedFor] = useState<typeof phase>()
   const expanded = expandedFor === phase
-  const showRows = working || expanded
+  const showRows = (working && !waiting) || expanded
   const all = useMemo(() => showRows && work ? activityRows(work, rootPath, working) : [],
     [work, rootPath, working, showRows])
   const recent = recentActivity(all)
   const rows = expanded ? all : recent
-  const canOpen = !!work?.length && (!working || all.length > recent.length || expanded)
+  const canOpen = !!work?.length && (waiting || !working || all.length > recent.length || expanded)
   return <View>
     <View style={styles.heading}>
       <AgentMark client={client} />
@@ -156,12 +157,12 @@ export function TurnActivity({ client, start, end, rootPath, work, onMenu }: Pro
         onPress={() => { tick(); setExpandedFor(expanded ? undefined : phase) }}>
         <Icon name="later" color={palette.muted} size={13} />
         <Clock start={start} end={end} color={palette.muted} />
-        {canOpen && (!working || expanded) && <Icon name={expanded ? 'down' : 'next'} color={palette.muted} size={11} />}
+        {canOpen && (waiting || !working || expanded) && <Icon name={expanded ? 'down' : 'next'} color={palette.muted} size={11} />}
       </Pressable>}
-      {working && <Lookout />}
+      {working && !waiting && <Lookout />}
     </View>
     {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} live={working} />)}
-    {working && !rows.length && <Text style={[styles.starting, { color: palette.muted }]}>{start === undefined ? 'Sending…' : 'Starting…'}</Text>}
+    {working && !waiting && !rows.length && <Text style={[styles.starting, { color: palette.muted }]}>{start === undefined ? 'Sending…' : 'Starting…'}</Text>}
   </View>
 }
 

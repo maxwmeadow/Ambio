@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, answer a single question from Needs you or tap Write a reply to answer in the conversation. Working shows the current step and elapsed time. Swipe left to pin or archive on this phone, or hold to rename on both devices.
+
 - On iPhone, see the latest three steps while your agent works. Tap a step for
   details or the elapsed time to revisit earlier work after the reply arrives.
 

@@ -2,6 +2,9 @@ import { SymbolView } from 'expo-symbols'
 import type { ComponentProps } from 'react'
 
 const icons = {
+  pin: { ios: 'pin', android: 'push_pin', web: 'push_pin' },
+  unpin: { ios: 'pin.slash', android: 'push_pin', web: 'push_pin' },
+  archive: { ios: 'archivebox', android: 'archive', web: 'archive' },
   copy: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
   reply: { ios: 'arrowshape.turn.up.left', android: 'reply', web: 'reply' },
   fork: { ios: 'arrow.triangle.branch', android: 'fork_right', web: 'fork_right' },

@@ -913,9 +913,20 @@ code's packages from `mobile/node_modules`), and
 of Node, DOM, Electron and package imports. It uses Expo Router
 (`mobile/src/app/`): pairing by QR (`pair.tsx`); Sessions (`index.tsx`: the
 current project or All projects, with session search and a computer picker).
-The leading waiting conversation in the focused project has one additional
-subscription for its permission card. Decisions use that computer's original
-conversation ID, attention ID and request hash. Questions open in chat.
+On the focused inbox, visible waiting and working rows follow their own computer’s
+conversation stream for the pending request, current step and turn start time.
+Only opening the chat marks a reply as read. Permission decisions still include
+the original request hash. A single question accepts a suggested answer or
+opens the chat with its attention ID. The dedicated answer composer keeps a
+separate draft per question and sends `answer` for the original conversation
+and attention ID. Multi-part and multi-select requests use the full chat form.
+The phone retains the last 50 accepted quick and custom replies in memory
+per client because the host reports the closure without echoing the text.
+
+Pin and archive preferences live in the paired computer’s local cache, keyed
+by host, workspace and conversation. Archiving hides the current turn from
+the inbox until a request, new turn or completion brings it back. Archived
+rows remain searchable and restorable. Rename uses `conversation.rename`.
 The artwork in `mobile/assets/remote/` is rendered offline with
 `node docs/design-explorations/ios/render.cjs`. Other screens include the computer (`machine.tsx`: projects, agents,
 usage, conversations waiting for usage, what the phone may do, forget, and the

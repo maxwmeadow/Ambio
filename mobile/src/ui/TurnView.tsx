@@ -9,7 +9,8 @@ import { TurnActivity } from './TurnActivity'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
-import { agentName } from './Artwork'
+import { AgentMark, agentName } from './Artwork'
+import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
 import { Markdown, type FileLinks } from './Markdown'
 import type { ResumeEntry } from '@shared/agentResume.ts'
@@ -83,10 +84,12 @@ export function FirstTurn({ request, client, accepted }: {
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, conversationId, files: links, resume, actions, record }: {
+export const TurnView = memo(function TurnView({ turn, waiting, receipts, conversationId, files: links, resume, actions, record }: {
   actions: MessageActions
   record: (id: string, y: number) => void
   turn: TurnState
+  waiting?: boolean
+  receipts?: Receipt[]
   conversationId?: string
   /** Which files open, and how: the conversation's changed files open their change in review. */
   files?: Omit<FileLinks, 'paths'>
@@ -120,8 +123,21 @@ export const TurnView = memo(function TurnView({ turn, conversationId, files: li
           )}
         </PromptBubble>
       </MessageBody>
+      {receipts?.filter(entry => entry.turnId === turn.id && entry.conversationId === conversationId).map(entry => (
+        <View key={entry.id} style={styles.turn}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <AgentMark client={turn.route.client} />
+            <Text style={{ color: palette.ink, fontSize: 16, fontWeight: '600' }}>{agentName(turn.route.client)}</Text>
+          </View>
+          <Text selectable style={{ color: palette.ink, fontSize: 17, lineHeight: 24 }}>{entry.question}</Text>
+          <View style={[styles.request, { backgroundColor: palette.accent }]}>
+            <View style={styles.origin}><Icon name="phone" color={palette.faint} size={15} /></View>
+            <Text selectable style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{entry.text}</Text>
+          </View>
+        </View>
+      ))}
       <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} rootPath={turn.rootPath}
-        work={work} onMenu={response ? () => actions.menu({ message: response }) : undefined} />
+        work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} />
       {!working && (answer
         ? <Motion.View entering={finishing ? reveal : undefined} onLayout={event => record(messageKey(response), event.nativeEvent.layout.y)}>
             <MessageBody message={response} actions={actions}>

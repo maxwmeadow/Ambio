@@ -601,6 +601,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-16 `phone-live-inbox` Added inline question answers, a dedicated reply composer, live activity rows and phone-local pinning and archiving. Rename uses the paired computer. Checked routing, stale and read-only states, and filing gestures. (`claude/mobile-attachments`)
+
 - 2026-12-15 `phone-lookout` Added compact live activity beside the iPhone agent clock, grouped file reads and inline history. Checked first sends, live updates, failed and interrupted runs, and the transition to the reply. (`claude/mobile-attachments`)
 
 - 2026-12-15 `phone-first-send` Kept the composer mounted and replaced the welcome view in place on first send. Checked delayed replies, project changes, fork follow-ups and rejected sends with attachments. (`claude/mobile-attachments`)
