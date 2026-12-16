@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, see the latest three steps while your agent works. Tap a step for
+  details or the elapsed time to revisit earlier work after the reply arrives.
+
 - On iPhone, the first message appears in place of the new conversation artwork.
   If sending fails, the text and attachments return to the composer.
 

@@ -597,8 +597,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `node-recorder-ts-enum-node26` `adapters/node/recorder.test.mjs` "TypeScript that needs transforming (enums, parameter properties)" fails under Node 26.14 (no `.evidence` directory written); it fails the same without the attachments change. (2026-12-10, mobile-attachments)
 - ⬜ `desktop-shows-host-queue` Messages queued from the phone are kept by the host and sent by it, but the desktop's message box does not list them (it has its own queue); show the host's queue there, with remove and send now, until `renderer-on-host-protocol` makes them one. (2026-12-10)
 - ⬜ `expo-58-patches` `npx expo-doctor` now flags six SDK 58 patch updates (expo 58.1.2, expo-router 58.0.35, react-native 0.88.2, react-native-screens 4.31.0, expo-secure-store, expo-status-bar); run `npx expo install --fix` in `mobile/` before the next device build. (2026-12-10, mobile-attachments)
+- ⬜ `expo-animation-versions` Check the mobile Reanimated 4.8.1 and Worklets 0.14.1 pins before the next device build. Expo Doctor expects 4.7.1 and 0.13.0 with SDK 58. (2026-12-15, mobile-attachments)
 
 ## Done log
+
+- 2026-12-15 `phone-lookout` Added compact live activity beside the iPhone agent clock, grouped file reads and inline history. Checked first sends, live updates, failed and interrupted runs, and the transition to the reply. (`claude/mobile-attachments`)
 
 - 2026-12-15 `phone-first-send` Kept the composer mounted and replaced the welcome view in place on first send. Checked delayed replies, project changes, fork follow-ups and rejected sends with attachments. (`claude/mobile-attachments`)
 

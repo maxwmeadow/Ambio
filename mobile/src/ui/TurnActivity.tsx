@@ -1,0 +1,185 @@
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Animated, Easing, Image, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
+import Motion, { FadeIn, LinearTransition, useReducedMotion } from 'react-native-reanimated'
+import type { StepView, WorkItem } from '@shared/turnPresentation.ts'
+import { activityRows, activityTime, recentActivity, type ActivityRow } from '@shared/remote/activity.ts'
+import { AgentMark, agentName } from './Artwork'
+import { Icon } from './Icon'
+import { Markdown } from './Markdown'
+import { tick } from './feedback'
+import { mono, usePalette, type Palette } from './theme'
+
+const day = require('../../assets/remote/lookout-day.png')
+const birds = require('../../assets/remote/lookout-day-sky.png')
+const night = require('../../assets/remote/lookout-night.png')
+const stars = require('../../assets/remote/lookout-night-sky.png')
+
+const move = LinearTransition.duration(230)
+const appear = FadeIn.duration(180)
+
+// Only the sky and the live dot move. Do not keep a JS frame loop running in the transcript.
+function usePulse(period: number) {
+  const progress = useRef(new Animated.Value(0)).current
+  const reduced = useReducedMotion()
+  useEffect(() => {
+    if (reduced) return
+    const animation = Animated.loop(Animated.timing(progress, {
+      toValue: 1, duration: period, easing: Easing.linear, useNativeDriver: true, isInteraction: false,
+    }))
+    animation.start()
+    return () => animation.stop()
+  }, [progress, period, reduced])
+  return progress
+}
+
+const Lookout = memo(function Lookout() {
+  const dark = useColorScheme() === 'dark'
+  const progress = usePulse(dark ? 4200 : 8600)
+  const drift = (values: number[]) => progress.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: values })
+  const sky = dark ? { opacity: drift([1, 0.65, 0.28, 0.65, 1]) } : {
+    transform: [{ translateX: drift([0, 7, 0, -7, 0]) }, { translateY: drift([0, -1, 0, 1, 0]) }],
+  }
+  return (
+    <Motion.View pointerEvents="none" style={styles.art} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <Image source={dark ? night : day} resizeMode="contain" style={styles.layer} />
+      <Animated.Image source={dark ? stars : birds} resizeMode="contain" style={[styles.layer, sky]} />
+    </Motion.View>
+  )
+})
+
+function LiveDot({ color }: { color: string }) {
+  const progress = usePulse(1900)
+  return <>
+    <Animated.View style={[styles.dot, {
+      backgroundColor: color,
+      opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.42, 0] }),
+      transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 2.7] }) }],
+    }]} />
+    <View style={[styles.dot, { backgroundColor: color }]} />
+  </>
+}
+
+/** Isolate the clock so ticking never rebuilds a tool list, Markdown or a prompt. */
+function Clock({ start, end, color }: { start: number; end?: number; color: string }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (end !== undefined) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [end])
+  return <Text style={[styles.time, { color }]}>{activityTime((end ?? now) - start)}</Text>
+}
+
+function ToolDetails({ step, palette, grouped }: { step: StepView; palette: Palette; grouped: boolean }) {
+  const [open, setOpen] = useState(false)
+  const file = ['read', 'edit', 'list'].includes(step.badge)
+  const name = step.fullName ?? (file && step.about ? step.about + '/' + step.name : step.name)
+  const sections = step.details.filter(section => section.text !== name)
+  const toggle = grouped && sections.length > 0
+  const label = <Text selectable={!toggle} style={[styles.code, { color: palette.ink, flexShrink: 1 }]}>{name}</Text>
+  return <View style={styles.detail}>
+    {toggle
+      ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+          onPress={() => { tick(); setOpen(value => !value) }} style={styles.file}>
+          {label}
+          <Icon name={open ? 'down' : 'next'} size={11} color={palette.muted} />
+        </Pressable>
+      : label}
+    {!file && !!step.about && <Text selectable style={[styles.code, { color: palette.muted }]}>{step.about}</Text>}
+    {(!toggle || open) && sections.map(section => <View key={section.label} style={styles.detail}>
+      <Text style={{ color: palette.muted, fontSize: 12 }}>{section.label}</Text>
+      <Text selectable style={[styles.code, { color: palette.ink }]}>{section.text}</Text>
+    </View>)}
+  </View>
+}
+
+function Details({ row, palette, rootPath }: { row: ActivityRow; palette: Palette; rootPath?: string }) {
+  const message = row.message
+  return <View style={[styles.details, { backgroundColor: palette.surface }]}>
+    {message?.kind === 'text' ? <Markdown text={message.text} rootPath={rootPath} size="small" />
+      : message ? <Text selectable style={{ color: row.state === 'failed' ? palette.danger : palette.ink }}>{message.kind === 'error' ? row.label : message.text}</Text>
+        : row.steps.map((step, i) => <ToolDetails key={i} step={step} palette={palette} grouped={row.steps.length > 1} />)}
+  </View>
+}
+
+function Step({ row, last, palette, rootPath, live }: {
+  row: ActivityRow; last: boolean; palette: Palette; rootPath?: string; live: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const active = row.state === 'live'
+  const failed = row.state === 'failed'
+  const icon = failed ? 'close' : row.state === 'waiting' ? 'later' : row.state === 'interrupted' ? 'stop' : 'check'
+  const color = failed ? palette.danger : active ? palette.ink : palette.muted
+  return <Motion.View layout={live ? move : undefined} entering={live ? appear : undefined}>
+    {!last && <View style={[styles.line, { backgroundColor: palette.line }]} />}
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+      onPress={() => { tick(); setOpen(value => !value) }} style={({ pressed }) => [styles.task, pressed && { opacity: 0.65 }]}>
+      <View style={styles.indicator}>
+        {active ? <LiveDot color={palette.accent} /> : <Icon name={icon} color={failed ? palette.danger : palette.accent} size={15} />}
+      </View>
+      <Text numberOfLines={1} style={[styles.label, { color, fontWeight: active ? '600' : '400' }]}>{row.label}</Text>
+      <Icon name={open ? 'down' : 'next'} size={12} color={palette.muted} />
+    </Pressable>
+    {open && <Details row={row} palette={palette} rootPath={rootPath} />}
+  </Motion.View>
+}
+
+interface Props {
+  client: string
+  start?: number
+  end?: number
+  rootPath?: string
+  work?: WorkItem[]
+  onMenu?: () => void
+}
+
+export function TurnActivity({ client, start, end, rootPath, work, onMenu }: Props) {
+  const palette = usePalette()
+  const working = end === undefined
+  const phase = working ? 'running' : 'finished'
+  const [expandedFor, setExpandedFor] = useState<'running' | 'finished'>()
+  const expanded = expandedFor === phase
+  const showRows = working || expanded
+  const all = useMemo(() => showRows && work ? activityRows(work, rootPath, working) : [],
+    [work, rootPath, working, showRows])
+  const recent = recentActivity(all)
+  const rows = expanded ? all : recent
+  const canOpen = !!work?.length && (!working || all.length > recent.length || expanded)
+  return <View>
+    <View style={styles.heading}>
+      <AgentMark client={client} />
+      <Text numberOfLines={1} accessibilityActions={onMenu ? [{ name: 'actions', label: 'Reply actions' }] : undefined}
+        onAccessibilityAction={onMenu} style={[styles.name, { color: palette.ink }]}>{agentName(client)}</Text>
+      {start !== undefined && <Pressable disabled={!canOpen} style={styles.timer}
+        accessibilityRole={canOpen ? 'button' : 'text'} accessibilityState={canOpen ? { expanded } : undefined}
+        accessibilityHint={canOpen ? 'Toggle activity details' : undefined}
+        onPress={() => { tick(); setExpandedFor(expanded ? undefined : phase) }}>
+        <Icon name="later" color={palette.muted} size={13} />
+        <Clock start={start} end={end} color={palette.muted} />
+        {canOpen && (!working || expanded) && <Icon name={expanded ? 'down' : 'next'} color={palette.muted} size={11} />}
+      </Pressable>}
+      {working && <Lookout />}
+    </View>
+    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} live={working} />)}
+    {working && !rows.length && <Text style={[styles.starting, { color: palette.muted }]}>{start === undefined ? 'Sending…' : 'Starting…'}</Text>}
+  </View>
+}
+
+const styles = StyleSheet.create({
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
+  name: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
+  timer: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 },
+  time: { fontSize: 13, fontVariant: ['tabular-nums'] },
+  art: { flexGrow: 1, flexBasis: 0, height: 48, marginRight: -10, alignItems: 'flex-end' },
+  layer: { position: 'absolute', right: 0, width: '100%', maxWidth: 133, height: '100%' },
+  file: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, gap: 6 },
+  task: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 10 },
+  label: { flex: 1, fontSize: 15.5, lineHeight: 21, letterSpacing: -0.21, paddingVertical: 6 },
+  starting: { fontSize: 15, paddingVertical: 8 },
+  line: { position: 'absolute', top: 34, bottom: -10, width: 1, left: 9.5 },
+  indicator: { width: 20, height: 20, alignSelf: 'flex-start', marginTop: 12, alignItems: 'center', justifyContent: 'center' },
+  dot: { width: 8, height: 8, borderRadius: 4, position: 'absolute' },
+  details: { paddingHorizontal: 12, paddingVertical: 8, marginLeft: 30, marginBottom: 10, gap: 4, borderRadius: 12 },
+  detail: { gap: 3 },
+  code: { fontFamily: mono, fontSize: 12, lineHeight: 19 },
+})

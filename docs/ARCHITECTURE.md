@@ -1773,13 +1773,21 @@ running, waiting, or streaming. Child collaboration and tool items carry
 agent path/name, task and status; unrelated threads and child prose stay hidden.
 Automatic approval-review lifecycle and rationale use the same activity items. Every agent's turn
 renders through `AgentTurn.tsx` (DECISIONS 2026-11-06), and on the phone through `mobile/src/ui/TurnView.tsx`.
-Both take every word from `src/shared/turnPresentation.ts` (with `src/shared/agentActivity.ts`), so a turn
-reads the same in both places: delivery events, Ambio chat parts and host turn items become the same
+Both use `src/shared/turnPresentation.ts` with `src/shared/agentActivity.ts`.
+Delivery events, Ambio chat parts and host turn items become the same
 `WorkItem`s; `stepView` words each step; `turnWork` drops the streamed answer, a printed-then-reported
 error and the error the ending already says; `turnEnding` gives the one sentence under a turn that ended
 without an answer. Its reason is the run's `failure` (`AgentFailure`), which the runner now records for
 every failed or launch-failed run (`failureFrom`), else the agent's last error; a run's `detail` is a
-status note and is not shown as a reason. Work items stream into the reply card while the agent works, then fold into a "Worked for …"
+status note and is not shown as a reason.
+
+On the phone, `src/shared/remote/activity.ts` groups consecutive successful reads by the same
+agent and selects three recent steps, keeping a running or waiting operation visible.
+`TurnActivity` puts the animated Lookout beside the clock while the agent works. Rows
+expand inline. When the reply arrives, the clock stays in place and opens the full
+activity history. The phone derives this view from the turn without extra relay events.
+
+On desktop, work items stream into the reply card while the agent works, then fold into a "Worked for …"
 disclosure (with usage and the run's output) above the answer. The same timeline
 opens automatically under Working while the agent runs. Thinking appears inline,
 adjacent tools share a disclosure, and single calls appear directly. The active
