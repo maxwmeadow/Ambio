@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agents can show you pictures. Ask for a chart, diagram or mockup and the
+  agent saves it as an image and links it; Message Agent shows it in the reply,
+  and a click opens it full size. Every agent Ambio runs is told it can do
+  this, and images Codex generates appear at the end of its reply.
 - Fixed **Try again** on failed or unanswered agent turns so clicking it sends a fresh turn in the same conversation with your original attachments, sheet, and options while keeping the failed run in history. Expired Claude Code logins now also show Ambio's sign-in prompt and can be retried in place after signing in via Ambio or the terminal.
 - Ambio has a dark mode. Choose System, Light or Dark in Settings, Appearance;
   System follows Windows or macOS. Dark is near-black and grey with Ambio's

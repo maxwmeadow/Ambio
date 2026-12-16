@@ -4,7 +4,8 @@ import { isDocumentationFile } from '../../shared/fileKinds'
 import type { DbFile } from '../../shared/types'
 import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
-import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, safeMessageUrl } from '../../shared/agentMessageFormat'
+import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, messageImageSource, safeMessageUrlFor, type MessageImageSource } from '../../shared/agentMessageFormat'
+import { ImageLightbox, useAttachmentPreview } from './AttachmentImage'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '../../shared/codeReference'
 import { resolveFileChipAction } from './fileChipAction'
 import { useSheetStore } from '../store/sheetStore'
@@ -78,6 +79,31 @@ function SymbolChip({ text, label = text, hints, relPaths, root, workspaceId }: 
   return <button type="button" className="ambio-inbox__file-link" title={`Open ${found.kind} ${found.name} in ${found.relPath}`} onClick={() => { void open() }}>{label}</button>
 }
 
+/**
+ * An image the agent linked in its reply: shown in the reply, and large on a
+ * click. A file is read through the main process, as attached images are;
+ * one that is not there says so by its name.
+ */
+function MessageImage({ source, caption }: { source: MessageImageSource; caption: string }) {
+  if (source.kind === 'web') {
+    return <a className="ambio-inbox__image" href={source.url} target="_blank" rel="noreferrer" title={caption || source.url}><img src={source.url} alt={caption} /></a>
+  }
+  return <LocalMessageImage path={source.path} caption={caption} />
+}
+
+function LocalMessageImage({ path, caption }: { path: string; caption: string }) {
+  const [open, setOpen] = useState(false)
+  const { src, failed } = useAttachmentPreview(path)
+  const name = path.split('/').pop() ?? path
+  const label = caption || name
+  if (failed) return <span className="ambio-inbox__image" data-missing="true" title={path}>{name} is not on this computer.</span>
+  return <>
+    <button type="button" className="ambio-inbox__image" title={path} aria-label={`Show ${label} large`} onClick={() => setOpen(true)}>
+      {src ? <img src={src} alt={caption} draggable={false} /> : <span aria-hidden="true" />}
+    </button>
+    {open && <ImageLightbox images={[{ path, label }]} start={0} onClose={() => setOpen(false)} />}
+  </>
+}
 
 const textOf = (node: ReactNode): string => typeof node === 'string' ? node
   : Array.isArray(node) ? node.map(textOf).join('')
@@ -116,7 +142,7 @@ function MessageMarkdown({ text, showOnMap, isFileOnMap }: { text: string; showO
   latest.current = { root, byPath, paths, documents, references, workspaceId, showOnMap, isFileOnMap }
   const components = useMemo(() => componentsFor(latest), [])
   return <div className="ambio-inbox__prose">
-    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeMessageUrl}>{normalizeAgentText(text, root)}</Markdown>
+    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeMessageUrlFor}>{normalizeAgentText(text, root)}</Markdown>
   </div>
 }
 
@@ -166,5 +192,9 @@ function componentsFor(latest: { current: MessageContext }): Components {
       return <CodeBlock text={textOf(children).replace(/\n$/, '')} language={/language-([\w+#.-]+)/.exec(className)?.[1]} />
     },
     table: ({ children }) => <div className="ambio-inbox__table"><table>{children}</table></div>,
+    img: ({ src, alt }) => {
+      const source = messageImageSource(typeof src === 'string' ? src : undefined, latest.current.root)
+      return source ? <MessageImage source={source} caption={alt ?? ''} /> : <>{alt ? `[${alt}]` : null}</>
+    },
   }
 }
