@@ -20,6 +20,16 @@ context its agent reads to the model service you configure.
 
 ## What leaves your machine
 
+- **Live Activities on iPhone.** You can follow a running turn from its
+  conversation menu. The Lock Screen and Dynamic Island show the agent,
+  elapsed time and status. If you choose previews, people who can see your
+  screen may also see the conversation title, a question and its choices.
+  The title stays on the phone. For background updates, the paired computer
+  sends the relay and Apple a temporary activity token, timing and status.
+  Question previews travel encrypted with a key unique to that activity.
+  Replies go through the paired connection after opening Ambio. You can stop
+  following from the same menu.
+
 - **Update checks.** Ambio periodically asks GitHub Releases whether a newer
   version exists. That request carries no information about you, your code or
   your projects beyond what any download from GitHub does (your IP address

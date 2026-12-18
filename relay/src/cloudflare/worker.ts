@@ -22,6 +22,7 @@ import { CLOSE, DEFAULT_LIMITS, RELAY_VERSION, hostAuthTranscript, sealedOnly, v
 import { webRelayCrypto } from '../webcrypto.ts'
 import { verifyEntitlement } from '../../../accounts/src/entitlement.ts'
 import { ledgerStub, type DurableObjectNamespace, type LedgerEnv } from './ledger.ts'
+import { activityBundle, deliverActivity, type ActivityEnv } from './activity.ts'
 
 export { Ledger } from './ledger.ts'
 
@@ -43,7 +44,7 @@ interface CloudflareSocket extends WebSocket {
 }
 declare const WebSocketPair: { new (): { 0: WebSocket; 1: WebSocket } }
 
-export interface Env extends LedgerEnv {
+export interface Env extends LedgerEnv, ActivityEnv {
   HOSTS: DurableObjectNamespace
   /** The accounts service's public key for entitlement tokens (its /v1/entitlements/key); set on the hosted relay. */
   ENTITLEMENT_PUBLIC_KEY?: string
@@ -72,7 +73,7 @@ const AUTH_MS = DEFAULT_LIMITS.authSeconds * 1000
 
 /** Usage not yet written. Kept on the sockets: an object's memory is lost when it hibernates, their attachments are not. */
 interface Unflushed { framesIn: number; framesOut: number; bytesIn: number; bytesOut: number }
-type HostAttachment = { role: 'host'; hostId: string; nonce: string; since: number; authed: boolean; sessions?: number; account?: string }
+type HostAttachment = { role: 'host'; hostId: string; nonce: string; since: number; authed: boolean; sessions?: number; account?: string; activityMinute?: number; pushes?: number }
 type DeviceAttachment = { role: 'device'; c: number; a: string; account?: string; usage?: Unflushed; limited?: boolean }
 type Attachment = HostAttachment | DeviceAttachment
 
@@ -192,9 +193,18 @@ export class HostRelay {
       old?.close(CLOSE.replaced, 'The computer connected again')
       for (const device of this.ctx.getWebSockets('device')) device.close(CLOSE.hostOffline, 'The computer disconnected from the relay')
       ws.serializeAttachment({ ...attachment, authed: true } satisfies HostAttachment)
-      return ws.send(JSON.stringify({ t: 'ready' } satisfies RelayToHost))
+      return ws.send(JSON.stringify({ t: 'ready', activityBundle: attachment.account ? activityBundle(this.env) : undefined } satisfies RelayToHost))
     }
     switch (frame.t) {
+      case 'activity': {
+        if (!attachment.account || !activityBundle(this.env)) return
+        const minute = Math.floor(Date.now() / 60_000)
+        const pushes = attachment.activityMinute === minute ? (attachment.pushes ?? 0) + 1 : 1
+        if (pushes > 30) return
+        ws.serializeAttachment({ ...attachment, activityMinute: minute, pushes })
+        try { await deliverActivity(this.env, frame) } catch { console.warn('Live Activity delivery unavailable') }
+        return
+      }
       case 'data': {
         if (typeof frame.d !== 'string') return
         const device = this.device(frame.c)

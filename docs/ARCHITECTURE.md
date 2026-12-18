@@ -816,6 +816,28 @@ completed replies through the selected point. A fork from a prompt puts
 that prompt in the editor and excludes its reply. No host operation edits
 the original conversation.
 
+On iOS, a person can follow one running turn from the conversation menu.
+`mobile/native/AmbioActivityModule.swift` starts ActivityKit locally, using
+the attributes shared with the WidgetKit extension in `mobile/targets/lookout`.
+The title is local and opt-in. The activity renders its own elapsed clock.
+`mobile/src/remote/lookout.tsx` follows the same conversation outside the
+screen, reattaches on launch and registers each push token over Noise.
+`activity.watch` is a temporary gateway subscription. The gateway keeps one
+per device in memory, checks the project grant, and drops it on disconnect
+for a grant change, remote shutdown, expiry or completion. An ordinary
+socket loss preserves it so a suspended phone can receive updates.
+
+`host/remote/lookout.ts` coalesces committed changes, seals a small status
+and optional short question with a per-activity AES-GCM key, and forwards
+the box to an authenticated account's Cloudflare relay. The Worker fixes
+the APNs topic, stale date, alert wording and dismissal policy. A relay
+without APNs credentials omits this capability. The app can still update
+the activity locally. The activity link contains an opaque identifier.
+Suggested answers require a keyed proof for the displayed choice and a
+fresh matching turn and question in Ambio. The existing answer command
+enforces the phone's grant and capability ceiling. Permission decisions
+stay in the conversation.
+
 Electron main opens the host at startup (`electron/remoteHost.ts`, store in
 `~/.ambio/host/host.sqlite`) through `HostRuntime` (`host/hostRuntime.ts`).
 `DeliveryEngine` (`host/engines/`) carries out a host turn as an ordinary

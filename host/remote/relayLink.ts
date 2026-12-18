@@ -92,6 +92,7 @@ export class RelayLink {
   private pinger: ReturnType<typeof setInterval> | undefined
   private stopped = true
   state: RelayState = { kind: 'off' }
+  activityBundle?: string
 
   constructor(options: RelayLinkOptions) { this.options = options }
 
@@ -140,6 +141,7 @@ export class RelayLink {
           return this.send({ t: 'auth', key: identity.publicKey, signature: identity.sign(hostAuthTranscript(identity.id, frame.nonce)) })
         }
         case 'ready':
+          this.activityBundle = frame.activityBundle
           ready = true
           this.attempt = 0
           this.setState({ kind: 'online' })

@@ -11,6 +11,10 @@
 // Then set wss://relay.useambio.com (or your own relay's address)
 // in Ambio's Settings, Devices. Test locally first with
 // `npm run test:cloudflare`.
+// Optional Live Activity delivery for signed-in hosts. Configure APNS_TEAM_ID,
+// APNS_KEY_ID and APNS_BUNDLE (com.maxwmeadow.ambio for TestFlight) and set
+// APNS_PRIVATE_KEY with wrangler secret put using an Apple APNs signing key.
+// Use APNS_SANDBOX=1 only on a separate relay for sandbox-signed builds.
 {
   "name": "ambio-relay",
   "main": "src/cloudflare/worker.ts",

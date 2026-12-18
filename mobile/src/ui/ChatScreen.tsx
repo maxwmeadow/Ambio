@@ -5,6 +5,7 @@ import { messageKey, withReply, type Fork, type Message } from '@shared/remote/m
 import { ConversationSearch, MessageMenu, type MessageAction, type MessageSelection } from './MessageTools'
 import { useTranscript } from './useTranscript'
 import { tap } from './feedback'
+import { useFollowAction } from '../remote/lookout'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated'
 import { router } from 'expo-router'
@@ -289,7 +290,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const keyboard = useAnimatedKeyboard()
   const keyboardRoom = useAnimatedStyle(() => ({ paddingBottom: keyboard.height.value }))
   const footerRoom = useAnimatedStyle(() => ({ paddingBottom: Math.max(Math.max(insets.bottom, 10) - keyboard.height.value, 10) }))
+  const follow = useFollowAction(state, stale)
   const actions: MenuAction[] = [
+    ...follow,
     { label: 'New conversation', icon: 'new', onPress: () => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } }) },
     ...(turns.length ? [{ label: 'Find in conversation', icon: 'search' as const, onPress: () => setSearch(true) }] : []),
     ...(canConverse && online && state ? [{ label: 'Rename', icon: 'rename' as const, onPress: () => setRenaming(true) }] : []),

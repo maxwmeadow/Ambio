@@ -2,6 +2,7 @@ import { SymbolView } from 'expo-symbols'
 import type { ComponentProps } from 'react'
 
 const icons = {
+  live: { ios: 'waveform', android: 'graphic_eq', web: 'graphic_eq' },
   pin: { ios: 'pin', android: 'push_pin', web: 'push_pin' },
   unpin: { ios: 'pin.slash', android: 'push_pin', web: 'push_pin' },
   archive: { ios: 'archivebox', android: 'archive', web: 'archive' },

@@ -56,7 +56,7 @@ export const DEFAULT_LIMITS: RelayLimits = { maxFrame: 256 * 1024, maxChannelsPe
 
 export type RelayToHost =
   | { t: 'challenge'; v: number; nonce: string }
-  | { t: 'ready' }
+  | { t: 'ready'; activityBundle?: string }
   /** `limited`: the account's relay allowance is used; the computer refuses new messages on this channel. */
   | { t: 'open'; c: number; a: string; limited?: boolean }
   /** The account ran out while this channel was open: from now on it is limited. */
@@ -65,10 +65,20 @@ export type RelayToHost =
   | { t: 'close'; c: number }
 
 export type HostToRelay =
+  | ActivityFrame
   | { t: 'auth'; key: string; signature: string }
   | { t: 'data'; c: number; d: string }
   | { t: 'close'; c: number; code?: number; reason?: string }
   | { t: 'ping' }
+
+/** The relay chooses the APNs topic and alert strings, never the host. */
+export interface ActivityFrame {
+  t: 'activity'
+  token: string
+  box: string
+  event: 'update' | 'waiting' | 'end'
+  expires: number
+}
 
 /** What a computer signs to sign in to the relay. */
 export const hostAuthTranscript = (hostId: string, nonce: string) => `ambio-relay-host:${RELAY_VERSION}:${hostId}:${nonce}`

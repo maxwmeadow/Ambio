@@ -29,7 +29,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'automatic',
+  experiments: { inlineModules: { watchedDirectories: ['./native'] } },
   ios: {
+    appleTeamId: '649HW5K49J',
+    infoPlist: { NSSupportsLiveActivities: true },
+    entitlements: { 'aps-environment': variant === 'development' ? 'development' : 'production' },
     bundleIdentifier: bundleId,
     supportsTablet: true,
     // Only standard algorithms (Ed25519, HMAC, TLS, Noise with standard ciphers),
@@ -50,6 +54,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   web: { favicon: './assets/favicon.png' },
   plugins: [
+    '@bacons/apple-targets',
     'expo-router',
     'expo-font',
     ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#244b45' }],
