@@ -3948,6 +3948,9 @@ test('a nested proposal keeps compressed live context below its title and leaves
   const other = { ...sheet, id: 'sheet_exit_other', name: 'Other proposal' }
   const otherNode = { ...planned[1], id: 'other_file', sheetId: other.id, name: 'other.py', declaredPath: 'other.py', parentSystemId: null }
   await page.route(/\/api\/sheets\/sheet_exit_other\?/, route => route.fulfill({ json: { sheet: other, planned: [otherNode], plannedEdges: [], elements: [], layouts: [], annotations: [], removals: [] } }))
+  // The toolbar re-reads the sheet list every few seconds: list it there too.
+  await page.unroute(/\/api\/sheets\?/)
+  await page.route(/\/api\/sheets\?/, route => route.fulfill({ json: [sheet, other] }))
   await page.evaluate(sheet => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'sheet:upserted', payload: sheet }), other)
   await page.getByRole('button', { name: /^The Floor/ }).click()
   await page.getByRole('button', { name: 'Other proposal', exact: true }).click()

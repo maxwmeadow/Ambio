@@ -125,6 +125,8 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     const setup = settings.getByRole('region', { name: 'Set up Codex CLI' })
     await expect(setup).toBeVisible()
     await expect(setup).toContainText('Codex')
+    // The first scan's results redraw the client's card: let it land first.
+    await expect(settings.getByText('Checking installations…')).toHaveCount(0)
     await setup.scrollIntoViewIfNeeded()
     await page.screenshot({ path: test.info().outputPath('agents-setup.png') })
     await sections.getByRole('button', { name: 'Teams', exact: true }).click()

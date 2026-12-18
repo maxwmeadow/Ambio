@@ -53,12 +53,13 @@ test('dragging the sidebar stack to the left rail hides and restores the map', a
     const drag = async (handle: Locator, target: number) => {
       // A panel that just opened can still be sliding in after its layout
       // width is final: grab the handle once it has stopped moving.
-      let rect = await handle.boundingBox()
+      // Readings 100ms apart: two in the same frame always agree.
+      let rect: Awaited<ReturnType<Locator['boundingBox']>> = null
       await expect.poll(async () => {
         const previous = rect
         rect = await handle.boundingBox()
-        return !!rect && JSON.stringify(rect) === JSON.stringify(previous)
-      }).toBe(true)
+        return !!previous && JSON.stringify(rect) === JSON.stringify(previous)
+      }, { intervals: [100] }).toBe(true)
       rect = rect!
       const x = rect.x + rect.width / 2
       await page.mouse.move(x, rect.y + 100)

@@ -231,18 +231,19 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
         const workbench = button.closest('.ambio-project-workbench')!
         const stack = workbench.querySelector('.ambio-workbench-sidebars')!
         const slot = stack.querySelector<HTMLElement>(`[data-sidebar="${sidebar}"]`)!
+        // The transition exists once style is recalculated, which can come after
+        // the style change itself: look straight after the click, then each frame.
         const transition = await new Promise<Animation>((resolve, reject) => {
-          const observer = new MutationObserver(() => {
+          const deadline = performance.now() + 2000
+          const look = () => {
             const animation = workbench.getAnimations().find(item => item instanceof CSSTransition &&
               item.transitionProperty === `--workbench-${sidebar}-visible-width`)
-            if (!animation) return
-            observer.disconnect(); clearTimeout(deadline)
-            animation.pause()
-            resolve(animation)
-          })
-          const deadline = setTimeout(() => { observer.disconnect(); reject(new Error('Sidebar did not animate')) }, 2000)
-          observer.observe(workbench, { attributeFilter: ['style'] })
+            if (animation) { animation.pause(); resolve(animation); return }
+            if (performance.now() > deadline) { reject(new Error('Sidebar did not animate')); return }
+            requestAnimationFrame(look)
+          }
           ;(button as HTMLElement).click()
+          look()
         })
         const frames = []
         for (const fraction of [.25, .5, .75]) {
