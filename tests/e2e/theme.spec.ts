@@ -20,8 +20,9 @@ test('desktop appearance persists, recolors native backing and updates open over
   mkdirSync(localAppData, { recursive: true })
   writeFileSync(settings, JSON.stringify({ theme: 'dark', resumeProjectId: 'fixture', customKey: 'preserved' }))
   const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _url, ...env } = process.env
+  // HOME does not move Electron's profile on macOS: give this run its own.
   const launch = () => electron.launch({
-    args: ['.'],
+    args: [`--user-data-dir=${join(home, 'profile')}`, '.'],
     env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData,
       AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' },
   })

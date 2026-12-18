@@ -295,8 +295,6 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
-- ⬜ `mapping-review-host-save-linux` On Linux CI the review canvas sometimes never sends its first layout save, so `a mapping review shows systems inside the hosts...` (canvas.spec.ts) waits for a `docker_api` host save that never comes. Passed on the run before (3s), failed all three tries on 2b5c917b (11s each); passes on Windows. One of the initial-layout gates in AmbioCanvas likely stays shut when the test's injected hosts land after the empty layouts response.
-
 - ⬜ `chat-command-response-windows` On Windows, the OpenCode harness sometimes loses the body of GET /command with UND_ERR_SOCKET. Reproduced on pre-merge main c7870124 and the merged build with a roughly 126 KB command list.
 
 - 👤 `phone-attachment-viewer` Check pinch zoom, swipe, Save to Files and reopening a sent photo on a physical phone with a new build and updated host. Expo Doctor flags the existing Reanimated and Worklets version pair.
@@ -614,7 +612,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
-- 2026-12-16 `main-ci-green` Fixed CI after the Dec 16 integration. Max approved elkjs under EPL-2.0 (never its GPL option) and khroma as MIT; the notices check now reads a package's license from its file when package.json names none, and prints the source URL for EPL code. The Documents panel and What's New load the document reader on demand, bringing the startup bundle back under budget. Updated e2e tests for the Browser button, the dark terminal, the app's takeover of agent daemons and the async MCP switch; the archd checkout test now moves HEAD atomically as Git does.
+- 2026-12-16 `main-ci-green` Fixed CI after the Dec 16 integration. Max approved elkjs under EPL-2.0 (never its GPL option) and khroma as MIT; the notices check now reads a package's license from its file when package.json names none, and prints the source URL for EPL code. The Documents panel and What's New load the document reader on demand, bringing the startup bundle back under budget. Updated e2e tests for the Browser button, the dark terminal, the app's takeover of agent daemons and the async MCP switch; the archd checkout test now moves HEAD atomically as Git does. Fixed the flaky tests behind it: a focused sheet connection no longer re-frames the camera after you zoom (it did whenever semantic zoom redrew the route), and map camera commands cancel pending automatic fits. The zoom, map-rail, nesting-camera and host-review tests wait for what they measure, and the theme, terminal and map-rail tests get their own Electron profile, which HOME does not move on macOS.
 
 - 2026-12-16 `merged-service-ci` Install the accounts service's locked runtime dependencies for root typechecking and JS tests. Refresh the Ubuntu package index before installing gdb after a stale package URL returned 404. Verified clean accounts install, root types and accounts tests.
 

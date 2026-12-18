@@ -1813,12 +1813,20 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   }, [rfEdges, overlaySheetId, sheetModel, sheetRemovedIds, overlayPlannedEdges, navigableDisplayNodes, allSheetRelationships, focusedRelationship, relationshipEndpoints, selectionRevision, routeSheetRelationships])
 
   const focusedConnectionRoute = displayEdges.find(edge => edge.id === `pedge:${focusedRelationship}`)?.data?.sheetRoute as SheetRelationshipRoute | null | undefined
+  // Semantic zoom rebuilds the route, and folding a file hands its end to the
+  // system around it. Frame each focus once, or zooming out afterwards would
+  // snap back to the route.
+  const framedRelationshipRef = useRef<string | null>(null)
   useEffect(() => {
+    if (!focusedRelationship) { framedRelationshipRef.current = null; return }
+    const focus = focusedRelationship
+    if (framedRelationshipRef.current === focus) return
     if (relationshipEndpoints.length !== 2 || !focusedConnectionRoute || !sheetPreparation.current) return
     const frame = requestAnimationFrame(() => {
       const rects = absoluteRects(displayNodesRef.current)
       const source = rects.get(relationshipEndpoints[0]), target = rects.get(relationshipEndpoints[1])
       if (!source || !target) return
+      framedRelationshipRef.current = focus
       const bounds = sheetRelationshipBounds(focusedConnectionRoute, source, target)
       const canvas = reactFlowStore.getState()
       const surface = canvas.domNode?.getBoundingClientRect()
@@ -1833,7 +1841,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       void setViewport({ ...viewport, x: viewport.x + left }, { duration: 650 })
     })
     return () => cancelAnimationFrame(frame)
-  }, [relationshipEndpoints, focusedConnectionRoute, sheetPreparation.current, reactFlowStore, setViewport])
+  }, [focusedRelationship, relationshipEndpoints, focusedConnectionRoute, sheetPreparation.current, reactFlowStore, setViewport])
 
   /**
    * Was this gesture released over the unclassified bin?
@@ -4537,6 +4545,9 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const tidyFrameRef = useRef(tidyFrame)
   tidyFrameRef.current = tidyFrame
   const isActiveCanvas = () => !binMode && !canvasRootRef.current?.closest('[inert]')
+  // A camera command is the person's move, as a wheel zoom is: Ambio's pending
+  // fits must not land on top of it.
+  const takeCamera = () => canvasRootRef.current?.dispatchEvent(new Event('ambio:camera-navigation'))
   useCommandHandlers({
     'map.addNote': () => {
       if (!isActiveCanvas() || reviewMode || readOnly || isolatedScene) return
@@ -4547,17 +4558,21 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         .catch(reason => raiseFailure('canvas-note-create', 'Could not create note', reason instanceof Error ? reason.message : String(reason)))
     },
     'view.fitView': () => {
-      if (isActiveCanvas()) void fitView({ padding: 0.15, duration: 850 })
+      if (!isActiveCanvas()) return
+      takeCamera()
+      void fitView({ padding: 0.15, duration: 850 })
     },
     // Frames what is selected; with nothing selected it frames the inspected node.
     'view.zoomSelection': () => {
       if (!isActiveCanvas()) return
       const selected = getNodes().filter(node => node.selected).map(node => ({ id: node.id }))
       const nodes = selected.length > 0 ? selected : selectedNodeId ? [{ id: selectedNodeId }] : []
-      if (nodes.length > 0) void fitView({ nodes, padding: 0.3, duration: 600, maxZoom: 1.6 })
+      if (nodes.length === 0) return
+      takeCamera()
+      void fitView({ nodes, padding: 0.3, duration: 600, maxZoom: 1.6 })
     },
-    'view.zoomMapIn': () => { if (isActiveCanvas()) void zoomIn({ duration: 180 }) },
-    'view.zoomMapOut': () => { if (isActiveCanvas()) void zoomOut({ duration: 180 }) },
+    'view.zoomMapIn': () => { if (isActiveCanvas()) { takeCamera(); void zoomIn({ duration: 180 }) } },
+    'view.zoomMapOut': () => { if (isActiveCanvas()) { takeCamera(); void zoomOut({ duration: 180 }) } },
     'map.tidy': () => { if (isActiveCanvas() && !readOnly) void tidyFrameRef.current() },
     'view.sheetRelationships': () => { if (isActiveCanvas() && !reviewMode && overlaySheetId) useSheetView.getState().toggleRelationships() },
     'view.infrastructure': () => {

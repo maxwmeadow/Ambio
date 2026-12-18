@@ -16,7 +16,8 @@ test('dragging the sidebar stack to the left rail hides and restores the map', a
   writeFileSync(join(home, '.ambio', 'settings.json'), JSON.stringify({ theme: 'dark' }))
   writeFileSync(join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Harbor', rootPath: root, ignoredPaths: [], languageOverrides: {}, layoutPreferences: {} }]))
   const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _url, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'),
+  // HOME does not move Electron's profile on macOS: give this run its own.
+  const app = await electron.launch({ args: [`--user-data-dir=${join(home, 'profile')}`, '.'], env: { ...env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'),
     LOCALAPPDATA: join(home, 'AppData', 'Local'), AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_ROOT: root } })
   try {
     const page = await appWindow(app)
@@ -50,7 +51,15 @@ test('dragging the sidebar stack to the left rail hides and restores the map', a
     const terminal = page.getByRole('complementary', { name: 'Terminal' })
     const left = async (el: Locator) => Math.round((await el.boundingBox())!.x)
     const drag = async (handle: Locator, target: number) => {
-      const rect = (await handle.boundingBox())!
+      // A panel that just opened can still be sliding in after its layout
+      // width is final: grab the handle once it has stopped moving.
+      let rect = await handle.boundingBox()
+      await expect.poll(async () => {
+        const previous = rect
+        rect = await handle.boundingBox()
+        return !!rect && JSON.stringify(rect) === JSON.stringify(previous)
+      }).toBe(true)
+      rect = rect!
       const x = rect.x + rect.width / 2
       await page.mouse.move(x, rect.y + 100)
       await page.mouse.down()

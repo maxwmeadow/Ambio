@@ -829,6 +829,8 @@ test('steps through canvas nesting without moving the camera', async () => {
   const viewport = page.locator('.react-flow__viewport')
   const nested = page.locator('.react-flow__node[data-id="sys_nodes"]')
   const leaf = page.locator('.react-flow__node[data-id="file_systemnode"]')
+  // Read the camera once the opening fit has landed, not on its way there.
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const camera = await viewport.getAttribute('style')
   const minimap = (await page.locator('.ambio-canvas-minimap').boundingBox())!
   const slider = (await depth.boundingBox())!
@@ -3867,7 +3869,11 @@ test('a nested proposal keeps compressed live context below its title and leaves
     // The sheet fits only its scope, so step out to an overview zoom where
     // both nested files begin below the semantic threshold.
     for (let step = 0; step < 6 && !/scale\(0\./.test(await page.locator('.react-flow__viewport').getAttribute('style') ?? ''); step++) {
+      // While the last step's semantic redraw is busy, a zoom can start more
+      // than one settle sample after the key: wait for it to move, then land.
+      const before = await page.locator('.react-flow__viewport').getAttribute('style')
       await page.keyboard.press('ControlOrMeta+-')
+      await expect.poll(() => page.locator('.react-flow__viewport').getAttribute('style')).not.toBe(before)
       await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
     }
     await expect(page.locator('.react-flow__viewport')).toHaveAttribute('style', /scale\(0\./)
@@ -7136,7 +7142,7 @@ const insideBox = async (inner: Locator, outer: Locator) => {
 }
 
 test('a mapping review shows systems inside the hosts the agent chose, and dropping one out clears its host', async () => {
-  const { panel, container, railway, api, saves, done } = await openHostReview()
+  const { panel, container, railway, api, saves, done, proposalBody } = await openHostReview()
   await expect(railway).toBeVisible()
   // The list matches the canvas: Railway holds the container, which holds
   // the API, all folded at first.
@@ -7150,7 +7156,12 @@ test('a mapping review shows systems inside the hosts the agent chose, and dropp
   await expect(api).toBeVisible()
   await expect.poll(() => insideBox(api, container)).toBe(true)
   await expect.poll(() => insideBox(container, railway)).toBe(true)
-  await expect.poll(() => saves.flat().some(layout => layout.nodeKey === 'api' && layout.hostRefId === 'docker_api')).toBe(true)
+  // The first layout save keeps the host. It names docker_api when the host
+  // frames were drawn before it, and says nothing about hosts when it came
+  // first (see translateLayouts); either way no save takes the API out.
+  await expect.poll(() => saves.flat().some(layout => layout.nodeKey === 'api')).toBe(true)
+  expect(saves.flat().some(layout => layout.nodeKey === 'api' && layout.hostRefId === '')).toBe(false)
+  expect(proposalBody.round.systems.find(system => system.systemKey === 'api')?.hostRefId).toBe('docker_api')
 
   // The depth and fit controls are beside the minimap here, as on the Floor.
   const viewControls = page.locator('.ambio-review__canvas').getByRole('group', { name: 'Canvas view' })

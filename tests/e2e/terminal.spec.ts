@@ -17,7 +17,9 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
   writeFileSync(join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Terminal fixture', rootPath: root, ignoredPaths: [], languageOverrides: {}, layoutPreferences: {} }]))
   const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _url, ...env } = process.env
   const executablePath = process.env.AMBIO_TERMINAL_EXECUTABLE
-  const app = await electron.launch({ ...(executablePath ? { executablePath, args: [] } : { args: ['.'] }), env: { ...env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'),
+  // HOME does not move Electron's profile on macOS: give this run its own.
+  const profile = `--user-data-dir=${join(home, 'profile')}`
+  const app = await electron.launch({ ...(executablePath ? { executablePath, args: [profile] } : { args: [profile, '.'] }), env: { ...env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'),
     LOCALAPPDATA: join(home, 'AppData', 'Local'), AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_ROOT: root } })
   try {
     const page = await appWindow(app)

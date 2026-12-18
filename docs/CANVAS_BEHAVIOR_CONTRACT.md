@@ -180,6 +180,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Automatic live-growth reframes are debounced through classification and
   animate pan and zoom as one camera move. A pending reframe yields while the
   user is navigating instead of being discarded or fighting manual movement.
+  Zoom In Map, Zoom Out Map, Fit view and Zoom to Selection are navigation
+  too: they cancel any pending automatic fit, which never lands on top of them.
 - React Flow's wheel zoom is disabled. Ambio owns wheel zoom.
 - Each wheel step multiplies or divides the target zoom by `1.15`.
 - Zoom eases toward its target by `15%` per animation frame.
@@ -714,7 +716,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   inspector. Individual navigation and the all-connections view share the same
   dashed charcoal ink, width, ivory outline, arrowheads and source dots; other
   proposed routes dim while focus is active. Camera and selection changes
-  alone do not reroute the connection.
+  alone do not reroute the connection. The camera frames a connection once
+  when it is focused; zooming afterwards is not undone when semantic zoom
+  redraws the route or folds an endpoint into its system.
 - The stencil palette sits at the top left of the canvas, clear of the
   Infrastructure tab, and moves beside the Infrastructure sidebar while it is
   open. The PROPOSAL band is the only mode badge.
