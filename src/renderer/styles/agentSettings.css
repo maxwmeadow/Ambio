@@ -6,7 +6,7 @@
 .ambio-agent-settings__card-heading > img { flex: none; }
 .ambio-agent-settings__card-heading > div { flex: 1; min-width: 120px; }
 .ambio-agent-settings__card-heading :is(h3, h4) { margin: 0; color: light-dark(#213c30, var(--dark-ink-muted)); font: 600 18px/1.3 var(--font-ui); }
-.ambio-agent-settings__card-heading h4 { font-size: 15px; }
+.ambio-agent-settings__card-heading h4 { font-size: 14px; }
 .ambio-agent-settings__card-heading p { margin: 4px 0 0; color: light-dark(#65756b, var(--dark-ink-muted)); font-size: 12px; line-height: 1.5; }
 .ambio-agent-settings__badge { padding: 4px 8px; border-radius: 999px; color: light-dark(#6a7066, var(--dark-ink-muted)); background: light-dark(#e6e8df, var(--dark-surface)); font: 11px/1.3 var(--font-ui); }
 .ambio-agent-settings__badge[data-connected=true] { color: light-dark(#28583e, var(--dark-green)); background: light-dark(#dcebdd, var(--dark-surface)); }

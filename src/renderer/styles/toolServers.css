@@ -2,7 +2,7 @@
 
 .ambio-tool-servers code {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 .ambio-tool-servers__intro {
@@ -16,7 +16,7 @@
 .ambio-tool-servers__intro p {
   margin: 0;
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -42,7 +42,7 @@
 }
 
 .ambio-tool-servers__label {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -101,7 +101,7 @@
 }
 
 .ambio-tool-servers__description {
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-tool-servers__input:hover,
@@ -127,7 +127,7 @@
 
 .ambio-tool-servers__where-label {
   color: light-dark(#34403c, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-tool-servers__segmented {
@@ -141,7 +141,7 @@
   border: 0;
   background: transparent;
   color: light-dark(#34403c, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -185,7 +185,7 @@
   align-items: center;
   gap: 8px;
   padding: 4px 2px;
-  font-size: 12.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -234,7 +234,7 @@
 .ambio-tool-servers__empty {
   margin: 16px 0 0;
   color: light-dark(#5f6b66, var(--dark-ink-muted));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 /* The servers. */
@@ -269,7 +269,7 @@
 }
 
 .ambio-tool-servers__title strong {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .ambio-tool-servers__scope,
@@ -430,7 +430,7 @@
 
 .ambio-tool-servers__tool dt code {
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 .ambio-tool-servers__tool dd {

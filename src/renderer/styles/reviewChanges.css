@@ -41,7 +41,7 @@
 .review-changes__commit { background: light-dark(#e9e8de, var(--dark-surface)); }
 .review-changes__commit .review-changes__entry-head { padding-top: 6px; padding-bottom: 6px; }
 .review-changes__commit .review-changes__entry-head:hover { background: light-dark(#3c7d7614, color-mix(in srgb, var(--dark-accent) 7.8%, transparent)); }
-.review-changes__commit .review-changes__entry-title { font-size: 12.5px; font-weight: 550; }
+.review-changes__commit .review-changes__entry-title { font-size: 12px; font-weight: 550; }
 .review-changes__commit-mark { color: var(--delta-muted); margin-top: 2px !important; }
 .review-changes__hash { color: var(--delta-accent); font: 600 11px/1.4 var(--font-mono); }
 .review-changes__entry-meta,
@@ -57,7 +57,7 @@
 .review-changes [data-sign='add'] { color: light-dark(#2d7a3e, var(--dark-green)); }
 .review-changes [data-sign='remove'] { color: light-dark(#a4433a, var(--dark-red)); }
 
-.review-changes__entry-title { font-size: 13.5px; }
+.review-changes__entry-title { font-size: 13px; }
 .review-changes__quiet { margin: 0; padding: 2px 12px; color: var(--delta-muted); font-size: 12px; }
 
 /* An open entry offers two ways in, Map and Code, hanging off a rule under
@@ -145,14 +145,14 @@
 .review-changes__verb[data-change='changed'] { color: light-dark(#2a6f93, var(--dark-blue)); }
 .review-changes__verb[data-change='removed'] { color: light-dark(#a4433a, var(--dark-red)); }
 .review-changes__canvas-text { display: grid; flex: 1; min-width: 0; gap: 1px; }
-.review-changes__canvas-line { font-size: 12.5px; line-height: 18px; overflow-wrap: anywhere; }
+.review-changes__canvas-line { font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .review-changes__canvas-line b { font-weight: 600; }
-.review-changes__canvas-detail { overflow: hidden; color: var(--delta-muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
-.review-changes__undo { flex: none; padding: 6px 0 0; border: 0; background: none; color: var(--delta-muted); font-size: 11.5px; cursor: pointer; opacity: 0; }
+.review-changes__canvas-detail { overflow: hidden; color: var(--delta-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.review-changes__undo { flex: none; padding: 6px 0 0; border: 0; background: none; color: var(--delta-muted); font-size: 11px; cursor: pointer; opacity: 0; }
 .review-changes__canvas:hover .review-changes__undo, .review-changes__undo:focus-visible { opacity: 1; }
 .review-changes__undo:hover { color: var(--delta-ink); text-decoration: underline; }
-.review-changes__undone { flex: none; color: var(--delta-muted); font-size: 11.5px; }
-.review-changes__undo-error { flex-basis: 100%; padding: 0 12px 4px 78px; color: light-dark(#a4433a, var(--dark-red)); font-size: 11.5px; }
+.review-changes__undone { flex: none; color: var(--delta-muted); font-size: 11px; }
+.review-changes__undo-error { flex-basis: 100%; padding: 0 12px 4px 78px; color: light-dark(#a4433a, var(--dark-red)); font-size: 11px; }
 
 .review-changes__files { margin: 0; padding: 0; list-style: none; }
 .review-changes__file {

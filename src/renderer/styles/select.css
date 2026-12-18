@@ -83,7 +83,7 @@
   padding: 6px 10px;
   color: light-dark(#1f2a26, var(--dark-ink));
   cursor: pointer;
-  font-size: 12.5px;
+  font-size: 12px;
   white-space: nowrap;
 }
 

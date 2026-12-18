@@ -211,7 +211,7 @@ body[data-detail-panel-state='closing'] {
   gap: 28px;
   padding: 6px 10px;
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
   text-align: left;
 }
 
@@ -291,7 +291,7 @@ body[data-detail-panel-state='closing'] {
   border-bottom: 1px solid light-dark(#cfccc0, var(--dark-rule));
   background: transparent;
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 15px;
+  font-size: 14px;
   outline: none;
 }
 
@@ -309,7 +309,7 @@ body[data-detail-panel-state='closing'] {
   gap: 16px;
   padding: 8px 12px;
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 13.5px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -430,7 +430,7 @@ body[data-detail-panel-state='closing'] {
 }
 
 .ambio-settings__row strong {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .ambio-settings__row small {
@@ -492,7 +492,7 @@ body[data-detail-panel-state='closing'] {
   border: 1px solid light-dark(#8a948f, var(--dark-stroke));
   background: light-dark(#f7f6f1, var(--dark-surface));
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-settings__button:hover:not(:disabled) {
@@ -571,7 +571,7 @@ body[data-detail-panel-state='closing'] {
   margin: 0 0 6px;
   color: light-dark(#5f6b66, var(--dark-ink-muted));
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -635,7 +635,7 @@ body[data-detail-panel-state='closing'] {
   border: 1px solid light-dark(#46534f, var(--dark-stroke));
   background: light-dark(#26332f, var(--dark-surface));
   color: #f2f1eb;
-  font-size: 12.5px;
+  font-size: 12px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
 }
 
@@ -674,7 +674,7 @@ body[data-detail-panel-state='closing'] {
   gap: 12px;
   margin: 10px 0 0;
   color: light-dark(#5f6b66, var(--dark-ink-muted));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-project-settings__reindex button {
@@ -682,7 +682,7 @@ body[data-detail-panel-state='closing'] {
   border: 1px solid light-dark(#8a948f, var(--dark-stroke));
   background: light-dark(#f7f6f1, var(--dark-surface));
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-project-settings__reindex button:hover {
@@ -692,7 +692,7 @@ body[data-detail-panel-state='closing'] {
 .ambio-project-settings__backups {
   margin: 12px 0 0;
   color: light-dark(#5f6b66, var(--dark-ink-muted));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-project-settings__backups summary {

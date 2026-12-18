@@ -496,7 +496,7 @@
   grid-column: 2 / -1;
   margin: 0;
   color: light-dark(#32644f, var(--dark-ink-muted));
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.5;
 }
 
@@ -687,9 +687,9 @@
 .ambio-ready__rule { fill: none; stroke: rgba(243, 241, 233, 0.4); stroke-width: 1; }
 
 .ambio-ready__sheet text { font-family: var(--font-mono); fill: #f3f1e9; }
-.ambio-ready__title { font-size: 9.5px; font-weight: 700; letter-spacing: 0.14em; }
+.ambio-ready__title { font-size: 9px; font-weight: 700; letter-spacing: 0.14em; }
 .ambio-ready__title--end { text-anchor: end; fill: rgba(243, 241, 233, 0.62); }
-.ambio-ready__sheet text.ambio-ready__found { font-family: var(--font-ui); font-size: 17px; font-weight: 650; }
+.ambio-ready__sheet text.ambio-ready__found { font-family: var(--font-ui); font-size: 16px; font-weight: 650; }
 .ambio-ready__sheet text.ambio-ready__by { font-size: 10px; fill: rgba(243, 241, 233, 0.7); }
 
 .ambio-ready__edges path {
@@ -744,7 +744,7 @@
   min-height: 54px;
   margin-top: 22px;
   padding: 12px 30px;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .ambio-ready__go span { transition: transform 140ms ease; }
@@ -976,7 +976,7 @@
   min-width: 0;
   overflow: hidden;
   color: light-dark(#2b3a33, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1204,7 +1204,7 @@
   margin-top: 3px;
   overflow-wrap: anywhere;
   color: light-dark(#6b7a72, var(--dark-ink-muted));
-  font-size: 10.5px;
+  font-size: 10px;
 }
 
 /* Setup wraps the conversation's transcript in mapping progress and controls. */

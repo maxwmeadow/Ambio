@@ -52,7 +52,7 @@
   gap: 2px;
 }
 
-.ambio-agent-connections__identity strong { font-size: 13.5px; }
+.ambio-agent-connections__identity strong { font-size: 13px; }
 .ambio-agent-connections__identity small { color: light-dark(#5f6b66, var(--dark-ink-muted)); font-size: 12px; line-height: 1.45; }
 [data-state='repair'] > .ambio-agent-connections__summary .ambio-agent-connections__identity small:first-of-type { color: light-dark(#8a4d33, var(--dark-red)); }
 [data-state='live'] > .ambio-agent-connections__summary .ambio-agent-connections__identity small:first-of-type { color: light-dark(#2c624c, var(--dark-accent)); }
@@ -177,7 +177,7 @@
   padding: 14px;
   border: 1px dashed light-dark(#b9b6aa, var(--dark-rule));
   color: light-dark(#5f6b66, var(--dark-ink-muted));
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -233,5 +233,5 @@
 /* A CLI not found: what it needs before Ambio can run it. */
 .ambio-agent-connections__setup { margin: 10px 0 4px; padding: 12px 14px; border-left: 3px solid light-dark(#2f5f56, var(--dark-accent)); background: light-dark(#edf0e8, var(--dark-surface)); }
 .ambio-agent-connections__setup h4 { margin: 0 0 6px; color: light-dark(#1f2a26, var(--dark-ink)); font-size: 13px; }
-.ambio-agent-connections__setup ol { margin: 0; padding-left: 18px; color: light-dark(#1f2a26, var(--dark-ink)); font-size: 12.5px; line-height: 1.55; }
+.ambio-agent-connections__setup ol { margin: 0; padding-left: 18px; color: light-dark(#1f2a26, var(--dark-ink)); font-size: 12px; line-height: 1.55; }
 .ambio-agent-connections__setup p { margin: 6px 0 0; color: light-dark(#5f6b66, var(--dark-ink-muted)); font-size: 12px; }

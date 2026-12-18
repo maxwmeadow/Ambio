@@ -611,8 +611,12 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `node-recorder-ts-enum-node26` `adapters/node/recorder.test.mjs` "TypeScript that needs transforming (enums, parameter properties)" fails under Node 26.14 (no `.evidence` directory written); it fails the same without the attachments change. (2026-12-10, mobile-attachments)
 - ⬜ `desktop-shows-host-queue` Messages queued from the phone are kept by the host and sent by it, but the desktop's message box does not list them (it has its own queue); show the host's queue there, with remove and send now, until `renderer-on-host-protocol` makes them one. (2026-12-10)
 - ⬜ `expo-animation-versions` Check the mobile Reanimated 4.8.1 and Worklets 0.14.1 pins before the next device build. Expo Doctor expects 4.7.1 and 0.13.0 with SDK 58. (2026-12-15, mobile-attachments)
+- ⬜ `new-project-escape` Escape does not close the launcher's New Project dialog (`ambio-create`), even with focus in its name field; only Cancel and × do. Other dialogs close on Escape. (2026-12-17, type-snap)
+- ⬜ `styled-controls-leftovers` Nine native `<select>`s remain (ChatGPTConnection x2, ChatProviderSettings, DetailPanel, ExplorerNewFileRow, InfraFieldInput, InfraProfile, SheetMarkdown, UmlMetadataPanel) and both range inputs (Settings interface zoom, canvas depth) render the browser's blue slider. Move them to the shared `Select` and a styled range. (2026-12-17, type-snap)
 
 ## Done log
+
+- 2026-12-17 `type-snap` Snapped half-pixel and odd font sizes outside the reference surfaces down to whole pixels (7.5 to 7, 8.5 to 8, 9.5 to 9, 10.5 to 10, 11.5 to 11, 12.5 to 12, 13.5 to 13, 15 to 14, 17 to 16) across 122 declarations in 20 stylesheets; the toolbar, sheet rail, canvas, infrastructure sidebar, terminal, Message agent sidebar and bins keep their sizes. Reviewed as live before/after captures of 73 screens; the built app matches the approved captures pixel for pixel. App build and renderer tests pass apart from the known `node-recorder-transform-test` and the accounts test needing `accounts/` dependencies. (`claude/type-snap`)
 
 - 2026-12-16 `merged-service-ci` Install the accounts service's locked runtime dependencies for root typechecking and JS tests. Refresh the Ubuntu package index before installing gdb after a stale package URL returned 404. Verified clean accounts install, root types and accounts tests.
 
