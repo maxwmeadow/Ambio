@@ -1033,7 +1033,11 @@ the completion time displayed so a newer reply in flight stays unread.
 project read grant. `host/remote/explorer.ts` caches one archd snapshot and
 read-only checkout status for 15 seconds. The phone requests one branch of
 the systems or directory tree at a time. Literal search scans batches of up
-to 256 indexed files. Source pages contain up to 120 lines. Reads are
+to 256 indexed files. Source pages contain up to 120 lines. The phone appends pages as the
+reader approaches the last line, and can prepend context before a search
+result. Line numbers anchor the visible selection. A content digest in
+each page lets the phone detect edits between requests and ask for a
+reload. Older hosts only provide a line count for comparison. Reads are
 limited to regular UTF-8 files up to 1 MiB whose indexed path resolves
 directly under the project's root, excluding links and common credential
 files. The draft carries a relative path and optional line range, rendered

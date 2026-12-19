@@ -1,5 +1,5 @@
 import { useIsFocused } from 'expo-router'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -22,13 +22,20 @@ export function useReadMarker(id: string | undefined, state: ConversationState |
   const key = useMemo(() => id && 'read-' + bytesToHex(sha256(utf8ToBytes(id))), [id])
   const latest = state?.turns.at(-1)
   const ready = !!latest && !stale && status.kind === 'online' && visible && state?.summary.id === id
+  const suspended = useRef(false)
   const [visit, setVisit] = useState<{ key: string; host: string; marker: ReturnType<typeof newBoundary> }>()
   useEffect(() => {
-    if (!visible) { setVisit(undefined); return }
-    if (!ready || !host || !key || !state || (visit?.key === key && visit.host === host)) return
+    // Keep the divider in the layout behind a sheet. Removing it shifts
+    // every following message, including a result about to be scrolled to.
+    if (!visible) { suspended.current = true; return }
+    if (!ready || !host || !key || !state) return
+    const same = visit?.key === key && visit.host === host
+    if (same && !suspended.current) return
+    suspended.current = false
     let seen: ReadCursor | undefined
     try { seen = JSON.parse(readDraft(host, key) ?? 'null') } catch { /* no cursor */ }
-    setVisit({ key, host, marker: newBoundary(state.turns, seen) })
+    const marker = newBoundary(state.turns, seen)
+    if (!same || marker) setVisit({ key, host, marker })
   }, [visible, ready, host, key, state, visit])
 
   const lastId = latest?.id

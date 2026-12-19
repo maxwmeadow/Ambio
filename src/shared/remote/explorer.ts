@@ -26,12 +26,40 @@ export interface ExplorerPage {
 }
 
 export interface SourcePage {
+  /** Older desktop hosts only report the line count. */
+  version?: string
   relPath: string
   start: number
   lines: string[]
   total: number
   clipped: number[]
   previous?: number
+}
+
+export interface SourceRow { number: number; text: string; clipped: boolean }
+export interface SourceWindow {
+  file: string
+  version?: string
+  total: number
+  previous?: number
+  next?: number
+  rows: SourceRow[]
+}
+
+/** Keep the current line anchored when adding context before a search hit.
+ * An earlier page can extend past the hit, so only take its unseen lines.
+ * Never stitch two versions of a file being edited by an agent together. */
+export function extendSource(current: SourceWindow | undefined, page: SourcePage): SourceWindow | undefined {
+  const end = page.start + page.lines.length
+  const rows = page.lines.map((text, i) => ({ number: page.start + i, text, clipped: page.clipped.includes(page.start + i) }))
+  if (!rows.length || page.start < 1 || end - 1 > page.total) return
+  const next = end <= page.total ? end : undefined
+  if (!current) return { file: page.relPath, version: page.version, total: page.total, previous: page.previous, next, rows }
+  if (current.file !== page.relPath || current.total !== page.total || current.version !== page.version) return
+  if (page.start === current.next) return { ...current, rows: current.rows.concat(rows), next }
+  const first = current.rows[0].number
+  if (page.start !== current.previous || end < first || page.start >= first) return
+  return { ...current, rows: rows.slice(0, first - page.start).concat(current.rows), previous: page.previous }
 }
 
 export function sourceLabel(ref: SourceRef) {

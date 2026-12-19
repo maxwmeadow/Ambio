@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, Explorer remembers open folders while you switch tabs or search. Keep scrolling to read more code and select lines across pages. If the file changes between pages, Explorer asks you to reload. Replies that arrive behind conversation search stay unread until you return to the latest messages.
+
 - On iPhone, a small **New** divider marks the first reply or message since your last visit. Use **Explore project** from the conversation menu or the composer to browse systems and files, search code and attach a file or line range. **Continue on desktop** opens the conversation and any selected lines on your paired computer. Explorer and handoff need the updated desktop app.
 
 - On iPhone, choose **Follow on Lock Screen** in a running conversation to see the agent, timer and status on the Lock Screen and Dynamic Island. Optional previews let you open a question or send a suggested answer through Ambio. Background updates require a relay with Apple push support.

@@ -1,7 +1,7 @@
-import { memo, useCallback, useEffect, useState } from 'react'
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { selectLines, type ExplorerItem, type ExplorerPage, type ExplorerView, type SourcePage, type SourceRef } from '@shared/remote/explorer.ts'
+import { extendSource, selectLines, type SourceWindow, type ExplorerItem, type ExplorerPage, type ExplorerView, type SourcePage, type SourceRef } from '@shared/remote/explorer.ts'
 import { GIT_STATUS_LETTERS, GIT_STATUS_NAMES } from '@shared/checkoutChange.ts'
 import { useConnection, useRead } from '../remote/connection'
 import { mono } from './theme'
@@ -17,9 +17,9 @@ const muted = '#a9afb2'
 const line = '#36393c'
 const active = '#2d3937'
 
-function Control({ name, label, press }: { name: IconName; label: string; press: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press}
-    style={({ pressed }) => [styles.control, { backgroundColor: pressed ? active : '#181b1c' }]}>
+function Control({ name, label, press, disabled }: { name: IconName; label: string; press: () => void; disabled?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={press}
+    style={({ pressed }) => [styles.control, { opacity: disabled ? 0.45 : 1, backgroundColor: pressed ? active : '#181b1c' }]}>
     <Icon name={name} color={mint} />
   </Pressable>
 }
@@ -56,7 +56,9 @@ function Branch({ browse, parent = '', depth = 0, offset = 0 }: { browse: Browse
   if (!data) return <LoadState error={error} reload={reload} />
   return <>
     {data.items.map(item => <Row key={item.key} item={item} browse={browse} depth={depth} />)}
-    {!data.items.length && <Text style={styles.notice}>{query ? data.next ? 'No match in this group' : 'No more matches' : depth ? 'Empty' : 'No indexed files yet'}</Text>}
+    {!data.items.length && !more && <Text style={styles.notice}>{query
+      ? data.next ? 'No matches yet' : offset ? 'No more matches' : 'No matches'
+      : depth ? 'Empty' : 'No indexed files yet'}</Text>}
     {data.next !== undefined && (more
       ? <Branch browse={browse} parent={parent} depth={depth} offset={data.next} />
       : <Link label={query ? 'Search more files' : 'Show more'} press={() => setMore(true)} />)}
@@ -103,24 +105,71 @@ const SourceLine = memo(function SourceLine({ number, text, language, selected, 
   </Pressable>
 })
 
-function CodePage({ workspaceId, relPath, selection, start, choose, move, onLoad }: {
-  workspaceId: string; relPath: string; selection: SourceRef; start: number; choose: (line: number) => void; move: (line: number) => void; onLoad: (loaded: boolean) => void
+function CodePage({ workspaceId, selection, start, choose, onLoad, reset }: {
+  workspaceId: string; selection: SourceRef; start: number; choose: (line: number) => void
+  onLoad: (loaded: boolean) => void; reset: () => void
 }) {
-  const { data, error, reload } = useRead<SourcePage>('explorer.read', { workspaceId, relPath, start }, JSON.stringify([workspaceId, relPath, start]))
-  useEffect(() => { onLoad(!!data) }, [data, onLoad])
+  const { client, status } = useConnection()
+  const online = status.kind === 'online'
+  const { relPath } = selection
+  const [source, setSource] = useState<SourceWindow>()
+  const [request, setRequest] = useState<number | undefined>(start)
+  const [error, setError] = useState('')
+  const [changed, setChanged] = useState(false)
+  const scrolled = useRef(false)
+  const load = (line: number) => {
+    if (!online || request !== undefined || changed) return
+    setError('')
+    setRequest(line)
+  }
+  useEffect(() => {
+    if (!client || !online || request === undefined) return
+    let current = true
+    client.request<SourcePage>('explorer.read', { workspaceId, relPath, start: request }).then(page => {
+      if (!current) return
+      const result = extendSource(source, page)
+      if (!result) {
+        setChanged(true)
+        onLoad(false)
+      } else {
+        setSource(result)
+        onLoad(true)
+      }
+      setRequest(undefined)
+    }, failure => {
+      if (!current) return
+      setError(failure instanceof Error ? failure.message : 'Couldn’t read this file.')
+      setRequest(undefined)
+    })
+    return () => { current = false }
+  }, [client, online, workspaceId, relPath, request, source, onLoad])
+
   const ext = relPath.split('.').at(-1)?.toLowerCase() ?? ''
   const language = ({ py: 'python', rs: 'rust', cs: 'csharp', rb: 'ruby', kt: 'kotlin', sh: 'bash', h: 'c', html: 'xml' } as Record<string, string>)[ext] ?? ext
-  if (!data) return <View style={styles.flex}><LoadState error={error} reload={reload} /></View>
-  const next = data.start + data.lines.length
-  return <ScrollView style={styles.flex} contentInsetAdjustmentBehavior="never">
-    {!!data.previous && <Link label="Earlier lines" press={() => move(data.previous!)} />}
-    {data.lines.map((text, i) => {
-      const n = data.start + i
-      return <SourceLine key={n} text={text} number={n} language={language} clipped={data.clipped.includes(n)} choose={choose}
-        selected={!!selection.lineStart && n >= selection.lineStart && n <= (selection.lineEnd ?? selection.lineStart)} />
-    })}
-    {next <= data.total && <Link label={'Continue at line ' + next + ' of ' + data.total} press={() => move(next)} />}
-  </ScrollView>
+  if (changed) return <View style={styles.flex}>
+    <Text style={styles.notice}>This file changed on your computer. Reload to select lines from the latest version.</Text>
+    <Link label="Reload file" press={reset} />
+  </View>
+  if (!source) return <View style={styles.flex}>
+    {online && <LoadState error={error} reload={() => load(start)} />}
+  </View>
+  const edge = (line: number | undefined, label: string) => <View style={{ minHeight: line ? 44 : 0, justifyContent: 'center' }}>
+    {line && online ? request === line ? <ActivityIndicator color={mint} /> : <Link label={label} press={() => load(line)} /> : null}
+  </View>
+  return <View style={styles.flex}>
+    {!!error && <Text accessibilityLiveRegion="polite" style={styles.notice}>{error}</Text>}
+    <FlatList data={source.rows} keyExtractor={row => String(row.number)} style={styles.flex}
+      contentInsetAdjustmentBehavior="never" maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
+      initialNumToRender={32} windowSize={7}
+      ListHeaderComponent={edge(source.previous, 'Earlier lines')}
+      ListFooterComponent={edge(source.next, 'Load more lines')}
+      onScrollBeginDrag={() => { scrolled.current = true }}
+      onEndReachedThreshold={0.5} onEndReached={() => {
+        if (scrolled.current && source.next && !error) load(source.next)
+      }}
+      renderItem={({ item }) => <SourceLine {...item} language={language} choose={choose}
+        selected={!!selection.lineStart && item.number >= selection.lineStart && item.number <= (selection.lineEnd ?? selection.lineStart)} />} />
+  </View>
 }
 
 export function Explorer({ workspaceId, project, title, initial, destination, onClose, onAttach }: {
@@ -131,23 +180,26 @@ export function Explorer({ workspaceId, project, title, initial, destination, on
   const { status } = useConnection()
   const [branch, setBranch] = useState<string>()
   const [view, setView] = useState<ExplorerView>('systems')
+  const [visitedFiles, setVisitedFiles] = useState(false)
   const [search, setSearch] = useState(false)
   const [text, setText] = useState('')
   const [query, setQuery] = useState('')
   const [file, setFile] = useState(initial)
   const [start, setStart] = useState(initial?.lineStart ?? 1)
+  const [revision, setRevision] = useState(0)
   const [loaded, setLoaded] = useState(false)
   const [handoff, setHandoff] = useState(false)
   const online = status.kind === 'online'
-  const choose = (source: SourceRef) => { setStart(source.lineStart ?? 1); setFile(source) }
+  const choose = (source: SourceRef) => { Keyboard.dismiss(); setStart(source.lineStart ?? 1); setFile(source) }
   const select = useCallback((line: number) => {
     tick()
     setFile(previous => previous && selectLines(previous, line))
   }, [])
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(text.trim()), 400)
+    if (!search || !text.trim()) { setQuery(''); return }
+    const timer = setTimeout(() => setQuery(text.trim()), 300)
     return () => clearTimeout(timer)
-  }, [text])
+  }, [text, search])
   const closeSearch = () => { setSearch(false); setText(''); setQuery('') }
   const back = () => {
     if (file) { setLoaded(false); setFile(undefined) }
@@ -163,24 +215,37 @@ export function Explorer({ workspaceId, project, title, initial, destination, on
           <Text accessibilityRole="header" numberOfLines={1} ellipsizeMode="middle" style={styles.title}>{file?.relPath.split('/').at(-1) ?? 'Explorer'}</Text>
           <Text numberOfLines={1} style={styles.path}>{project}{file && branch ? ' / ' + branch : ''}</Text>
         </View>
-        {file ? destination && loaded ? <Control name="computer" label="Continue on desktop" press={() => setHandoff(true)} />
+        {file ? destination ? <Control name="computer" disabled={!loaded || !online} label="Continue on desktop" press={() => setHandoff(true)} />
           : <Control name="close" label="Close explorer" press={onClose} />
           : <Control name={search ? 'close' : 'search'} label={search ? 'Close search' : 'Search files and code'} press={search ? closeSearch : () => setSearch(true)} />}
       </View>
       {!online && <Text style={styles.notice}>Waiting for your computer…</Text>}
-      <View style={[styles.flex, file && styles.hidden]}>
+      <View style={file ? styles.hidden : styles.flex} pointerEvents={file ? 'none' : 'auto'}
+        accessibilityElementsHidden={!!file} importantForAccessibility={file ? 'no-hide-descendants' : 'auto'}>
         {search ? <TextInput autoFocus autoCorrect={false} autoCapitalize="none" maxLength={120}
           style={styles.search} placeholderTextColor={muted} placeholder="Search paths and code" clearButtonMode="while-editing"
           value={text} onChangeText={setText} returnKeyType="search" onSubmitEditing={() => setQuery(text.trim())} />
           : <View style={styles.tabs}>{(['systems', 'files'] as const).map(mode =>
             <Pressable accessibilityRole="tab" accessibilityState={{ selected: mode === view }} key={mode}
-              onPress={() => { if (mode !== view) tick(); setView(mode) }} style={[styles.tab, mode === view && styles.activeTab]}>
+              onPress={() => { if (mode !== view) tick(); if (mode === 'files') setVisitedFiles(true); setView(mode) }} style={[styles.tab, mode === view && styles.activeTab]}>
               <Text style={{ color: mode === view ? ink : muted, fontSize: 14, fontWeight: '600' }}>{mode === 'systems' ? 'Systems' : 'Files'}</Text>
             </Pressable>)}</View>}
-        <ScrollView key={view + ':' + query} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" style={styles.flex} contentInsetAdjustmentBehavior="never">
-          {search && !query ? <Text style={styles.notice}>Find a file or a line of code in {project}</Text>
-            : online && <Branch browse={{ workspaceId, view, query, choose, setBranch }} />}
-        </ScrollView>
+        <View style={styles.flex}>
+          {(['systems', 'files'] as const).map(mode => {
+            if (mode === 'files' && !visitedFiles) return null
+            const hidden = search || mode !== view
+            return <ScrollView key={mode} style={hidden ? styles.hidden : styles.flex}
+              pointerEvents={hidden ? 'none' : 'auto'} accessibilityElementsHidden={hidden}
+              importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'} contentInsetAdjustmentBehavior="never">
+              <Branch browse={{ workspaceId, view: mode, query: '', choose, setBranch }} />
+            </ScrollView>
+          })}
+          {search && <ScrollView key={'search:' + query} keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled"
+            style={styles.flex} contentInsetAdjustmentBehavior="never">
+            {!text.trim() ? <Text style={styles.notice}>Find a file or a line of code in {project}</Text>
+              : query !== text.trim() ? null : <Branch browse={{ workspaceId, view, query, choose, setBranch }} />}
+          </ScrollView>}
+        </View>
         <View style={styles.footer}>
           {branch ? <View style={[styles.action, { maxWidth: '47%' }]}><Icon name="branch" color={ink} size={15} />
             <Text style={[styles.name, { flexShrink: 1 }]} numberOfLines={1} ellipsizeMode="middle">{branch}</Text>
@@ -192,12 +257,13 @@ export function Explorer({ workspaceId, project, title, initial, destination, on
       </View>
       {file && <>
         <Text ellipsizeMode="head" numberOfLines={1} style={styles.breadcrumb}>{file.relPath}</Text>
-        <CodePage onLoad={setLoaded} key={file.relPath + ':' + start} relPath={file.relPath} selection={file} workspaceId={workspaceId} start={start} choose={select} move={setStart} />
+        <CodePage onLoad={setLoaded} key={file.relPath + ':' + revision} selection={file} workspaceId={workspaceId} start={start} choose={select}
+          reset={() => { setStart(file.lineStart ?? start); setFile({ relPath: file.relPath }); setRevision(n => n + 1) }} />
         <View style={styles.footer}>
           {range ? <Pressable accessibilityLabel="Clear line selection" accessibilityRole="button" style={styles.action} onPress={() => setFile({ relPath: file.relPath })}>
             <Icon name="close" size={13} color={mint} /><Text style={styles.return}>{range}</Text>
           </Pressable> : <Text style={[styles.path, styles.flex]}>Tap two lines to select a range</Text>}
-          {onAttach && loaded ? <Pressable accessibilityRole="button" onPress={() => { tap(); onAttach(file) }} style={[styles.action, styles.attach]}>
+          {onAttach ? <Pressable accessibilityRole="button" disabled={!loaded} onPress={() => { tap(); onAttach(file) }} style={({ pressed }) => [styles.action, styles.attach, { opacity: !loaded ? 0.45 : pressed ? 0.75 : 1 }]}>
             <Icon name="attach" size={16} color="#102522" />
             <Text style={{ fontWeight: '600', color: '#102522' }}>{!range ? 'Attach file' : file.lineEnd ? 'Attach lines' : 'Attach line'}</Text>
           </Pressable> : <Link label="Back to chat" press={onClose} />}
@@ -211,7 +277,7 @@ export function Explorer({ workspaceId, project, title, initial, destination, on
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#1f1f1f' },
   flex: { flex: 1 },
-  hidden: { display: 'none' },
+  hidden: { ...StyleSheet.absoluteFill, opacity: 0 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
   control: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center' },

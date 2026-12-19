@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { open, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { isUtf8 } from 'node:buffer'
@@ -118,7 +119,8 @@ function page(relPath: string, source: string, start: number): SourcePage {
     previous--
     before += Math.min(all[previous - 1].length, 2048)
   }
-  return { relPath, start, lines, total: all.length, clipped, ...(previous < start ? { previous } : {}) }
+  const version = createHash('sha256').update(source).digest('hex')
+  return { relPath, version, start, lines, total: all.length, clipped, ...(previous < start ? { previous } : {}) }
 }
 
 export class ProjectExplorer {

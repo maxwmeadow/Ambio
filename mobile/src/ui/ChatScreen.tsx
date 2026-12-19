@@ -285,7 +285,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   }
   const queued = state?.summary.queued ?? []
 
-  const marker = useReadMarker(conversationId, state, stale, !!explorer || handoff, transcript.away)
+  const marker = useReadMarker(conversationId, state, stale, !!explorer || handoff || search || renaming || !!selected, transcript.away)
 
   const summary = state?.summary ?? (conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined)
   const title = isNew && fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
@@ -380,7 +380,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               ))}
             </>}
           </ScrollView>
-          {transcript.away && <Pressable accessibilityRole="button" accessibilityLabel="Jump to latest" onPress={() => transcript.latest()}
+          {transcript.away && <Pressable accessibilityRole="button" accessibilityLabel="Jump to latest" onPress={() => { tap(); transcript.latest() }}
             style={({ pressed }) => [styles.latest, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
             <Icon name="latest" color={palette.accent} size={19} />
           </Pressable>}

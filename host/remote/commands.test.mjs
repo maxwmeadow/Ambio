@@ -236,6 +236,10 @@ test('Explorer pages one indexed project, finds literal code and hands the verif
   const second = await call('explorer.read', { relPath, start: 121 })
   assert.equal(second.result.lines[14], rows[134])
   assert.equal(second.result.previous, 1)
+  assert.equal(first.result.version, second.result.version)
+  fs.writeFileSync(path.join(root, relPath), rows.join('\r\n').replace('fetchDraft', 'storeDraft'))
+  const edited = await call('explorer.read', { relPath, start: 121 })
+  assert.notEqual(first.result.version, edited.result.version)
   for (const relPath of ['linked/secret.ts', '.env.local', 'binary', 'private.ts', '../secret.ts', path.join(root, 'src/draft.ts')]) {
     assert.equal((await call('explorer.read', { relPath })).ok, false)
   }
