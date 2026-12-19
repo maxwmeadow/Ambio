@@ -16,7 +16,7 @@ export function DialogFrame({ children, title, width, backdropClassName, onWheel
       <section
         aria-labelledby={titleId}
         aria-modal="true"
-        className="ambio-dialog-surface animate-fade-in"
+        className="ambio-dialog-surface"
         role="dialog"
         style={{ '--ambio-dialog-width': `${width}px` } as CSSProperties}
       >

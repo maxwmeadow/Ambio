@@ -461,7 +461,7 @@ body[data-detail-panel-state='closing'] {
   background: light-dark(#dcd9ce, var(--dark-surface));
   cursor: pointer;
   appearance: none;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--motion-quick), border-color var(--motion-quick);
 }
 
 .ambio-settings__toggle input::before {
@@ -474,7 +474,7 @@ body[data-detail-panel-state='closing'] {
   background: light-dark(#f7f6f1, var(--dark-surface));
   box-shadow: 0 1px 1px rgb(0 0 0 / 18%);
   content: '';
-  transition: transform 120ms ease;
+  transition: transform var(--motion-quick);
 }
 
 .ambio-settings__toggle input:checked { border-color: light-dark(#2f5f56, var(--dark-accent)); background: light-dark(#2f5f56, var(--dark-action)); }

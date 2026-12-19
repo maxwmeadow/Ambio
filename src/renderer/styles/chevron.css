@@ -2,7 +2,7 @@
   display: inline-block;
   flex: none;
   vertical-align: middle;
-  transition: transform 120ms ease;
+  transition: transform var(--motion-quick);
 }
 
 .ambio-chevron[data-direction='down'],

@@ -615,7 +615,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   gap: 1px;
   margin-right: -4px;
   opacity: 0;
-  transition: opacity 100ms ease;
+  transition: opacity var(--motion-quick);
 }
 
 .ambio-sync__remote:hover .ambio-sync__remote-tools,
@@ -821,7 +821,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   gap: 2px;
   margin: 6px 0 0 18px;
   opacity: 0.55;
-  transition: opacity 100ms ease;
+  transition: opacity var(--motion-quick);
 }
 
 .ambio-worktree:hover .ambio-worktree__tools,
@@ -1069,7 +1069,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-branches__counts { display: inline-flex; gap: 6px; color: var(--scm-accent-dark); font-family: var(--font-mono); font-size: 10px; font-weight: 700; }
 .ambio-branches__counts > span { display: inline-flex; align-items: center; gap: 1px; }
 
-.ambio-branches__tools { display: flex; gap: 2px; padding-right: 6px; opacity: 0; transition: opacity 100ms ease; }
+.ambio-branches__tools { display: flex; gap: 2px; padding-right: 6px; opacity: 0; transition: opacity var(--motion-quick); }
 .ambio-branches__row:hover .ambio-branches__tools,
 .ambio-branches__row:focus-within .ambio-branches__tools { opacity: 1; }
 .ambio-branches__row[data-current] .ambio-tool { color: light-dark(#e3f1ed, var(--dark-ink)); }
@@ -1201,7 +1201,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   white-space: nowrap;
 }
 
-.ambio-scm-file__tools { display: flex; gap: 1px; opacity: 0; transition: opacity 100ms ease; }
+.ambio-scm-file__tools { display: flex; gap: 1px; opacity: 0; transition: opacity var(--motion-quick); }
 .ambio-scm-file:hover .ambio-scm-file__tools,
 .ambio-scm-file:focus-within .ambio-scm-file__tools { opacity: 1; }
 .ambio-scm-file__tools .ambio-tool { width: 22px; height: 22px; }

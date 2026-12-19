@@ -85,7 +85,7 @@ export function LanguagePicker({ value, onChange, iconSize = 14 }: { value: stri
       style={{ border: 0, background: 'transparent', padding: 0, display: 'flex', cursor: onChange ? 'pointer' : 'default' }}>
       <LanguageIcon language={value} size={iconSize} />
     </button>
-    <div ref={popup} id={id} role="listbox" aria-label="Implementation language" className="nowheel nodrag nopan" onWheel={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}
+    <div ref={popup} id={id} role="listbox" aria-label="Implementation language" className="ambio-language-menu nowheel nodrag nopan" onWheel={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}
       onKeyDown={event => {
         const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'))
         const current = options.indexOf(document.activeElement as HTMLButtonElement)

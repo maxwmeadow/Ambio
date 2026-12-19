@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Menus, dropdowns, search and dialogs now ease into place like the side
+  panels, and still close instantly. They appear without motion when Reduce
+  motion is on.
 - Every dropdown now opens Ambio's own list, and the interface zoom slider
   matches the map's depth control. On a planned class, each member shows
   whether it is public or private again, and the list names each choice.

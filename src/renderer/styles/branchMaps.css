@@ -211,7 +211,7 @@
   border-bottom: 1.5px solid currentColor;
   rotate: 45deg;
   translate: 0 -2px;
-  transition: rotate 0.15s ease;
+  transition: rotate var(--motion-quick);
 }
 .ambio-branch-notice[data-open] .ambio-branch-notice__summary::after { rotate: 225deg; translate: 0 2px; }
 .ambio-branch-notice__clashes {
@@ -249,7 +249,7 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: translate 0.1s ease, box-shadow 0.1s ease;
+  transition: translate var(--motion-quick), box-shadow var(--motion-quick);
 }
 .ambio-branch-notice__sides button:hover:not(:disabled) { translate: -1px -1px; box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.28), rgb(0 0 0 / 28%)); }
 .ambio-branch-notice__sides button:disabled { cursor: wait; opacity: 0.6; }
@@ -312,7 +312,7 @@
   white-space: nowrap;
   cursor: pointer;
   animation: ambioLivingWindowLabelIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
-  transition: translate 0.1s ease, box-shadow 0.1s ease;
+  transition: translate var(--motion-quick), box-shadow var(--motion-quick);
 }
 .ambio-branch-elsewhere__tab:hover,
 .ambio-branch-elsewhere__tab:focus-visible { translate: -1px -1px; box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.28), rgb(0 0 0 / 28%)); outline: none; }

@@ -309,7 +309,7 @@
   flex-direction: column;
   border: 1px solid light-dark(#d3d5cc, var(--dark-rule));
   background: light-dark(#faf9f4, var(--dark-surface));
-  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+  transition: border-color var(--motion-quick), background var(--motion-quick), transform var(--motion-quick);
 }
 
 .ambio-connect__agents > li:hover,
@@ -468,7 +468,7 @@
   opacity: 0;
   pointer-events: none;
   transform: translate(4px, -50%);
-  transition: opacity 100ms ease, transform 100ms ease;
+  transition: opacity var(--motion-quick), transform var(--motion-quick);
 }
 
 .ambio-connect__host-signal:hover::before,
@@ -747,7 +747,7 @@
   font-size: 14px;
 }
 
-.ambio-ready__go span { transition: transform 140ms ease; }
+.ambio-ready__go span { transition: transform var(--motion-quick); }
 .ambio-ready__go:hover span { transform: translateX(5px); }
 
 @keyframes ambio-ready-unroll {
@@ -905,7 +905,7 @@
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
   border-top: 5px solid currentColor;
-  transition: transform 140ms ease;
+  transition: transform var(--motion-quick);
 }
 
 .ambio-connect__family-row[aria-expanded='true'] .ambio-connect__family-chevron {
@@ -1265,7 +1265,7 @@
 .ambio-choose__section { min-width: 0; }
 .ambio-choose__heading { margin: 0 0 9px; color: light-dark(#4f6159, var(--dark-ink-muted)); font-family: var(--font-ui); font-size: 12px; font-weight: 600; line-height: 1.4; }
 .ambio-choose__pills { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
-.ambio-choose__option { --availability-color: light-dark(#aab4ae, var(--dark-surface-raised)); position: relative; display: inline-flex; align-items: center; gap: 8px; width: auto; max-width: 100%; min-height: 44px; padding: 5px 8px; border: 2.5px solid var(--availability-color); border-radius: 3px; background: light-dark(#fbfaf6, var(--dark-surface)); color: light-dark(#23362f, var(--dark-ink)); font-family: var(--font-ui); text-align: left; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+.ambio-choose__option { --availability-color: light-dark(#aab4ae, var(--dark-surface-raised)); position: relative; display: inline-flex; align-items: center; gap: 8px; width: auto; max-width: 100%; min-height: 44px; padding: 5px 8px; border: 2.5px solid var(--availability-color); border-radius: 3px; background: light-dark(#fbfaf6, var(--dark-surface)); color: light-dark(#23362f, var(--dark-ink)); font-family: var(--font-ui); text-align: left; cursor: pointer; transition: background-color var(--motion-quick), border-color var(--motion-quick); }
 .ambio-choose__option:hover:not(:disabled) { background: light-dark(#fffefb, var(--dark-surface-hover)); }
 .ambio-choose__option[aria-checked='true'] { background: light-dark(#e8f1eb, var(--dark-surface)); box-shadow: inset 0 0 0 1px var(--availability-color); }
 .ambio-choose__option:focus-visible { outline: 2px solid light-dark(#34735f, var(--dark-focus)); outline-offset: 3px; }
@@ -1279,7 +1279,7 @@
 .ambio-choose__quiet { padding: 0; border: 0; background: none; color: light-dark(#2f6a5d, var(--dark-accent)); font: inherit; font-size: 11px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .ambio-choose__quiet:disabled { color: light-dark(#8d9a93, var(--dark-ink-muted)); cursor: default; }
 .ambio-choose__empty { margin: 0; color: light-dark(#6b7a72, var(--dark-ink-muted)); font-size: 12px; }
-.ambio-choose__sidebar { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow-x: hidden; background: light-dark(#f3f1e9, var(--dark-surface)); color: light-dark(#23362f, var(--dark-ink)); text-align: left; animation: ambio-connector-sidebar-in 220ms ease-out; }
+.ambio-choose__sidebar { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow-x: hidden; background: light-dark(#f3f1e9, var(--dark-surface)); color: light-dark(#23362f, var(--dark-ink)); text-align: left; animation: ambio-connector-sidebar-in var(--panel-enter); }
 .ambio-choose__sidebar-header { display: flex; flex: none; align-items: center; gap: 10px; padding: 22px 20px; border-bottom: 1px solid light-dark(#d0d1c7, var(--dark-rule)); }
 .ambio-choose__sidebar-header > div { flex: 1; min-width: 0; }
 .ambio-choose__sidebar-header p { margin: 0 0 5px; color: light-dark(#65766f, var(--dark-ink-muted)); font-size: 10px; }
