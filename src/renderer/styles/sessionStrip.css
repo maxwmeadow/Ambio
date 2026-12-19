@@ -157,7 +157,9 @@
 }
 
 /* Working: a small dot in the agent's colour, breathing slowly on the
-   corner. Quiet enough to sit beside the map for minutes. */
+   corner. Quiet enough to sit beside the map for minutes. It fades in steps:
+   a smooth endless fade redraws the window on every frame and halved the frame
+   rate of everything else while an agent worked. */
 .ambio-session-strip__pulse {
   position: absolute;
   right: -5px;
@@ -167,7 +169,7 @@
   border: 1.5px solid var(--strip-sheet);
   border-radius: 50%;
   background: var(--agent-ink);
-  animation: ambioSessionPulse 1.8s ease-in-out infinite alternate;
+  animation: ambioSessionPulse 1.8s steps(12) infinite alternate;
 }
 @keyframes ambioSessionPulse { from { opacity: 1; } to { opacity: 0.35; } }
 
@@ -297,7 +299,7 @@
 .ambio-session-strip__team > span[data-working] {
   border-color: var(--member-ink);
   background: var(--member-ink);
-  animation: ambioSessionPulse 0.9s ease-in-out infinite alternate;
+  animation: ambioSessionPulse 0.9s steps(6) infinite alternate;
 }
 
 .ambio-session-strip__more {
