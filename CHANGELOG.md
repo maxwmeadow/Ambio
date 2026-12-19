@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- From a source checkout, you can now use `scripts/portable-map.mjs` to share systems and file assignments as a plaintext JSON file. Preview an import before applying it and undo changes in Review Changes.
+
 - On iPhone, Explorer can now search and open files when your computer uses a shortcut path for the project folder.
 
 - On iPhone, long conversations put less load on your computer. Ambio checks for a lost connection while you’re using the app, catches up without flashing through missed updates, and remembers recent messages when you switch chats quickly.

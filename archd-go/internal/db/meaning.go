@@ -57,6 +57,9 @@ type MeaningEdit struct {
 	ParentID     *string  `json:"parentId,omitempty"`
 	FileIDs      []string `json:"fileIds,omitempty"`
 	IntoSystemID string   `json:"intoSystemId,omitempty"`
+	// Initial metadata for a portable map's new systems. Never taken from
+	// the ordinary edits endpoint.
+	color, agentNotes *string
 }
 
 // MeaningChange reports what one edit did. Changed is false for an edit that
@@ -175,30 +178,34 @@ func ApplyMeaningEditsOn(
 		actor.SessionID = ActiveWorkSessionIDForEntities(database, workspaceID, entityIDs...)
 	}
 	return withMeaningBatch(database, target, workspaceID, actor, func(b *meaningBatch) error {
-		// Each edit's rows after its reflow are the next edit's snapshot.
-		var rows map[string]FloorLayout
-		for i, edit := range edits {
-			// A name or a description never moves anything on the Floor.
-			moves := edit.Op != MeaningRename && edit.Op != MeaningDescribe
-			if moves && rows == nil {
-				var err error
-				if rows, err = loadLayoutRows(b.tx, b.workspaceID); err != nil {
-					return err
-				}
-			}
-			change, err := b.apply(edit)
-			if err != nil {
-				return fmt.Errorf("edit %d (%s): %w", i+1, edit.Op, err)
-			}
-			if moves {
-				if rows, err = b.closeGaps(rows, change.EventIDs); err != nil {
-					return fmt.Errorf("edit %d (%s): close gaps: %w", i+1, edit.Op, err)
-				}
-			}
-			b.result.Changes = append(b.result.Changes, change)
-		}
-		return nil
+		return b.applyEdits(edits)
 	})
+}
+
+func (b *meaningBatch) applyEdits(edits []MeaningEdit) error {
+	// Each edit's rows after its reflow are the next edit's snapshot.
+	var rows map[string]FloorLayout
+	for i, edit := range edits {
+		// A name or a description never moves anything on the Floor.
+		moves := edit.Op != MeaningRename && edit.Op != MeaningDescribe
+		if moves && rows == nil {
+			var err error
+			if rows, err = loadLayoutRows(b.tx, b.workspaceID); err != nil {
+				return err
+			}
+		}
+		change, err := b.apply(edit)
+		if err != nil {
+			return fmt.Errorf("edit %d (%s): %w", i+1, edit.Op, err)
+		}
+		if moves {
+			if rows, err = b.closeGaps(rows, change.EventIDs); err != nil {
+				return fmt.Errorf("edit %d (%s): close gaps: %w", i+1, edit.Op, err)
+			}
+		}
+		b.result.Changes = append(b.result.Changes, change)
+	}
+	return nil
 }
 
 func withMeaningBatch(
@@ -341,14 +348,15 @@ func (b *meaningBatch) create(edit MeaningEdit) (string, []int64, error) {
 	system := &System{
 		ID: id, WorkspaceID: b.workspaceID, Name: name, ParentID: parentID,
 		Source: b.actor.source(), Description: edit.Description, Depth: depth,
+		Color: edit.color, AgentNotes: edit.agentNotes,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if _, err := b.tx.Exec(`
 		INSERT INTO systems (id, workspace_id, name, parent_id, source, description,
-		                     depth, position_x, position_y, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,0,0,?,?)`,
+		                     color, agent_notes, depth, position_x, position_y, created_at, updated_at)
+		VALUES (?,?,?,?,?,?,?,?,?,0,0,?,?)`,
 		system.ID, system.WorkspaceID, system.Name, system.ParentID, system.Source,
-		system.Description, system.Depth, now, now); err != nil {
+		system.Description, system.Color, system.AgentNotes, system.Depth, now, now); err != nil {
 		return "", nil, err
 	}
 	b.systems[id] = system

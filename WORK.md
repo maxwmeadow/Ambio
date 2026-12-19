@@ -68,7 +68,9 @@ collide. Full context for each item is in its section below.
 
 ## Cloud map sync
 
-- 🚧 `committed-maps` **Portable map intent, first slice.** Free, explicit text transfer for the current branch. **Done when** two independently indexed checkouts can exchange systems and file assignments by relative path, preview conflicts and undo an import without copying the index. **Start** in archd's branch maps and meaning edits. (🚧 Codex, codex/cloud-map-sync, 2026-12-19)
+- ⬜ `map-sync-link` **Link a project across devices.** [Plan](docs/CLOUD_MAP_SYNC.md). **Done when** two clones can confirm one project without revealing a remote or path to the service, forks and distinct subfolders stay separate, and ambiguous or unavailable Git history allows manual linking. **Start** in `archd-go/internal/gitworktree` and the desktop project registry.
+- ⬜ `map-sync-operations` **Merge offline edits locally.** **Done when** two databases converge after out-of-order delivery and restart, independent edits merge, competing edits wait for review, and undo propagates once. **Start** in `db/portable_map.go`, `db/meaning.go` and `db/branch_maps.go`. See the [coverage gaps](docs/CLOUD_MAP_SYNC.md).
+- ⬜ `portable-map-coverage` **Extend the shared format and desktop controls.** **Done when** people and agents can preview and transfer layout, annotations, file labels, sheets, infra decisions, repository frame references and branch layers without exposing the index, and can review updates to existing systems.
 - ⬜ `cloud-map-sync` **Automatic, private Pro sync.** Use the same intent format as free Git sharing. **Done when** two authorized devices converge after offline edits, surface conflicts and retain local undo, with only sealed content in hosted storage. Include layout, notes, sheets, infra decisions and branch maps. Keep indexing local.
 
 ## Decisions needed (❓ Max)
@@ -620,7 +622,12 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `desktop-shows-host-queue` Messages queued from the phone are kept by the host and sent by it, but the desktop's message box does not list them (it has its own queue); show the host's queue there, with remove and send now, until `renderer-on-host-protocol` makes them one. (2026-12-10)
 - ⬜ `expo-animation-versions` Check the mobile Reanimated 4.8.1 and Worklets 0.14.1 pins before the next device build. Expo Doctor expects 4.7.1 and 0.13.0 with SDK 58. (2026-12-15, mobile-attachments)
 
+- ⬜ `meaning-description-journal` `meaningBatch.describe` updates descriptions without an undo event. Cover description changes in Review Changes and undo before using them for sync. (2026-12-19, portable maps)
+- ⬜ `archd-test-cache-windows` Investigate the 78 MB API test log and several minutes of Go cache processing after the test executable exited on Windows. `npm run test:archd -- -count=1` passed. (2026-12-19, portable maps)
+
 ## Done log
+
+- 2026-12-19 `committed-maps` Settled the free Git and Pro sync split. Added versioned JSON export, preview and additive, undoable import for systems and their assigned files on the focused branch. (`codex/cloud-map-sync`)
 
 - 2026-12-19 `phone-build` Verified production signing profiles for Ambio and AmbioLookout. Matched the inline Swift module's access level to Expo's generated provider. Added the Apple targets tooling's optional TypeScript peer for npm 10 clean installs. Fixed Explorer reads under aliased checkout roots and tested with a junction.
 

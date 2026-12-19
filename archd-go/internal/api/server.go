@@ -547,6 +547,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/workspace", s.handleWorkspace)
 	mux.HandleFunc("/api/roots", s.handleRoots)
 	mux.HandleFunc("/api/architecture/edits", s.handleArchitectureEdits)
+	mux.HandleFunc("/api/architecture/map", s.handlePortableMap)
 	mux.HandleFunc("/api/architecture/undo", s.handleArchitectureUndo)
 	mux.HandleFunc("/api/architecture/changes", s.handleArchitectureChanges)
 	mux.HandleFunc("/api/systems", s.handleSystems)

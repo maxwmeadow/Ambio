@@ -1514,6 +1514,17 @@ to API-key billing or another account. Setup and live-account validation:
   (`branchMapModel.ts`, `BranchElsewhereMark`), the switch card, MAP label
   and notices (`BranchMaps.tsx`), and the session strip
   (`SessionStrip.tsx`, fed by the agent panel through `agentSessionStore`).
+- **Portable map** ([format and usage](CLOUD_MAP_SYNC.md)).
+  `scripts/portable-map.mjs` handles the plaintext file. It sends the active
+  workspace ID and working directory separately to the authenticated
+  `POST /api/architecture/map` endpoint. Under the branch lock,
+  `api/portable_map.go` checks the focused checkout and live branch.
+  `db/portable_map.go` exports a stable list of authored systems with assigned
+  paths from one read transaction. Preview and import resolve paths against
+  the local index. Import repeats the checks and runs additive edits in one
+  `withMeaningBatch` transaction. Conflicts and missing files block the batch.
+  Applied edits use the standard journal, undo, broadcasts and branch capture.
+  No automatic file discovery, Git staging or hosted transport runs here.
 - **Review a branch** (`api/branch_review.go`, `GET /api/checkouts/review`):
   a branch's architecture against its base, from Git rather than the
   journal, so it covers work done anywhere. Another checkout is compared
