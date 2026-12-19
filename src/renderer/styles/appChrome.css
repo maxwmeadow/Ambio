@@ -407,7 +407,7 @@ body[data-detail-panel-state='closing'] {
 .ambio-settings__panel {
   min-width: 0;
   min-height: 0;
-  padding: 6px 20px 16px;
+  padding: 6px 24px 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -423,6 +423,8 @@ body[data-detail-panel-state='closing'] {
   padding: 14px 0;
   border-bottom: 1px solid light-dark(#dcd9ce, var(--dark-rule));
 }
+
+.ambio-settings__row:last-child { border-bottom: 0; }
 
 .ambio-settings__row > div:first-child {
   display: flex;
@@ -919,5 +921,6 @@ body[data-detail-panel-state='closing'] {
 
 .ambio-settings__row .ambio-settings__theme-error { color: light-dark(#8b3c32, var(--dark-red)); }
 
-/* A choice whose labels are a few words long keeps them whole beside its description. */
-.ambio-select.ambio-settings__select-wide { flex: none; min-width: 172px; }
+/* A long description wraps; the choice beside it keeps its words whole. */
+.ambio-settings__row > .ambio-select { flex: none; }
+.ambio-select.ambio-settings__select-wide { min-width: 172px; }

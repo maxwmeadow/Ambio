@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Every Settings page now shares one layout, saved teams show the lead
+  branching to every role, and MCP servers lists your servers first. Account
+  shows how much relay you have used, and dropdowns no longer cut off words.
 - Escape closes the New Project dialog, the menu bar keeps its font on the
   Set Up Agent screen, and right-click menus match the other menus.
 - Menus, dropdowns, search and dialogs now ease into place like the side

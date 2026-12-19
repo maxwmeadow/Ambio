@@ -38,7 +38,7 @@ export function ChatGPTConnection() {
       if (active.current) setNotice(error instanceof Error ? error.message : String(error))
     } finally { if (active.current) setBusy('') }
   }
-  return <section aria-label="ChatGPT connection" className="ambio-chatgpt">
+  return <section aria-label="ChatGPT connection" className="ambio-settings__card ambio-chatgpt">
     <header className="ambio-agent-settings__card-heading">
       <img src={openaiLogo} width="28" height="28" alt="" aria-hidden="true" />
       <div><h3>ChatGPT subscription</h3></div>

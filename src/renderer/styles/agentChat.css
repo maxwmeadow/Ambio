@@ -40,6 +40,5 @@
 .ambio-inbox .ambio-chat__request { margin: 4px 0; color: light-dark(#334e40, var(--dark-ink-muted)); }
 .ambio-chat__request :is(input:not([type]), input[type=text]) { padding: 6px 8px; border: 1px solid light-dark(#bbc6b8, var(--dark-rule)); font: inherit; }
 .ambio-chat__actions button { padding: 6px 9px; }
-.ambio-chat__settings .ambio-chatgpt { border-bottom: 1px solid light-dark(#cfccc0, var(--dark-rule)); padding-bottom: 16px; margin-bottom: 16px; }
 .ambio-chatgpt__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ambio-chatgpt .ambio-select { max-width: 65%; }

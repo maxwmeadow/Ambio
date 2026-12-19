@@ -11,6 +11,7 @@ import { ConnectorLogo } from './ConnectorLogo'
 import { DisclosureSummary } from './ui/Chevron'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { Select, type SelectOption } from './ui/Select'
+import { SettingsHead } from './SettingsPage'
 import '../styles/agentTeams.css'
 
 const cleanError = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error)
@@ -122,10 +123,7 @@ export function TeamSettings({ onSetUp, editTeam }: { onSetUp?: (client: string)
     return id ? list.find(item => item.id === id)?.label ?? id : undefined
   }
   return <section className="ambio-teams" aria-label="Teams">
-    <header className="ambio-teams__header">
-      <p>A lead plans with you and hands work to its team. Pick a team in the message box to use it.</p>
-      {newButton}
-    </header>
+    <SettingsHead title="Teams" action={newButton}>A lead plans with you and hands out the work. Choose a team in the message box.</SettingsHead>
     <ul className="ambio-teams__list" aria-label="Saved teams">
       {teams.map(team => <li key={team.id} className="ambio-teams__team">
         <div className="ambio-teams__team-head">
@@ -134,10 +132,9 @@ export function TeamSettings({ onSetUp, editTeam }: { onSetUp?: (client: string)
         </div>
         <div className="ambio-teams__flow">
           <MemberCard role="Lead" members={team.lead} clients={clients} label={label} />
-          <span className="ambio-teams__arrow" aria-hidden="true" />
-          <div className="ambio-teams__flow-helpers">
+          {team.roles.length > 0 && <div className="ambio-teams__flow-helpers">
             {team.roles.map(role => <MemberCard key={role.id} role={role.name} members={role.candidates} clients={clients} label={label} />)}
-          </div>
+          </div>}
         </div>
       </li>)}
     </ul>
@@ -162,21 +159,21 @@ function MemberCard({ role, members, clients, label }: {
     chat(member) && clients.connectionName(member.connection ?? ''), member.thinking && `${member.thinking} thinking`].filter(Boolean).join(', ')
   const backupWords = (member: TeamMember) => label(member) ? `${client(member)}, ${label(member)}` : client(member)
   return <div className="ambio-teams__member">
-    <span className="ambio-teams__role-label">{role}</span>
-    {first ? <>
-      <div className="ambio-teams__who">
+    <span className="ambio-teams__role-label" title={role}>{role}</span>
+    <div className="ambio-teams__who">
+      {first ? <>
         <ConnectorLogo clientId={first.client} className="ambio-teams__logo" />
         <div>
-          <strong>{title(first)}</strong>
-          <small>{detail(first)}</small>
+          <strong title={title(first)}>{title(first)}</strong>
+          <small title={detail(first)}>{detail(first)}</small>
         </div>
-      </div>
-      {backups.map((member, index) => <div key={index} className="ambio-teams__backup">
-        <span>{index === 0 ? 'Out of usage?' : 'Then'}</span>
-        <div><ConnectorLogo clientId={member.client} className="ambio-teams__logo ambio-teams__logo--small" />
-          <span title={detail(member)}>{backupWords(member)}</span></div>
-      </div>)}
-    </> : <small>Nobody yet</small>}
+      </> : <small>Nobody yet</small>}
+    </div>
+    {backups.map((member, index) => <div key={index} className="ambio-teams__backup">
+      <span>{index === 0 ? 'Backup' : 'Then'}</span>
+      <ConnectorLogo clientId={member.client} className="ambio-teams__logo ambio-teams__logo--small" />
+      <span title={detail(member)}>{backupWords(member)}</span>
+    </div>)}
   </div>
 }
 
@@ -228,6 +225,7 @@ function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
     catch (failure) { setError(cleanError(failure)) } finally { setSaving(false) }
   }
   return <section className="ambio-teams__editor" aria-label={team.id ? `Edit ${team.name}` : 'New team'}>
+    <SettingsHead title={team.id ? 'Edit team' : 'New team'} />
     <label className="ambio-teams__name">
       <span>Team name</span>
       <input value={team.name} maxLength={TEAM_LIMITS.name} placeholder={suggestion} autoFocus={!team.id} onChange={event => update({ name: event.target.value })} />

@@ -8,6 +8,7 @@ import { ConnectorLogo } from './ConnectorLogo'
 import { AgentAccessChoices } from './AgentAccess'
 import { archdApi } from '../archdEndpoint.ts'
 import { agentConnectionState, sortAgentConnections, type AgentConnectionState, type AgentPresenceEntry } from './agentConnectionsModel.ts'
+import { SettingsHead } from './SettingsPage'
 import '../styles/agentConnections.css'
 
 const STATE_LABEL: Record<AgentConnectionState, string> = {
@@ -97,8 +98,8 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
     {target?.executableOverride && <>, <button type="button" className="ambio-agent-connections__link" disabled={!!busy} onClick={() => void executableAction(id, true)}>Use automatic detection</button></>}
   </div>
 
-  // A CLI not on this computer: what it needs, from the same guide the message box shows.
-  const setupSteps = (target: DeliveryHost | undefined, id: string, name: string) => target && !target.available && DESTINATION_GUIDE[id]
+  // A CLI not on this computer, once the scan has looked: what it needs, from the same guide the message box shows.
+  const setupSteps = (target: DeliveryHost | undefined, id: string, name: string) => hosts && target && !target.available && DESTINATION_GUIDE[id]
     ? <section className="ambio-agent-connections__setup" aria-label={`Set up ${name}`}>
       <h4>To use {name}</h4>
       <ol>{DESTINATION_GUIDE[id].need.map(step => <li key={step}>{step}</li>)}</ol>
@@ -329,22 +330,17 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
 
   return (
     <div className="ambio-agent-connections">
-      <header className="ambio-agent-connections__page-heading">
-        <div><h2>Agents</h2><p>Choose where your agent works. Manage its connection here.</p></div>
-        {onGuidedSetup && <button type="button" className="ambio-agent-connections__link" onClick={onGuidedSetup}>Guided setup</button>}
-      </header>
-      <nav className="ambio-agent-connections__nav" aria-label="Agent connection types">
-        {CONNECTION_TYPES.map(({ id, label }) =>
-          <button key={id} type="button" aria-current={category === id ? 'page' : undefined} onClick={() => setCategory(id)}>{label}</button>)}
-      </nav>
-      <div className="ambio-agent-connections__toolbar">
-        <span>{projectName ? `Project: ${projectName}` : 'Computer-wide connections'}</span>
+      <SettingsHead title="Agents" action={onGuidedSetup && <button type="button" className="ambio-settings__link" onClick={onGuidedSetup}>Guided setup</button>} />
+      <div className="ambio-agent-connections__bar">
+        <nav className="ambio-agent-connections__nav" aria-label="Agent connection types">
+          {CONNECTION_TYPES.map(({ id, label }) =>
+            <button key={id} type="button" aria-current={category === id ? 'page' : undefined} onClick={() => setCategory(id)}>{label}</button>)}
+        </nav>
         <button type="button" className="ambio-agent-connections__link" disabled={!!busy} onClick={() => void refresh()}>Rescan installations</button>
       </div>
       {scanError && <p role="alert">{scanError}</p>}
 
-      <section className="ambio-agent-connections__kind" hidden={category !== 'run'} aria-labelledby="ambio-agents-run-title">
-        <h3 id="ambio-agents-run-title">Agents Ambio runs</h3>
+      <section className="ambio-agent-connections__kind" hidden={category !== 'run'} aria-label="Agents Ambio runs">
         <p className="ambio-settings__text">Ambio launches these CLIs in your project. Install one and sign in, then select it to check its location or connect your own terminal sessions.</p>
         {hosts === null && <p role="status">Checking installations…</p>}
         <div className="ambio-agent-connections__gallery" role="group" aria-label="CLI clients">
@@ -378,8 +374,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
           </ul>
       </section>
 
-      <section className="ambio-agent-connections__kind" hidden={category !== 'apps'} aria-labelledby="ambio-agents-apps-title">
-        <h3 id="ambio-agents-apps-title">Agents in other apps</h3>
+      <section className="ambio-agent-connections__kind" hidden={category !== 'apps'} aria-label="Agents in other apps">
         <p className="ambio-settings__text">Connect Ambio to an editor or desktop app, then restart it. Its agent can use your map from that app.{!workspaceId && ' Open a project to check live connections.'}</p>
         {hosts === null && <p role="status">Checking installations…</p>}
         <div className="ambio-agent-connections__gallery" role="group" aria-label="External clients">

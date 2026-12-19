@@ -83,7 +83,8 @@ test('an MCP server pasted in Settings starts, shows its tools and reaches agent
     await expect(server).toContainText('All projects')
     await expect(server).toContainText('Says things back.')
     await expect(dialog.getByText(/Ambio chat, every agent Ambio runs for you, and\s+Claude in its own app/)).toBeVisible()
-    await expect(input).toHaveValue('')
+    // Once there is a server, adding another is one click away.
+    await expect(input).toHaveCount(0)
 
     const claude = JSON.parse(fs.readFileSync(claudeConfig, 'utf8'))
     expect(claude.mcpServers['ambio-tools'].args.at(-1)).toBe('--ambio-host=claude-code')
@@ -95,6 +96,8 @@ test('an MCP server pasted in Settings starts, shows its tools and reaches agent
     await page.screenshot({ path: 'test-results/mcp-servers.png' })
 
     // A server for chosen projects only: one row, saved under each project.
+    await dialog.getByRole('button', { name: 'Add server', exact: true }).click()
+    await expect(input).toBeFocused()
     await input.fill(JSON.stringify({ mcpServers: { local: { command: process.execPath, args: [echo] } } }))
     await dialog.getByRole('radio', { name: 'Chosen projects' }).click()
     const projects = dialog.getByRole('group', { name: 'Projects' })

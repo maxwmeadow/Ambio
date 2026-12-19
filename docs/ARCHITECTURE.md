@@ -731,7 +731,9 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   (`tasksOfTurn`), with the child's live turn (`AgentRunTurn` or the chat's
   `AgentTurnCard`); results going back to the lead are not shown again. Task
   conversations leave the conversation list (`childThreads`) and show as dots
-  under the lead's square on the strip. Settings → Teams is `AgentTeams.tsx`.
+  under the lead's square on the strip. Settings → Teams is `AgentTeams.tsx`. Every
+  Settings page starts with `SettingsHead` (`components/SettingsPage.tsx`) and
+  takes its cards and group headings from `styles/settingsPages.css`.
 
 ## External MCP clients
 
