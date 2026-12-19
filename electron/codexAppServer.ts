@@ -235,6 +235,8 @@ export class CodexAppServer {
   async checkTasks(): Promise<void> {
     const tasks = this.turn.tasks
     if (!tasks || !this.threadId || this.closed) return
+    // Only a command that has not ended can still be running.
+    if (!this.commands.size && !tasks.running().length) return
     let listed: any[]
     try { listed = await this.terminals() } catch { return }
     for (const item of listed) {
