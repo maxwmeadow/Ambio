@@ -1,3 +1,4 @@
+import { endedState, type TaskTracker } from './backgroundTasks.ts'
 import { normalizeThinkingText } from '../src/shared/agentChat.ts'
 import { effortLabel, type DeliveryEvent, type DeliveryUsage, type ModelOption } from '../src/shared/agentDelivery.ts'
 import type { AgentAccess } from '../src/shared/agentDelivery.ts'
@@ -95,8 +96,13 @@ export interface CodexAppServerTurn {
   onServer?: (userAgent: string) => void
   /** Codex named the thread (thread/name/updated). */
   onThreadName?: (name: string) => void
+  /** Commands Codex leaves running, across the turns of this process. */
+  tasks?: TaskTracker
   approve?: (question: { title: string; detail: string; kind: string; questions?: Question[] }, signal: AbortSignal) => Promise<boolean | { answers: Record<string, string> }>
 }
+
+/** Commands the agent starts together begin within a moment of each other; a later step means it stopped waiting. */
+const MOVED_ON = 2000
 
 /** Native Codex stdio protocol. Process ownership and launch receipts stay in DeliveryRunner. */
 /** A Codex error with its structured usage-limit fact, when it has one; its text says the reset. */
@@ -129,11 +135,16 @@ export class CodexAppServer {
   private lastMessage?: { id: string; text: string }
   private generatedImages: Array<{ path: string; caption: string }> = []
 
+  /** When each command still running began, so one the agent has moved on from shows as a task. */
+  private commands = new Map<string, { title: string; at: number }>()
+  /** The turn Codex is in, however it began. */
+  private current?: Promise<{ stopReason: string; resumed: boolean }>
+
   private turn: CodexAppServerTurn
   constructor(turn: CodexAppServerTurn) { this.turn = turn }
 
-  private request(method: string, params: unknown, timeout = 30000): Promise<any> {
-    if (this.closed || this.cancelled) return Promise.reject(new Error('The Codex session is closed.'))
+  private request(method: string, params: unknown, timeout = 30000, afterStop = false): Promise<any> {
+    if (this.closed || this.cancelled && !afterStop) return Promise.reject(new Error('The Codex session is closed.'))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -148,7 +159,7 @@ export class CodexAppServer {
 
   initialize(): Promise<void> {
     return this.initialized ??= (async () => {
-      const result = await this.request('initialize', { clientInfo: CODEX_CLIENT_INFO, ...(this.turn.reviewer === 'auto_review' ? { capabilities: { experimentalApi: true } } : {}) })
+      const result = await this.request('initialize', { clientInfo: CODEX_CLIENT_INFO, capabilities: { experimentalApi: true } })
       this.userAgent = String(result.userAgent ?? 'Codex App Server')
       this.turn.onServer?.(this.userAgent)
       this.turn.send(JSON.stringify({ method: 'initialized', params: {} }))
@@ -198,6 +209,53 @@ export class CodexAppServer {
       throw new Error('Codex did not confirm the requested sandbox and approval reviewer. No prompt was sent and access was not widened.')
     }
     this.threadId = result.thread.id
+    return this.current = this.take({})
+  }
+
+  /** Another turn in the thread this process has open; its settings replace the last turn's. */
+  next(turn: CodexAppServerTurn): Promise<{ stopReason: string; resumed: boolean }> {
+    this.turn = turn; this.cancelled = false
+    const { sandbox, approvalPolicy, approvalsReviewer } = codexAppServerPolicy(turn.readOnly, turn.approval, process.platform, turn.reviewer, this.userAgent)
+    return this.current = this.take({
+      cwd: turn.cwd, approvalPolicy, ...(approvalsReviewer ? { approvalsReviewer } : {}), ...(turn.model ? { model: turn.model } : {}),
+      sandboxPolicy: sandbox === 'danger-full-access' ? { type: 'dangerFullAccess' } : sandbox === 'read-only' ? { type: 'readOnly', networkAccess: false }
+        : { type: 'workspaceWrite', writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: true, excludeSlashTmp: true },
+    })
+  }
+
+  /** Follow the turn Codex has begun by itself. */
+  listen(turn: CodexAppServerTurn): Promise<{ stopReason: string; resumed: boolean }> {
+    this.turn = turn; this.cancelled = false
+    return this.current ?? Promise.resolve({ stopReason: 'completed', resumed: true })
+  }
+
+  get busy(): boolean { return this.accepting }
+
+  /** Asks Codex what its commands left running. A version that cannot say has none. */
+  async checkTasks(): Promise<void> {
+    const tasks = this.turn.tasks
+    if (!tasks || !this.threadId || this.closed) return
+    let listed: any[]
+    try { listed = await this.terminals() } catch { return }
+    for (const item of listed) {
+      tasks.start({ id: item.itemId, kind: 'command', title: item.command ?? this.commands.get(item.itemId)?.title ?? '', stop: 'task', step: `codex:${item.itemId}`, startedAt: this.commands.get(item.itemId)?.at })
+    }
+    tasks.only(new Set(listed.map(item => item.itemId)))
+  }
+
+  private async terminals(): Promise<any[]> {
+    const result = await this.request('thread/backgroundTerminals/list', { threadId: this.threadId }, 3000, true)
+    return (Array.isArray(result.data) ? result.data : []).filter((item: any) => typeof item?.itemId === 'string')
+  }
+
+  async stopTask(id: string): Promise<void> {
+    const terminal = (await this.terminals()).find(item => item.itemId === id)
+    if (terminal) await this.request('thread/backgroundTerminals/terminate', { threadId: this.threadId, processId: terminal.processId }, 10000, true)
+  }
+
+  taskOutput(id: string): string | undefined { return this.items.get(id)?.output }
+
+  private async take(settings: object): Promise<{ stopReason: string; resumed: boolean }> {
     this.turn.onSession(this.threadId)
     if (this.cancelled) throw new Error('Codex was stopped before starting its turn.')
     if (this.turn.review) {
@@ -221,16 +279,14 @@ export class CodexAppServer {
     }
     const opening = (skill ? `$${skill.name}${skill.args ? ` ${skill.args}` : ''}${text || images.length ? '\n\n' : ''}` : '') + (images.length ? text + attachedImagesNote(images.length) : text)
     const input = [{ type: 'text', text: opening }, ...(skill ? [{ type: 'skill', name: skill.name, path: skill.path }] : []), ...images.map(path => ({ type: 'localImage', path }))]
-    const status = await this.startTurn('turn/start', { threadId: this.threadId, input, summary: 'auto', ...(this.turn.effort ? { effort: this.turn.effort } : {}) })
+    const status = await this.startTurn('turn/start', { threadId: this.threadId, input, summary: 'auto', ...settings, ...(this.turn.effort ? { effort: this.turn.effort } : {}) })
     return { stopReason: status, resumed: !!this.turn.resume }
   }
 
   private async startTurn(method: string, params: unknown): Promise<string> {
     if (this.closed || this.cancelled) throw new Error('The Codex session is closed.')
-    this.turnId = ''; this.accepting = true; this.authReported = false
-    const completed = new Promise<string>((resolve, reject) => { this.completion = { resolve, reject } })
     // A server can finish before the start response arrives. Install the waiter first.
-    void completed.catch(() => {})
+    const completed = this.accept()
     try {
       const result = await this.request(method, params, 120000)
       const compact = method === 'thread/compact/start'
@@ -239,6 +295,13 @@ export class CodexAppServer {
       this.turn.onReady?.(!compact && method === 'turn/start' && this.accepting && !this.cancelled)
       return await completed
     } finally { this.accepting = false; this.turn.onReady?.(false); this.flush(); this.completion = undefined; this.abortApprovals() }
+  }
+
+  private accept(): Promise<string> {
+    this.turnId = ''; this.accepting = true; this.authReported = false
+    const completed = new Promise<string>((resolve, reject) => { this.completion = { resolve, reject } })
+    void completed.catch(() => {})
+    return completed
   }
 
   async steer(text: string): Promise<void> {
@@ -301,12 +364,32 @@ export class CodexAppServer {
       return
     }
     const eventTurn = params.turnId ?? params.turn?.id
+    // A command can outlive its turn: what it prints is kept, and its step is settled when it ends.
+    // Between the turn's end and the list of what it left, only the command itself is known.
+    const itemId = params.item?.id ?? params.itemId
+    const outlives = !!itemId && !!this.turn.tasks && (this.commands.has(itemId) || !!this.turn.tasks.get(itemId))
+    if (outlives && params.threadId === this.threadId && (!this.accepting || eventTurn !== this.turnId)) {
+      if (message.method === 'item/commandExecution/outputDelta') {
+        const old = this.items.get(itemId)
+        if (old) this.items.set(itemId, { ...old, output: ((old.output ?? '') + String(params.delta ?? '')).slice(-16000) })
+      } else if (message.method === 'item/completed') {
+        this.item(params.item, true)
+        this.turn.tasks!.end(itemId, endedState(params.item.status, !!params.item.exitCode))
+      }
+      return
+    }
+    // Codex can begin a turn by itself when a task reports back.
+    if (!this.accepting && message.method === 'turn/started' && params.threadId === this.threadId && params.turn?.id && params.turn.id !== this.turnId && this.turn.tasks) {
+      this.cancelled = false
+      this.current = this.accept().then(stopReason => ({ stopReason, resumed: true }))
+      void this.current.catch(() => {})
+    }
     if (!this.accepting || params.threadId !== this.threadId || this.turnId && eventTurn && eventTurn !== this.turnId) return
     if (message.method === 'turn/started' && params.turn?.id) { this.turnId = params.turn.id; this.lastMessage = undefined; this.generatedImages = [] }
     if (message.method === 'turn/completed') {
       this.accepting = false; this.turn.onReady?.(false)
       this.finishImages()
-      for (const id of this.items.keys()) this.completedItems.add(id)
+      for (const id of this.items.keys()) if (!this.commands.has(id)) this.completedItems.add(id)
       this.flush(); this.abortApprovals()
       this.reasoningSummaries.clear(); this.thinkingGroup = undefined
       if (codexAuthError(params.turn?.error)) this.reportAuthError()
@@ -393,7 +476,7 @@ export class CodexAppServer {
     else this.update('generated-images', { kind: 'text', text: images }, true)
   }
 
-  private flush(): void {
+  flush(): void {
     clearTimeout(this.flushTimer); this.flushTimer = undefined
     for (const id of this.dirty) this.turn.onEvent(this.items.get(id)!)
     this.dirty.clear()
@@ -422,6 +505,7 @@ export class CodexAppServer {
       const text = normalizeThinkingText((summaryParts.length ? summaryParts : streamedParts).join('\n\n')).slice(0, 64000)
       this.updateReasoning(item.id, text, false)
     }
+    if (!actor) this.noteCommands(item, done)
     if (item.type === 'commandExecution') {
       const files = commandReadTargets(item.commandActions)
       const status = done && item.exitCode != null && item.exitCode !== 0 ? 'failed' : item.status ?? (done ? undefined : 'inProgress')
@@ -460,6 +544,22 @@ export class CodexAppServer {
     }
     if (item.type === 'enteredReviewMode') update(item.id, { kind: 'tool', text: `Review · ${item.review}` }, true)
     if (item.type === 'exitedReviewMode' && done) update(item.id, { kind: 'text', text: String(item.review ?? '').slice(0, 64000) })
+  }
+
+  /** A command still running once the agent has gone on to something else runs in the background. */
+  private noteCommands(item: any, done: boolean): void {
+    const command = item.type === 'commandExecution'
+    if (command && done) {
+      this.commands.delete(item.id)
+      this.turn.tasks?.end(item.id, endedState(item.status, !!item.exitCode))
+      return
+    }
+    if (done || item.type === 'userMessage') return
+    const now = Date.now()
+    for (const [id, running] of this.commands) if (id !== item.id && now - running.at > MOVED_ON) {
+      this.turn.tasks?.start({ id, kind: 'command', title: running.title, stop: 'task', step: `codex:${id}`, startedAt: running.at })
+    }
+    if (command && !this.commands.has(item.id)) this.commands.set(item.id, { title: String(item.command ?? ''), at: now })
   }
 
   private async serverRequest(id: string | number, method: string, params: any): Promise<void> {

@@ -40,6 +40,7 @@ import { RenameSheet } from './RenameSheet'
 import { Button } from './Button'
 import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
+import { BackgroundTasks } from './BackgroundTasks'
 import { TeamTasks } from './TeamTasks'
 import { type, usePalette } from './theme'
 
@@ -381,6 +382,11 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                 <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
                   canStop={!!paired?.grants.converse && online}
                   onStop={task => { tap(); void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
+              )}
+              {!isNew && !!conversationId && (
+                <BackgroundTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} working={working} busy={busy}
+                  canStop={!!paired?.grants.converse && online}
+                  onStop={task => { tap(); void run('task.stop', { workspaceId, conversationId, taskId: task.id }) }} />
               )}
               {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
                 attention === custom

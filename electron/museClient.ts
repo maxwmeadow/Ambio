@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import { resolve } from 'node:path'
+import { endedState } from './backgroundTasks.ts'
 import type { AcpTurn, AcpOutcome } from './acpClient.ts'
 import { nativeFileTargets } from './agentFileTargets.ts'
 import type { AgentFileTarget } from '../src/shared/agentFileActivity.ts'
@@ -35,6 +36,9 @@ export class MuseClient {
   private earlyNotifications: string[] = []
   private completed?: { resolve: (value: AcpOutcome) => void; reject: (error: Error) => void }
   private resumed = false
+  /** The turn Muse is in, however it began. */
+  private current?: Promise<AcpOutcome>
+  private running = false
   private compacting?: (item: { status?: string; outcome?: string; reason?: string }) => void
   private items = new Map<string, { kind: string; text: string; fileTargets?: AgentFileTarget[] }>()
   private turn: MuseTurn
@@ -97,11 +101,21 @@ export class MuseClient {
       this.cancel()
     }
     const item = params?.item
+    const tasks = this.turn.tasks
+    if (message.method === 'item/updated' && item?.background && typeof item.itemId === 'string') this.task(item)
+    // A task outlives the turn that started it; its step is settled when it ends.
+    if (message.method === 'item/completed' && tasks?.get(item?.itemId)) tasks.end(item.itemId, endedState(item.status))
+    // Muse can begin a turn by itself when a task reports back.
+    if (message.method === 'turn/started' && !this.running && tasks && params.turnId !== this.turnId) {
+      this.turnId = params.turnId
+      this.resumed = true
+      this.current = this.accept()
+    }
     if (this.compacting && message.method === 'item/completed' && item?.kind === 'compaction') {
       this.compacting(item)
       return
     }
-    if (item?.turnId && item.turnId !== this.turnId) return
+    if (item?.turnId && item.turnId !== this.turnId && !tasks?.get(item.itemId)) return
     if (message.method === 'item/started' && item) {
       const files = item.kind === 'toolCall' ? museFileTargets(item) : []
       const label = String(item.tool ?? item.toolName ?? item.name ?? 'Muse tool').slice(0, 400)
@@ -134,7 +148,57 @@ export class MuseClient {
     }
   }
 
-  async run(): Promise<AcpOutcome> {
+  private task(item: any): void {
+    let args: any
+    try { args = JSON.parse(item.args) } catch { /* its tool still names it */ }
+    const command = args?.command ?? args?.cmd
+    this.turn.tasks?.start({ id: item.itemId, kind: command ? 'command' : /agent|task/i.test(String(item.tool)) ? 'agent' : 'other', title: String(args?.description ?? command ?? item.tool ?? ''), stop: 'task', step: `muse:${item.itemId}` })
+  }
+
+  /** Asks Muse what is still running. After a reply, all of it is in the background. */
+  async checkTasks(): Promise<void> {
+    const tasks = this.turn.tasks
+    if (!tasks || !this.sessionId || this.closed) return
+    let listed: any[]
+    try { listed = (await this.request('task/list', { sessionId: this.sessionId })).tasks } catch { return }
+    if (!Array.isArray(listed)) return
+    listed = listed.filter(task => typeof task?.taskId === 'string')
+    for (const task of listed) tasks.start({
+      id: task.taskId, kind: task.command ? 'command' : /agent/i.test(String(task.kind)) ? 'agent' : 'other', title: String(task.command ?? task.tool ?? ''),
+      stop: 'task', step: `muse:${task.taskId}`, ...(Date.parse(task.startedAt) ? { startedAt: Date.parse(task.startedAt) } : {}),
+    })
+    tasks.only(new Set(listed.map(task => task.taskId)))
+  }
+
+  async stopTask(id: string): Promise<void> { await this.request('task/stop', { commandId: museCommandId(), sessionId: this.sessionId, taskId: id }) }
+  taskOutput(): string | undefined { return undefined }
+  flush(): void { /* Muse's words arrive whole */ }
+  get busy(): boolean { return this.running }
+
+  run(): Promise<AcpOutcome> { return this.current = this.open() }
+
+  /** Another turn in the session this process has open. */
+  next(turn: MuseTurn): Promise<AcpOutcome> {
+    this.turn = turn; this.resumed = true
+    turn.onSession(this.sessionId)
+    return this.current = turn.command?.name === 'compact' ? this.compact() : this.take()
+  }
+
+  /** Follow the turn Muse has begun by itself. */
+  listen(turn: MuseTurn): Promise<AcpOutcome> {
+    this.turn = turn
+    turn.onSession(this.sessionId)
+    return this.current ?? Promise.resolve({ stopReason: 'end_turn', resumed: true })
+  }
+
+  private accept(): Promise<AcpOutcome> {
+    this.running = true
+    const completion = new Promise<AcpOutcome>((resolve, reject) => { this.completed = { resolve, reject } }).finally(() => { this.running = false })
+    void completion.catch(() => {})
+    return completion
+  }
+
+  private async open(): Promise<AcpOutcome> {
     await this.initialize()
     const approvalMode = this.turn.approvalMode ?? 'allowAll'
     const config = { mcpServers: Object.fromEntries(this.turn.mcpServers.map(server => [server.name, {
@@ -163,6 +227,11 @@ export class MuseClient {
     if (result.pendingRequests?.length) throw new Error('Muse has an interactive request pending. Resolve it in a Muse terminal session, then send again.')
     if (session.activeTurnId) throw new Error('Muse is already running a turn in this session. Stop it in Muse before sending again.')
     if (this.turn.command?.name === 'compact') return this.compact()
+    return this.take()
+  }
+
+  private async take(): Promise<AcpOutcome> {
+    const approvalMode = this.turn.approvalMode ?? 'allowAll'
     if (this.resumed) {
       await this.request('session/setApprovalMode', { commandId: museCommandId(), sessionId: this.sessionId, mode: approvalMode })
       if (this.turn.model) await this.request('session/setModel', { commandId: museCommandId(), sessionId: this.sessionId, model: { modelId: this.turn.model } })
@@ -170,7 +239,7 @@ export class MuseClient {
     const commandId = museCommandId()
     this.awaitingTurnAck = true
     // Register before sending: a short run can finish before its ack arrives.
-    const completion = new Promise<AcpOutcome>((resolve, reject) => { this.completed = { resolve, reject } })
+    const completion = this.accept()
     // Attach the rejection handler immediately while turn/start is pending.
     const acknowledged = this.request('turn/start', { commandId, sessionId: this.sessionId, input: [{ type: 'text', text: this.turn.prompt }], ifBusy: 'queue' }).then(ack => {
       if (typeof ack.turnId !== 'string' || !ack.turnId) throw new Error('Muse did not acknowledge a turn identity.')

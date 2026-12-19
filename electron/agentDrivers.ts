@@ -92,6 +92,11 @@ export interface DriverOutput {
   events: Array<Omit<DeliveryEvent, 'at'>>
   /** The turn is over and accepts no more messages. */
   ended?: boolean
+  /**
+   * A one-shot CLI's reply is over. Its process can stay open for what still
+   * runs in the background: 'waiting' when it says so itself.
+   */
+  replied?: 'done' | 'waiting'
   /** The host has taken in the message Ambio sent with this ID. */
   delivered?: string
   /** More of the text the agent is writing, before its message is complete. */
@@ -567,6 +572,7 @@ const codex: AgentDriver = {
       }
       return { events: [{ kind: 'error', text: prose(text) }] }
     }
+    if (message.type === 'turn.completed') return { events: [], replied: 'done' }
     const item = message.type === 'item.completed' || message.type === 'item.started' ? message.item : undefined
     if (!item) return NOTHING
     const finished = message.type === 'item.completed'
@@ -627,6 +633,7 @@ const copilotCli: AgentDriver = {
     const data = message.data ?? {}
     if (message.type === 'assistant.message_delta' && typeof data.deltaContent === 'string') return { partial: data.deltaContent, events: [] }
     if (message.type === 'assistant.message' && typeof data.content === 'string' && data.content.trim()) return { events: [{ kind: 'text', text: prose(data.content) }] }
+    if (message.type === 'result') return { events: [], replied: 'done' }
     if (typeof data.toolCallId !== 'string') return NOTHING
     const id = `copilot:${data.toolCallId}`
     if (message.type === 'tool.execution_start') {
@@ -699,7 +706,7 @@ const cursorCli: AgentDriver = {
       if (!id && (!files.length || !result || (result.success === undefined && !result.error))) return { sessionId, events: [] }
       return { sessionId, events: [{ kind: 'tool', text, id, status: result?.error || result?.success === false ? 'failed' : 'completed', ...(files.length ? { fileTargets: files } : {}) }] }
     }
-    if (message.type === 'result' && message.is_error) return { sessionId, events: [{ kind: 'error', text: prose(String(message.result ?? 'The run ended with an error.')) }] }
+    if (message.type === 'result') return { sessionId, replied: 'done', events: message.is_error ? [{ kind: 'error', text: prose(String(message.result ?? 'The run ended with an error.')) }] : [] }
     return { sessionId, events: [] }
   },
 }
@@ -756,7 +763,7 @@ const antigravityCli: AgentDriver = {
     if (event === 'init') return { sessionId, events: [] }
     if (event === 'result') {
       const failed = typeof payload.status === 'string' && !['SUCCESS', 'RUNNING', 'WAITING'].includes(payload.status)
-      return { sessionId, events: failed ? [{ kind: 'error', text: prose(String(payload.error ?? `The run ended ${payload.status}.`)) }] : [] }
+      return { sessionId, replied: 'done', events: failed ? [{ kind: 'error', text: prose(String(payload.error ?? `The run ended ${payload.status}.`)) }] : [] }
     }
     if (message.error && !event) {
       const errText = typeof message.error === 'string' ? message.error : JSON.stringify(message.error)
@@ -828,6 +835,7 @@ const antigravityCli: AgentDriver = {
   readError(line) {
     const refusal = antigravityRefusal(line)
     if (refusal.events.length) return refusal
+    if (/root agent idle.*background task/i.test(line)) return { events: [], replied: 'waiting' }
     // Its own word on a long wait ("waiting up to 30m0s for 1 background task"), a retry or a limit.
     return /waiting|idle|retry|rate.?limit|quota|timed? ?out/i.test(line) ? { events: [{ kind: 'tool', text: clip(line, 300) }] } : NOTHING
   },
@@ -887,6 +895,9 @@ const DRIVERS: Record<string, AgentDriver> = {
 const antigravityAcp: AgentDriver = { ...acpDriver(['acp']), access: ['confirm', 'full'] }
 
 /** The driver for a host, over the connection its conversation uses when it has more than one. */
+/** The command in a step's label, without the tool that ran it. */
+export const commandOf = (label: string): string => label.replace(/^(?:run_command|shell|bash) · /i, '')
+
 export function agentDriver(hostId: string, transport?: 'acp' | 'print'): AgentDriver | undefined {
   return hostId === 'antigravity-cli' && transport === 'acp' ? antigravityAcp : DRIVERS[hostId]
 }

@@ -1,3 +1,4 @@
+import { taskRunning } from '../../shared/backgroundTasks'
 import { AgentSignIn } from './AgentSignIn'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -11,6 +12,10 @@ import { rememberDeliveryHost, rememberedDeliveryHost } from '../projectLocalSta
 import { AgentAccessChoices, type AgentAccessChoice } from './AgentAccess'
 import { ModelList, ModelRow, SetupBack, ThinkingRow, modelLabel, thinkingLabel, type AgentModelChoice } from './AgentModelMenu'
 import { useTutorialStore } from '../store/tutorialStore'
+
+/** A finished run is read once more whenever a background task it started ends: that settles the task's step. */
+type SettledEvents = DeliveryEvent[] & { settled?: number }
+const tasksEnded = (run: DeliveryRun) => run.tasks?.filter(task => !taskRunning(task)).length ?? 0
 
 /** Follow the selected CLI's tool registration, including changes written outside this window. */
 export function useAgentToolSetup(hostId: string | undefined, projectRoot: string | undefined, enabled: boolean) {
@@ -122,13 +127,13 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
         setRuns(items)
         for (const run of items) {
           const working = run.state === 'starting' || run.state === 'running' || run.state === 'stopping'
-          hasLiveRuns ||= working
+          hasLiveRuns ||= working || !!run.tasks?.some(taskRunning)
           // Read a finished run once more, for what it said last.
           const known = seen.current[run.key]
-          if (!working && known && (known as DeliveryEvent[] & { settled?: boolean }).settled) continue
+          if (!working && known && (known as SettledEvents).settled === tasksEnded(run)) continue
           const fresh = await window.ambio.listDeliveryEvents?.(workspaceId, run.key, 0) ?? []
           if (!active) return
-          const next = Object.assign(fresh, { settled: !working })
+          const next = Object.assign(fresh, { settled: working ? undefined : tasksEnded(run) })
           if (!known || JSON.stringify(known) !== JSON.stringify(fresh) || !working) { seen.current = { ...seen.current, [run.key]: next }; setEvents(seen.current) }
         }
       } catch { if (active) setNotice('Agent run status unavailable. Check the host before sending again.') }
@@ -165,7 +170,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
         const items = await window.ambio.listDeliveryRuns(workspaceId)
         if (!active) return
         setRuns(current => JSON.stringify(current) === JSON.stringify(items) ? current : items)
-        timer = setTimeout(() => { void poll() }, items.some(runWorking) ? 1500 : 5000)
+        timer = setTimeout(() => { void poll() }, items.some(run => runWorking(run) || run.tasks?.some(taskRunning)) ? 1500 : 5000)
       } catch { if (active) timer = setTimeout(() => { void poll() }, 5000) }
     }
     void poll()
@@ -196,7 +201,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
       if (workspace.current === workspaceId) {
         const [runsNow, finished] = await Promise.all([window.ambio.listDeliveryRuns(workspaceId), window.ambio.listDeliveryEvents(workspaceId, run.key, 0)])
         if (workspace.current === workspaceId) {
-          seen.current = { ...seen.current, [run.key]: Object.assign(finished, { settled: true }) }
+          seen.current = { ...seen.current, [run.key]: Object.assign(finished, { settled: tasksEnded(run) }) }
           setEvents(seen.current); setRuns(runsNow)
         }
       }

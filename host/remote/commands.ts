@@ -32,6 +32,7 @@ import { chatRouteModel } from '../../src/shared/agentChat.ts'
 import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, type AgentTeam, type TeamMember } from '../../src/shared/agentTeams.ts'
 import { teamFromDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
 import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
+import type { BackgroundTask } from '../../src/shared/backgroundTasks.ts'
 import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
 import { STEER_MAX } from '../../src/shared/remote/changes.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
@@ -74,6 +75,11 @@ export interface ComputerReads {
   /** Ambio chat, which sends through AgentChat rather than the decider (host/engines/chatEngine.ts). */
   chat?: Pick<ChatEngine, 'send'>
   /** Agent teams (docs/AGENT_TEAMS_PLAN.md): the saved ones, a conversation's team, and stopping a task. */
+  /** What a conversation's agent runs in the background now, and stopping one of them. */
+  tasks?: {
+    list(workspaceId: string, conversationId: string): BackgroundTask[]
+    stop(workspaceId: string, conversationId: string, taskId: string): Promise<void>
+  }
   teams?: {
     list(): TeamOffer[]
     /** The team a conversation (by its desktop id) leads. */
@@ -357,6 +363,26 @@ export class RemoteCommands {
           if (!session?.tasks.some(task => task.id === taskId)) return refused('not-found', 'No such task in this team')
           this.record(principal, operation, workspaceId, conversationId, undefined, 'accepted')
           return teams.stop(session.sessionId, taskId).then(() => ({ ok: true as const, result: {} }), error => refused('conflict', error instanceof Error ? error.message : 'The task could not be stopped'))
+        }
+        case 'task.list': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const conversationId = text(input.conversationId, 'conversationId')
+          return this.read(principal, operation, workspaceId, () => this.computer.tasks?.list(workspaceId, conversationId) ?? [])
+        }
+        case 'task.stop': {
+          const tasks = this.computer.tasks
+          if (!tasks) return refused('unavailable', 'This computer does not follow background tasks')
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const conversationId = text(input.conversationId, 'conversationId')
+          const taskId = text(input.taskId, 'taskId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) {
+            this.record(principal, operation, workspaceId, conversationId, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          if (!tasks.list(workspaceId, conversationId).some(task => task.id === taskId)) return refused('not-found', 'That task has already ended')
+          this.record(principal, operation, workspaceId, conversationId, undefined, 'accepted')
+          return tasks.stop(workspaceId, conversationId, taskId).then(() => ({ ok: true as const, result: {} }), error => refused('conflict', error instanceof Error ? error.message : 'The task could not be stopped'))
         }
         case 'team.save': {
           const teams = this.computer.teams

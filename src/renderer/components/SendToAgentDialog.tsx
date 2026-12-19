@@ -25,6 +25,8 @@ import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
+import { isTaskWake, taskRunning } from '../../shared/backgroundTasks'
+import { BackgroundTaskRow } from './BackgroundTasks'
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, teamClientIds, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
 import { TeamTaskCard } from './TeamView'
@@ -405,6 +407,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     : turns.map(() => ({ before: null, after: null }))
   const shownRows = taskRows(shown.map(message => ({ createdAt: message.createdAt, text: turnRequest(message).text })))
   const pinnedTasks = ledSession?.tasks.filter(taskPending) ?? []
+  // What this conversation's agent runs in the background, and the run it belongs to now.
+  const backgroundTasks = chatCurrent || !currentThreadId ? [] : delivery.runs.filter(run => run.threadId === currentThreadId)
+    .flatMap(run => (run.tasks ?? []).filter(taskRunning).map(task => ({ run, task })))
   const threadRuns = delivery.runs.filter(run => (run.threadId ?? run.messageId) === currentThreadId).sort((a, b) => b.startedAt - a.startedAt)
   // Reopening a CLI thread uses its last client even when Ambio chat is
   // selected for new conversations.
@@ -594,11 +599,13 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const openRun = openTurn ? latestRun(openTurn.id) : undefined
   const chatInProgress = !!chatCurrent && (chat.snapshot?.conversation.id === chatCurrent.id ? chat.running : ['working', 'waiting'].includes(chatCurrent.state))
   const inProgress = !caseTarget && (toChat ? chatInProgress : !retry.current && runWorking(openRun))
+  // An agent that takes no message until its background work ends: the next one waits for it.
+  const waitsFor = caseTarget || toChat ? undefined : backgroundTasks.find(({ run }) => run.tasksHold)?.run
   const selectedModel = agentModel.options.find(option => option.id === agentModel.value)
   const routeMismatch = conversationTransport === 'acp' && !!selectedModel && selectedModel.transport === 'print'
   const hasDraft = !!(retry.current?.note ?? note).trim()
   const stopButton = tutorial ? tutorialChat.running : inProgress && !hasDraft || stopping
-  const sendLabel = tutorial ? 'Send' : caseTarget ? 'Send to investigation' : inProgress ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
+  const sendLabel = tutorial ? 'Send' : caseTarget ? 'Send to investigation' : inProgress || waitsFor ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
   const startingInThread = !!launching && (launching.message.threadId ?? launching.message.id) === currentThreadId
   // A team conversation, or a new one about to go to a team, splits the badge between the team's clients.
   const headerTeam = ledSession?.team ?? (!current && !chatCurrent && isTeamChoice(hostId) ? teams.find(team => team.id === teamIdOf(hostId)) : undefined)
@@ -723,7 +730,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         return !!conversation && !chat.conversations.some(thread => thread.rootPath === conversation.rootPath && ['working', 'waiting'].includes(thread.state))
       }
       const previous = delivery.runs.find(run => run.key === item.afterRun)
-      return !!previous && !delivery.runs.some(run => run.rootPath === previous.rootPath && runWorking(run))
+      return !!previous && !delivery.runs.some(run => run.rootPath === previous.rootPath && runWorking(run) || run.threadId === item.threadId && run.tasksHold && run.tasks?.some(taskRunning))
     })
     if (next) void dispatchQueued(next)
   }, [queue, editingQueued, dispatching, delivery.runs, delivery.busy, chat.conversations, chat.busy, sending, stopping, tutorial])
@@ -925,10 +932,11 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       const problem = commandError(note, toChat ? AMBIO_CHAT_CLIENT : inProgress ? openRun?.hostId : runHost?.id)
       if (problem) { setError(problem); return }
     }
-    if (inProgress && currentThreadId) {
-      const draft = !toChat && openRun ? deliveryDraft(note.trim(), true) : undefined
-      const item: QueuedAgentMessage = draft && openRun
-        ? { kind: 'delivery', id: draft.id, threadId: currentThreadId, afterRun: openRun.key, draft, plan: planNext }
+    const after = openRun ?? waitsFor
+    if ((inProgress || waitsFor && !retry.current) && currentThreadId) {
+      const draft = !toChat && after ? deliveryDraft(note.trim(), true) : undefined
+      const item: QueuedAgentMessage = draft && after
+        ? { kind: 'delivery', id: draft.id, threadId: currentThreadId, afterRun: after.key, draft, plan: planNext }
         : { kind: 'chat', id: crypto.randomUUID(), threadId: currentThreadId, draft: chatDraft() }
       if (changeQueue(items => [...items, item])) { clearDraft(); setError(null); setPickerOpen(false) }
       return
@@ -988,6 +996,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         setThreadId(currentThreadId)
         setSending(true)
         try {
+          // Its agent can still be running something in the background.
+          for (const run of delivery.runs) if (!entry.chat && run.threadId === id) {
+            for (const task of run.tasks ?? []) if (taskRunning(task)) await window.ambio.stopBackgroundTask(graph.workspaceId, run.key, task.id)
+          }
           if (entry.chat) {
             const saved = await window.ambio.cachedChat(id)
             if (['working', 'waiting'].includes(saved.conversation.state)) throw new Error('Stop this conversation before deleting it.')
@@ -1030,7 +1042,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
           {/* Results going back to the lead show in their task rows, not again as the lead's prompt. */}
           {shownRows[index]?.before}
-          {!isTeamWake(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).plan) && <span className="ambio-inbox__turn-plan">{turnLabel(turnRequest(message).plan)}</span>}{turnRequest(message).forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={turnRequest(message).text} what="message" onFork={() => forkAt(index, true)} />{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
+          {/* A turn the agent began itself when a background task ended. */}
+          {isTaskWake(turnRequest(message).text) && <p className="ambio-inbox__notice">{turnRequest(message).text}</p>}
+          {!isTeamWake(turnRequest(message).text) && !isTaskWake(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).plan) && <span className="ambio-inbox__turn-plan">{turnLabel(turnRequest(message).plan)}</span>}{turnRequest(message).forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={turnRequest(message).text} what="message" onFork={() => forkAt(index, true)} />{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
           </div>}
           {(() => {
@@ -1061,6 +1075,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {message.status === 'answered' && !message.reply && <p className="ambio-inbox__notice">This older reply is no longer available.</p>}
           {message.status === 'cancelled' && !run && <small className="ambio-inbox__notice">Stopped</small>}
           {!!message.codeChecks?.length && <WorkOrderCodeChecks checks={message.codeChecks} />}
+          {/* A task that ended after the reply, where the agent does not come back to it itself. */}
+          {run && message.reply && !isTaskWake(shown[index + 1] && turnRequest(shown[index + 1]).text) && run.tasks?.filter(task => !taskRunning(task) && (task.endedAt ?? 0) > message.reply!.createdAt)
+            .map(task => <BackgroundTaskRow key={task.id} run={run} task={task} working={false} />)}
           {shownRows[index]?.after}
         </article>})}
         {!caseTarget && queuedForThread.length > 0 && <ul className="ambio-inbox__queue" aria-label="Queued messages">
@@ -1105,6 +1122,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         {permissions.filter(request => !shown.some(message => message.id === request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
         {/* Last, so it stays pinned to the bottom while its tasks work. */}
         {ledSession && pinnedTasks.length > 0 && <div className="ambio-team__dock" role="group" aria-label="Team tasks in progress">{pinnedTasks.map(task => taskCard(ledSession, task))}</div>}
+        {!caseTarget && backgroundTasks.length > 0 && <div className="ambio-team__dock" role="group" aria-label="Background tasks">
+          {backgroundTasks.map(({ run, task }) => <BackgroundTaskRow key={`${run.threadId}:${task.id}`} run={run} task={task} working={runWorking(run)} />)}
+        </div>}
       </div>
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>

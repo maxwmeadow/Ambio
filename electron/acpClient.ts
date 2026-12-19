@@ -1,3 +1,4 @@
+import { endedState, type TaskTracker } from './backgroundTasks.ts'
 import os from 'node:os'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
 import { PROSE_MAX, prose, thoughts } from './agentDrivers.ts'
@@ -65,6 +66,10 @@ export interface AcpTurn {
   send: (line: string) => void
   onSession: (sessionId: string) => void
   onEvent: (event: Omit<DeliveryEvent, 'at'>) => void
+  /** What the agent leaves running, across the turns of this process. */
+  tasks?: TaskTracker
+  /** The agent has said its piece and only background work keeps its prompt open. */
+  onQuiet?: () => void
   /** Token use the agent reports for the turn's prompts, summed across corrections. */
   onUsage?: (usage: DeliveryUsage) => void
 }
@@ -209,6 +214,9 @@ export function acpPermission(readOnly: boolean, kind: string | undefined, optio
   return allowed ? pick(['allow_once', 'allow_always']) : pick(['reject_once', 'reject_always'])
 }
 
+/** How long an agent says nothing, with only background work going, before its reply is taken as over. */
+const QUIET = 5000
+
 export class AcpClient {
   private nextId = 1
   private pending = new Map<number, Pending>()
@@ -239,6 +247,16 @@ export class AcpClient {
   private steeredOutcome: any
   private permissionWaits = new Set<AbortController>()
   private configuration: any
+  /** The agent's turn under way, however it began. */
+  private current?: Promise<AcpOutcome>
+  private prompts = 0
+  private quietTimer?: ReturnType<typeof setTimeout>
+  /** Ends a turn the agent began by itself, which no prompt returns from. */
+  private unprompted?: () => void
+  /** Grok's subagents still working; one that outlives the reply is a task. */
+  private subagents = new Map<string, string>()
+  /** How Grok spells its own methods on the wire. */
+  private extension = '_x.ai/'
 
   constructor(turn: AcpTurn) { this.turn = turn }
 
@@ -263,6 +281,8 @@ export class AcpClient {
   close(reason = 'The agent exited before the turn finished.'): void {
     if (this.closed) return
     this.closed = true
+    clearTimeout(this.quietTimer)
+    this.unprompted?.()
     for (const controller of this.permissionWaits) controller.abort()
     this.flushStream()
     for (const waiting of this.pending.values()) { clearTimeout(waiting.timer); waiting.reject(new Error(reason)) }
@@ -290,6 +310,100 @@ export class AcpClient {
     return work
   }
 
+  /** Another turn in the session this process has open. A prompt still held open by background work gives way to it. */
+  next(turn: AcpTurn): Promise<AcpOutcome> {
+    const prior = this.turn
+    this.turn = turn; this.cancelled = false; this.prompting = false; this.usage = undefined
+    clearTimeout(this.quietTimer); this.unprompted?.()
+    return this.current = (async () => {
+      turn.onSession(this.sessionId)
+      await this.configure(this.configuration, prior)
+      return this.prompt(turn.prompt, true, turn.attachments ?? [], turn.command)
+    })()
+  }
+
+  /** Follow the turn the agent has begun by itself, to the end of its prompt or until it falls silent. */
+  listen(turn: AcpTurn): Promise<AcpOutcome> {
+    this.turn = turn; this.cancelled = false
+    turn.onSession(this.sessionId)
+    if (this.prompting && this.current) {
+      if (this.takingCorrections) turn.onSteering?.(true)
+      this.settle()
+      return this.current
+    }
+    return this.current = new Promise(resolve => {
+      this.unprompted = () => { this.unprompted = undefined; clearTimeout(this.quietTimer); this.flush(); resolve({ stopReason: 'end_turn', resumed: true }) }
+      this.settle()
+    })
+  }
+
+  get busy(): boolean { return this.prompting || !!this.unprompted }
+
+  async stopTask(id: string): Promise<void> {
+    if (this.subagents.has(id)) await this.request(`${this.extension}subagent/cancel`, { subagentId: id })
+    else await this.request(`${this.extension}task/kill`, { sessionId: this.sessionId, taskId: id, source: 'client' })
+  }
+
+  taskOutput(id: string): string | undefined { return this.tools.get(this.turn.tasks?.get(id)?.step ?? id)?.output }
+
+  /** The reply is over: whatever is still under way goes on in the background. */
+  async checkTasks(): Promise<void> {
+    for (const [id, tool] of this.tools) if (tool.status === 'in_progress') this.background(id)
+    this.subagentTasks()
+  }
+
+  /** A command or subagent still going after the agent went on talking. */
+  private background(id: string): void {
+    const kind = this.toolKinds.get(id)
+    if (kind !== 'execute' && kind !== 'other') return
+    // Grok names its own tasks, and can stop each.
+    if (this.turn.authentication === 'grok') return
+    const label = this.tools.get(id)?.text ?? ''
+    this.turn.tasks?.start({ id, kind: kind === 'execute' ? 'command' : 'other', title: label.replace(/^Run · /, ''), stop: 'session', step: id })
+  }
+
+  private subagentTasks(): void {
+    for (const [id, title] of this.subagents) this.turn.tasks?.start({ id, kind: 'agent', title, stop: 'task' })
+  }
+
+  /** Waits for a turn with nothing in front of it to fall silent. */
+  private settle(): void {
+    clearTimeout(this.quietTimer)
+    const tasks = this.turn.tasks
+    if (!tasks || this.closed) return
+    if ([...this.tools].some(([id, tool]) => ['pending', 'in_progress'].includes(tool.status ?? '') && tasks.get(id)?.state !== 'running')) return
+    if (this.unprompted) this.quietTimer = setTimeout(() => this.unprompted?.(), QUIET * 2)
+    else if (this.prompting && this.stream?.kind === 'text' && tasks.running().length) this.quietTimer = setTimeout(() => this.turn.onQuiet?.(), QUIET)
+  }
+
+  /** Grok's own notifications about work it runs beside the conversation. */
+  private grokUpdate(update: any): void {
+    const tasks = this.turn.tasks
+    if (!tasks || !update) return
+    const title = (task: any) => task.description || task.display_command || task.command
+    switch (update.sessionUpdate) {
+      case 'background_tasks': {
+        const listed = (Array.isArray(update.tasks) ? update.tasks : []).filter((task: any) => typeof task?.task_id === 'string')
+        for (const task of listed) {
+          if (task.status === 'running') tasks.start({ id: task.task_id, kind: 'command', title: title(task), stop: 'task', ...(Date.parse(task.started_at) ? { startedAt: Date.parse(task.started_at) } : {}) })
+          else tasks.end(task.task_id, endedState(task.status, !!task.exit_code))
+        }
+        if (!update.truncated) tasks.only(new Set([...listed.map((task: any) => task.task_id), ...this.subagents.keys()]))
+        break
+      }
+      case 'task_backgrounded': tasks.start({ id: update.task_id, kind: 'command', title: update.monitor_description || update.command, stop: 'task', step: update.tool_call_id }); break
+      case 'task_completed': {
+        const done = update.task_snapshot ?? {}
+        tasks.end(done.task_id, done.explicitly_killed ? 'stopped' : endedState('', !!done.exit_code || !!done.signal))
+        break
+      }
+      case 'subagent_spawned': this.subagents.set(update.subagent_id, String(update.description || update.subagent_type || 'Subagent')); break
+      case 'subagent_progress': if (typeof update.message === 'string') tasks.detail(update.subagent_id, update.message); break
+      case 'subagent_finished': this.subagents.delete(update.subagent_id); tasks.end(update.subagent_id, endedState(update.status)); break
+      case 'turn_completed': this.unprompted?.()
+    }
+  }
+
   /** One line of the agent's output. */
   receive(line: string): void {
     if (!line.startsWith('{')) return
@@ -312,6 +426,13 @@ export class AcpClient {
       if (!this.sessionId && params?.update?.sessionUpdate === 'available_commands_update') {
         this.earlyCommands = { sessionId: params.sessionId, update: params.update }
       } else if (params?.sessionId === this.sessionId) this.update(params.update)
+      return
+    }
+    const own = /^(_?x\.ai\/)(?:session_notification|session\/update|task_backgrounded|task_completed)$/.exec(message.method)
+    if (own && message.id === undefined) {
+      this.extension = own[1]
+      const update = message.params?.update ?? message.params
+      if (!message.params?.sessionId || message.params.sessionId === this.sessionId) this.grokUpdate(update?.sessionUpdate ? update : { ...update, sessionUpdate: message.method.split('/').pop() })
       return
     }
     if (message.id === undefined) return
@@ -344,6 +465,9 @@ export class AcpClient {
     // uses its own tools, which are the ones its permissions govern.
     this.turn.send(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `Ambio does not provide ${message.method}` } }))
   }
+
+  /** What the agent was still writing, written down. */
+  flush(): void { this.flushStream() }
 
   private flushStream(): void {
     clearTimeout(this.streamTimer); this.streamTimer = undefined
@@ -407,6 +531,7 @@ export class AcpClient {
     }
     if (id) this.tools.set(id, event)
     this.turn.onEvent(event)
+    if (id && typeof status === 'string' && !['pending', 'in_progress'].includes(status)) this.turn.tasks?.end(id, endedState(status))
   }
 
   private update(update: any): void {
@@ -426,6 +551,12 @@ export class AcpClient {
         const kind = update.sessionUpdate === 'agent_thought_chunk' ? 'thinking' : 'text'
         if (kind === 'text') this.heard += update.content.text
         this.appendStream(kind, update.content.text)
+        // Speaking again after starting something, the agent is not waiting for it.
+        if (kind === 'text') {
+          for (const [id, tool] of this.tools) if (tool.status === 'in_progress') this.background(id)
+          this.subagentTasks()
+        }
+        this.settle()
       }
       return
     }
@@ -437,9 +568,15 @@ export class AcpClient {
         this.toolTitles.set(update.toolCallId, String(update.title ?? update.name ?? ''))
       }
       this.reportTool(update)
+      this.settle()
       return
     }
-    if (update.sessionUpdate === 'tool_call_update') this.reportTool(update)
+    if (update.sessionUpdate === 'tool_call_update') {
+      const task = this.turn.tasks?.get(update.toolCallId)
+      this.reportTool(update)
+      // Output from something in the background is not the agent at work.
+      if (!task) this.settle()
+    }
   }
 
   /** Run the turn to its end. Rejects when the agent cannot start or run it. */
@@ -535,12 +672,21 @@ export class AcpClient {
   }
 
   /** Run the turn to its end. Configuration errors never send a prompt. */
-  async run(): Promise<AcpOutcome> {
+  run(): Promise<AcpOutcome> {
+    return this.current = (async () => {
+      const turn = this.turn
+      await this.configure(await this.open())
+      // What the person attached, and the command they called, go with the opening prompt only.
+      return this.prompt(turn.prompt, !!turn.resume && this.sessionId === turn.resume, turn.attachments ?? [], turn.command)
+    })()
+  }
+
+  /** The model, thinking level and mode this turn asks for. After the first turn, only what changed is sent. */
+  private async configure(session: any, prior?: AcpTurn): Promise<void> {
     const turn = this.turn
-    const session = await this.open()
     const options: any[] = Array.isArray(session?.configOptions) ? session.configOptions : []
     const values = (option: any): any[] => (option.options ?? []).flatMap((item: any) => Array.isArray(item.options) ? item.options : [item])
-    if (turn.model) {
+    if (turn.model && turn.model !== prior?.model) {
       const option = options.find(option => option.category === 'model' || option.id === 'model')
       if (option && values(option).some(item => item.value === turn.model)) {
         const result = await this.request('session/set_config_option', { sessionId: this.sessionId, configId: option.id, value: turn.model })
@@ -549,7 +695,7 @@ export class AcpClient {
         await this.request('session/set_model', { sessionId: this.sessionId, modelId: turn.model })
       } else throw new Error('The selected model is not available in this ACP session. Choose an available model or start a new conversation with another model.')
     }
-    if (turn.thinking) {
+    if (turn.thinking && (turn.thinking !== prior?.thinking || turn.model !== prior?.model)) {
       const option = (this.configuration.configOptions ?? []).find((option: any) => option.category === 'thought_level' || option.id === 'thought_level')
       if (!option || !values(option).some(item => item.value === turn.thinking)) throw new Error('The selected thinking level is not available for this model.')
       await this.request('session/set_config_option', { sessionId: this.sessionId, configId: option.id, value: turn.thinking })
@@ -558,10 +704,8 @@ export class AcpClient {
     const modes = session?.modes
     const modeId = Array.isArray(modes?.availableModes) ? acpModeFor(turn.readOnly, modes.availableModes) : undefined
     if (modeId && modeId !== modes.currentModeId) {
-      try { await this.request('session/set_mode', { sessionId: this.sessionId, modeId }) } catch (error) { if (turn.strictResume) throw error }
+      try { await this.request('session/set_mode', { sessionId: this.sessionId, modeId }); modes.currentModeId = modeId } catch (error) { if (turn.strictResume) throw error }
     }
-    // What the person attached, and the command they called, go with the opening prompt only.
-    return this.prompt(turn.prompt, !!turn.resume && this.sessionId === turn.resume, turn.attachments ?? [], turn.command)
   }
 
   /** Send another turn in the open session after the previous prompt returned. */
@@ -586,7 +730,9 @@ export class AcpClient {
 
   private async prompt(prompt: string, resumed: boolean, attachments: readonly Attachment[] = [], command?: CommandCall): Promise<AcpOutcome> {
     if (!this.sessionId || this.cancelled || this.closed || this.prompting) throw new Error('The agent session is not ready for another prompt.')
-    this.steeringWork = []
+    // A later prompt can take over from this one (next): then it ends quietly.
+    const current = ++this.prompts
+    const steering: Array<Promise<void>> = this.steeringWork = []
     this.steeredOutcome = undefined
     this.prompting = true
     this.prompted = true
@@ -606,14 +752,18 @@ export class AcpClient {
       this.takingCorrections = true
       this.turn.onSteering?.(true)
       result = await turn
+      if (current !== this.prompts) return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }
       this.addUsage(result.usage)
       // agy resolves the original request before its steered replacement ends.
       // Keep the process alive until every accepted correction has completed.
-      for (let i = 0; i < this.steeringWork.length; i++) await this.steeringWork[i]
+      for (let i = 0; i < steering.length; i++) await steering[i]
       result = this.steeredOutcome ?? result
     }
     finally {
-      this.prompting = false; this.takingCorrections = false; this.turn.onSteering?.(false); this.flushStream()
+      if (current === this.prompts) {
+        clearTimeout(this.quietTimer)
+        this.prompting = false; this.takingCorrections = false; this.turn.onSteering?.(false); this.flushStream()
+      }
     }
     return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }
   }

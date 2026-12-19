@@ -1,3 +1,4 @@
+import { isTaskWake } from '@shared/backgroundTasks.ts'
 import { forkedRequest } from '@shared/conversationFork.ts'
 import { messagesOf, messageKey, splitReply } from '@shared/remote/messages.ts'
 import { MessageAttachments } from './MessageAttachments'
@@ -15,7 +16,7 @@ import { Icon } from './Icon'
 import { Markdown, type FileLinks, type ReplyImages } from './Markdown'
 import type { ResumeEntry } from '@shared/agentResume.ts'
 import type { ReplyFiles } from '@shared/remote/client/replyFiles.ts'
-import { usePalette, type Palette } from './theme'
+import { type, usePalette, type Palette } from './theme'
 
 const settle = LinearTransition.duration(240)
 const reveal = FadeIn.duration(220)
@@ -133,11 +134,13 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
     <Motion.View layout={finishing ? settle : undefined} style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
       {marker === 'prompt' && <NewMarker />}
       <MessageBody message={prompt} actions={actions}>
-        <PromptBubble request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
+        {/* A turn the agent began itself when a background task ended is not something the person said. */}
+        {isTaskWake(turn.request.text) ? <Text style={[type.caption, { color: palette.muted }]}>{turn.request.text}</Text>
+          : <PromptBubble request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
           {!!turn.request.attachments?.length && (
             <MessageAttachments conversationId={conversationId ?? ''} turnId={turn.id} items={turn.request.attachments} />
           )}
-        </PromptBubble>
+        </PromptBubble>}
       </MessageBody>
       {marker === 'answer' && <NewMarker />}
       {receipts?.filter(entry => entry.turnId === turn.id && entry.conversationId === conversationId).map(entry => (

@@ -38,7 +38,7 @@ export function claudeSdkOptions(
     permissionMode,
     ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true } : {}),
     ...(turn.mapping ? {} : { allowedTools: ['mcp__ambio'] }),
-    ...(!turn.readOnly ? {} : { disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] }),
+    ...(!turn.readOnly ? {} : { disallowedTools: [...CHANGES_FILES] }),
     mcpServers,
     mcpServersDelivery: 'argv',
     strictMcpConfig: !!turn.mapping,
@@ -176,7 +176,14 @@ export interface ClaudeSdkStream {
   interrupt(): void
   close(): void
   done: Promise<void>
+  /** The conversation's next turn, in this session: its background tasks go on running. */
+  next(plan: ClaudeSdkPlan): Promise<void>
+  stopTask(id: string): Promise<void>
+  /** The end of what a background command printed. */
+  taskOutput(id: string): Promise<string>
 }
+
+const CHANGES_FILES = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 
 export async function startClaudeSdk(config: {
   plan: ClaudeSdkPlan
@@ -187,6 +194,12 @@ export async function startClaudeSdk(config: {
   spawn(options: SpawnOptions): ChildProcessWithoutNullStreams
   onMessage(message: SDKMessage): { ended?: boolean; failed?: boolean }
   onCommands?(commands: AgentCommand[]): void
+  /** The reply is over. True keeps the session open for what still runs in the background. */
+  onEnded?(): boolean
+  /** Whether background tasks would keep the session open if the reply ended now. */
+  holds?(): boolean
+  /** Whether the turn under way may not change files; a background agent started before it still may. */
+  readOnly?(agentId?: string): boolean
   onClosed(): void
   onError(error: unknown): void
   onStream(stream: ClaudeSdkStream): void
@@ -204,8 +217,14 @@ export async function startClaudeSdk(config: {
       cwd: config.cwd, env: config.env,
       pathToClaudeCodeExecutable: config.executable, spawnClaudeCodeProcess: config.spawn,
       ...(config.ask ? { canUseTool: claudeCanUseTool(config.ask) } : {}),
+      // Stopping a reply leaves its background tasks alone: each has its own Stop.
+      perTaskStopAffordance: true,
+      // A /plan turn can follow an ordinary one in the same session, whose tools were settled when it opened.
+      ...(config.readOnly ? { hooks: { PreToolUse: [{ matcher: CHANGES_FILES.join('|'), hooks: [async input => config.readOnly!(input.agent_id)
+        ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: 'This turn does not change files.' } } : {}] }] } } : {}),
     },
   })
+  let settings = config.plan.options
   let currentCommands: AgentCommand[] | undefined
   let open = true
   const close = () => {
@@ -217,8 +236,9 @@ export async function startClaudeSdk(config: {
   const interrupt = () => {
     if (!open) return
     followUp = undefined
-    // Let the CLI acknowledge interrupt before stdin closes.
-    void session.interrupt().catch(() => {}).finally(close)
+    // Let the CLI acknowledge interrupt before stdin closes. With tasks
+    // running, the interrupted reply's result decides (onEnded).
+    void session.interrupt().catch(() => {}).finally(() => { if (!config.holds?.()) close() })
   }
   const done = (async () => {
     try {
@@ -232,7 +252,7 @@ export async function startClaudeSdk(config: {
         if (followUp && !outcome.failed) {
           input.send(followUp)
           followUp = undefined
-        } else close()
+        } else if (!config.onEnded?.()) close()
       }
     } catch (error) { config.onError(error) }
     finally { close() }
@@ -242,6 +262,26 @@ export async function startClaudeSdk(config: {
     interrupt,
     close,
     done,
+    next: async plan => {
+      if (!open) throw new Error('Claude Code is closing this session. Send again in a moment.')
+      const { model, effort, permissionMode } = plan.options
+      if (model !== settings.model) await session.setModel(model)
+      if (effort !== settings.effort) await session.applyFlagSettings({ effortLevel: effort ?? null })
+      if (permissionMode && permissionMode !== settings.permissionMode) await session.setPermissionMode(permissionMode)
+      settings = plan.options
+      const opening = claudeOpening(plan.prompt, plan.attachments)
+      if (!plan.command) { input.send(opening); return }
+      const { name, standalone } = plan.command
+      if (!(currentCommands ?? agentCommands(await session.supportedCommands())).some(item => item.name === name)) throw new Error(`Claude Code did not offer /${name} in this session. Refresh commands and try again.`)
+      followUp = standalone ? undefined : opening
+      input.send(userMessage(commandLine(plan.command)))
+    },
+    stopTask: id => session.stopTask(id),
+    taskOutput: async id => {
+      // In the SDK since 0.3, but not yet in its types.
+      const read = (session as unknown as { getTaskOutput?(id: string): Promise<{ output?: string }> }).getTaskOutput
+      return read ? String((await read.call(session, id))?.output ?? '') : ''
+    },
   })
   const command = config.plan.command
   if (config.onCommands || command) void session.supportedCommands().then(list => {

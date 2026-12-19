@@ -53,6 +53,8 @@ export const OPERATIONS = {
   'plan.open': { grant: 'read' },
   'plan.decide': { grant: 'approve' },
   'team.stop': { grant: 'converse' },
+  'task.list': { grant: 'read' },
+  'task.stop': { grant: 'converse' },
   'team.save': { grant: 'converse' },
   'resume.now': { grant: 'converse' },
   'resume.cancel': { grant: 'converse' },

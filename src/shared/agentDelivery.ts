@@ -149,6 +149,10 @@ export interface DeliveryRun {
   canSteer?: boolean
   /** This run continued the session an earlier turn left behind. */
   resumed?: boolean
+  /** What the agent runs in the background: still going with the conversation's latest turn, finished with the turn it finished in. */
+  tasks?: import('./backgroundTasks').BackgroundTask[]
+  /** This agent takes no message until its background work ends (a one-shot CLI run). */
+  tasksHold?: boolean
   /** Finite setup mapping; never resumed as ordinary work. */
   mappingAttemptId?: string
   /** The agent finished a prompt early and is waiting in the same mapping session. */

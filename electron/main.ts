@@ -6,6 +6,7 @@ import { ResumeScheduler } from './resumeScheduler'
 import { TeamEngine, TeamEndpoint } from './agentTeams'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
+import { taskRunning, taskWakeNote } from '../src/shared/backgroundTasks'
 import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
@@ -2478,6 +2479,14 @@ function setupIPC(): void {
     }
     return deliveryRunner.stop(workspaceId, key)
   })
+  ipcMain.handle('agent:task-stop', (_event, workspaceId: string, key: string, taskId: string) => {
+    if (![workspaceId, key, taskId].every(value => typeof value === 'string')) throw new Error('Invalid background task.')
+    return deliveryRunner.stopTask(workspaceId, key, taskId)
+  })
+  ipcMain.handle('agent:task-output', (_event, workspaceId: string, key: string, taskId: string) => {
+    if (![workspaceId, key, taskId].every(value => typeof value === 'string') || !/^[a-f0-9]{64}$/.test(key)) return ''
+    return deliveryRunner.taskOutput(workspaceId, key, taskId)
+  })
   ipcMain.handle('agent:mapping-continue', (_event, workspaceId: string, key: string) => {
     if (typeof workspaceId !== 'string' || typeof key !== 'string') throw new Error('Invalid mapping run.')
     return deliveryRunner.continueMapping(workspaceId, key)
@@ -2488,7 +2497,7 @@ function setupIPC(): void {
   })
   // One bootstrap per attempt: retries must not rotate a live agent's credential.
   const mappingLaunches = new Map<string, Promise<unknown>>()
-  const deliver = async (request: DeliveryRequest, origin: { resume?: boolean; team?: { sessionId: string; taskId?: string } } = {}) => {
+  const deliver = async (request: DeliveryRequest, origin: { resume?: boolean; wake?: boolean; team?: { sessionId: string; taskId?: string } } = {}) => {
     if (!request || ![request.workspaceId, request.messageId, request.hostId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 256)) throw new Error('Invalid work-order destination.')
     const project = loadRecentProjects().find(item => item.id === request.workspaceId)
     if (!project || !fs.existsSync(project.rootPath)) throw new Error('This project is unavailable. Open or relocate it before sending work.')
@@ -2674,7 +2683,7 @@ function setupIPC(): void {
       }
       if (isAgentSignInHost(request.hostId) && signIn.isSigningOut(request.hostId)) throw new Error('Wait for sign-out to finish before starting a turn.')
       const run = await deliveryRunner.start({
-        ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
+        ...request, ...(origin.wake ? { wake: true } : {}), rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
         team: teamLink,
         codexTransport, command: command ?? (review ? { name: 'review', args: '', standalone: true, hostId: request.hostId } : undefined),
@@ -2748,6 +2757,25 @@ function setupIPC(): void {
     if (sent.status !== 200 && sent.status !== 201) throw failure('Could not continue the conversation', sent.body)
     await deliver({ workspaceId: entry.workspaceId, messageId, hostId: entry.client, ...(entry.model ? { model: entry.model } : {}), ...(entry.thinking ? { thinking: entry.thinking } : {}), ...(entry.access ? { access: entry.access as DeliveryRequest['access'] } : {}) }, { resume: true })
   }
+  // An agent whose background task ended says what came of it: a turn of its
+  // own in the same conversation, opened by Ambio and followed as it happens.
+  deliveryRunner.onWake = async (last, input) => {
+    const messageId = resumeId()
+    const ended = (last.tasks ?? []).filter(task => !taskRunning(task)).map(task => task.title)
+    const sent = await archdJson('/api/canvas/send', { method: 'POST', body: JSON.stringify({ id: messageId, workspaceId: last.workspaceId, note: taskWakeNote(ended), selection: '[]', threadId: last.threadId, deliveryMode: 'addressed' }) })
+    if (sent.status !== 200 && sent.status !== 201) throw failure('Could not continue the conversation', sent.body)
+    try {
+      const { run } = await deliver({
+        workspaceId: last.workspaceId, messageId, hostId: last.hostId, ...(last.codexTransport ? { codexTransport: last.codexTransport } : {}),
+        ...(last.model ?? input.codex?.model ? { model: last.model ?? input.codex?.model } : {}), ...(last.thinking ? { thinking: last.thinking } : {}), ...(last.access ? { access: last.access } : {}),
+      }, { resume: true, wake: true })
+      if (run.state === 'launch-failed') throw new Error(run.detail)
+    } catch (error) {
+      await archdJson('/api/canvas/cancel', { method: 'POST', body: JSON.stringify({ workspaceId: last.workspaceId, msgId: messageId }) }).catch(() => {})
+      throw error
+    }
+  }
+  void deliveryRunner.recoverTasks().catch(error => console.warn('[delivery] background tasks from an earlier session:', error instanceof Error ? error.message : error))
   resumeScheduler = new ResumeScheduler({
     file: join(CONFIG_DIR, 'resume.json'),
     resume: entry => teamResume?.(entry) ?? continueConversation(entry),
@@ -2967,6 +2995,13 @@ function setupIPC(): void {
         conversationId: session.lead.threadId,
         tasks: session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId).filter(Boolean)),
       })),
+    },
+    tasks: {
+      list: (workspaceId, conversationId) => deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId).flatMap(run => (run.tasks ?? []).filter(taskRunning)),
+      stop: async (workspaceId, conversationId, taskId) => {
+        const run = deliveryRunner.list(workspaceId).find(run => run.threadId === conversationId && run.tasks?.some(task => task.id === taskId && taskRunning(task)))
+        if (run) await deliveryRunner.stopTask(workspaceId, run.key, taskId)
+      },
     },
     // As the desktop's chat:send: not while ChatGPT's connection changes, and a planned resume gives way to the person.
     chatSending: id => { ensureChatReady(); if (id) resumeScheduler?.cancelThread(`chat:${id}`) },

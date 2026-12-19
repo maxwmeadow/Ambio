@@ -7,7 +7,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
-import { ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
+import { commandOf, ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
@@ -20,6 +20,7 @@ import type { MappingBinding } from '../src/shared/agentDelivery.ts'
 import { classifyFailure, failureFrom, mergeFailure, resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { scopedFileTargets } from './agentFileTargets.ts'
+import { taskRunning } from '../src/shared/backgroundTasks.ts'
 import { cleanTitle, hideTitle, type ConversationTitleSource } from '../src/shared/conversationTitle.ts'
 
 /** A name for a conversation, from its agent's reply or its agent's own app. */
@@ -29,6 +30,7 @@ export interface ConversationTitle {
   title: string
   source: ConversationTitleSource
 }
+import { TaskTracker, readClaudeTasks } from './backgroundTasks.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import type { CommandCall } from '../src/shared/agentCommands.ts'
 
@@ -285,10 +287,66 @@ export interface RunInput {
   /** Called once the turn is over, with how it ended and what the agent said:
    *  Ambio records the answer for the agent (DECISIONS 2026-11-16). */
   ended?: (run: DeliveryRun, events: DeliveryEvent[]) => Promise<void> | void
+  /** The agent began this turn itself when a background task ended: it is followed, not prompted. */
+  wake?: boolean
+}
+
+/** What one turn does with what its agent's process says. */
+interface Turn {
+  stdout(chunk: Buffer): void
+  stderr(chunk: Buffer): void
+  read(output: DriverOutput): void
+  message(message: SDKMessage): { ended?: boolean; failed?: boolean }
+  event(event: Omit<DeliveryEvent, 'at'>): void
+  error(error: unknown): void
+  /** The reply is over; true when the process stays for its background tasks. */
+  over(): boolean
+  closed(): void
+  close(code: number | null, signal: NodeJS.Signals | null): void
+  ask: AskPermission
+}
+
+interface Attempt { args: string[]; stdin?: string; sdk?: ClaudeSdkPlan; resumed: boolean; acp?: boolean }
+
+/**
+ * An agent's process. It usually serves one turn; with background tasks still
+ * running it is held after the reply, and the conversation's next turn goes
+ * on in it, so the tasks are neither cut off nor hidden from the agent.
+ */
+interface AgentSession {
+  child: ChildProcess
+  env: NodeJS.ProcessEnv
+  /** The turn it works on, or worked on last. */
+  run: DeliveryRun
+  input: RunInput
+  /** What it was started with, which a later turn cannot change. */
+  launched: { args: string[]; readOnly: boolean; sdk?: ClaudeSdkPlan }
+  tasks: TaskTracker
+  /** The runs whose steps started the tasks, by step. */
+  steps: Map<string, DeliveryRun>
+  turn?: Turn
+  protocol?: CodexAppServer | AcpClient | MuseClient
+  sdk?: ClaudeSdkStream
+  /** Output read so far that is not yet a whole line. */
+  decoder: StringDecoder
+  pending: string
+  /** What the agent said by itself before its turn was there to take it. */
+  early: Array<(turn: Turn) => void>
+  waking: boolean
+  closing: boolean
+  exit?: { code: number | null; signal: NodeJS.Signals | null }
+  exited: Promise<void>
+  check?: ReturnType<typeof setTimeout>
 }
 
 /** How long a streaming host is given to end its own turn on Stop. */
 const STREAM_STOP_GRACE = 5000
+/** How often a held agent is asked about its tasks, where it does not say by itself. */
+const TASK_POLL = 2000
+/** How long a held agent with nothing left to run is given to speak before it is closed. */
+const HELD_GRACE = 5000
+/** How long a one-shot CLI may take to exit after its reply before that counts as background work. */
+const EXIT_GRACE = 5000
 
 /**
  * A turn that has ended takes no more answers: whatever it still has waiting
@@ -316,7 +374,9 @@ export function checkDeliveryMessage(message: { id?: string; workspaceId?: strin
  * executes the same request again. Ambio's claim on the request fences its reply. */
 export class DeliveryRunner {
   private starting = new Map<string, DeliveryRun>()
-  private live = new Map<string, { child: ChildProcess; run: DeliveryRun }>()
+  private live = new Map<string, { child: ChildProcess; run: DeliveryRun; agent: AgentSession }>()
+  /** Agents whose reply is over and whose background tasks are not, by their last run. */
+  private held = new Map<string, AgentSession>()
   private acp = new Map<string, AcpClient | MuseClient>()
   private mappingContinuations = new Map<string, () => void>()
   /** Streaming hosts whose turn is still open to messages. */
@@ -334,6 +394,8 @@ export class DeliveryRunner {
   private onRunUpdate?: (workspaceId: string, key: string) => void
   /** Told whenever a run's receipt or events change (the host core follows its own turns this way). */
   changed: (workspaceId: string, key: string) => void = () => {}
+  /** Opens a turn for an agent that has begun one by itself: it must call start with `wake`. */
+  onWake?: (run: DeliveryRun, input: RunInput) => Promise<void>
 
   constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
     onFileStep?: (step: AgentFileStep) => void, onTitle?: (title: ConversationTitle) => void,
@@ -462,7 +524,7 @@ export class DeliveryRunner {
   }
   hasActiveHost(hostId: string): boolean {
     if ([...this.starting.values()].some(run => run.hostId === hostId) ||
-        [...this.live.values()].some(({ run }) => run.hostId === hostId)) return true
+        [...this.live.values(), ...this.held.values()].some(({ run }) => run.hostId === hostId)) return true
     return this.savedRuns().some(run => {
       if (run.hostId !== hostId || !run.pid || !['starting', 'running', 'stopping'].includes(run.state)) return false
       try { process.kill(run.pid, 0); return true }
@@ -472,7 +534,9 @@ export class DeliveryRunner {
   list(workspaceId: string): DeliveryRun[] {
     return this.savedRuns().filter(saved => saved.workspaceId === workspaceId).map(saved => {
       // The Antigravity ACP agent's runs belong to Antigravity CLI conversations on its ACP connection.
-      const run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId), transport: saved.transport ?? 'acp' as const } : saved
+      let run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId), transport: saved.transport ?? 'acp' as const } : saved
+      // Tasks end with the process that ran them.
+      if (run.tasks?.some(taskRunning) && !this.live.has(run.key) && !this.held.has(run.key) && !this.starting.has(run.key) && !this.finished.has(run.key)) run = { ...run, tasksHold: undefined, tasks: run.tasks.map(task => taskRunning(task) ? { ...task, state: 'stopped' as const } : task) }
       if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key) && !this.starting.has(run.key) && !this.finished.has(run.key)) return { ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }
       return run
     })
@@ -509,10 +573,20 @@ export class DeliveryRunner {
       return recover
     }))
   }
+  /** Ends what an Ambio that was cut off left running in the background. Only a process that is provably the same one. */
+  async recoverTasks(): Promise<void> {
+    for (const run of this.savedRuns()) {
+      if (!run.tasks?.some(taskRunning) || this.live.has(run.key) || this.held.has(run.key) || ['starting', 'running', 'stopping'].includes(run.state)) continue
+      if (run.pid && run.processIdentity && await processStartIdentity(run.pid) === run.processIdentity) await terminateAgentProcess(run.pid, true)
+      const { tasksHold: _hold, ...saved } = run
+      this.save({ ...saved, tasks: run.tasks.map(task => taskRunning(task) ? { ...task, state: 'stopped', endedAt: Date.now() } : task) })
+    }
+  }
   /** Moving or removing a project waits for the agents Ambio runs in it. */
   assertRootAvailable(rootPath: string): void {
     const root = fs.realpathSync(rootPath)
     if ([...this.starting.values()].some(run => run.rootPath === root) || [...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === root)) throw new Error('An agent is working in this project. Stop it or wait for it to finish first.')
+    if ([...this.held.values()].some(({ run }) => fs.realpathSync(run.rootPath) === root)) throw new Error('An agent is still running background tasks in this project. Stop them or wait for them to finish first.')
     if (!fs.existsSync(this.directory)) return
     for (const file of fs.readdirSync(this.directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name))) {
       let run: DeliveryRun
@@ -573,12 +647,140 @@ export class DeliveryRunner {
       }
       // Without a plan from a driver, the prompt goes to stdin as it always has.
       const stdin = 'stdin' in input ? input.stdin : input.hostId === 'copilot-cli' ? undefined : input.prompt
-      this.launch(input, run, { args: input.args, stdin, sdk: input.sdk, resumed: !!input.resumed, acp: !!input.acp }, settle, fail)
+      const attempt: Attempt = { args: input.args, stdin, sdk: input.sdk, resumed: !!input.resumed, acp: !!input.acp }
+      const held = input.mapping || !input.threadId ? undefined : [...this.held.values()].find(({ run }) => run.workspaceId === input.workspaceId && run.threadId === input.threadId && run.hostId === input.hostId)
+      if (held) void this.handOver(held, input, run, attempt, settle, fail)
+      else if (input.wake) fail(new Error('The agent has closed its session.'))
+      else this.launch(input, run, attempt, settle, fail)
     })
   }
 
+  /** A turn in a conversation whose agent is still open for its background tasks. */
+  private async handOver(agent: AgentSession, input: RunInput, run: DeliveryRun, attempt: Attempt, settle: () => void, fail: (error: Error) => void): Promise<void> {
+    if (input.wake) {
+      // It goes on under the rules of the turn it began in.
+      this.launch({ ...input, readOnly: agent.input.readOnly }, run, attempt, settle, fail, agent)
+      return
+    }
+    const label = CLI_CLIENTS.find(client => client.id === input.hostId)?.label ?? 'The agent'
+    const refuse = (reason: string) => fail(new Error(reason))
+    if (agent.waking) { refuse(`${label} has just begun a reply about a finished background task. Send this again when it is done.`); return }
+    if (agent.closing || agent.exit) {
+      this.starting.set(run.key, run)
+      await agent.exited
+      this.launch(input, run, attempt, settle, fail)
+      return
+    }
+    if (!agent.protocol && !agent.sdk) { refuse(`${label} takes no message until its background work ends. Stop that work, or send this again when it has finished.`); return }
+    // Codex and Claude change their settings between turns; other agents keep what they were started with.
+    const fixed = agent.sdk
+      ? agent.launched.readOnly && !input.readOnly || attempt.sdk?.options.permissionMode === 'bypassPermissions' && agent.launched.sdk?.options.permissionMode !== 'bypassPermissions'
+      : !(agent.protocol instanceof CodexAppServer) && JSON.stringify(agent.launched.args) !== JSON.stringify(attempt.args)
+    if (fixed) { refuse(`${label} is still running background tasks under its earlier settings, and cannot change its access, model or plan mode until they end. Stop them, or send this again when they have finished.`); return }
+    this.launch(input, run, attempt, settle, fail, agent)
+  }
+
+  /** A task's step belongs to the turn that started it, even when a later turn is under way. */
+  private lateStep(run: DeliveryRun, event: Omit<DeliveryEvent, 'at'>): void {
+    fs.appendFileSync(this.eventsFile(run.key), `${JSON.stringify({ at: Date.now(), ...event, fileTargets: undefined })}\n`)
+    this.changed(run.workspaceId, run.key)
+  }
+
+  /** Something a held agent said by itself: it has begun a turn. */
+  private heard(agent: AgentSession, say: (turn: Turn) => void): void {
+    if (agent.turn) { say(agent.turn); return }
+    agent.early.push(say)
+    if (agent.waking) return
+    agent.waking = true
+    const { run, input } = agent
+    void (async () => {
+      await this.finished.get(run.key)
+      if (!this.onWake) throw new Error('Nothing is there to take it.')
+      await this.onWake({ ...run }, input)
+    })().catch(error => {
+      if (!agent.waking) return
+      agent.waking = false; agent.early = []
+      try { fs.appendFileSync(run.logPath, `\n[Ambio] The agent went on after a background task, but its turn could not be opened: ${error instanceof Error ? error.message : String(error)}\n`) } catch { /* the log is best effort */ }
+      if (agent.exit) this.release(agent)
+      else this.watch(agent)
+    })
+  }
+
+  /** Follows a held agent until its tasks are over, then lets it go. */
+  private watch(agent: AgentSession): void {
+    clearTimeout(agent.check)
+    if (agent.turn || agent.waking || agent.closing || agent.exit) return
+    const { sdk, protocol } = agent
+    const running = agent.tasks.running().length > 0
+    if (sdk) {
+      // Told there is nothing more to come, Claude still says what it has to about the last task, then leaves.
+      if (!running) { agent.closing = true; sdk.close() }
+      return
+    }
+    // A one-shot CLI leaves by itself.
+    if (!protocol) return
+    agent.check = setTimeout(() => {
+      if (agent.turn || agent.waking || agent.closing || agent.exit) return
+      if (running) { void (protocol instanceof AcpClient ? Promise.resolve() : protocol.checkTasks()).finally(() => this.watch(agent)); return }
+      if (agent.tasks.running().length || protocol.busy) { this.watch(agent); return }
+      agent.closing = true
+      try { agent.child.stdin?.end() } catch { /* already gone */ }
+      setTimeout(() => { if (!agent.exit) agent.child.kill() }, 3000).unref()
+    }, running ? TASK_POLL : HELD_GRACE)
+    agent.check.unref()
+  }
+
+  /** A held agent's process is gone. */
+  private release(agent: AgentSession): void {
+    clearTimeout(agent.check)
+    this.held.delete(agent.run.key)
+    agent.sdk?.close(); agent.protocol?.close()
+    delete agent.run.tasksHold
+    this.save(agent.run)
+    void this.releaseQuestions(agent.run).catch(() => {})
+  }
+
+  /** Stops one background task; the agent and its other tasks go on, where the agent can do that. */
+  async stopTask(workspaceId: string, key: string, taskId: string): Promise<void> {
+    const agent = this.held.get(key) ?? this.live.get(key)?.agent
+    const task = agent?.run.workspaceId === workspaceId ? agent.tasks.get(taskId) : undefined
+    if (!agent || !task || !taskRunning(task)) return
+    if (task.stop === 'session') {
+      if (agent.turn) throw new Error('This agent can only stop its background work together with its reply. Use Stop.')
+      await this.stopHeld(agent)
+      return
+    }
+    if (agent.sdk) await agent.sdk.stopTask(taskId)
+    else await agent.protocol?.stopTask(taskId)
+    agent.tasks.end(taskId, 'stopped')
+  }
+
+  /** The end of what a background task has printed, where its agent says. */
+  async taskOutput(workspaceId: string, key: string, taskId: string): Promise<string> {
+    const agent = this.held.get(key) ?? this.live.get(key)?.agent
+    const run = agent?.run ?? this.list(workspaceId).find(item => item.key === key)
+    const task = run?.workspaceId === workspaceId ? run.tasks?.find(item => item.id === taskId) : undefined
+    if (!run || !task) return ''
+    let output: string | undefined
+    if (agent && !agent.exit && task.kind !== 'agent') {
+      try { output = agent.sdk ? await agent.sdk.taskOutput(taskId) : agent.protocol?.taskOutput(taskId) } catch { /* its step may still have it */ }
+    }
+    const owner = task.step ? agent?.steps.get(task.step) ?? run : undefined
+    return output || (owner && this.events(workspaceId, owner.key).findLast(event => event.id === task.step)?.output) || ''
+  }
+
+  private async stopHeld(agent: AgentSession): Promise<void> {
+    agent.closing = true
+    agent.tasks.endAll('stopped')
+    agent.protocol?.cancel()
+    if (agent.child.pid && !agent.exit) await terminateAgentProcess(agent.child.pid, true)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try { await Promise.race([agent.exited, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The background work has not stopped yet.')), 10000) })]) }
+    finally { clearTimeout(timer) }
+  }
+
   /** One attempt at a turn. A continued session that will not start is tried once more, fresh. */
-  private launch(input: RunInput, run: DeliveryRun, attempt: { args: string[]; stdin?: string; sdk?: ClaudeSdkPlan; resumed: boolean; acp?: boolean }, settle: () => void, fail: (error: Error) => void): void {
+  private launch(input: RunInput, run: DeliveryRun, attempt: Attempt, settle: () => void, fail: (error: Error) => void, adopted?: AgentSession): void {
     const key = run.key
     const rootPath = run.rootPath
     const readOnly = !!input.readOnly
@@ -596,13 +798,34 @@ export class DeliveryRunner {
       input.launcher.command, [...input.launcher.args, ...args],
       { cwd: rootPath, env: childEnv, shell: false, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
     )
-    let sdkStream: ClaudeSdkStream | undefined
-    let sdkOutput: (message: SDKMessage) => { ended?: boolean; failed?: boolean } = () => ({})
-    let sdkError: (error: unknown) => void = launchFailed
-    let sdkClosed: () => void = () => {}
-    const attach = (child: ChildProcess, childEnv: NodeJS.ProcessEnv) => {
+    // A team's task is done when everything it started is; only a conversation goes on without its agent's tasks.
+    const holds = !input.mapping && !input.team?.taskId && !!run.threadId
+    const attach = (child: ChildProcess, childEnv: NodeJS.ProcessEnv): AgentSession => {
       this.starting.delete(key)
-      this.live.set(key, { child, run })
+      let resolveExited!: () => void
+      const agent: AgentSession = adopted ?? {
+        child, env: childEnv, run, input, launched: { args: attempt.args, readOnly, sdk: attempt.sdk }, tasks: new TaskTracker(), steps: new Map(),
+        decoder: new StringDecoder('utf8'), pending: '', early: [], waking: false, closing: false, exited: new Promise(resolve => { resolveExited = resolve }),
+      }
+      if (adopted) {
+        // What still runs moves to this turn; what has finished stays where it finished.
+        const previous = agent.run
+        clearTimeout(agent.check)
+        this.held.delete(previous.key)
+        previous.tasks = agent.tasks.all().filter(task => !taskRunning(task))
+        if (!previous.tasks.length) delete previous.tasks
+        delete previous.tasksHold
+        this.save(previous)
+        agent.tasks.forgetEnded()
+        agent.run = run; agent.input = input
+        if (agent.tasks.running().length) run.tasks = agent.tasks.all()
+      } else agent.tasks.changed = () => {
+        agent.run.tasks = agent.tasks.all()
+        this.save(agent.run)
+        if (agent.input.codex) this.onRunUpdate?.(agent.run.workspaceId, agent.run.key)
+        if (!agent.turn) this.watch(agent)
+      }
+      this.live.set(key, { child, run, agent })
       let resolveFinished!: () => void
       const finished = new Promise<void>(resolve => { resolveFinished = resolve })
       this.finished.set(key, finished)
@@ -621,8 +844,6 @@ export class DeliveryRunner {
       }
       // The host's own output, read a line at a time for its session and for
       // what the agent is doing. The raw log above stays the full record.
-      let pending = ''
-      const decoder = new StringDecoder('utf8')
       let reported = 0
       let eventBytes = 0
       let compactAt = 4 * 1024 * 1024
@@ -661,6 +882,8 @@ export class DeliveryRunner {
       }
       const report = (written: Omit<DeliveryEvent, 'at'>) => {
         if (superseded) return
+        const owner = written.id ? agent.steps.get(written.id) : undefined
+        if (owner && owner !== run) { this.lateStep(owner, written); return }
         if (run.state === 'stopping' && written.kind === 'error' && !written.id) return
         // Every word the agent writes passes here, so the title it was asked
         // for is taken out once, before anything stores or shows the text.
@@ -738,24 +961,37 @@ export class DeliveryRunner {
           if (startupError) return
           try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ }
         },
-        onSession: session, onEvent: report, onCommands: input.onCommands,
+        onSession: session, onCommands: input.onCommands, tasks: agent.tasks,
+        onEvent: (event: Omit<DeliveryEvent, 'at'>) => {
+          if (agent.turn === turn) { report(event); return }
+          const owner = event.id ? agent.steps.get(event.id) : undefined
+          if (owner) this.lateStep(owner, event)
+          else if (event.kind !== 'error') this.heard(agent, taker => taker.event(event))
+        },
       }
-      const acp = input.muse ? new MuseClient({ ...protocolTurn, ...input.muse }) : !(attempt.acp && input.acp) ? undefined : new AcpClient({
+      const museTurn = input.muse ? { ...protocolTurn, ...input.muse } : undefined
+      const acpTurn: AcpTurn | undefined = !(attempt.acp && input.acp) ? undefined : {
         ...protocolTurn, ...input.acp, authentication: input.driver?.acpAuthentication,
         mapping: !!input.mapping,
         onUsage: usage => { run.usage = usage; this.save(run) },
         onSteering: ready => {
           if (!input.acp?.steering) return
-          run.canSteer = ready && run.state === 'running'
+          run.canSteer = ready && run.state === 'running' && agent.turn === turn
           this.save(run)
         },
-      })
+        onQuiet: () => {
+          if (agent.turn !== turn) return
+          acpStopReason = 'end_turn'
+          if (!over()) acpStopReason = undefined
+        },
+      }
       let released = false
       const releaseQuestions = () => { if (!released) { released = true; void this.releaseQuestions(run).catch(() => {}) } }
       // Messages sent into a streaming host's turn, until it takes each in.
       const waiting = new Map<string, { text: string; resolve(): void; reject(error: Error): void }>()
       const askPermission: AskPermission = async (question, signal) => {
-        if (input.mapping || run.state !== 'running' || signal.aborted) return false
+        // A background agent can still ask after the reply is over.
+        if (input.mapping || run.state !== 'running' && !this.held.has(key) || signal.aborted) return false
         try {
           const asking = !!question.questions?.length
           // No deadline: it waits until someone answers, the turn is stopped or the turn ends (DECISIONS 2026-12-06).
@@ -769,15 +1005,19 @@ export class DeliveryRunner {
           return result.decision === 'answer' && result.answers && typeof result.answers === 'object' ? { answers: result.answers } : false
         } catch { return false }
       }
-      const codex = input.codex ? new CodexAppServer({
+      const codexTurn: CodexAppServerTurn | undefined = input.codex ? {
         ...protocolTurn, ...input.codex,
         onReady: ready => { run.canSteer = ready && run.state === 'running'; this.save(run) },
         onServer: version => { run.serverVersion = version; this.save(run) },
         onThreadName: name => titled(cleanTitle(name), 'native'),
         onUsage: usage => { run.usage = usage; this.save(run) },
         approve: askPermission,
-      }) : undefined
-      const protocol = codex ?? acp
+      } : undefined
+      const protocol = agent.protocol ??= codexTurn ? new CodexAppServer(codexTurn) : museTurn ? new MuseClient(museTurn) : acpTurn ? new AcpClient(acpTurn) : undefined
+      const codex = protocol instanceof CodexAppServer ? protocol : undefined
+      const acp = protocol instanceof CodexAppServer ? undefined : protocol
+      // A one-shot CLI: one process, one prompt, and nothing to ask it afterwards.
+      const oneShot = !protocol && !attempt.sdk
       // Text and thinking the agent is still writing (DriverOutput.partial /
       // partialThinking) are each one activity item, saved a few times a second
       // as they grow and replaced in place by the whole message.
@@ -796,7 +1036,26 @@ export class DeliveryRunner {
       let sdkFailure = false
       let sdkEnded = false
       let signInRequired = false
+      // Steps a one-shot CLI has begun and not ended: what still runs when its reply is over.
+      const open = new Map<string, string>()
+      let repliedTimer: ReturnType<typeof setTimeout> | undefined
+      const replied = (wait: number) => {
+        if (!holds || !oneShot || repliedTimer) return
+        repliedTimer = setTimeout(() => {
+          if (agent.turn !== turn || agent.exit) return
+          for (const [id, title] of open) agent.tasks.start({ id, kind: 'command', title: commandOf(title), stop: 'session', step: id })
+          if (!open.size) agent.tasks.start({ id: 'work', kind: 'other', title: 'Background work', stop: 'session' })
+          over()
+        }, wait)
+        repliedTimer.unref()
+      }
       const readOutput = (output: ReturnType<AgentDriver['read']>) => {
+        if (oneShot) for (const event of output.events) if (event.kind === 'tool' && event.id) {
+          if (['pending', 'inProgress', 'in_progress', 'running'].includes(event.status ?? '')) open.set(event.id, event.text)
+          else open.delete(event.id)
+        }
+        // Its last words can still be on their way when it says it waits.
+        if (output.replied) replied(output.replied === 'waiting' ? 1000 : EXIT_GRACE)
         if (output.failure) { failureHint = mergeFailure(output.failure, failureHint); if (output.failure.class === 'usage_limit') noteFailure(output.failure) }
         // One sign-in action per turn, however many ways the host says so.
         const read = signInRequired ? { ...output, events: output.events.filter(event => !event.signIn) } : output
@@ -857,7 +1116,7 @@ export class DeliveryRunner {
         const sent = read.delivered ? waiting.get(read.delivered) : undefined
         if (sent) { waiting.delete(read.delivered!); report({ kind: 'sent', text: sent.text.replace(/\s+/g, ' ').trim().slice(0, 1200) }); sent.resolve() }
       }
-      sdkOutput = message => {
+      const sdkOutput = (message: SDKMessage) => {
         const read = input.driver!.readMessage!(message)
         if (read.ended) sdkEnded = true
         const failed = read.events.some(event => event.kind === 'error')
@@ -865,22 +1124,18 @@ export class DeliveryRunner {
         readOutput(read)
         return { ended: read.ended, failed }
       }
-      sdkError = error => {
+      const sdkError = (error: unknown) => {
         if (run.state !== 'stopping' && !sdkFailure) report({ kind: 'error', text: error instanceof Error ? error.message : String(error) })
         sdkFailure = true
       }
-      sdkClosed = () => {
+      const sdkClosed = () => {
         this.streams.delete(key)
         if (run.canSteer) { run.canSteer = false; this.save(run) }
         releaseQuestions()
       }
       const understand = (chunk: Buffer) => {
         if (!input.driver && !protocol) return
-        pending += decoder.write(chunk)
-        const lines = pending.split(/\r?\n/)
-        pending = lines.pop() ?? ''
-        if (pending.length > 1024 * 1024) pending = ''
-        for (const line of lines) {
+        for (const line of agentLines(agent, chunk)) {
           if (protocol) { protocol.receive(line); continue }
           try { readOutput(input.driver!.read(line)) } catch { /* ignore an unrecognized message */ }
         }
@@ -909,15 +1164,16 @@ export class DeliveryRunner {
             return
           }
           for (const event of output.events) report(event)
+          if (output.replied) replied(1000)
         }
       }
       let printSignIn = false
       const print = input.hostId === 'antigravity-cli' && !attempt.acp
       // agy can emit its own interactive OAuth prompt during a print turn.
       // Read complete lines before logging so its sign-in URL stays private.
-      const capture = (stream: ChildProcess['stdout'], interpret: (chunk: Buffer) => void) => {
+      const capture = (interpret: (chunk: Buffer) => void) => {
         const consume = (chunk: Buffer) => { output(chunk); interpret(chunk) }
-        if (!print) { stream?.on('data', consume); return () => {} }
+        if (!print) return { take: consume, flush: () => {} }
         const text = new StringDecoder('utf8')
         let buffered = ''
         const line = (value: string) => {
@@ -935,25 +1191,68 @@ export class DeliveryRunner {
           if (/^\s*https:\/\/accounts\.google\.com\/o\/oauth2\//i.test(value)) return
           consume(Buffer.from(value))
         }
-        stream?.on('data', chunk => {
+        const take = (chunk: Buffer) => {
           if (printSignIn) return
           buffered += text.write(chunk)
           const lines = buffered.split('\n')
           buffered = lines.pop() ?? ''
           for (const complete of lines) line(complete + '\n')
           if (buffered.length > 1024 * 1024) buffered = ''
-        })
-        return () => { if (buffered) line(buffered + text.end() + '\n') }
+        }
+        return { take, flush: () => { if (buffered) line(buffered + text.end() + '\n') } }
       }
       // The SDK reads a Claude run's stdout itself; Ambio only logs it.
-      const flushStdout = capture(child.stdout, attempt.sdk ? () => {} : understand)
-      const flushStderr = capture(child.stderr, understandError)
-      child.stdin?.on('error', () => { /* An early host exit is reported by close. */ })
-      child.once('error', error => {
+      const stdout = capture(attempt.sdk ? () => {} : understand)
+      const stderr = capture(understandError)
+      /** The reply is over. With tasks still running, the process is held for them and the turn ends here. */
+      const over = (): boolean => {
+        const running = agent.tasks.running()
+        if (!holds || agent.turn !== turn || agent.exit || startupError || !running.length) return false
+        // Stopping the reply of an agent that cannot stop its tasks one by one stops them with it.
+        if (run.state === 'stopping' && running.some(task => task.stop === 'session')) return false
+        protocol?.flush()
+        agent.turn = undefined
+        for (const task of running) if (task.step && !agent.steps.has(task.step)) agent.steps.set(task.step, run)
+        if (oneShot) run.tasksHold = true
+        this.held.set(key, agent)
+        void end(0, null, true).then(() => this.watch(agent))
+        // So a later Ambio can tell this process from another with its number.
+        if (child.pid) void processStartIdentity(child.pid).then(identity => {
+          if (identity && this.held.get(key) === agent) { run.processIdentity = identity; this.save(run) }
+        }, () => {})
+        return true
+      }
+      const turn: Turn = {
+        stdout: stdout.take, stderr: stderr.take, read: readOutput, message: sdkOutput, event: report, error: sdkError, over, closed: sdkClosed,
+        close: (code, signal) => { void end(code, signal) }, ask: askPermission,
+      }
+      agent.turn = turn
+      if (!adopted) {
+        child.stdout?.on('data', (chunk: Buffer) => {
+          if (agent.turn) { agent.turn.stdout(chunk); return }
+          if (agent.sdk) return
+          for (const line of agentLines(agent, chunk)) {
+            if (agent.protocol) { agent.protocol.receive(line); continue }
+            let said: DriverOutput
+            try { said = agent.input.driver?.read(line) ?? { events: [] } } catch { continue }
+            if (agent.waking || agent.turn || said.partial || said.events.some(event => event.kind === 'text')) this.heard(agent, taker => taker.read(said))
+          }
+        })
+        child.stderr?.on('data', (chunk: Buffer) => agent.turn?.stderr(chunk))
+        child.stdin?.on('error', () => { /* An early host exit is reported by close. */ })
+        child.once('close', (code, signal) => {
+          agent.exit = { code, signal }
+          agent.tasks.endAll(!agent.protocol && !agent.sdk && code === 0 ? 'completed' : 'stopped')
+          if (agent.turn) agent.turn.close(code, signal)
+          else if (!agent.waking) this.release(agent)
+          resolveExited()
+        })
+      }
+      if (!adopted) child.once('error', error => {
         if (run.state === 'starting') fail(error)
         else { run.state = 'failed'; run.detail = `Agent process failed: ${error.message}`; endFailure = failureFrom(error.message); this.save(run) }
       })
-      child.once('spawn', async () => {
+      const begin = async () => {
         run.pid = child.pid; run.state = 'running'; run.detail = 'Agent working.'; this.save(run)
         if (input.mapping && child.pid) {
           run.processIdentity = await processStartIdentity(child.pid)
@@ -965,7 +1264,7 @@ export class DeliveryRunner {
           if (codex) this.codex.set(key, codex)
           else this.acp.set(key, acp!)
           // Ordinary turns close the process when the prompt returns.
-          const finish = () => { this.acp.delete(key); this.codex.delete(key); try { child.stdin?.end() } catch { /* already gone */ }; setTimeout(() => { if (this.live.has(key)) child.kill() }, 3000).unref() }
+          const finish = () => { agent.closing = true; this.acp.delete(key); this.codex.delete(key); try { child.stdin?.end() } catch { /* already gone */ }; setTimeout(() => { if (this.live.has(key)) child.kill() }, 3000).unref() }
           const pauseMapping = (): boolean => {
             if (!input.mapping || run.hostId !== 'antigravity-cli' || !(acp instanceof AcpClient) || !acp.canFollowUp || run.state !== 'running' || !this.live.has(key)) return false
             this.mappingContinuations.set(key, () => {
@@ -979,24 +1278,35 @@ export class DeliveryRunner {
             return true
           }
           const failed = (error: unknown): void => {
-            if (startupError) return
+            if (startupError || agent.turn !== turn) return
             const event: Omit<DeliveryEvent, 'at'> = error instanceof CodexAuthError
               ? { kind: 'error', text: error.message, signIn: 'codex' }
               : input.hostId === 'antigravity-cli' && antigravityAcpSignInRequired(error)
                 ? antigravitySignInError() : { kind: 'error', text: error instanceof Error ? error.message : String(error) }
             acpError = event.text
             report(event)
-            if (!pauseMapping()) finish()
+            if (!pauseMapping()) void replyOver()
+          }
+          // What the agent leaves running keeps its process open.
+          const replyOver = async () => {
+            if (holds) { try { await protocol.checkTasks() } catch { /* then nothing is known to run */ } }
+            if (agent.turn === turn && !over()) finish()
           }
           const turned = (outcome: AcpOutcome): void => {
+            // Over already: only background work kept the prompt open.
+            if (agent.turn !== turn) return
             acpStopReason = outcome.stopReason
             if (run.resumed !== outcome.resumed) { run.resumed = outcome.resumed; this.save(run) }
-            if (!pauseMapping()) finish()
+            if (!pauseMapping()) void replyOver()
           }
-          void protocol.run().then(turned, failed)
+          const began = !adopted ? protocol.run()
+            : protocol instanceof CodexAppServer ? input.wake ? protocol.listen(codexTurn!) : protocol.next(codexTurn!)
+              : protocol instanceof MuseClient ? input.wake ? protocol.listen(museTurn!) : protocol.next(museTurn!)
+                : input.wake ? protocol.listen(acpTurn!) : protocol.next(acpTurn!)
+          void began.then(turned, failed)
         } else if (attempt.sdk) {
-          if (sdkStream) {
-            const stream = sdkStream
+          if (agent.sdk) {
+            const stream = agent.sdk
             run.canSteer = !attempt.sdk.command
             this.save(run)
             this.streams.set(key, {
@@ -1008,35 +1318,49 @@ export class DeliveryRunner {
               interrupt: stream.interrupt,
               close: stream.close,
             })
+            if (adopted && !input.wake) void stream.next(attempt.sdk).catch(error => { sdkError(error); if (!over()) stream.close() })
           }
-        } else child.stdin?.end(attempt.stdin)
+        } else if (!adopted) child.stdin?.end(attempt.stdin)
         settle()
-      })
-      child.once('close', async (code, signal) => {
+        if (!adopted) return
+        agent.waking = false
+        const early = agent.early
+        agent.early = []
+        for (const say of early) this.heard(agent, say)
+        // It said what it had to and left before this turn was ready.
+        if (agent.exit && agent.turn === turn) turn.close(agent.exit.code, agent.exit.signal)
+      }
+      // `parked`: the reply is over, the process is not.
+      const end = async (code: number | null, signal: NodeJS.Signals | null, parked = false) => {
         try {
         if (mappingTimer) clearInterval(mappingTimer)
-        sdkStream?.close()
-        await sdkStream?.done
-        // A last line with no newline is still something the agent said.
-        flushStdout()
-        flushStderr()
-        pending += decoder.end()
-        if (pending) understand(Buffer.from('\n'))
-        if (pendingError) understandError(Buffer.from('\n'))
+        clearTimeout(repliedTimer)
+        if (!parked) {
+          agent.sdk?.close()
+          await agent.sdk?.done
+          // A last line with no newline is still something the agent said.
+          stdout.flush()
+          stderr.flush()
+          agent.pending += agent.decoder.end()
+          if (agent.pending) understand(Buffer.from('\n'))
+          if (pendingError) understandError(Buffer.from('\n'))
+        }
         unfollow?.()
-        acp?.close()
-        codex?.close()
+        if (!parked) protocol?.close()
         // The host's own name for the session, which it may write just after the turn.
         const sessionTitle = input.driver?.sessionTitle
         if (sessionTitle && run.sessionId && !input.mapping) {
           const look = () => { try { const name = sessionTitle(run.sessionId!, childEnv); if (name) titled(cleanTitle(name), 'native') } catch { /* best effort */ } }
           look(); setTimeout(look, 15000).unref()
         }
-        releaseQuestions()
+        // A background agent's question outlives the reply.
+        if (!parked) releaseQuestions()
+        else if (run.canSteer) run.canSteer = false
         this.acp.delete(key)
         this.mappingContinuations.delete(key)
         delete run.mappingPaused
-        this.streams.get(key)?.close()
+        if (!parked) this.streams.get(key)?.close()
+        this.streams.delete(key)
         for (const message of waiting.values()) message.reject(new Error('The agent exited before it took this message in.'))
         waiting.clear()
         clearTimeout(thinkingTimer)
@@ -1068,7 +1392,7 @@ export class DeliveryRunner {
           run.detail = acpStopReason === 'completed' ? 'Codex finished its turn.'
             : acpError ?? `Codex ${acpStopReason ?? 'exited before completing its turn'}. No turn was retried. Check its output before sending again.`
           if (run.state === 'failed' && acpError) endFailure = failureFrom(acpError)
-        } else if (attempt.resumed && (code !== 0 || sdkFailure || (attempt.sdk && !sdkEnded)) && !spoke && !signInRequired && input.fresh && !input.command && !input.sdk?.command && !input.acp?.command) {
+        } else if (!parked && !adopted && attempt.resumed && (code !== 0 || sdkFailure || (attempt.sdk && !sdkEnded)) && !spoke && !signInRequired && input.fresh && !input.command && !input.sdk?.command && !input.acp?.command) {
           // The session could not be continued (expired, removed, or made by
           // another version). Nothing was said, so nothing is lost by starting
           // the same turn fresh: Ambio still hands it the conversation.
@@ -1081,7 +1405,7 @@ export class DeliveryRunner {
           fs.appendFileSync(run.logPath, '\n[Ambio] The earlier session could not be continued; starting this turn fresh.\n')
           this.launch(input, run, { ...fresh, resumed: false }, settle, fail)
           return
-        } else if (acp && acpStopReason === undefined && !spoke && input.fresh && !input.command && !input.acp?.command) {
+        } else if (!parked && !adopted && acp && acpStopReason === undefined && !spoke && input.fresh && !input.command && !input.acp?.command) {
           // The agent could not hold an ACP session at all (an older version,
           // a preview turned off). Its print mode still can run the turn.
           const fresh = input.fresh()
@@ -1142,10 +1466,13 @@ export class DeliveryRunner {
           resolveFinished()
           if (this.finished.get(key) === finished) this.finished.delete(key)
         }
-      })
-      return { askPermission }
+      }
+      if (adopted) void begin()
+      else child.once('spawn', () => { void begin() })
+      return agent
     }
     try {
+      if (adopted) { attach(adopted.child, adopted.env); return }
       input.driver?.preflight?.(readOnly, env, process.platform)
       const startProtocol = input.driver?.startProtocol
       if (!attempt.sdk || !startProtocol) {
@@ -1154,22 +1481,41 @@ export class DeliveryRunner {
       }
       this.starting.set(key, run)
       const plan = attempt.sdk
-      let askPermission: AskPermission | undefined
+      let agent: AgentSession | undefined
+      let stream: ClaudeSdkStream | undefined
+      // Between turns it is a background agent asking, under the last turn.
+      let asked: Turn | undefined
       void checkClaudeVersion(input.launcher, rootPath, env).then(() => startProtocol({
         plan, executable: input.launcher.command, cwd: rootPath, env,
-        ...(input.mapping ? {} : { ask: (question, signal) => askPermission?.(question, signal) ?? Promise.resolve(false) }),
+        ...(input.mapping ? {} : { ask: (question, signal) => (asked = agent?.turn ?? asked)?.ask(question, signal) ?? Promise.resolve(false) }),
         spawn: options => {
           const child = spawnChild(options.args, options.env)
-          askPermission = attach(child, options.env).askPermission
+          agent = attach(child, options.env)
+          agent.sdk = stream
           return child
         },
-        onMessage: message => sdkOutput(message),
-        onCommands: input.onCommands,
-        onError: error => sdkError(error),
-        onClosed: () => sdkClosed(),
-        onStream: stream => { sdkStream = stream },
-      })).catch(error => sdkError(error))
+        onMessage: message => agent ? this.claudeSaid(agent, message) : {},
+        onCommands: commands => (agent?.input ?? input).onCommands?.(commands),
+        onEnded: () => {
+          asked = agent?.turn ?? asked
+          return agent?.turn?.over() ?? false
+        },
+        holds: () => holds && !!agent?.tasks.running().length,
+        // A background agent keeps the rules it was started under.
+        readOnly: agentId => !!agent?.input.readOnly && !(agentId && agent.tasks.get(agentId)),
+        onError: error => { if (!agent) launchFailed(error); else agent.turn?.error(error) },
+        onClosed: () => agent?.turn?.closed(),
+        onStream: value => { stream = value; if (agent) agent.sdk = value },
+      })).catch(error => { if (!agent) launchFailed(error); else agent.turn?.error(error) })
     } catch (error) { launchFailed(error) }
+  }
+  private claudeSaid(agent: AgentSession, message: SDKMessage): { ended?: boolean; failed?: boolean } {
+    readClaudeTasks(agent.tasks, message)
+    if (agent.turn) return agent.turn.message(message)
+    // Between turns, background agents' own steps pass by; the main agent speaking is a turn of its own.
+    if (!agent.waking && !((message.type === 'assistant' || message.type === 'stream_event') && !message.parent_tool_use_id)) return {}
+    this.heard(agent, turn => { if (turn.message(message).ended && !turn.over()) agent.sdk?.close() })
+    return {}
   }
   async stop(workspaceId: string, key: string): Promise<void> {
     const entry = this.live.get(key)
@@ -1186,7 +1532,9 @@ export class DeliveryRunner {
     this.acp.get(key)?.cancel()
     const codex = this.codex.get(key)
     codex?.cancel()
-    if (codex) {
+    // An agent whose tasks can be stopped one by one keeps them: the turn ends, its process does not.
+    const running = entry.agent.tasks.running()
+    if (codex || !this.streams.has(key) && running.length && running.every(task => task.stop === 'task')) {
       let timer: ReturnType<typeof setTimeout> | undefined
       try { await Promise.race([this.finished.get(key), new Promise(resolve => { timer = setTimeout(resolve, 1500) })]) }
       finally { clearTimeout(timer) }
@@ -1215,5 +1563,18 @@ export class DeliveryRunner {
     }
     if (revokeError) throw revokeError
   }
-  async stopAll(): Promise<void> { await Promise.allSettled([...this.live].map(([key, { run }]) => this.stop(run.workspaceId, key))) }
+  /** Everything, background tasks included. */
+  async stopAll(): Promise<void> {
+    await Promise.allSettled([...this.live].map(([key, { run }]) => this.stop(run.workspaceId, key)))
+    await Promise.allSettled([...this.held.values()].map(agent => this.stopHeld(agent)))
+  }
+}
+
+/** The whole lines in what an agent has written so far. */
+function agentLines(agent: Pick<AgentSession, 'decoder' | 'pending'>, chunk: Buffer): string[] {
+  agent.pending += agent.decoder.write(chunk)
+  const lines = agent.pending.split(/\r?\n/)
+  agent.pending = lines.pop() ?? ''
+  if (agent.pending.length > 1024 * 1024) agent.pending = ''
+  return lines
 }

@@ -1,0 +1,41 @@
+// A stand-in Claude Code for background-tasks.spec.ts. Its first message starts
+// two commands in the background; the file "finish" ends one of them, which
+// makes it speak by itself.
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+if (args.includes('--version')) { console.log('2.1.322 (Claude Code)'); process.exit(0) }
+if (args[0] === 'auth') {
+  if (args[1] === 'status') console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'fixture@example.com', subscriptionType: 'pro' }))
+  process.exit(0)
+}
+const session = require('node:crypto').randomUUID()
+const out = message => console.log(JSON.stringify(message))
+const tasks = new Map()
+const list = () => out({ type: 'system', subtype: 'background_tasks_changed', session_id: session, tasks: [...tasks].map(([task_id, description]) => ({ task_id, description, task_type: 'local_bash' })) })
+const say = text => {
+  out({ type: 'assistant', session_id: session, parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } })
+  out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: session })
+}
+const end = (id, status) => { tasks.delete(id); list(); out({ type: 'system', subtype: 'task_notification', session_id: session, task_id: id, status, summary: '' }) }
+let closed = false
+const leave = () => { if (closed && !tasks.size) process.exit(0) }
+process.stdin.on('end', () => { closed = true; leave() })
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const message = JSON.parse(line)
+  if (message.type === 'control_request') {
+    const { subtype, task_id } = message.request
+    const response = subtype === 'initialize' ? { commands: [], agents: [], models: [], account: {}, output_style: 'default', available_output_styles: [] }
+      : subtype === 'get_task_output' ? { output: 'ready on 5173' } : {}
+    out({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response } })
+    if (subtype === 'stop_task') { end(task_id, 'stopped'); leave() }
+    return
+  }
+  if (message.type !== 'user') return
+  if (tasks.size) return say('Heard you while they run.')
+  tasks.set('t', 'npm test'); tasks.set('s', 'npm run dev'); list()
+  const timer = setInterval(() => {
+    if (!fs.existsSync('finish')) return
+    clearInterval(timer); end('t', 'completed'); say('The tests passed.')
+  }, 50)
+  say('Both are running.')
+})

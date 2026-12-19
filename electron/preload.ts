@@ -317,6 +317,8 @@ contextBridge.exposeInMainWorld('ambio', {
   sendTeamTask: (sessionId: string, taskId: string, message: string): Promise<unknown> => ipcRenderer.invoke('team-task:send', sessionId, taskId, message),
   stopDeliveryRun: (workspaceId: string, key: string): Promise<void> => ipcRenderer.invoke('agent:delivery-stop', workspaceId, key),
   steerDeliveryRun: (workspaceId: string, key: string, text: string): Promise<void> => ipcRenderer.invoke('agent:delivery-steer', workspaceId, key, text),
+  stopBackgroundTask: (workspaceId: string, key: string, taskId: string): Promise<void> => ipcRenderer.invoke('agent:task-stop', workspaceId, key, taskId),
+  backgroundTaskOutput: (workspaceId: string, key: string, taskId: string): Promise<string> => ipcRenderer.invoke('agent:task-output', workspaceId, key, taskId),
   continueMapping: (workspaceId: string, key: string): Promise<void> => ipcRenderer.invoke('agent:mapping-continue', workspaceId, key),
   listDeliveryEvents: (workspaceId: string, key: string, after = 0): Promise<DeliveryEvent[]> => ipcRenderer.invoke('agent:delivery-events', workspaceId, key, after),
   onDeliveryUpdated: (callback: (update: { workspaceId: string; key: string }) => void) => {
@@ -718,6 +720,8 @@ declare global {
       sendTeamTask: (sessionId: string, taskId: string, message: string) => Promise<unknown>
       stopDeliveryRun: (workspaceId: string, key: string) => Promise<void>
       steerDeliveryRun: (workspaceId: string, key: string, text: string) => Promise<void>
+      stopBackgroundTask: (workspaceId: string, key: string, taskId: string) => Promise<void>
+      backgroundTaskOutput: (workspaceId: string, key: string, taskId: string) => Promise<string>
       continueMapping: (workspaceId: string, key: string) => Promise<void>
       listDeliveryEvents: (workspaceId: string, key: string, after?: number) => Promise<DeliveryEvent[]>
       onDeliveryUpdated: (callback: (update: { workspaceId: string; key: string }) => void) => () => void
