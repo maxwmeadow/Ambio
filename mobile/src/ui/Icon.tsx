@@ -2,6 +2,12 @@ import { SymbolView } from 'expo-symbols'
 import type { ComponentProps } from 'react'
 
 const icons = {
+  branch: { ios: 'point.topleft.down.to.point.bottomright.curvepath', android: 'fork_right', web: 'fork_right' },
+  system: { ios: 'cube', android: 'view_in_ar', web: 'view_in_ar' },
+  code: { ios: 'chevron.left.forwardslash.chevron.right', android: 'code', web: 'code' },
+  sidebar: { ios: 'sidebar.left', android: 'view_sidebar', web: 'view_sidebar' },
+  right: { ios: 'arrow.right', android: 'arrow_forward', web: 'arrow_forward' },
+  live: { ios: 'waveform', android: 'graphic_eq', web: 'graphic_eq' },
   pin: { ios: 'pin', android: 'push_pin', web: 'push_pin' },
   unpin: { ios: 'pin.slash', android: 'push_pin', web: 'push_pin' },
   archive: { ios: 'archivebox', android: 'archive', web: 'archive' },

@@ -816,6 +816,28 @@ completed replies through the selected point. A fork from a prompt puts
 that prompt in the editor and excludes its reply. No host operation edits
 the original conversation.
 
+On iOS, a person can follow one running turn from the conversation menu.
+`mobile/native/AmbioActivityModule.swift` starts ActivityKit locally, using
+the attributes shared with the WidgetKit extension in `mobile/targets/lookout`.
+The title is local and opt-in. The activity renders its own elapsed clock.
+`mobile/src/remote/lookout.tsx` follows the same conversation outside the
+screen, reattaches on launch and registers each push token over Noise.
+`activity.watch` is a temporary gateway subscription. The gateway keeps one
+per device in memory, checks the project grant, and drops it on disconnect
+for a grant change, remote shutdown, expiry or completion. An ordinary
+socket loss preserves it so a suspended phone can receive updates.
+
+`host/remote/lookout.ts` coalesces committed changes, seals a small status
+and optional short question with a per-activity AES-GCM key, and forwards
+the box to an authenticated account's Cloudflare relay. The Worker fixes
+the APNs topic, stale date, alert wording and dismissal policy. A relay
+without APNs credentials omits this capability. The app can still update
+the activity locally. The activity link contains an opaque identifier.
+Suggested answers require a keyed proof for the displayed choice and a
+fresh matching turn and question in Ambio. The existing answer command
+enforces the phone's grant and capability ceiling. Permission decisions
+stay in the conversation.
+
 Electron main opens the host at startup (`electron/remoteHost.ts`, store in
 `~/.ambio/host/host.sqlite`) through `HostRuntime` (`host/hostRuntime.ts`).
 `DeliveryEngine` (`host/engines/`) carries out a host turn as an ordinary
@@ -1000,7 +1022,41 @@ a command and the host adds the path. `files.resolve` reads the project's file
 index from archd's snapshot (cached for 30 seconds, `host/remote/fileReferences.ts`)
 and answers with only the indexed paths a reply resolves to, by
 `src/shared/codeReference.ts`; the phone links them with the desktop's
-`remarkCodeReferences`. `usage.read` serves the desktop's usage numbers, and
+`remarkCodeReferences`. Each mounted chat groups up to 24 possible file
+mentions by reply, newest first. The first reply uses the original text field.
+The optional `more` list identifies earlier turns from the same authorized
+conversation. Their answers stay on the host. Older hosts answer only the
+first lookup, so the phone paces the remaining individual requests. Completed
+lookups survive a reconnect while the chat stays open.
+
+The phone keeps a last-seen turn ID and completion flag per computer and
+conversation. It freezes one New divider per visit. Only a foreground chat
+following the latest turn advances that cursor. `conversation.read` accepts
+the completion time displayed so a newer reply in flight stays unread.
+
+`explorer.list`, `explorer.search` and `explorer.read` require the device's
+project read grant. `host/remote/explorer.ts` caches one archd snapshot and
+read-only checkout status for 15 seconds. The phone requests one branch of
+the systems or directory tree at a time. Literal search scans batches of up
+to 256 indexed files. Source pages contain up to 120 lines. The phone appends pages as the
+reader approaches the last line, and can prepend context before a search
+result. Line numbers anchor the visible selection. A content digest in
+each page lets the phone detect edits between requests and ask for a
+reload. Older hosts only provide a line count for comparison. Reads are
+limited to regular UTF-8 files up to 1 MiB whose indexed path resolves
+directly under the project's root, excluding links and common credential
+files. The draft carries a relative path and optional line range, rendered
+as a reference in the outgoing prompt. It does not upload the source.
+
+`conversation.handoff` requires the conversation's project and converse
+grant. The host derives the desktop thread ID and validates an optional
+source selection against that project's index and read grant. Electron
+focuses the main window and uses the existing notification and project
+switch flow. After the matching inbox selects the thread and requests any
+source range, the renderer acknowledges a unique ticket on that window.
+The phone times out without a success indication if no receipt arrives.
+
+`usage.read` serves the desktop's usage numbers, and
 `resume.list`, `resume.now` and `resume.cancel` the `ResumeScheduler`'s entries
 in the device's projects. `steer` puts a message into a running turn of an
 agent that takes one (a steer effect the delivery engine passes to
@@ -1030,7 +1086,14 @@ its tasks' conversations, and the gateway resends it when a task's summary
 changes. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
-from its cursors and never resends a command by itself.
+from its cursors and never resends a command by itself. While active, the
+phone checks for idle sockets every ten seconds. After at least fifteen
+seconds of silence it expects a matching pong within three seconds. App
+foregrounding and inbox refresh also check the connection. A cursor replay
+is folded in order and published once at the host's `current` revision.
+A gap requests one snapshot. A running chat without pending questions renders
+at most once per frame. Its newest pending cache write can be read immediately.
+Writes for a given file are serialized and backgrounding flushes queued writes.
 
 On Windows and macOS, Settings → Devices also offers *Keep this computer
 awake*, off by default and saved in the host store. Electron main holds a

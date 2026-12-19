@@ -442,8 +442,9 @@ contextBridge.exposeInMainWorld('ambio', {
   /** A system notification (if the setting allows); clicking it brings Ambio forward. */
   notify: (notice: { title: string; body: string; tag: string; workspaceId?: string; threadId?: string }): Promise<boolean> => ipcRenderer.invoke('app:notify', notice),
 
-  onOpenConversation: (callback: (target: { workspaceId: string; threadId: string }) => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, target: { workspaceId: string; threadId: string }) => callback(target)
+  confirmConversation: (ticket: string) => ipcRenderer.send('app:conversation-opened', ticket),
+  onOpenConversation: (callback: (target: import('../src/shared/remote/explorer').DesktopTarget) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, target: import('../src/shared/remote/explorer').DesktopTarget) => callback(target)
     ipcRenderer.on('app:open-conversation', handler)
     return () => ipcRenderer.removeListener('app:open-conversation', handler)
   },
@@ -783,7 +784,8 @@ declare global {
       onTextFieldMenu: (callback: (menu: NativeTextFieldMenu) => void) => () => void
       applySpelling: (id: number, suggestion?: string) => Promise<void>
       developerMenuEnabled: () => Promise<boolean>
-      onOpenConversation: (callback: (target: { workspaceId: string; threadId: string }) => void) => () => void
+      confirmConversation: (ticket: string) => void
+      onOpenConversation: (callback: (target: import('../src/shared/remote/explorer').DesktopTarget) => void) => () => void
       onMenuCommand: (callback: (id: CommandId) => void) => () => void
       zoom: (action: 'in' | 'out' | 'reset') => Promise<number>
       toggleFullScreen: () => Promise<void>

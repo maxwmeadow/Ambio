@@ -7,6 +7,13 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, long conversations put less load on your computer. Ambio checks for a lost connection while you’re using the app, catches up without flashing through missed updates, and remembers recent messages when you switch chats quickly.
+
+- On iPhone, Explorer remembers open folders while you switch tabs or search. Keep scrolling to read more code and select lines across pages. If the file changes between pages, Explorer asks you to reload. Replies that arrive behind conversation search stay unread until you return to the latest messages.
+
+- On iPhone, a small **New** divider marks the first reply or message since your last visit. Use **Explore project** from the conversation menu or the composer to browse systems and files, search code and attach a file or line range. **Continue on desktop** opens the conversation and any selected lines on your paired computer. Explorer and handoff need the updated desktop app.
+
+- On iPhone, choose **Follow on Lock Screen** in a running conversation to see the agent, timer and status on the Lock Screen and Dynamic Island. Optional previews let you open a question or send a suggested answer through Ambio. Background updates require a relay with Apple push support.
 - Zooming out after selecting a connection on a sheet no longer snaps the camera back to it, and the map zoom shortcuts and Fit view are no longer undone by an automatic fit that was waiting.
 - Images in a project's READMEs and other Markdown documents now show in the document reader instead of their alt text, when the image is a file in the project.
 - The document reader reads READMEs the way GitHub shows them. Links to other files work: documents open in the reader, code opens in the code view (at `#L10-L20` lines), folders in your file manager, and `#section` links jump to the heading. Nested and task lists, footnotes, `> [!NOTE]` callouts, math, `:emoji:` shortcodes, Mermaid diagrams and README HTML (centred logos, `<details>`, `<kbd>`, line breaks) all render. Badges and other images on the web show as their words and open in your browser, since Ambio loads nothing from the internet.

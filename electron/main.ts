@@ -2899,6 +2899,28 @@ function setupIPC(): void {
     models: client => client === CHAT_DELIVERY ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
     attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
     projectRoot: workspaceId => loadRecentProjects().find(project => project.id === workspaceId)?.rootPath,
+    handoff: async target => {
+      const win = mainWindow
+      if (!win || win.isDestroyed() || win.webContents.isLoadingMainFrame()) return false
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+      const ticket = resumeId()
+      return new Promise<boolean>(resolve => {
+        const finish = (opened: boolean) => {
+          clearTimeout(timer)
+          ipcMain.removeListener('app:conversation-opened', confirm)
+          resolve(opened)
+        }
+        const confirm = (event: Electron.IpcMainEvent, id: string) => {
+          if (!win.isDestroyed() && event.sender === win.webContents && id === ticket) finish(true)
+        }
+        const timer = setTimeout(() => finish(false), 12000)
+        ipcMain.on('app:conversation-opened', confirm)
+        win.webContents.send('app:open-conversation', { ...target, ticket })
+        win.webContents.send('menu:open-recent', target.workspaceId)
+      })
+    },
     rename: (workspaceId, conversationId, title) => renameConversation(workspaceId, conversationId, title),
     usage: () => agentUsageFor?.() ?? Promise.resolve([]),
     resume: {

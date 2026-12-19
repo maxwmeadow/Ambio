@@ -276,7 +276,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 - 👤 `mobile-composer-gaps` **Check the phone's smaller additions on a real iPhone.** Built on `claude/mobile-attachments`: rename from the conversation menu, the fixed access of an agent with no levels, `/` (or `$` for a Codex skill) listing the agent's commands and skills, file names in a reply linking to their change, and usage plus waiting conversations on the Computer screen with Continue now and Don't continue. **Done when:** each works against a real computer, and a rename on the phone shows on the desktop and back.
 - 👤 `mobile-everyday-loop` **Check steer, queue, unread and sign-in on a real iPhone.** Built on `claude/mobile-attachments`. **Done when:** a message steers a running Claude Code turn; one queued behind Codex goes when the turn finishes and is held after a stop; Sessions shows a dot for a turn that ended while away and clears it on open; a signed-out agent says to sign in on the computer; a chat permission answered on the desktop closes on the phone as allowed or denied; an Ambio chat conversation started on the phone shows on the desktop and continues from either; a second computer pairs, the phone switches between them, and the pairing from before this build is kept; a team started from the phone (CLI lead and Ambio chat lead) binds on the desktop, its task rows update, open the task and Stop it; a task's approval shows Needs you on its row and "A task needs you" on the lead's inbox row; with two computers paired, Sessions lists both computers' conversations (Needs you from either), each opens and answers on its own computer, and a new conversation can start in a project on either; a plan an agent drew shows under Sessions, and approving it (or requesting changes with a reason) from the phone shows on the desktop's sheet and lets the agent go on.
 - ❓ `mobile-architecture-scope` Decide the rollout of the project architecture outline and linked infrastructure and investigation details from plan §9.3. Recommendation: start with the outline and Review Changes, then test detail views in the context of an actual turn before adding separate destinations.
-- ⬜ `mobile-ambient` **Phase E: Lock-screen approvals, Live Activities, widgets, App Intents, share extension.** Only after real-device push testing; Live Activities show agent and state only unless names are opted in (their content is readable by the relay and Apple).
+- ⬜ `mobile-ambient` **Phase E: Lock-screen approvals, widgets, App Intents, share extension.** Only after real-device push testing. The opt-in Live Activity is implemented separately. Validate it on a signed device before rollout.
 - ⬜ `mobile-ipad-android` **Phase E: iPad layout and the Android build.**
 - ⬜ `mobile-app-store-launch` **Phase F: Public release.** Privacy labels, export compliance, a reviewer-reachable demo host, App Review notes on 4.2.7 (check its live wording), support page.
 
@@ -294,6 +294,12 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 ---
 
 ## Inbox
+
+- ⬜ `mobile-prebuild-deps` Check compatible updates to the Apple targets and Expo build tooling. Mobile npm audit reports seven moderate entries after aligning the plist parser with Expo.
+- ⬜ `mobile-live-preview` Later, explore viewing an app running on the paired computer from iPhone, with screenshot annotations sent back to the agent. Consider the desktop Browser panel, project permissions and relay bandwidth. (2026-12-18)
+- ⬜ `phone-recovery-device` Exercise Wi-Fi to cellular transitions during a send, background and resume during a long reply, quick chat switches and idle battery use on a paired iPhone. (2026-12-19)
+- ⬜ `phone-continuity-device` Verify the New divider after backgrounding, line selection and scroll position across pages, reduced-motion handoff and project switching on a paired iPhone and updated desktop. (2026-12-18)
+- 👤 `lookout-device` Configure the relay's APNs signing key and topic (relay/wrangler.jsonc), sign AmbioLookout and test ActivityKit on iPhone. Check suspended updates, private previews, locked replies, token rotation, dismissal and completion on a signed build.
 
 - ⬜ `chat-command-response-windows` On Windows, the OpenCode harness sometimes loses the body of GET /command with UND_ERR_SOCKET. Reproduced on pre-merge main c7870124 and the merged build with a roughly 126 KB command list.
 
@@ -612,6 +618,13 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-19 `phone-recovery` Bounded link lookups in long chats, added foreground connection checks and single-publication catch-up, protected in-flight cache writes and limited streaming renders. Tested silent drops, interrupted catch-up, refusal, missing updates, older hosts and a 240-answer thread.
+
+- 2026-12-18 `phone-reading-polish` Kept Explorer tree state across tabs and search, continued scrolling across source pages, guarded against file changes mid-read and paused read acknowledgements behind conversation sheets.
+
+- 2026-12-18 `phone-continuity` Added a quiet New divider, desktop conversation and source handoff, and a read-only Systems and Files explorer with code search and line references in drafts. Covered by remote, projection and Electron tests.
+
+- 2026-12-18 `ios-live-activities` Added opt-in Lock Screen and Dynamic Island tracking, encrypted relay updates and verified question links. Native push and device checks remain under `lookout-device`.
 - 2026-12-16 `main-ci-green` Fixed CI after the Dec 16 integration. Max approved elkjs under EPL-2.0 (never its GPL option) and khroma as MIT; the notices check now reads a package's license from its file when package.json names none, and prints the source URL for EPL code. The Documents panel and What's New load the document reader on demand, bringing the startup bundle back under budget. Updated e2e tests for the Browser button, the dark terminal, the app's takeover of agent daemons and the async MCP switch; the archd checkout test now moves HEAD atomically as Git does. Fixed the flaky tests behind it: a focused sheet connection no longer re-frames the camera after you zoom (it did whenever semantic zoom redrew the route), and map camera commands cancel pending automatic fits. The zoom, map-rail, nesting-camera and host-review tests wait for what they measure, and the theme, terminal and map-rail tests get their own Electron profile, which HOME does not move on macOS.
 
 - 2026-12-16 `merged-service-ci` Install the accounts service's locked runtime dependencies for root typechecking and JS tests. Refresh the Ubuntu package index before installing gdb after a stale package URL returned 404. Verified clean accounts install, root types and accounts tests.

@@ -1,3 +1,4 @@
+import type { CheckoutChange } from '../../shared/checkoutChange.ts'
 import type {
   AgentAction,
   DbFile,
@@ -126,18 +127,7 @@ export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction,
 
 /** A changed file in the Floor's checkout, with Git's one-letter states
  *  (docs/GIT_WORKFLOW.md stage 2). */
-export interface CheckoutChange {
-  /** Relative to the checkout's folder, as the map's files are. */
-  path: string
-  /** A rename's original path. */
-  from?: string
-  /** The index against HEAD: M, A, D, R, C; absent when nothing is staged. */
-  staged?: string
-  /** The working tree against the index; U for untracked or conflicted. */
-  unstaged?: string
-  untracked?: boolean
-  conflicted?: boolean
-}
+export type { CheckoutChange } from '../../shared/checkoutChange.ts'
 
 export async function apiListChanges(workspaceId: string, signal?: AbortSignal, repository?: string, ignored?: boolean): Promise<{
   branch: string

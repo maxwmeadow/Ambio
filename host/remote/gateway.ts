@@ -28,6 +28,7 @@ import { Unsealer, fromBase64url as fromB64, isSecureFrame, noisePrologue, pairi
 import { nodeNoiseCrypto } from './noiseCrypto.ts'
 import { RelayLink, type GatewaySocket, type RelayState } from './relayLink.ts'
 import { relayRoute } from '../../relay/src/relay.ts'
+import { LookoutSubscriptions } from './lookout.ts'
 
 export const GATEWAY_PORT = 7750
 const PAIRING_TTL_MS = 5 * 60 * 1000
@@ -119,10 +120,12 @@ export class RemoteGateway {
   private boundPort = 0
   private started = false
   private relayLink: RelayLink | undefined
+  private readonly lookout: LookoutSubscriptions
   private readonly now: () => number
 
   constructor(options: GatewayOptions) {
     this.options = options
+    this.lookout = new LookoutSubscriptions(() => this.relayLink, options.service.store, id => options.devices.active(id)?.grants)
     this.now = options.now ?? Date.now
   }
 
@@ -168,6 +171,7 @@ export class RemoteGateway {
   }
 
   async stop() {
+    this.lookout.clear()
     this.unsubscribe?.()
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.relayLink?.stop()
@@ -201,6 +205,7 @@ export class RemoteGateway {
 
   /** Closes a device's connections, for example after its grants change. */
   disconnect(deviceId: string, reason: string) {
+    this.lookout.remove(deviceId)
     for (const connection of this.connections) if (connection.deviceId === deviceId) connection.socket.close(4001, reason)
   }
 
@@ -436,6 +441,12 @@ export class RemoteGateway {
       return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'allowance-used', message: 'This month’s relay is used up, so this phone can only follow the turn under way. At home or over Tailscale, everything works.' } })
     }
     const answer = (result: RemoteResult) => this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
+    // Like a stream subscription, tied to this authenticated device. Never put
+    // push tokens or per-activity keys into command receipts or audit logs.
+    if (frame.op === 'activity.watch') {
+      if (!connection.secure) return answer({ ok: false, error: { code: 'forbidden', message: 'Use an encrypted connection.' } })
+      return answer(this.lookout.register(connection.deviceId!, frame.args))
+    }
     // Reads that ask the computer answer later; a closed connection just drops the answer.
     // Seen on one connection is seen on every connection of the device: their lists update.
     const seen = (result: RemoteResult) => {
@@ -475,6 +486,7 @@ export class RemoteGateway {
     const byConversation = new Map<string, CommittedChange[]>()
     for (const change of changes) byConversation.set(change.conversationId, [...(byConversation.get(change.conversationId) ?? []), change])
     for (const [conversationId, list] of byConversation) {
+      this.lookout.changed(conversationId, list)
       const summary = this.options.service.store.summary(conversationId)
       if (!summary) continue
       const touchesSummary = list.some(change => change.change.kind === 'conversation.created' || change.change.kind === 'conversation.updated')
@@ -583,6 +595,7 @@ export class RemoteGateway {
   }
 
   private beat() {
+    this.lookout.flush()
     for (const connection of this.connections) {
       if (!connection.alive) { connection.socket.terminate(); continue }
       connection.alive = false

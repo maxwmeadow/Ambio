@@ -19,6 +19,9 @@ import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
 import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
+import { REPLY_BATCH } from '../../src/shared/remote/client/replyFiles.ts'
+import { ProjectExplorer } from './explorer.ts'
+import type { DesktopTarget } from '../../src/shared/remote/explorer.ts'
 import { FileReferences } from './fileReferences.ts'
 import { codexGeneratedImages, readReplyImage, ReplyImageProblem } from './replyImages.ts'
 import { PlanProblem, Plans } from './plans.ts'
@@ -45,6 +48,7 @@ export type RemoteResult =
  * never wait on them and stay serialized (conversationService.ts).
  */
 export interface ComputerReads {
+  handoff?: (target: DesktopTarget) => Promise<boolean>
   /** The models the desktop's model menu offers for an agent. */
   models?: (client: string) => Promise<ModelOption[]>
   /** The desktop's change history, for reviews. */
@@ -106,6 +110,7 @@ export class RemoteCommands {
   private readonly preferences: AgentPreferenceStore | undefined
   /** The commands last listed per project and agent, so a send names one without its path. */
   private readonly listed = new Map<string, AgentCommand[]>()
+  private readonly explorer: ProjectExplorer | undefined
   private readonly files: FileReferences | undefined
   private readonly plans: Plans | undefined
   /** Ambio chat sends under way or answered, by principal and request, so a repeat gets the same answer. */
@@ -117,6 +122,7 @@ export class RemoteCommands {
     this.grantsFor = grantsFor
     this.computer = computer
     this.preferences = preferences
+    this.explorer = computer.archd ? new ProjectExplorer(computer.archd) : undefined
     this.files = computer.archd ? new FileReferences(computer.archd) : undefined
     this.plans = computer.archd ? new Plans(computer.archd) : undefined
     // A conversation that went idle sends the first message queued in it.
@@ -178,7 +184,9 @@ export class RemoteCommands {
           if (!summary) return refused('not-found', 'No such conversation')
           return this.read(principal, operation, summary.workspaceId, () => {
             // Seen as it stands: what ended until now, never a turn that ends later.
-            this.service.store.markSeen(ownerOf(principal), conversationId, summary.lastEndedAt ?? summary.updatedAt)
+            const until = summary.lastEndedAt ?? summary.updatedAt
+            const at = typeof input.endedAt === 'number' && Number.isSafeInteger(input.endedAt) ? Math.min(until, input.endedAt) : until
+            this.service.store.markSeen(ownerOf(principal), conversationId, at)
             return {}
           })
         }
@@ -216,6 +224,43 @@ export class RemoteCommands {
             return { ok: true as const, result: commands.map((command): AgentCommandView => { const { path: _path, ...view } = command; return { ...view, token: commandToken(command, client) } }) }
           }, () => ({ ok: true as const, result: [] }))
         }
+        case 'explorer.list':
+        case 'explorer.read':
+        case 'explorer.search': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const root = this.computer.projectRoot?.(workspaceId)
+          if (!root || !this.explorer) return refused('unavailable', 'Open the project in Ambio on your computer first.')
+          return this.explorer.run(operation, workspaceId, root, input).then(result => ({ ok: true as const, result }),
+            () => refused('unavailable', operation === 'explorer.read' ? 'Can’t open this file. Choose an indexed text file up to 1 MB.' : 'Can’t read this project right now.'))
+        }
+        case 'conversation.handoff': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const { workspaceId } = summary
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const handoff = this.computer.handoff
+          const root = this.computer.projectRoot?.(workspaceId)
+          if (!root || !handoff) return refused('unavailable', 'Open Ambio on your computer first.')
+          const target: DesktopTarget = { workspaceId, threadId: deskConversationId(conversationId) }
+          const send = async (): Promise<RemoteResult> => {
+            if (input.file !== undefined) {
+              const read = authorize(principal, this.grantsFor(principal), 'explorer.read', workspaceId)
+              if (!read.ok) return refused(read.code, read.message)
+              if (!this.explorer || !input.file || typeof input.file !== 'object') return refused('invalid', 'Select a project file.')
+              const file = await this.explorer.run(operation, workspaceId, root, input.file as Record<string, unknown>)
+              if (!('fileId' in file)) return refused('invalid', 'No such file')
+              target.file = file
+            }
+            const opened = await handoff(target)
+            this.record(principal, operation, workspaceId, conversationId, undefined, opened ? 'accepted' : 'rejected')
+            return opened ? { ok: true, result: {} } : refused('unavailable', 'Desktop didn’t confirm. Check Ambio on your computer.')
+          }
+          return send().catch(() => refused('unavailable', 'Check the project and file on your computer and try again.'))
+        }
         case 'files.resolve': {
           const conversationId = text(input.conversationId, 'conversationId')
           const reply = text(input.text, 'text', 200_000)
@@ -223,10 +268,25 @@ export class RemoteCommands {
           if (!summary) return refused('not-found', 'No such conversation')
           const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
           if (!allowed.ok) return refused(allowed.code, allowed.message)
-          if (!this.files) return { ok: true, result: { paths: [] } }
-          // Where the agent worked, so absolute paths in its checkout or worktree count.
-          const rootPath = (this.service.store.snapshot(conversationId)?.turns ?? []).map(turn => turn.rootPath).filter(Boolean).at(-1)
-          return this.files.resolve(summary.workspaceId, reply, rootPath).then(paths => ({ ok: true as const, result: { paths } }))
+          const more = input.more ?? []
+          if (!Array.isArray(more) || more.length >= REPLY_BATCH || more.some(id => typeof id !== 'string' || !id || id.length > 512)) {
+            return refused('invalid', 'Invalid reply list')
+          }
+          const files = this.files
+          if (!files) return { ok: true, result: { paths: [], ...(more.length ? { more: more.map(() => []) } : {}) } }
+          const turns = this.service.store.snapshot(conversationId)?.turns ?? []
+          const rootPath = turns.findLast(turn => turn.rootPath)?.rootPath
+          const first = files.resolve(summary.workspaceId, reply, rootPath)
+          if (!more.length) return first.then(paths => ({ ok: true as const, result: { paths } }))
+          // Only look up turns in this authorized conversation. A path that is
+          // ambiguous in one reply must never become a link via another.
+          const byId = new Map(turns.map(turn => [turn.id, turn]))
+          const rest = more.map(id => {
+            const turn = byId.get(id)
+            const answer = turn?.ended?.answer
+            return answer && answer.length <= 200_000 ? files.resolve(summary.workspaceId, answer, turn?.rootPath ?? rootPath) : []
+          })
+          return Promise.all([first, ...rest]).then(([paths, ...more]) => ({ ok: true as const, result: { paths, more } }))
         }
         case 'usage.read': {
           const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
