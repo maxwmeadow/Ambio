@@ -118,6 +118,8 @@ agent, and each sees the other's changes ([docs/PRODUCT.md §1](docs/PRODUCT.md)
 
 ## Git and project shapes
 
+- 🚧 `git-map-readiness` **Audit the local Git foundation before cloud sync.** **Done when** real repository tests cover the current guarantees and expose risks in map isolation, branch identity, merging and multiple repositories, with a reproducible report and follow-up work. (🚧 Codex, codex/cloud-map-sync, 2026-12-19)
+
 Design: [docs/GIT_AND_PROJECT_SHAPES.md](docs/GIT_AND_PROJECT_SHAPES.md) (decided 2026-10-20, DECISIONS §1). Stages in order; each ships on its own.
 
 Native Git: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md) (decided 2026-10-28). Stage 1 (sync and the branch popover) is built.
