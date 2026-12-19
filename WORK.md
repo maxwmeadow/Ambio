@@ -626,15 +626,15 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `meaning-description-journal` `meaningBatch.describe` updates descriptions without an undo event. Cover description changes in Review Changes and undo before using them for sync. (2026-12-19, portable maps)
 - ⬜ `archd-test-cache-windows` Investigate the 78 MB API test log and several minutes of Go cache processing after the test executable exited on Windows. `npm run test:archd -- -count=1` passed. (2026-12-19, portable maps)
-- 🚧 `git-map-stale-target` Reject meaning edits addressed to removed worktrees or unresolved explicit directories before they reach the Floor. See RemovedWorktree in the 2026-12-19 Git audit. (🚧 Codex, codex/git-map-safety, 2026-12-19)
-- 🚧 `git-map-partial-merge` Keep failed merge edits recoverable, surface failures in the UI and preserve conflicts after a failed resolution. See FailedMerge and FailedResolution in the 2026-12-19 Git audit. (🚧 Codex, codex/git-map-safety, 2026-12-19)
-- 🚧 `git-map-competing-conflicts` Retain pending choices from multiple sources and guard resolution against newer edits on either side. See StaleResolution and TwoConflicts in the 2026-12-19 Git audit. (🚧 Codex, codex/git-map-safety, 2026-12-19)
 - ⬜ `git-map-uncommitted-dependencies` Separate uncommitted map dependencies from the committed tip before bringing changes into a parent. See UncommittedFiles in the 2026-12-19 Git audit.
 - ⬜ `git-map-branch-identity` Preserve externally created child ancestry, separate reused branch names and distinguish detached revisions. See ExternalChild, BranchNameReuse and DetachedCommits in the 2026-12-19 Git audit.
 - ⬜ `git-map-nested-isolation` Track branch-specific map edits inside a folder of repositories and define shared-system ownership. See NestedBranch in the 2026-12-19 Git audit and `git-nested-repo-worktrees`.
 
 ## Done log
 
+- 2026-12-19 `git-map-stale-target` Explicit working folders must resolve to an active checkout before edits can reach its map. (`codex/git-map-safety`)
+- 2026-12-19 `git-map-partial-merge` Failed map merges and choices roll back together with history. Desktop notices explain failures. Added restart and rollback checks for [Phase 1](docs/testing/GIT_MAP_READINESS.md). (`codex/git-map-safety`)
+- 2026-12-19 `git-map-competing-conflicts` Overlapping proposals wait on their branches and choices require the reviewed revision from both sides. (`codex/git-map-safety`)
 - 2026-12-19 `git-map-readiness` Audited the existing Git foundation with real repos and added 13 opt-in acceptance checks. [Results and follow-ups](docs/testing/GIT_MAP_READINESS.md). (`codex/cloud-map-sync`)
 
 - 2026-12-19 `committed-maps` Settled the free Git and Pro sync split. Added versioned JSON export, preview and additive, undoable import for systems and their assigned files on the focused branch. (`codex/cloud-map-sync`)

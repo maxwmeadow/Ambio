@@ -77,6 +77,8 @@ func (s *Server) handleArchitectureUndo(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	// Each edit is undone on the map it was made on (DECISIONS 2026-11-24).
+	unlock := s.branchLock(req.WorkspaceID)
+	defer unlock()
 	groups, err := s.undoGroups(sqlDB, req.WorkspaceID, req.EventIDs)
 	if err != nil {
 		jsonError(w, err.Error(), meaningStatus(err))
@@ -244,7 +246,14 @@ func (s *Server) applyMeaningAt(
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return db.MeaningResult{}, false
 	}
-	if target := s.branchTargetFor(sqlDB, workspaceID, cwd); target != nil {
+	unlock := s.branchLock(workspaceID)
+	defer unlock()
+	target, err := s.branchTargetFor(sqlDB, workspaceID, cwd, true)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
+		return db.MeaningResult{}, false
+	}
+	if target != nil {
 		result, err := s.applyBranchMeaning(sqlDB, workspaceID, target, *actor, edits)
 		if err != nil {
 			jsonError(w, err.Error(), meaningStatus(err))

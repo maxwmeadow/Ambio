@@ -12,9 +12,6 @@ import (
 
 // Acceptance checks for automatic map sync. Run separately until the gaps
 // in docs/testing/GIT_MAP_READINESS.md are closed. Only use temporary repos.
-var auditHuman = db.MeaningActor{Kind: "human"}
-var auditAgent = db.MeaningActor{Kind: "agent", Agent: "audit"}
-
 func auditOpen(t *testing.T, repo string) *Server {
 	t.Helper()
 	s := openCheckoutServer(t, t.TempDir(), repo)
@@ -124,63 +121,6 @@ func TestGitReadinessNestedBranch(t *testing.T) {
 	}
 }
 
-func TestGitReadinessFailedMerge(t *testing.T) {
-	f := newBranchMapFixture(t)
-	editMap(t, f.server, f.agent, auditAgent,
-		db.MeaningEdit{Op: db.MeaningCreate, SystemID: "from-agent", Name: "Billing"},
-		db.MeaningEdit{Op: db.MeaningCreate, SystemID: "independent", Name: "Independent"})
-	editMap(t, f.server, "", auditHuman, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "from-main", Name: "Billing"})
-	d := mustDB(t, f.server)
-	result, err := f.server.mergeBranchMap(d, "ws", "agent", "main")
-	if err != nil {
-		t.Logf("merge refused: %v", err)
-		return
-	}
-	maps, err := db.GetBranchMaps(d, "ws")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if maps["agent"].MergedInto == "main" && result.Conflicts == 0 && liveSystemName(t, f.server, "from-agent") == "" {
-		t.Fatalf("marked merged without resolving same-name systems, independent system = %q, result = %+v", liveSystemName(t, f.server, "independent"), result)
-	}
-}
-
-func auditRenameClash(t *testing.T) branchMapFixture {
-	t.Helper()
-	f := newBranchMapFixture(t)
-	editMap(t, f.server, f.agent, auditAgent, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Core"})
-	editMap(t, f.server, "", auditHuman, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Base"})
-	result, err := f.server.mergeBranchMap(mustDB(t, f.server), "ws", "agent", "main")
-	if err != nil || result.Conflicts != 1 {
-		t.Fatalf("expected rename conflict, got %+v %v", result, err)
-	}
-	return f
-}
-
-func TestGitReadinessFailedResolution(t *testing.T) {
-	f := auditRenameClash(t)
-	group := branchMapsView(t, f.server)["conflicts"].([]any)[0].(map[string]any)
-	editMap(t, f.server, "", auditHuman, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "another", Name: "Core"})
-	response := postBranchJSON(t, f.server.handleBranchMapResolve, "/api/branch-maps/resolve", map[string]any{
-		"workspaceId": "ws", "into": "main", "keys": group["keys"], "choice": "theirs",
-	})
-	if liveSystemName(t, f.server, f.platform) != "Core" && len(branchMapsView(t, f.server)["conflicts"].([]any)) == 0 {
-		t.Fatalf("resolution failed and the conflict vanished: HTTP %d %s", response.Code, response.Body.String())
-	}
-}
-
-func TestGitReadinessStaleResolution(t *testing.T) {
-	f := auditRenameClash(t)
-	group := branchMapsView(t, f.server)["conflicts"].([]any)[0].(map[string]any)
-	editMap(t, f.server, "", auditHuman, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Newer decision"})
-	response := postBranchJSON(t, f.server.handleBranchMapResolve, "/api/branch-maps/resolve", map[string]any{
-		"workspaceId": "ws", "into": "main", "keys": group["keys"], "choice": "theirs",
-	})
-	if name := liveSystemName(t, f.server, f.platform); name != "Newer decision" {
-		t.Fatalf("old choice overwrote a newer decision with %q: HTTP %d %s", name, response.Code, response.Body.String())
-	}
-}
-
 func TestGitReadinessUncommittedFiles(t *testing.T) {
 	f := newBranchMapFixture(t)
 	writeCheckoutFile(t, f.agent, "local.go", "package sample\nfunc Unfinished() {}\n")
@@ -219,61 +159,6 @@ func TestGitReadinessUncommittedFiles(t *testing.T) {
 		}
 		t.Fatalf("merged %q although local.go was never committed, pending %v", name, state.Pending)
 	}
-}
-
-func TestGitReadinessRemovedWorktree(t *testing.T) {
-	f := newBranchMapFixture(t)
-	runWorktreeGit(t, f.repo, "worktree", "remove", f.agent)
-	d := mustDB(t, f.server)
-	f.server.resyncWorktrees("ws")
-	waitForWorktreeTest(t, "agent checkout deactivated", func() bool {
-		_, found, err := resolveWorkspaceRootForCwd(d, "ws", f.agent)
-		return err == nil && !found
-	})
-	response := postBranchJSON(t, f.server.handleArchitectureEdits, "/api/architecture/edits", map[string]any{
-		"workspaceId": "ws", "cwd": f.agent, "actor": auditAgent,
-		"edits": []db.MeaningEdit{{Op: db.MeaningRename, SystemID: f.platform, Name: "Late edit"}},
-	})
-	if name := liveSystemName(t, f.server, f.platform); name != "Platform" {
-		t.Fatalf("edit addressed to a removed worktree changed main to %q, HTTP %d", name, response.Code)
-	}
-}
-
-func TestGitReadinessTwoConflicts(t *testing.T) {
-	f := newBranchMapFixture(t)
-	other := filepath.Join(t.TempDir(), "other")
-	runWorktreeGit(t, f.repo, "worktree", "add", "-b", "other", other, "main")
-	d := mustDB(t, f.server)
-	f.server.resyncWorktrees("ws")
-	waitForWorktreeTest(t, "two independent branch maps", func() bool {
-		maps, err := db.GetBranchMaps(d, "ws")
-		return err == nil && maps["other"].Parent == "main" && maps["agent"].Parent == "main"
-	})
-	editMap(t, f.server, f.agent, auditAgent, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "First"})
-	editMap(t, f.server, other, db.MeaningActor{Kind: "agent", Agent: "other"}, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Second"})
-	editMap(t, f.server, "", auditHuman, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Base"})
-	for _, branch := range []string{"agent", "other"} {
-		result, err := f.server.mergeBranchMap(d, "ws", branch, "main")
-		if err != nil {
-			if branch == "other" {
-				break
-			} // Refusing a second merge while the first awaits review is safe.
-			t.Fatal(err)
-		}
-		if result.Conflicts != 1 {
-			t.Fatalf("expected competing rename from %s, got %+v", branch, result)
-		}
-	}
-	conflicts, err := db.GetBranchMapConflicts(d, "ws", "main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range conflicts {
-		if c.From == "agent" && c.Theirs == "First" {
-			return
-		}
-	}
-	t.Fatalf("lost the first unresolved rename, remaining conflicts: %+v", conflicts)
 }
 
 func TestGitReadinessPulledRename(t *testing.T) {

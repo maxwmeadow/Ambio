@@ -269,6 +269,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     setConfirmDiscard(null)
     const result = await apiFinishRunWorktree(workspaceId, rootId, action)
     if (action === 'discard') return 'The run and its worktree are gone.'
+    if (result.mapError) throw new Error(`The code is in ${result.into} as uncommitted changes. Check the map before continuing. ${result.mapError}`)
     return result.conflicted
       ? `The run's work is in ${result.into} with conflicts to resolve; its worktree stays until you do.`
       : `The run's work is in ${result.into} as uncommitted changes. Review and commit it there.`

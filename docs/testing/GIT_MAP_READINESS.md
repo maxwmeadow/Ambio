@@ -5,9 +5,29 @@ Tests used temporary repositories, linked worktrees, local bare remotes and
 isolated project databases. No production map, cloud account or hosted Git
 provider was used.
 
-**Recommendation: hold automatic map writes across devices.** Keep the local
-Git integration. Its normal branch workflows are useful. The first priority
-is preventing an edit from reaching the wrong map or disappearing from review.
+**Automatic map sync is on hold.** The original audit below records the
+baseline at `395f27a5`.
+
+## Phase 1 results on Windows
+
+All five priority 1 cases below now pass in the
+[default suite](../../archd-go/internal/api/branch_safety_test.go).
+An explicit missing worktree is rejected. A failed merge rolls back the
+whole batch and a failed choice remains open. A second proposal for the
+same system or file waits on its own branch. A choice made against an
+outdated version of either side is rejected and refreshed.
+
+Tests inject SQLite failures during completion and conflict deletion,
+reopen the project and retry. They also exercise a background target and
+a rename whose system was deleted. Desktop tests use a simulated API to
+check the notice and the revision sent with a decision.
+
+Rerunning all 13 scenarios gave eight passes and five failures.
+Three remaining failures concern the parent of
+an externally created branch, reused names and detached commits. Uncommitted
+files and independent branches in nested repositories need separate work.
+
+## Original audit
 
 ## A concrete failure
 
@@ -65,7 +85,7 @@ count does not estimate the percentage of everyday actions that fail.
 | 2 | DetachedCommits | A system created at a newer detached commit appeared at an older one. | Scope detached state to the checkout and revision, or explicitly limit editing there. |
 | 3 | NestedBranch | In a folder containing web and api, switching web from feature to main removed cart.go but left its Cart system. Branch maps reported disabled. | Identify each repository's branch independently and define ownership for cross-repository systems. |
 
-## Why the failures cluster
+## Why the failures clustered at the baseline
 
 - [Target selection](../../archd-go/internal/api/branch_maps.go) treats
   an unresolved working directory like a live-map request in `branchTargetFor`.
@@ -92,9 +112,7 @@ count does not estimate the percentage of everyday actions that fail.
 
 ## Before enabling automatic writes
 
-1. Fix the five priority 1 cases first. Include restart and injected failure
-   tests between applying edits, persisting conflicts and recording completion.
-   Promote each fixed case into the default suite.
+1. Keep the five priority 1 cases and rollback tests in the default suite.
 2. Test two devices on the same branch at different commits, including
    uncommitted changes, reused paths, branch deletion, rebases, cherry-picks,
    reversions and shallow histories. The destination must keep its local
@@ -113,11 +131,13 @@ count does not estimate the percentage of everyday actions that fail.
 From the project root, with the repository's normal build prerequisites:
 
 ```sh
+npm run test:archd -- -count=1 -run "^Test(GitReadiness|BranchMerge|BranchResolution|BranchChoice|BranchEdit)" -v
 npm run test:archd -- -count=1 -tags=gitreadiness -run "^TestGitReadiness" -v
-node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/renderer/components/branchMaps.test.mjs src/renderer/components/checkoutModel.test.mjs src/renderer/components/gitFileStatus.test.mjs
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/renderer/canvas/branchMapApi.test.mjs src/renderer/components/branchMaps.test.mjs src/renderer/components/checkoutModel.test.mjs src/renderer/components/gitFileStatus.test.mjs
+npx playwright test tests/e2e/branch-maps.spec.ts --grep "a clash a merge left|a background merge failure|a branch Git no longer has" --workers=1
 ```
 
 The [opt-in acceptance suite](../../archd-go/internal/api/git_readiness_test.go)
-intentionally exits nonzero while the blockers reproduce. Normal tests remain
-unchanged. Run `go test -count=1 ./internal/gitworktree ./internal/collision ./internal/db ./internal/api`
+adds eight cases and intentionally exits nonzero while the blockers reproduce.
+Run `go test -count=1 ./internal/gitworktree ./internal/collision ./internal/db ./internal/api`
 from `archd-go` for the baseline, using the MSYS2 Go and GCC environment on Windows.

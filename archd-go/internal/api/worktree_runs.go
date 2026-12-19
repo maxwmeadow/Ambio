@@ -287,6 +287,8 @@ func (s *Server) handleFinishRunWorktree(w http.ResponseWriter, r *http.Request)
 	// The run's map goes where its code went, or with it.
 	if body.Action == "apply" {
 		if merged, err := s.mergeBranchMap(sqlDB, body.WorkspaceID, branchKey(*run), branchKey(focused)); err != nil {
+			s.reportMapMergeFailure(body.WorkspaceID, branchKey(*run), err)
+			result["mapError"] = err.Error()
 			log.Printf("[archd] bring %s's map into %s: %v", run.Branch, focused.Branch, err)
 		} else {
 			result["map"] = merged

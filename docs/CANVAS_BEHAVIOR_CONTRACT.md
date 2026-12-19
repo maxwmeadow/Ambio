@@ -589,6 +589,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   system or file: keep this branch's or take the other's, each said in plain
   words. A branch Git no longer has whose map changes never came in (squash
   merged, rebased or deleted) offers to bring them in or set them aside.
+- A failed automatic map merge shows "MAP MERGE PAUSED" with both branches
+  and the reason. For a deleted branch the reason appears in its existing
+  notice. A failed choice stays available. If either side changed, the
+  Floor refreshes the choice for review. A second merge touching the same
+  system or file waits until the first choice is settled.
 - In a project holding several repositories, each repository is a top-level
   frame of kind `repository` named for its folder. The frame can be
   renamed, moved, resized and nested like a system. Its identity carries a

@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Branch maps now reject edits sent to missing worktrees. A failed map merge rolls back and shows what went wrong. If a choice has changed since you opened it, Ambio asks you to review it again.
+
 - From a source checkout, you can now use `scripts/portable-map.mjs` to share systems and file assignments as a plaintext JSON file. Preview an import before applying it and undo changes in Review Changes.
 
 - On iPhone, Explorer can now search and open files when your computer uses a shortcut path for the project folder.

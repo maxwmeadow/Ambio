@@ -44,13 +44,14 @@ interface Fixture {
   live: 'main' | 'codex/retry-checkout'
   conflicts: unknown[]
   gone: boolean
+  mergeError?: string
 }
 
 const BRANCH_MAPS = (fixture: Fixture) => ({
   enabled: true, live: fixture.live, root: 'main',
   branches: [
     summary({ branch: 'main', parent: '', rootIds: ['root_demo'] }),
-    summary({ branch: 'codex/retry-checkout', rootIds: ['root_agent'], systems: ['sys_canvas'], renamed: { sys_canvas: 'Canvas Shell' } }),
+    summary({ branch: 'codex/retry-checkout', rootIds: ['root_agent'], systems: ['sys_canvas'], renamed: { sys_canvas: 'Canvas Shell' }, mergeError: fixture.mergeError }),
     ...(fixture.gone ? [summary({ branch: 'spike/old-idea', gone: true, systems: ['sys_daemon'], renamed: { sys_daemon: 'Engine' } })] : []),
   ],
   conflicts: fixture.conflicts,
@@ -524,7 +525,7 @@ test('a session on another branch opens its conversation and swaps the Floor to 
 test('a clash a merge left is settled with one choice per system', async () => {
   await launch({ conflicts: [{
     into: 'main', from: 'codex/retry-checkout', subject: 'system', id: 'sys_canvas', label: 'Canvas Renderer',
-    keys: ['s/sys_canvas/name'], ours: 'named Canvas Core', theirs: 'named Canvas Shell',
+    keys: ['s/sys_canvas/name'], revision: 'reviewed', ours: 'named Canvas Core', theirs: 'named Canvas Shell',
   }] })
   const notice = page.locator('.ambio-branch-notice[data-kind="conflict"]')
   await expect(notice).toContainText('MAP CLASH')
@@ -534,8 +535,17 @@ test('a clash a merge left is settled with one choice per system', async () => {
   await expect(notice.getByRole('button', { name: /Keep main's named Canvas Core/ })).toBeVisible()
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'map-clash.png') })
   await notice.getByRole('button', { name: /Take codex\/retry-checkout's named Canvas Shell/ }).click()
-  await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'main', keys: ['s/sys_canvas/name'], choice: 'theirs' }])
+  await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'main', keys: ['s/sys_canvas/name'], revision: 'reviewed', choice: 'theirs' }])
   await expect(notice).toHaveCount(0)
+})
+
+test('a background merge failure is visible without claiming success', async () => {
+  await launch({ mergeError: 'Two systems would be named Billing. Rename one and try again.' })
+  const notice = page.locator('.ambio-branch-notice[data-kind="error"]')
+  await expect(notice).toContainText('MAP MERGE PAUSED')
+  await expect(notice).toContainText('codex/retry-checkout into main')
+  await expect(notice).toContainText('Rename one and try again.')
+  await expect(page.locator('.ambio-branch-notice[data-kind="merged"]')).toHaveCount(0)
 })
 
 test('a branch Git no longer has can bring its map in or be set aside', async () => {

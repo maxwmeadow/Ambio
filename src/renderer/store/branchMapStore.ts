@@ -115,14 +115,15 @@ export const useBranchMapStore = create<BranchMapState>((set, get) => ({
       void get().refresh(workspaceId)
       return result
     } catch (error) {
-      set({ error: error instanceof Error ? error.message : String(error) })
+      set({ merged: null, error: error instanceof Error ? error.message : String(error) })
+      void get().refresh(workspaceId)
       return null
     }
   },
   resolve: async (conflict, choice) => {
     const { workspaceId } = get()
     try {
-      await apiResolveBranchMap(workspaceId, conflict.into, conflict.keys, choice)
+      await apiResolveBranchMap(workspaceId, conflict, choice)
       set({ error: '' })
     } catch (error) {
       set({ error: error instanceof Error ? error.message : String(error) })

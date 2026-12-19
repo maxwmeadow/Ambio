@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -175,6 +176,16 @@ func (m MapModel) has(id string) bool { return m[mapSystemKey(id, "exists")] != 
 
 // Name is a system's name in this map.
 func (m MapModel) Name(id string) string { return m[mapSystemKey(id, "name")] }
+
+// SystemValues gives conflict review a stable view of the whole system,
+// including fields that did not clash when the merge was first attempted.
+func (m MapModel) SystemValues(id string) []string {
+	values := []string{}
+	for _, field := range []string{"exists", "name", "parent", "description", "color", "kind", "source", "notes"} {
+		values = append(values, m[mapSystemKey(id, field)])
+	}
+	return values
+}
 
 func (m MapModel) clone() MapModel {
 	out := make(MapModel, len(m))
@@ -436,8 +447,12 @@ func GetBranchMapState(r Reader, workspaceID string) (*BranchMapState, error) {
 	if err != nil {
 		return nil, err
 	}
-	state.Pending = map[string]string{}
-	_ = json.Unmarshal([]byte(pending), &state.Pending)
+	if err := json.Unmarshal([]byte(pending), &state.Pending); err != nil {
+		return nil, fmt.Errorf("read pending map assignments: %w", err)
+	}
+	if state.Pending == nil {
+		state.Pending = map[string]string{}
+	}
 	return state, nil
 }
 
@@ -482,7 +497,9 @@ func GetBranchMaps(r Reader, workspaceID string) (map[string]BranchMap, error) {
 		}
 		row.Dismissed = dismissed != 0
 		row.Layer = MapLayer{}
-		_ = json.Unmarshal([]byte(layer), &row.Layer)
+		if err := json.Unmarshal([]byte(layer), &row.Layer); err != nil {
+			return nil, fmt.Errorf("read map for %s: %w", row.Branch, err)
+		}
 		maps[row.Branch] = row
 	}
 	return maps, rows.Err()
@@ -561,9 +578,7 @@ func SaveBranchMapConflicts(e execer, workspaceID, into, from string, conflicts 
 	for _, conflict := range conflicts {
 		if _, err := e.Exec(`
 			INSERT INTO branch_map_conflicts (workspace_id, into_branch, from_branch, key, base, ours, theirs, created_at)
-			VALUES (?,?,?,?,?,?,?,?)
-			ON CONFLICT(workspace_id, into_branch, key) DO UPDATE SET from_branch=excluded.from_branch,
-				base=excluded.base, ours=excluded.ours, theirs=excluded.theirs, created_at=excluded.created_at`,
+			VALUES (?,?,?,?,?,?,?,?)`,
 			workspaceID, into, from, conflict.Key, conflict.Base, conflict.Ours, conflict.Theirs, now); err != nil {
 			return err
 		}

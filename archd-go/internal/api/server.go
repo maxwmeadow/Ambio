@@ -1237,7 +1237,8 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), 404)
 		return
 	}
-	if target := s.branchTargetFor(sqlDB, body.WorkspaceID, body.Cwd); target != nil {
+	// Queries retain the historical live-map fallback for unscoped readers.
+	if target, _ := s.branchTargetFor(sqlDB, body.WorkspaceID, body.Cwd, false); target != nil {
 		result, err := s.queryBranchMap(sqlDB, body.WorkspaceID, target, body.SQL, body.Params)
 		if err != nil {
 			jsonError(w, err.Error(), 500)

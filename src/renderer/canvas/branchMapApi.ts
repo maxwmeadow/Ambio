@@ -14,6 +14,8 @@ export interface BranchMapSummary {
   dismissed?: boolean
   /** Git no longer has the branch, and its map changes never came in. */
   gone?: boolean
+  /** A background merge needs attention. Its layer is still available. */
+  mergeError?: string
   /** The checkouts on this branch. */
   rootIds: string[]
   /** Systems on the Floor's map this branch's map changes, and systems it adds. */
@@ -31,6 +33,7 @@ export interface BranchMapConflict {
   id: string
   label: string
   keys: string[]
+  revision: string
   /** Each side in plain words: "named Billing", "removed", "in Orders". */
   ours: string
   theirs: string
@@ -72,11 +75,18 @@ export async function apiBranchMaps(workspaceId: string): Promise<BranchMapsView
   return { ...view, branches: view.branches ?? [], conflicts: view.conflicts ?? [] }
 }
 
-export const apiMergeBranchMap = (workspaceId: string, branch: string, into?: string) =>
-  post<BranchMergeResult>('/api/branch-maps/merge', { workspaceId, branch, ...(into ? { into } : {}) })
+async function postMapChange(path: string, body: unknown): Promise<BranchMergeResult> {
+  const result = await post<BranchMergeResult>(path, body)
+  // Older daemons can return HTTP 200 even if individual edits failed.
+  if (result.failed?.length) throw new Error(result.failed.join('\n'))
+  return result
+}
 
-export const apiResolveBranchMap = (workspaceId: string, into: string, keys: string[], choice: 'ours' | 'theirs') =>
-  post<BranchMergeResult>('/api/branch-maps/resolve', { workspaceId, into, keys, choice })
+export const apiMergeBranchMap = (workspaceId: string, branch: string, into?: string) =>
+  postMapChange('/api/branch-maps/merge', { workspaceId, branch, ...(into ? { into } : {}) })
+
+export const apiResolveBranchMap = (workspaceId: string, { into, keys, revision }: BranchMapConflict, choice: 'ours' | 'theirs') =>
+  postMapChange('/api/branch-maps/resolve', { workspaceId, into, keys, revision, choice })
 
 export const apiDismissBranchMap = (workspaceId: string, branch: string) =>
   post<{ branch: string }>('/api/branch-maps/dismiss', { workspaceId, branch })
