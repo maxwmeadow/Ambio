@@ -148,23 +148,21 @@ func (s *Server) branchLock(workspaceID string) func() {
 }
 
 // branchKey names a checkout's branch map: its branch, or for a detached
-// HEAD the checkout itself. A folder without Git has none.
+// HEAD the checkout and full revision. A folder without Git has none.
 func branchKey(root db.Root) string {
+	if root.HeadCommit != "" && (root.Branch == gitworktree.DetachedBranch || root.Branch == "") {
+		return detachedPrefix + root.ID + ":" + root.HeadCommit
+	}
 	if root.Branch != "" {
 		return root.Branch
-	}
-	if root.HeadCommit != "" {
-		return "@" + root.ID
 	}
 	return ""
 }
 
 func branchTip(repo, key string, roots []db.Root) string {
-	if strings.HasPrefix(key, "@") {
-		for _, root := range roots {
-			if "@"+root.ID == key {
-				return root.HeadCommit
-			}
+	if detachedMap(key) || archivedMap(key) || strings.HasPrefix(key, "@base:") {
+		if root := checkoutOfRoots(roots, key); root != nil {
+			return root.HeadCommit
 		}
 		return ""
 	}
@@ -313,6 +311,9 @@ func (s *Server) ensureBranchMaps(sqlDB *sql.DB, workspaceID string) (bool, erro
 		}
 		if rootBranch == "" {
 			rootBranch = key
+			if detachedMap(key) {
+				rootBranch = "@base:" + floor.ID
+			}
 		}
 		live, observed, err := db.ReadLiveMap(sqlDB, workspaceID, floor.ID)
 		if err != nil {
@@ -337,6 +338,21 @@ func (s *Server) ensureBranchMaps(sqlDB *sql.DB, workspaceID string) (bool, erro
 			return false, err
 		}
 	}
+	changed, err := s.reconcileBranchIdentities(sqlDB, workspaceID, floor, roots, state, maps)
+	if err != nil {
+		return false, err
+	}
+	if changed {
+		state, err = db.GetBranchMapState(sqlDB, workspaceID)
+		if err != nil || state == nil {
+			return false, err
+		}
+		maps, err = db.GetBranchMaps(sqlDB, workspaceID)
+		if err != nil {
+			return false, err
+		}
+		s.broadcastBranchMaps(workspaceID, key)
+	}
 	for _, root := range roots {
 		other := branchKey(root)
 		if other == "" {
@@ -351,9 +367,8 @@ func (s *Server) ensureBranchMaps(sqlDB *sql.DB, workspaceID string) (bool, erro
 			maps[other] = row
 			continue
 		}
-		// A branch that goes on after its map was merged (or was made again
-		// under the same name) has work of its own again: it can merge again.
-		if row.MergedInto != "" && !strings.HasPrefix(other, "@") {
+		// New commits after a merge can bring another set of map changes.
+		if row.MergedInto != "" && !detachedMap(other) {
 			tip, intoTip := branchTip(floor.Path, other, roots), branchTip(floor.Path, row.MergedInto, roots)
 			if tip != "" && intoTip != "" && !gitworktree.IsAncestor(floor.Path, tip, intoTip) {
 				row.MergedInto, row.MergedAt = "", 0
@@ -369,24 +384,6 @@ func (s *Server) ensureBranchMaps(sqlDB *sql.DB, workspaceID string) (bool, erro
 	}
 	if state.LiveBranch == key {
 		return false, nil
-	}
-	// A branch renamed in Git (git branch -m) keeps its map: the old name is
-	// gone and the new one has nothing of its own yet.
-	if old, ok := maps[state.LiveBranch]; ok && !strings.HasPrefix(state.LiveBranch, "@") &&
-		branchTip(floor.Path, state.LiveBranch, roots) == "" {
-		if row, known := maps[key]; !known || (len(row.Layer) == 0 && row.Parent == old.Parent) || row.Parent == state.LiveBranch {
-			if known {
-				if _, err := sqlDB.Exec(`DELETE FROM branch_maps WHERE workspace_id=? AND branch=?`, workspaceID, key); err != nil {
-					return false, err
-				}
-			}
-			if err := db.RenameBranchMap(sqlDB, workspaceID, state.LiveBranch, key); err != nil {
-				return false, err
-			}
-			log.Printf("[archd] %s's map follows the branch to %s", state.LiveBranch, key)
-			s.broadcastBranchMaps(workspaceID, key)
-			return false, nil
-		}
 	}
 	ctx := context.Background()
 	conn, err := sqlDB.Conn(ctx)
@@ -415,6 +412,22 @@ func (s *Server) newBranchMap(
 ) db.BranchMap {
 	rootBranch := state.RootBranch
 	row := db.BranchMap{WorkspaceID: workspaceID, Branch: key, Parent: rootBranch}
+	if detachedMap(key) {
+		row.ForkCommit = branchTip(floor.Path, key, roots)
+		return row
+	}
+	if root := checkoutOfRoots(roots, key); root != nil {
+		if checkout, err := gitworktree.Locate(root.Path); err == nil {
+			origin := checkout.ReadBranchOrigin(key)
+			row.Origin = origin.ID
+			if key != rootBranch {
+				if parent := creationParent(checkout, row, origin, maps); parent != "" {
+					row.Parent, row.ForkCommit = parent, origin.Commit
+					return row
+				}
+			}
+		}
+	}
 	if key == rootBranch {
 		row.Parent = ""
 		return row
@@ -432,7 +445,7 @@ func (s *Server) newBranchMap(
 	}
 	candidates := make([]string, 0, len(maps))
 	for name, candidate := range maps {
-		if name == key || name == rootBranch || candidate.MergedInto != "" || candidate.Dismissed ||
+		if name == key || name == rootBranch || detachedMap(name) || archivedMap(name) || candidate.MergedInto != "" || candidate.Dismissed ||
 			descendsFrom(maps, name, key) {
 			continue
 		}
@@ -441,7 +454,7 @@ func (s *Server) newBranchMap(
 	sort.Strings(candidates)
 	for _, name := range candidates {
 		candidateTip := branchTip(floor.Path, name, roots)
-		if candidateTip == "" || candidateTip == tip {
+		if candidateTip == "" {
 			continue
 		}
 		base, err := gitworktree.MergeBase(floor.Path, tip, candidateTip)
@@ -449,8 +462,13 @@ func (s *Server) newBranchMap(
 			continue
 		}
 		distance := gitworktree.CountCommits(floor.Path, base, tip)
-		// On a tie, the branch on the Floor: where a new branch is usually cut.
-		closer := distance < bestDistance || (distance == bestDistance && name == state.LiveBranch && best != state.LiveBranch)
+		// Without creation evidence, equal distances cannot identify a
+		// parent. Keep the project base rather than picking by name.
+		if distance >= 0 && distance == bestDistance && best != rootBranch {
+			best = rootBranch
+			row.ForkCommit = forkCommit(floor.Path, key, rootBranch, roots)
+		}
+		closer := distance < bestDistance
 		if distance >= 0 && (bestDistance < 0 || closer) {
 			best, bestDistance, row.ForkCommit = name, distance, base
 		}
@@ -569,36 +587,41 @@ func (s *Server) branchTargetFor(sqlDB *sql.DB, workspaceID, cwd string, write b
 }
 
 // shadowFor opens a shadow map holding the target branch's map and its files.
-func (s *Server) shadowFor(ctx context.Context, sqlDB *sql.DB, workspaceID string, target *branchTarget) (*db.ShadowMap, map[string]db.BranchMap, error) {
+func (s *Server) shadowFor(ctx context.Context, sqlDB *sql.DB, workspaceID string, target *branchTarget) (*db.ShadowMap, map[string]db.BranchMap, uint64, error) {
 	// The branch may be built on the live map: read that as it is this moment.
 	if _, err := s.captureLiveBranchLocked(sqlDB, workspaceID); err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
+	// Capture can announce the very change this read will include. Only
+	// later broadcasts, including any while building, invalidate the result.
+	changes := s.hub.Changes()
 	maps, err := db.GetBranchMaps(sqlDB, workspaceID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	if _, ok := maps[target.key]; !ok {
-		return nil, nil, fmt.Errorf("branch %s has no map yet", target.key)
+		return nil, nil, 0, fmt.Errorf("branch %s has no map yet", target.key)
 	}
 	shadow, err := s.openBranchShadow(ctx, sqlDB, workspaceID, target, maps)
-	return shadow, maps, err
+	return shadow, maps, changes, err
 }
 
 func (s *Server) openBranchShadow(ctx context.Context, sqlDB *sql.DB, workspaceID string, target *branchTarget, maps map[string]db.BranchMap) (*db.ShadowMap, error) {
 	files := db.ShadowFiles{Root: target.root.Path}
-	if snapshot, err := s.checkouts(sqlDB, workspaceID, time.Now().UnixMilli()); err == nil {
-		for _, checkout := range snapshot.Checkouts {
-			if checkout.RootID != target.root.ID {
-				continue
-			}
-			for _, file := range checkout.Overlay {
-				switch file.Change {
-				case overlayAdded:
-					files.Added = append(files.Added, file.Path)
-				case overlayDeleted:
-					files.Deleted = append(files.Deleted, file.Path)
-				}
+	if target.root.ID != target.floor.ID {
+		// Read only this checkout. A full status snapshot inspects every
+		// worktree and may still describe the previous branch at this path.
+		// The shadow needs path changes, not the Floor's system labels.
+		overlay, _, err := checkoutOverlay(target.floor, nil, target.root)
+		if err != nil {
+			return nil, fmt.Errorf("read %s's checkout: %w", target.key, err)
+		}
+		for _, file := range overlay {
+			switch file.Change {
+			case overlayAdded:
+				files.Added = append(files.Added, file.Path)
+			case overlayDeleted:
+				files.Deleted = append(files.Deleted, file.Path)
 			}
 		}
 	}
@@ -620,12 +643,12 @@ func (s *Server) onBranchMap(
 	sqlDB *sql.DB, workspaceID string, target *branchTarget, change func(*db.MeaningTarget) (db.MeaningResult, error),
 ) (db.MeaningResult, error) {
 	ctx := context.Background()
-	shadow, maps, err := s.shadowFor(ctx, sqlDB, workspaceID, target)
+	shadow, maps, _, err := s.shadowFor(ctx, sqlDB, workspaceID, target)
 	if err != nil {
 		return db.MeaningResult{}, err
 	}
 	defer shadow.Close()
-	result, err := change(&db.MeaningTarget{Shadow: shadow, RootID: target.root.ID, Branch: target.root.Branch})
+	result, err := change(&db.MeaningTarget{Shadow: shadow, RootID: target.root.ID, Branch: target.key})
 	if err != nil {
 		return result, err
 	}
@@ -698,6 +721,9 @@ func (s *Server) undoGroups(sqlDB *sql.DB, workspaceID string, ids []int64) ([]u
 			key = "@" + ev.root
 		}
 		row, known := maps[key]
+		if archivedMap(key) || (detachedMap(key) && !known) {
+			return nil, fmt.Errorf("%w: this edit belongs to a previous map and cannot be undone here", db.ErrMeaningEdit)
+		}
 		if key == "" || key == state.LiveBranch || !known || row.MergedInto != "" {
 			live.ids = append(live.ids, ev.id)
 			continue
@@ -794,10 +820,8 @@ func (s *Server) queryBranchMap(sqlDB *sql.DB, workspaceID string, target *branc
 	defer kept.mu.Unlock()
 	if kept.shadow == nil || kept.changes != s.hub.Changes() || time.Since(kept.opened) > shadowKeep {
 		kept.closeLocked()
-		// Read before building: a change made meanwhile opens a new one next time.
-		changes := s.hub.Changes()
 		unlock := s.branchLock(workspaceID)
-		shadow, _, err := s.shadowFor(ctx, sqlDB, workspaceID, target)
+		shadow, _, changes, err := s.shadowFor(ctx, sqlDB, workspaceID, target)
 		unlock()
 		if err != nil {
 			return nil, err
@@ -876,6 +900,15 @@ func (s *Server) mergeBranchMap(sqlDB *sql.DB, workspaceID, from, into string) (
 	}
 	if into == "" {
 		into = fromRow.Parent
+		if into == "" && archivedMap(from) {
+			state, err := db.GetBranchMapState(sqlDB, workspaceID)
+			if err != nil {
+				return result, err
+			}
+			if state != nil {
+				into = state.RootBranch
+			}
+		}
 		result.Into = into
 	}
 	if _, ok := maps[into]; !ok || into == from {
@@ -966,12 +999,7 @@ func checkoutOf(sqlDB *sql.DB, workspaceID, key string) *db.Root {
 	if err != nil {
 		return nil
 	}
-	for i := range roots {
-		if branchKey(roots[i]) == key {
-			return &roots[i]
-		}
-	}
-	return nil
+	return checkoutOfRoots(roots, key)
 }
 
 // detectBranchMerges notices branches whose commits have reached the branch
@@ -1006,12 +1034,19 @@ func (s *Server) detectBranchMerges(sqlDB *sql.DB, workspaceID string) {
 	for _, name := range names {
 		row := maps[name]
 		if name == state.RootBranch || row.Parent == "" || row.MergedInto != "" || row.Dismissed ||
-			len(row.Layer) == 0 || strings.HasPrefix(name, "@") {
+			len(row.Layer) == 0 || detachedMap(name) || archivedMap(name) || archivedMap(row.Parent) || detachedMap(row.Parent) {
 			continue
 		}
 		tip := branchTip(floor.Path, name, roots)
 		parentTip := branchTip(floor.Path, row.Parent, roots)
 		if tip == "" || parentTip == "" || tip == row.ForkCommit {
+			continue
+		}
+		// The ref can be replaced between the last watcher pass and this
+		// poll. Never use a new lifetime's Git ancestry to merge an old map.
+		checkout, err := gitworktree.Locate(floor.Path)
+		if err != nil || replacedBranch(row, checkout.ReadBranchOrigin(name)) ||
+			replacedBranch(maps[row.Parent], checkout.ReadBranchOrigin(row.Parent)) {
 			continue
 		}
 		if gitworktree.IsAncestor(floor.Path, tip, parentTip) {
@@ -1071,7 +1106,9 @@ func (s *Server) handleBranchMaps(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	if err := s.captureLiveBranch(sqlDB, workspaceID); err != nil {
+	unlock := s.branchLock(workspaceID)
+	defer unlock()
+	if _, err := s.captureLiveBranchLocked(sqlDB, workspaceID); err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1098,6 +1135,7 @@ func (s *Server) handleBranchMaps(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	summaries := []branchMapSummary{}
+	var tips map[string]string
 	names := make([]string, 0, len(maps))
 	for name := range maps {
 		names = append(names, name)
@@ -1121,10 +1159,24 @@ func (s *Server) handleBranchMaps(w http.ResponseWriter, r *http.Request) {
 			touched, created, files, renamed := layerTouches(row.Layer, live)
 			summary.Systems, summary.Created, summary.Files, summary.Renamed = touched, created, files, renamed
 		}
-		if name != state.RootBranch && row.MergedInto == "" && !row.Dismissed && len(row.Layer) > 0 &&
-			!strings.HasPrefix(name, "@") && floor.Path != "" && len(byBranch[name]) == 0 &&
-			branchTip(floor.Path, name, roots) == "" {
-			summary.Gone = true
+		if name != state.RootBranch && !row.Dismissed && row.MergedInto == "" && len(row.Layer) > 0 &&
+			!detachedMap(name) && floor.Path != "" && len(byBranch[name]) == 0 {
+			if !archivedMap(name) && tips == nil {
+				tips, err = gitworktree.LocalTips(floor.Path)
+				if err != nil {
+					jsonError(w, err.Error(), http.StatusInternalServerError)
+					return
+				}
+			}
+			if archivedMap(name) || tips[name] == "" {
+				summary.Gone = true
+				if !archivedMap(name) && row.Origin != absentOrigin {
+					if err := db.SetBranchOrigin(sqlDB, workspaceID, name, absentOrigin); err != nil {
+						jsonError(w, err.Error(), http.StatusInternalServerError)
+						return
+					}
+				}
+			}
 		}
 		summaries = append(summaries, summary)
 	}
@@ -1441,6 +1493,17 @@ func (s *Server) registerBranchMap(sqlDB *sql.DB, workspaceID, branch string, fl
 		parent = state.RootBranch
 	}
 	row, known := maps[branch]
+	if checkout, err := gitworktree.Locate(floor.Path); err == nil {
+		origin := checkout.ReadBranchOrigin(branch)
+		if known && replacedBranch(row, origin) {
+			if err := db.ArchiveBranchMap(sqlDB, workspaceID, branch); err != nil {
+				log.Printf("[archd] preserve previous map for %s: %v", branch, err)
+				return
+			}
+			row, known = db.BranchMap{}, false
+		}
+		row.Origin = origin.ID
+	}
 	if known && (len(row.Layer) > 0 || row.Parent == parent) {
 		return
 	}

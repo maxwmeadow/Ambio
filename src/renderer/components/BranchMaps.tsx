@@ -92,7 +92,8 @@ export function FloorBranchLabel() {
   const view = useBranchMapStore(s => s.view)
   const switching = useBranchMapStore(s => s.switching)
   if (!view?.enabled || !view.live || switching) return null
-  const others = view.branches.filter(branch => branch.branch !== view.live && !branch.mergedInto && !branch.dismissed && (branch.rootIds.length || branch.systems.length || branch.created.length))
+  const others = view.branches.filter(branch => branch.branch !== view.live && !branch.mergedInto && !branch.dismissed &&
+    (branch.rootIds.length || (!branch.branch.startsWith('@detached:') && (branch.systems.length || branch.created.length))))
   if (view.live === view.root && others.length === 0) return null
   const own = view.branches.find(branch => branch.branch === view.live)
   return (
@@ -178,8 +179,8 @@ export function BranchMapNotices() {
       ))}
       {gone.map(branch => (
         <div key={branch.branch} className="ambio-branch-notice" data-kind="gone">
-          <span className="ambio-branch-notice__label">BRANCH GONE</span>
-          <p><strong>{branchLabel(branch.branch)}</strong> is no longer in Git, and its map changes never reached {branchLabel(branch.parent || view.root || '')}. {mapChangeSummary(branch)}. {branch.mergeError}</p>
+          <span className="ambio-branch-notice__label">{branch.branch.startsWith('archive:') ? 'PREVIOUS MAP' : 'BRANCH GONE'}</span>
+          <p><strong>{branchLabel(branch.branch)}</strong> {branch.branch.startsWith('archive:') ? 'has saved map changes outside' : 'is no longer in Git, and its map changes never reached'} {branchLabel(branch.parent || view.root || '')}. {mapChangeSummary(branch)}. {branch.mergeError}</p>
           <div className="ambio-branch-notice__actions">
             <button type="button" disabled={!!busy} onClick={async () => { setBusy(branch.branch); try { await useBranchMapStore.getState().merge(branch.branch) } finally { setBusy('') } }}>Bring them in</button>
             <button type="button" disabled={!!busy} onClick={async () => { setBusy(branch.branch); try { await useBranchMapStore.getState().dismiss(branch.branch) } finally { setBusy('') } }}>Set aside</button>

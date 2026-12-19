@@ -4,7 +4,7 @@ import {
   apiBranchMaps, apiDismissBranchMap, apiMergeBranchMap, apiResolveBranchMap,
   type BranchMapConflict, type BranchMapsView, type BranchMergeResult,
 } from '../canvas/branchMapApi.ts'
-import type { ElsewhereMark } from '../components/branchMapModel.ts'
+import { checkoutMapKey, type ElsewhereMark } from '../components/branchMapModel.ts'
 
 /**
  * The project's branch maps as archd reports them, what other branches are
@@ -92,6 +92,7 @@ export const useBranchMapStore = create<BranchMapState>((set, get) => ({
     if (next !== get().elsewhere) set({ elsewhere: next })
   },
   showCheckout: async (workspaceId, rootId, branch) => {
+    branch = checkoutMapKey(get().view, rootId, branch)
     const current = get().view?.live ?? ''
     if (current === branch && !get().switching) return
     const switching: MapSwitch = { rootId, branch, from: current, at: Date.now() }

@@ -117,6 +117,33 @@ func TestMergingAppliesWhatDoesNotClashAndHoldsSystemsThatDo(t *testing.T) {
 	}
 }
 
+func TestArchiveBranchKeepsDescendantsAndOpenChoices(t *testing.T) {
+	d := meaningFixture(t)
+	must(t, SaveBranchMapState(d, BranchMapState{WorkspaceID: "ws", LiveBranch: "topic", RootBranch: "main"}))
+	must(t, SaveBranchMap(d, BranchMap{WorkspaceID: "ws", Branch: "topic", Parent: "main", Origin: "old"}))
+	must(t, SaveBranchMap(d, BranchMap{WorkspaceID: "ws", Branch: "child", Parent: "topic"}))
+	choice := []BranchMapConflict{{Key: "s/orders/name", Ours: "One", Theirs: "Two"}}
+	must(t, SaveBranchMapConflicts(d, "ws", "main", "topic", choice))
+	must(t, SaveBranchMapConflicts(d, "ws", "topic", "child", choice))
+	must(t, ArchiveBranchMap(d, "ws", "topic"))
+	must(t, SaveBranchMap(d, BranchMap{WorkspaceID: "ws", Branch: "topic", Parent: "main", Origin: "new"}))
+	maps, err := GetBranchMaps(d, "ws")
+	must(t, err)
+	state, err := GetBranchMapState(d, "ws")
+	must(t, err)
+	old := state.LiveBranch
+	if old == "topic" || maps[old].Origin != "old" || maps["child"].Parent != old || maps["topic"].Origin != "new" {
+		t.Fatalf("replaced the wrong map: %+v", maps)
+	}
+	for into, from := range map[string]string{"main": old, old: "child"} {
+		conflicts, err := GetBranchMapConflicts(d, "ws", into)
+		must(t, err)
+		if len(conflicts) != 1 || conflicts[0].From != from || conflicts[0].Theirs != "Two" {
+			t.Fatalf("lost choice on %s: %+v", into, conflicts)
+		}
+	}
+}
+
 func TestAMapStaysWholeWhenLayersMeet(t *testing.T) {
 	model := sanitizeMap(MapModel{
 		mapSystemKey("a", "exists"): "1", mapSystemKey("a", "parent"): "b",

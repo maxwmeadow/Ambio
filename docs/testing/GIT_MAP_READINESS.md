@@ -8,6 +8,28 @@ provider was used.
 **Automatic map sync is on hold.** The original audit below records the
 baseline at `395f27a5`.
 
+## Phase 2 results on Windows
+
+**11 of 13 scenarios passed**, up from eight after Phase 1 and three at
+the baseline. The remaining failures are `UncommittedFiles` and
+`NestedBranch`. Both still block automatic map sync.
+
+The [branch identity tests](../../archd-go/internal/api/branch_identity_test.go)
+now run in the default suite. A branch made outside Ambio inherits its
+parent's map when Git recorded the starting branch. This also works when
+several refs share a commit. A reused name gets a fresh map when Ambio
+observed the deletion or can distinguish the two creation records.
+The old edits are available for manual recovery. Detached edits and undo
+follow the checkout and exact commit, including on a return visit.
+
+**Limits.** Git does not store a permanent branch ID. If Ambio missed
+the deletion and the creation records are missing or indistinguishable,
+it can still see two lifetimes as one. An upgrade cannot reconstruct a
+creation record that was already lost. Without a recorded parent, Ambio
+estimates from history and uses the project base for equally close
+candidates. A detached map isolates edits made at that commit. It does
+not reconstruct what the map looked like when the commit was authored.
+
 ## Phase 1 results on Windows
 
 All five priority 1 cases below now pass in the
@@ -22,10 +44,7 @@ reopen the project and retry. They also exercise a background target and
 a rename whose system was deleted. Desktop tests use a simulated API to
 check the notice and the revision sent with a decision.
 
-Rerunning all 13 scenarios gave eight passes and five failures.
-Three remaining failures concern the parent of
-an externally created branch, reused names and detached commits. Uncommitted
-files and independent branches in nested repositories need separate work.
+Rerunning all 13 scenarios after Phase 1 gave eight passes and five failures.
 
 ## Original audit
 
@@ -131,13 +150,13 @@ count does not estimate the percentage of everyday actions that fail.
 From the project root, with the repository's normal build prerequisites:
 
 ```sh
-npm run test:archd -- -count=1 -run "^Test(GitReadiness|BranchMerge|BranchResolution|BranchChoice|BranchEdit)" -v
+npm run test:archd -- -count=1 -run "^Test(GitReadiness|BranchIdentity|BranchOrigin|ArchiveBranch|BranchMerge|BranchResolution|BranchChoice|BranchEdit)" -v
 npm run test:archd -- -count=1 -tags=gitreadiness -run "^TestGitReadiness" -v
 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/renderer/canvas/branchMapApi.test.mjs src/renderer/components/branchMaps.test.mjs src/renderer/components/checkoutModel.test.mjs src/renderer/components/gitFileStatus.test.mjs
-npx playwright test tests/e2e/branch-maps.spec.ts --grep "a clash a merge left|a background merge failure|a branch Git no longer has" --workers=1
+npx playwright test tests/e2e/branch-maps.spec.ts --grep "a clash a merge left|a background merge failure|a previous map|a branch Git no longer has" --workers=1
 ```
 
 The [opt-in acceptance suite](../../archd-go/internal/api/git_readiness_test.go)
-adds eight cases and intentionally exits nonzero while the blockers reproduce.
+adds five cases and intentionally exits nonzero while the blockers reproduce.
 Run `go test -count=1 ./internal/gitworktree ./internal/collision ./internal/db ./internal/api`
 from `archd-go` for the baseline, using the MSYS2 Go and GCC environment on Windows.

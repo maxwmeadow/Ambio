@@ -44,6 +44,7 @@ interface Fixture {
   live: 'main' | 'codex/retry-checkout'
   conflicts: unknown[]
   gone: boolean
+  previousMap?: string
   mergeError?: string
 }
 
@@ -52,7 +53,7 @@ const BRANCH_MAPS = (fixture: Fixture) => ({
   branches: [
     summary({ branch: 'main', parent: '', rootIds: ['root_demo'] }),
     summary({ branch: 'codex/retry-checkout', rootIds: ['root_agent'], systems: ['sys_canvas'], renamed: { sys_canvas: 'Canvas Shell' }, mergeError: fixture.mergeError }),
-    ...(fixture.gone ? [summary({ branch: 'spike/old-idea', gone: true, systems: ['sys_daemon'], renamed: { sys_daemon: 'Engine' } })] : []),
+    ...(fixture.gone ? [summary({ branch: fixture.previousMap ?? 'spike/old-idea', gone: true, systems: ['sys_daemon'], renamed: { sys_daemon: 'Engine' } })] : []),
   ],
   conflicts: fixture.conflicts,
 })
@@ -546,6 +547,18 @@ test('a background merge failure is visible without claiming success', async () 
   await expect(notice).toContainText('codex/retry-checkout into main')
   await expect(notice).toContainText('Rename one and try again.')
   await expect(page.locator('.ambio-branch-notice[data-kind="merged"]')).toHaveCount(0)
+})
+
+test('a previous map can be recovered without selecting the new branch with its name', async () => {
+  const previousMap = 'archive:1234:codex/retry-checkout'
+  await launch({ gone: true, previousMap })
+  const notice = page.locator('.ambio-branch-notice[data-kind="gone"]')
+  await expect(notice).toContainText('PREVIOUS MAP')
+  await expect(notice).toContainText('previous codex/retry-checkout')
+  await expect(notice).not.toContainText('archive:')
+  await notice.getByRole('button', { name: 'Bring them in' }).click()
+  await expect.poll(() => mergeRequests).toEqual([{ workspaceId: 'demo', branch: previousMap }])
+  await expect(notice).toHaveCount(0)
 })
 
 test('a branch Git no longer has can bring its map in or be set aside', async () => {

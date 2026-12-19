@@ -1500,14 +1500,37 @@ to API-key billing or another account. Setup and live-account validation:
   branch's map through a shadow map: temporary `systems`, `files` and
   `floor_layouts` on its own connection, which SQLite resolves before the
   real tables, so every query and `ApplyMeaningEditsOn` works unchanged
-  while history is written for real. An agent's reads reuse one kept shadow
-  map until a broadcast announces a change (`hub.Changes`, `keptShadow`, 8 s
-  at most). Undo puts an edit back on the map it was made on
+  while history is written for real. A shadow reads path changes directly
+  from the target checkout's overlay. An agent's reads reuse one kept
+  shadow map until a broadcast announces a change (`hub.Changes`,
+  `keptShadow`, 8 s at most). The change counter is sampled after capturing
+  the live branch and before reading the stored layers. Undo puts an edit back on the map it was made on
   (`undoGroups`). Meaning writes and undo hold the workspace branch lock
   through target selection and application. An omitted working directory
   targets the Floor. An explicit directory must exist in an active root,
   and for Git checkouts the recorded branch must match HEAD. A stale
   target returns HTTP 409.
+
+  **Branch identity.** Schema 24 stores an origin in `branch_maps`.
+  `gitworktree/branch_origin.go` fingerprints the creation entry of a
+  local branch reflog. A named starting ref or a matching HEAD checkout
+  can identify the source even when several branches point to one commit.
+  With no evidence of a specific parent, Ambio compares merge bases and
+  uses the project base on a tie. Creating a branch inside Ambio supplies
+  its parent directly.
+
+  `api/branch_identity.go` records a missing ref only after a successful
+  local listing. A reappearing ref or a changed creation record moves the
+  earlier map to an `archive:` key, along with its child links, conflicts
+  and history. Archived changes require explicit recovery. A confirmed
+  Git rename keeps the map. Expired or disabled reflogs alone do not
+  establish that a name was reused. Ambio cannot distinguish every
+  delete-and-recreate sequence that happens while it is closed.
+
+  A detached map is keyed by checkout ID and the full commit ID. The
+  journal uses that key for undo. The previous shared `(detached)` map
+  stays available for recovery. Detached and archived maps never start
+  an automatic merge.
 
   Merging (`PlanMapMerge`) applies what
   does not clash as ordinary meaning edits (`MapChangesToEdits`), so it is

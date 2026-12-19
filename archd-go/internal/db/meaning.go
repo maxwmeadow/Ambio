@@ -251,6 +251,21 @@ func withMeaningBatch(
 	}
 	defer tx.Rollback()
 
+	// Detached revisions share Git's display name. Journal the actual map
+	// key so an undo cannot follow that display name to a later checkout.
+	if target == nil {
+		var live string
+		err := tx.QueryRow("SELECT live_branch FROM branch_map_state WHERE workspace_id=?", workspaceID).Scan(&live)
+		if err != nil && err != sql.ErrNoRows {
+			return result, err
+		}
+		if strings.HasPrefix(live, DetachedMapPrefix) {
+			base.Branch = live
+			if root, _, ok := strings.Cut(strings.TrimPrefix(live, DetachedMapPrefix), ":"); ok {
+				base.RootID = root
+			}
+		}
+	}
 	systems, err := GetSystems(tx, workspaceID)
 	if err != nil {
 		return result, err

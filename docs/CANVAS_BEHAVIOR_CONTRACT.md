@@ -583,6 +583,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   it is still loading and can be dismissed.
 - When the project has more than one branch map in play, a drafting label at
   the Floor's lower left says which map it shows ("MAP fix-login over main").
+- Detached maps show the first eight characters of the commit ID. Only a
+  revision open in a checkout can mark other systems. For a reused branch
+  name, "PREVIOUS MAP" offers to bring in the saved edits or set them
+  aside. Both actions address the earlier map.
 - A merge that brought a branch's map in says so once at the foot of the
   Floor, with a way to Review Changes. Clashes it left are one notice ("MAP
   CLASH: 1 change from fix-login needs a choice") that opens to one choice per

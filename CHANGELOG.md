@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio uses Git's local history to find the parent map of a branch created in a terminal. When it detects a reused branch name, it offers the previous map for recovery. A detached checkout remembers separate edits at each commit.
+
 - Branch maps now reject edits sent to missing worktrees. A failed map merge rolls back and shows what went wrong. If a choice has changed since you opened it, Ambio asks you to review it again.
 
 - From a source checkout, you can now use `scripts/portable-map.mjs` to share systems and file assignments as a plaintext JSON file. Preview an import before applying it and undo changes in Review Changes.

@@ -12,61 +12,6 @@ import (
 
 // Acceptance checks for automatic map sync. Run separately until the gaps
 // in docs/testing/GIT_MAP_READINESS.md are closed. Only use temporary repos.
-func auditOpen(t *testing.T, repo string) *Server {
-	t.Helper()
-	s := openCheckoutServer(t, t.TempDir(), repo)
-	t.Cleanup(func() { s.closeDB("ws") })
-	settleCheckout(s)
-	return s
-}
-
-func auditSwitch(t *testing.T, s *Server, repo, branch string, args ...string) {
-	t.Helper()
-	checkoutAndSettle(t, s, repo, append([]string{"checkout"}, args...)...)
-	if live := branchMapsView(t, s)["live"]; live != branch {
-		t.Fatalf("wanted %s on the Floor, got %v", branch, live)
-	}
-}
-
-func TestGitReadinessExternalChild(t *testing.T) {
-	repo := newCheckoutRepo(t)
-	s := auditOpen(t, repo)
-	auditSwitch(t, s, repo, "feature", "feature")
-	editMap(t, s, "", auditHuman, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "only", Name: "Feature only"})
-	branchMapsView(t, s) // persist the edit before the external checkout
-	auditSwitch(t, s, repo, "child", "-b", "child")
-	if liveSystemName(t, s, "only") != "Feature only" {
-		t.Fatalf("child made from feature lost the parent system: %v", branchMapsView(t, s)["branches"])
-	}
-}
-
-func TestGitReadinessDetachedCommits(t *testing.T) {
-	repo := newCheckoutRepo(t)
-	s := auditOpen(t, repo)
-	auditSwitch(t, s, repo, "(detached)", "--detach", "feature")
-	editMap(t, s, "", auditHuman, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "only", Name: "New revision"})
-	branchMapsView(t, s)
-	auditSwitch(t, s, repo, "(detached)", "--detach", "main")
-	if name := liveSystemName(t, s, "only"); name != "" {
-		t.Fatalf("older detached revision inherited %q from the newer revision", name)
-	}
-}
-
-func TestGitReadinessBranchNameReuse(t *testing.T) {
-	repo := newCheckoutRepo(t)
-	s := auditOpen(t, repo)
-	auditSwitch(t, s, repo, "spike", "-b", "spike", "feature")
-	editMap(t, s, "", auditHuman, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "only", Name: "Old spike"})
-	branchMapsView(t, s)
-	auditSwitch(t, s, repo, "main", "main")
-	runWorktreeGit(t, repo, "branch", "-D", "spike")
-	branchMapsView(t, s)
-	auditSwitch(t, s, repo, "spike", "-b", "spike", "main")
-	if name := liveSystemName(t, s, "only"); name != "" {
-		t.Fatalf("new spike from main inherited %q from deleted spike", name)
-	}
-}
-
 func TestGitReadinessSwitchWhileClosed(t *testing.T) {
 	repo, data := newCheckoutRepo(t), t.TempDir()
 	first := openCheckoutServer(t, data, repo)
