@@ -780,6 +780,8 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
             aria-modal="true"
             aria-labelledby="ambio-create-title"
             onClick={event => event.stopPropagation()}
+            onKeyDown={event => { if (event.key === 'Escape' && !createBusy) setCreating(false) }}
+            tabIndex={-1}
           >
             <div className="ambio-create__head">
               <span className="ambio-create__kicker">NEW PROJECT</span>

@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Escape closes the New Project dialog, the menu bar keeps its font on the
+  Set Up Agent screen, and right-click menus match the other menus.
 - Menus, dropdowns, search and dialogs now ease into place like the side
   panels, and still close instantly. They appear without motion when Reduce
   motion is on.

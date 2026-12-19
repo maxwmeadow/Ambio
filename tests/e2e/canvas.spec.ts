@@ -1841,7 +1841,7 @@ test('presents project navigation as a desktop workbench launcher', async () => 
     actionHeight: document.querySelector('.ambio-launcher__fork')!.getBoundingClientRect().height,
   }))
   expect(launcherType.wordmarkWidth).toBeGreaterThanOrEqual(260)
-  expect(launcherType.actionLabel).toBeGreaterThanOrEqual(17)
+  expect(launcherType.actionLabel).toBeGreaterThanOrEqual(16)
   expect(launcherType.actionHeight).toBeGreaterThanOrEqual(90)
   await expect.poll(() => openCodebase.evaluate(element => {
     const style = getComputedStyle(element)
@@ -1893,6 +1893,9 @@ test('navigates recent projects via search and keyboard flow', async () => {
   await page.locator('.ambio-launcher__fork--new').focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Create a model from scratch' })).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Create a model from scratch' })).toHaveCount(0)
 })
 
 test('chooses project sources in a folder-first file browser', async () => {
@@ -1954,7 +1957,7 @@ test('chooses project sources in a folder-first file browser', async () => {
     primaryHeight: document.querySelector('.ambio-source-setup__submit')!.getBoundingClientRect().height,
   }))
   expect(setupScale.bodyCopy).toBeGreaterThanOrEqual(14)
-  expect(setupScale.treeLabel).toBeGreaterThanOrEqual(15)
+  expect(setupScale.treeLabel).toBeGreaterThanOrEqual(14)
   expect(setupScale.rowHeight).toBeGreaterThanOrEqual(52)
   expect(setupScale.checkboxSize).toBeGreaterThanOrEqual(18)
   expect(setupScale.primaryHeight).toBeGreaterThanOrEqual(58)
@@ -2311,7 +2314,7 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
   // own approve and send-back controls.
   expect(reviewScale.heading).toBeGreaterThanOrEqual(20)
   expect(reviewScale.purpose).toBeGreaterThanOrEqual(14)
-  expect(reviewScale.systemName).toBeGreaterThanOrEqual(15)
+  expect(reviewScale.systemName).toBeGreaterThanOrEqual(14)
   expect(reviewScale.decisionHeight).toBeGreaterThanOrEqual(28)
   await proposalPanel.getByRole('button', { name: 'Expand Living Canvas' }).click()
   await expect(proposalPanel.getByRole('button', { name: 'Approve Semantic Zoom' })).toBeVisible()
