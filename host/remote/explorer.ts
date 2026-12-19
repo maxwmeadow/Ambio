@@ -20,9 +20,13 @@ function safe(relative: string) {
 
 // Always resolve a snapshot entry under the *current* project root. Never open a
 // path supplied by the phone. A replaced symlink must not leave the checkout.
-async function contents(root: string, file: DbFile) {
-  const candidate = path.resolve(root, file.relPath)
-  if (file.path && path.relative(path.resolve(file.path), candidate)) return
+type ProjectRoot = { original: string; canonical: string }
+async function contents(root: ProjectRoot, file: DbFile) {
+  const candidate = path.resolve(root.canonical, file.relPath)
+  // The index can retain the opened root's spelling. Accept that alias only
+  // at the root and continue checking every child against the canonical path.
+  if (file.path && path.relative(file.path, candidate)
+    && path.relative(file.path, path.resolve(root.original, file.relPath))) return
   const canonical = await realpath(candidate)
   if (path.relative(candidate, canonical)) return
   const info = await stat(canonical)
@@ -77,7 +81,7 @@ function children(index: Index, input: Input, offset: number): ExplorerPage {
 }
 
 // One match per file. Bound both the work per request and the size of the reply.
-async function search(files: DbFile[], root: string, query: string, offset: number): Promise<ExplorerPage> {
+async function search(files: DbFile[], root: ProjectRoot, query: string, offset: number): Promise<ExplorerPage> {
   const items: ExplorerItem[] = []
   const end = Math.min(files.length, offset + 256)
   let i = offset
@@ -157,7 +161,7 @@ export class ProjectExplorer {
     const index = await this.cached.index
     const offset = typeof input.offset === 'number' && Number.isSafeInteger(input.offset) && input.offset > 0 ? input.offset : 0
     if (op === 'explorer.list') return children(index, input, offset)
-    const root = await realpath(projectRoot)
+    const root = { original: projectRoot, canonical: await realpath(projectRoot) }
     if (op === 'explorer.search') {
       if (typeof input.query !== 'string' || !input.query.trim() || input.query.length > 120) throw Error()
       // Path matches anywhere in the project come before the first batch of disk reads.

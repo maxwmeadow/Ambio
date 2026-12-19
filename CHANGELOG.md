@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, Explorer can now search and open files when your computer uses a shortcut path for the project folder.
+
 - On iPhone, long conversations put less load on your computer. Ambio checks for a lost connection while you’re using the app, catches up without flashing through missed updates, and remembers recent messages when you switch chats quickly.
 
 - On iPhone, Explorer remembers open folders while you switch tabs or search. Keep scrolling to read more code and select lines across pages. If the file changes between pages, Explorer asks you to reload. Replies that arrive behind conversation search stay unread until you return to the latest messages.

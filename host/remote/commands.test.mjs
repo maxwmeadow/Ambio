@@ -187,7 +187,9 @@ test('a phone lists an agent’s commands without their paths and sends one the 
 })
 
 test('Explorer pages one indexed project, finds literal code and hands the verified range to desktop', async t => {
-  const root = tempDir()
+  // Project roots can have aliases (macOS /var, Windows short names).
+  const root = path.join(tempDir(), 'project')
+  fs.symlinkSync(tempDir(), root, 'junction')
   fs.mkdirSync(path.join(root, 'src'))
   const rows = Array.from({ length: 145 }, (_, i) => i === 134 ? 'return fetchDraft(key)' : 'x')
   fs.writeFileSync(path.join(root, 'src/draft.ts'), rows.join('\r\n'))

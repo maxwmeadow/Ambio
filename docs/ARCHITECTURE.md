@@ -1044,7 +1044,8 @@ result. Line numbers anchor the visible selection. A content digest in
 each page lets the phone detect edits between requests and ask for a
 reload. Older hosts only provide a line count for comparison. Reads are
 limited to regular UTF-8 files up to 1 MiB whose indexed path resolves
-directly under the project's root, excluding links and common credential
+directly under the project's root. The index may use the opened or canonical
+root path. Reads exclude links below that root and common credential
 files. The draft carries a relative path and optional line range, rendered
 as a reference in the outgoing prompt. It does not upload the source.
 
