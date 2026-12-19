@@ -68,10 +68,10 @@ collide. Full context for each item is in its section below.
 
 ## Cloud map sync
 
-- ⬜ `map-sync-link` **Link a project across devices.** [Plan](docs/CLOUD_MAP_SYNC.md). **Done when** two clones can confirm one project without revealing a remote or path to the service, forks and distinct subfolders stay separate, and ambiguous or unavailable Git history allows manual linking. **Start** in `archd-go/internal/gitworktree` and the desktop project registry.
-- ⬜ `map-sync-operations` **Merge offline edits locally.** **Done when** two databases converge after out-of-order delivery and restart, independent edits merge, competing edits wait for review, and undo propagates once. **Start** in `db/portable_map.go`, `db/meaning.go` and `db/branch_maps.go`. See the [coverage gaps](docs/CLOUD_MAP_SYNC.md).
-- ⬜ `portable-map-coverage` **Extend the shared format and desktop controls.** **Done when** people and agents can preview and transfer layout, annotations, file labels, sheets, infra decisions, repository frame references and branch layers without exposing the index, and can review updates to existing systems.
-- ⬜ `cloud-map-sync` **Automatic, private Pro sync.** Use the same intent format as free Git sharing. **Done when** two authorized devices converge after offline edits, surface conflicts and retain local undo, with only sealed content in hosted storage. Include layout, notes, sheets, infra decisions and branch maps. Keep indexing local.
+- ⏸ `map-sync-link` **Link a project across devices.** [Plan](docs/CLOUD_MAP_SYNC.md). **Done when** two clones can confirm one project without revealing a remote or path to the service, forks and distinct subfolders stay separate, and ambiguous or unavailable Git history allows manual linking. **Start** in `archd-go/internal/gitworktree` and the desktop project registry.
+- ⏸ `map-sync-operations` **Merge offline edits locally.** **Done when** two databases converge after out-of-order delivery and restart, independent edits merge, competing edits wait for review, and undo propagates once. **Start** in `db/portable_map.go`, `db/meaning.go` and `db/branch_maps.go`. See the [coverage gaps](docs/CLOUD_MAP_SYNC.md).
+- ⏸ `portable-map-coverage` **Extend the shared format and desktop controls.** **Done when** people and agents can preview and transfer layout, annotations, file labels, sheets, infra decisions, repository frame references and branch layers without exposing the index, and can review updates to existing systems.
+- ⏸ `cloud-map-sync` **Automatic, private Pro sync.** Use the same intent format as free Git sharing. **Done when** two authorized devices converge after offline edits, surface conflicts and retain local undo, with only sealed content in hosted storage. Include layout, notes, sheets, infra decisions and branch maps. Keep indexing local.
 
 ## Decisions needed (❓ Max)
 
@@ -626,9 +626,9 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `meaning-description-journal` `meaningBatch.describe` updates descriptions without an undo event. Cover description changes in Review Changes and undo before using them for sync. (2026-12-19, portable maps)
 - ⬜ `archd-test-cache-windows` Investigate the 78 MB API test log and several minutes of Go cache processing after the test executable exited on Windows. `npm run test:archd -- -count=1` passed. (2026-12-19, portable maps)
-- ⬜ `git-map-stale-target` Reject meaning edits addressed to removed worktrees or unresolved explicit directories before they reach the Floor. See RemovedWorktree in the 2026-12-19 Git audit.
-- ⬜ `git-map-partial-merge` Keep failed merge edits recoverable, surface failures in the UI and preserve conflicts after a failed resolution. See FailedMerge and FailedResolution in the 2026-12-19 Git audit.
-- ⬜ `git-map-competing-conflicts` Retain pending choices from multiple sources and guard resolution against newer edits on either side. See StaleResolution and TwoConflicts in the 2026-12-19 Git audit.
+- 🚧 `git-map-stale-target` Reject meaning edits addressed to removed worktrees or unresolved explicit directories before they reach the Floor. See RemovedWorktree in the 2026-12-19 Git audit. (🚧 Codex, codex/git-map-safety, 2026-12-19)
+- 🚧 `git-map-partial-merge` Keep failed merge edits recoverable, surface failures in the UI and preserve conflicts after a failed resolution. See FailedMerge and FailedResolution in the 2026-12-19 Git audit. (🚧 Codex, codex/git-map-safety, 2026-12-19)
+- 🚧 `git-map-competing-conflicts` Retain pending choices from multiple sources and guard resolution against newer edits on either side. See StaleResolution and TwoConflicts in the 2026-12-19 Git audit. (🚧 Codex, codex/git-map-safety, 2026-12-19)
 - ⬜ `git-map-uncommitted-dependencies` Separate uncommitted map dependencies from the committed tip before bringing changes into a parent. See UncommittedFiles in the 2026-12-19 Git audit.
 - ⬜ `git-map-branch-identity` Preserve externally created child ancestry, separate reused branch names and distinguish detached revisions. See ExternalChild, BranchNameReuse and DetachedCommits in the 2026-12-19 Git audit.
 - ⬜ `git-map-nested-isolation` Track branch-specific map edits inside a folder of repositories and define shared-system ownership. See NestedBranch in the 2026-12-19 Git audit and `git-nested-repo-worktrees`.
