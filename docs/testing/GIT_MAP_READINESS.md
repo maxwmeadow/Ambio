@@ -1,0 +1,123 @@
+# Git and map readiness for automatic sync
+
+2026-12-19, Windows, Git 2.48.1, Go 1.27.0. Product code at `395f27a5`.
+Tests used temporary repositories, linked worktrees, local bare remotes and
+isolated project databases. No production map, cloud account or hosted Git
+provider was used.
+
+**Recommendation: hold automatic map writes across devices.** Keep the local
+Git integration. Its normal branch workflows are useful. The first priority
+is preventing an edit from reaching the wrong map or disappearing from review.
+
+## A concrete failure
+
+An agent had committed changes and a new, untracked `local.go` in a worktree.
+It created a system called Unfinished containing just that file. Main took the
+committed changes by fast-forward. Git confirmed that `local.go` was absent
+from main. Ambio still merged Unfinished into main and recorded
+`local.go → unfinished` as a pending assignment.
+
+The code did exactly what Git promised. Ambio could establish that a branch
+tip reached main, but had no record of which map decisions depended on files
+outside that commit. The test calls the normal merge detector directly to
+avoid waiting for its polling interval.
+
+## What works
+
+The existing suite passed 342 top-level tests across the API (157), database
+(158), Git worktree (24) and collision (3) packages. Those counts include
+non-Git tests. Another 28 renderer model tests passed. Relevant checks include:
+
+- Fetch leaves files alone. Fast-forward pull, publish and push work against
+  a local remote. Divergence and an incoming overwrite of dirty work are refused.
+- An agent on a known linked worktree can change its own branch map. Changing
+  the focused checkout swaps maps. Undo can target the originating branch.
+- An ordinary merge can bring a branch rename into main. A straightforward
+  competing rename waits for a decision. Branch switches avoid fake code edits.
+- A project folder can show multiple repositories and target one for
+  branch changes, staging, committing, pushing and branch review. Ambio can
+  index a package inside a monorepo without indexing all of its siblings.
+
+I ran each of the 13 added scenarios twice. Both runs produced the same
+three passes and ten failures.
+A branch change while Ambio was closed preserved the distinct map names on
+reopen and switch back. A teammate's exact file rename survived a fast-forward
+pull with its assignment intact. After a squash merge and branch deletion,
+Ambio kept the map available for manual review and applied the chosen rename.
+This last case requires a person to bring the map in.
+
+## Reproduced blockers
+
+Each row names the suffix of a `TestGitReadiness` test. The cases exercise
+future sync requirements as well as bugs in current behavior. Their failure
+count does not estimate the percentage of everyday actions that fail.
+
+| Priority | Case | Observed outcome | Required behavior |
+| --- | --- | --- | --- |
+| 1 | RemovedWorktree | An agent edit with the path of a removed worktree returned HTTP 200 and renamed a system on main. | Reject a stale explicit target before writing. Preserve intentional unscoped local edits. |
+| 1 | FailedMerge | Two independently created Billing systems had different IDs. One creation failed, another edit landed, and the branch was marked merged with zero conflicts. | Preserve every failed edit for retry or roll back the batch. Report partial results accurately. |
+| 1 | FailedResolution | The chosen name was taken. The API returned HTTP 200 with a failed edit and removed the conflict. | Keep the conflict until the decision succeeds or the user explicitly discards it. |
+| 1 | StaleResolution | An old choice overwrote a newer rename on main. | Recheck the reviewed values and ask again if either side changed. |
+| 1 | TwoConflicts | A second branch's rename replaced the first unresolved rename in storage. | Retain both proposals or defer the second merge. |
+| 2 | UncommittedFiles | Main received a system whose only file was still untracked elsewhere. | Separate changes that depend on uncommitted files from those ready to apply. |
+| 2 | ExternalChild | A terminal-created child of feature started with main's map and missed a feature-only system. | Use evidence of the actual parent and preserve uncertainty when history is ambiguous. |
+| 2 | BranchNameReuse | Recreating a deleted spike branch from a different base resurrected the old map. | Distinguish branch lifetimes. Offer recovery without silently attaching old decisions. |
+| 2 | DetachedCommits | A system created at a newer detached commit appeared at an older one. | Scope detached state to the checkout and revision, or explicitly limit editing there. |
+| 3 | NestedBranch | In a folder containing web and api, switching web from feature to main removed cart.go but left its Cart system. Branch maps reported disabled. | Identify each repository's branch independently and define ownership for cross-repository systems. |
+
+## Why the failures cluster
+
+- [Target selection](../../archd-go/internal/api/branch_maps.go) treats
+  an unresolved working directory like a live-map request in `branchTargetFor`.
+  [The meaning handler](../../archd-go/internal/api/meaning.go) then applies
+  the batch to the live tables. The test exercises a late daemon request,
+  without assuming any specific agent host sends one today.
+- `mergeBranchMap` applies individual edits in `applyMapChanges` and
+  can record completion with failures. `handleBranchMapResolve` uses the
+  latest value as its base and clears chosen keys even after failures.
+  [The renderer](../../src/renderer/store/branchMapStore.ts) ignores the
+  returned failure list on resolution. These are map operations. No test
+  showed Git losing source code.
+- [Map storage](../../archd-go/internal/db/branch_maps.go) keys branches by
+  workspace and branch name. Conflicts are unique by workspace, destination
+  and field, so another source can overwrite a pending choice.
+- `newBranchMap` skips a candidate with the same tip as the new branch.
+  Ambio's own creation path can supply a parent via `registerBranchMap`.
+  External Git commands need their own evidence. Git reports detached HEAD as
+  `(detached)`, which `branchKey` accepts as a normal branch name.
+- `detectBranchMerges` checks Git ancestry. It cannot distinguish local-only
+  map edits made after the last commit. A branch layer also inherits changes
+  from its parent by design. A fork commit and a current map cannot answer
+  what a historical commit looked like.
+
+## Before enabling automatic writes
+
+1. Fix the five priority 1 cases first. Include restart and injected failure
+   tests between applying edits, persisting conflicts and recording completion.
+   Promote each fixed case into the default suite.
+2. Test two devices on the same branch at different commits, including
+   uncommitted changes, reused paths, branch deletion, rebases, cherry-picks,
+   reversions and shallow histories. The destination must keep its local
+   decisions and index until an edit is compatible or reviewed.
+3. Exercise two independently switching repositories with identical branch
+   names, linked worktrees, submodules and shared systems. Keep unsupported
+   combinations out of automatic sync until their ownership rules are clear.
+4. Repeat on macOS and Linux and verify the packaged desktop experience,
+   including visible failure messages and recovery after interruption.
+   This run covered daemon behavior and renderer models only. It did not test
+   the installed app, real hosted credentials, continuous concurrent writes
+   or production cloud transport.
+
+## Reproduce
+
+From the project root, with the repository's normal build prerequisites:
+
+```sh
+npm run test:archd -- -count=1 -tags=gitreadiness -run "^TestGitReadiness" -v
+node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/renderer/components/branchMaps.test.mjs src/renderer/components/checkoutModel.test.mjs src/renderer/components/gitFileStatus.test.mjs
+```
+
+The [opt-in acceptance suite](../../archd-go/internal/api/git_readiness_test.go)
+intentionally exits nonzero while the blockers reproduce. Normal tests remain
+unchanged. Run `go test -count=1 ./internal/gitworktree ./internal/collision ./internal/db ./internal/api`
+from `archd-go` for the baseline, using the MSYS2 Go and GCC environment on Windows.

@@ -118,7 +118,7 @@ agent, and each sees the other's changes ([docs/PRODUCT.md §1](docs/PRODUCT.md)
 
 ## Git and project shapes
 
-- 🚧 `git-map-readiness` **Audit the local Git foundation before cloud sync.** **Done when** real repository tests cover the current guarantees and expose risks in map isolation, branch identity, merging and multiple repositories, with a reproducible report and follow-up work. (🚧 Codex, codex/cloud-map-sync, 2026-12-19)
+Before automatic sync, see the [Git and map readiness audit](docs/testing/GIT_MAP_READINESS.md) and its opt-in checks. Fix wrong-target writes and lost conflicts first.
 
 Design: [docs/GIT_AND_PROJECT_SHAPES.md](docs/GIT_AND_PROJECT_SHAPES.md) (decided 2026-10-20, DECISIONS §1). Stages in order; each ships on its own.
 
@@ -626,8 +626,16 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `meaning-description-journal` `meaningBatch.describe` updates descriptions without an undo event. Cover description changes in Review Changes and undo before using them for sync. (2026-12-19, portable maps)
 - ⬜ `archd-test-cache-windows` Investigate the 78 MB API test log and several minutes of Go cache processing after the test executable exited on Windows. `npm run test:archd -- -count=1` passed. (2026-12-19, portable maps)
+- ⬜ `git-map-stale-target` Reject meaning edits addressed to removed worktrees or unresolved explicit directories before they reach the Floor. See RemovedWorktree in the 2026-12-19 Git audit.
+- ⬜ `git-map-partial-merge` Keep failed merge edits recoverable, surface failures in the UI and preserve conflicts after a failed resolution. See FailedMerge and FailedResolution in the 2026-12-19 Git audit.
+- ⬜ `git-map-competing-conflicts` Retain pending choices from multiple sources and guard resolution against newer edits on either side. See StaleResolution and TwoConflicts in the 2026-12-19 Git audit.
+- ⬜ `git-map-uncommitted-dependencies` Separate uncommitted map dependencies from the committed tip before bringing changes into a parent. See UncommittedFiles in the 2026-12-19 Git audit.
+- ⬜ `git-map-branch-identity` Preserve externally created child ancestry, separate reused branch names and distinguish detached revisions. See ExternalChild, BranchNameReuse and DetachedCommits in the 2026-12-19 Git audit.
+- ⬜ `git-map-nested-isolation` Track branch-specific map edits inside a folder of repositories and define shared-system ownership. See NestedBranch in the 2026-12-19 Git audit and `git-nested-repo-worktrees`.
 
 ## Done log
+
+- 2026-12-19 `git-map-readiness` Audited the existing Git foundation with real repos and added 13 opt-in acceptance checks. [Results and follow-ups](docs/testing/GIT_MAP_READINESS.md). (`codex/cloud-map-sync`)
 
 - 2026-12-19 `committed-maps` Settled the free Git and Pro sync split. Added versioned JSON export, preview and additive, undoable import for systems and their assigned files on the focused branch. (`codex/cloud-map-sync`)
 
