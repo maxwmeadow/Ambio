@@ -627,7 +627,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `meaning-description-journal` `meaningBatch.describe` updates descriptions without an undo event. Cover description changes in Review Changes and undo before using them for sync. (2026-12-19, portable maps)
 - ⬜ `archd-test-cache-windows` Investigate the 78 MB API test log and several minutes of Go cache processing after the test executable exited on Windows. `npm run test:archd -- -count=1` passed. (2026-12-19, portable maps)
 - ⬜ `git-map-uncommitted-dependencies` Separate uncommitted map dependencies from the committed tip before bringing changes into a parent. See UncommittedFiles in the 2026-12-19 Git audit.
-- ⬜ `git-map-branch-identity` Preserve externally created child ancestry, separate reused branch names and distinguish detached revisions. See ExternalChild, BranchNameReuse and DetachedCommits in the 2026-12-19 Git audit.
+- 🚧 `git-map-branch-identity` Preserve externally created child ancestry, separate reused branch names and distinguish detached revisions. See ExternalChild, BranchNameReuse and DetachedCommits in the 2026-12-19 Git audit. (🚧 Codex, codex/git-map-safety, 2026-12-19)
 - ⬜ `git-map-nested-isolation` Track branch-specific map edits inside a folder of repositories and define shared-system ownership. See NestedBranch in the 2026-12-19 Git audit and `git-nested-repo-worktrees`.
 
 ## Done log
