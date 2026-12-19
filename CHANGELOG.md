@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agent buttons, connection cards and the account card in Settings and agent
+  setup now have the same crisp corners as the rest of Ambio, and the menu bar
+  and project switcher menus have the same solid shadow as panels on the map.
 - Images in a project's READMEs and other Markdown documents now show in the document reader instead of their alt text, when the image is a file in the project.
 - The document reader reads READMEs the way GitHub shows them. Links to other files work: documents open in the reader, code opens in the code view (at `#L10-L20` lines), folders in your file manager, and `#section` links jump to the heading. Nested and task lists, footnotes, `> [!NOTE]` callouts, math, `:emoji:` shortcodes, Mermaid diagrams and README HTML (centred logos, `<details>`, `<kbd>`, line breaks) all render. Badges and other images on the web show as their words and open in your browser, since Ambio loads nothing from the internet.
 - Fixed **Try again** on failed or unanswered agent turns so clicking it sends a fresh turn in the same conversation with your original attachments, sheet, and options while keeping the failed run in history. Expired Claude Code logins now also show Ambio's sign-in prompt and can be retried in place after signing in via Ambio or the terminal.

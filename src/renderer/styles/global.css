@@ -2468,7 +2468,7 @@ a { color: var(--accent); text-decoration: none; }
   border-radius: 2px;
   background: light-dark(#f6f4ed, var(--dark-surface));
   color: var(--workbench-ink);
-  box-shadow: 2px 4px 12px light-dark(#26332f32, rgb(7 12 9 / 0.24));
+  box-shadow: var(--shadow-card);
   -webkit-app-region: no-drag;
 }
 

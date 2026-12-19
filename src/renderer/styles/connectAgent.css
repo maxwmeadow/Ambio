@@ -1265,7 +1265,7 @@
 .ambio-choose__section { min-width: 0; }
 .ambio-choose__heading { margin: 0 0 9px; color: light-dark(#4f6159, var(--dark-ink-muted)); font-family: var(--font-ui); font-size: 12px; font-weight: 600; line-height: 1.4; }
 .ambio-choose__pills { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
-.ambio-choose__option { --availability-color: light-dark(#aab4ae, var(--dark-surface-raised)); position: relative; display: inline-flex; align-items: center; gap: 8px; width: auto; max-width: 100%; min-height: 44px; padding: 5px 8px; border: 2.5px solid var(--availability-color); border-radius: 999px; background: light-dark(#fbfaf6, var(--dark-surface)); color: light-dark(#23362f, var(--dark-ink)); font-family: var(--font-ui); text-align: left; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+.ambio-choose__option { --availability-color: light-dark(#aab4ae, var(--dark-surface-raised)); position: relative; display: inline-flex; align-items: center; gap: 8px; width: auto; max-width: 100%; min-height: 44px; padding: 5px 8px; border: 2.5px solid var(--availability-color); border-radius: 3px; background: light-dark(#fbfaf6, var(--dark-surface)); color: light-dark(#23362f, var(--dark-ink)); font-family: var(--font-ui); text-align: left; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
 .ambio-choose__option:hover:not(:disabled) { background: light-dark(#fffefb, var(--dark-surface-hover)); }
 .ambio-choose__option[aria-checked='true'] { background: light-dark(#e8f1eb, var(--dark-surface)); box-shadow: inset 0 0 0 1px var(--availability-color); }
 .ambio-choose__option:focus-visible { outline: 2px solid light-dark(#34735f, var(--dark-focus)); outline-offset: 3px; }

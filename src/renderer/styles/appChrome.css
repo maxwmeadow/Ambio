@@ -200,7 +200,7 @@ body[data-detail-panel-state='closing'] {
   padding: 4px;
   border: 1px solid light-dark(#56635f, var(--dark-stroke));
   background: light-dark(#f1efe8, var(--dark-surface));
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-card);
   -webkit-app-region: no-drag;
 }
 
