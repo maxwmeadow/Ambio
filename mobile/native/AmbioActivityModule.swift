@@ -1,12 +1,12 @@
 import ActivityKit
 import CryptoKit
-import ExpoModulesCore
+internal import ExpoModulesCore
 import Foundation
 
-public final class AmbioActivityModule: Module {
+final class AmbioActivityModule: Module {
   private var watching: [Task<Void, Never>] = []
 
-  public func definition() -> ModuleDefinition {
+  func definition() -> ModuleDefinition {
     Name("AmbioActivity")
     Events("changed")
 

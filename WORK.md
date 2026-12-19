@@ -618,7 +618,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
-- 2026-12-19 `phone-build` Verified production signing profiles for Ambio and AmbioLookout. Added the Apple targets tooling's optional TypeScript peer for npm 10 clean installs. Fixed Explorer reads under aliased checkout roots and tested with a junction.
+- 2026-12-19 `phone-build` Verified production signing profiles for Ambio and AmbioLookout. Matched the inline Swift module's access level to Expo's generated provider. Added the Apple targets tooling's optional TypeScript peer for npm 10 clean installs. Fixed Explorer reads under aliased checkout roots and tested with a junction.
 
 - 2026-12-19 `phone-recovery` Bounded link lookups in long chats, added foreground connection checks and single-publication catch-up, protected in-flight cache writes and limited streaming renders. Tested silent drops, interrupted catch-up, refusal, missing updates, older hosts and a 240-answer thread.
 
