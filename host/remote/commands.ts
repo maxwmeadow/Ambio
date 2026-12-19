@@ -19,6 +19,7 @@ import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
 import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
+import { REPLY_BATCH } from '../../src/shared/remote/client/replyFiles.ts'
 import { ProjectExplorer } from './explorer.ts'
 import type { DesktopTarget } from '../../src/shared/remote/explorer.ts'
 import { FileReferences } from './fileReferences.ts'
@@ -267,10 +268,25 @@ export class RemoteCommands {
           if (!summary) return refused('not-found', 'No such conversation')
           const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
           if (!allowed.ok) return refused(allowed.code, allowed.message)
-          if (!this.files) return { ok: true, result: { paths: [] } }
-          // Where the agent worked, so absolute paths in its checkout or worktree count.
-          const rootPath = (this.service.store.snapshot(conversationId)?.turns ?? []).map(turn => turn.rootPath).filter(Boolean).at(-1)
-          return this.files.resolve(summary.workspaceId, reply, rootPath).then(paths => ({ ok: true as const, result: { paths } }))
+          const more = input.more ?? []
+          if (!Array.isArray(more) || more.length >= REPLY_BATCH || more.some(id => typeof id !== 'string' || !id || id.length > 512)) {
+            return refused('invalid', 'Invalid reply list')
+          }
+          const files = this.files
+          if (!files) return { ok: true, result: { paths: [], ...(more.length ? { more: more.map(() => []) } : {}) } }
+          const turns = this.service.store.snapshot(conversationId)?.turns ?? []
+          const rootPath = turns.findLast(turn => turn.rootPath)?.rootPath
+          const first = files.resolve(summary.workspaceId, reply, rootPath)
+          if (!more.length) return first.then(paths => ({ ok: true as const, result: { paths } }))
+          // Only look up turns in this authorized conversation. A path that is
+          // ambiguous in one reply must never become a link via another.
+          const byId = new Map(turns.map(turn => [turn.id, turn]))
+          const rest = more.map(id => {
+            const turn = byId.get(id)
+            const answer = turn?.ended?.answer
+            return answer && answer.length <= 200_000 ? files.resolve(summary.workspaceId, answer, turn?.rootPath ?? rootPath) : []
+          })
+          return Promise.all([first, ...rest]).then(([paths, ...more]) => ({ ok: true as const, result: { paths, more } }))
         }
         case 'usage.read': {
           const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)

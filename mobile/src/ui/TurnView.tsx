@@ -2,7 +2,7 @@ import { forkedRequest } from '@shared/conversationFork.ts'
 import { messagesOf, messageKey, splitReply } from '@shared/remote/messages.ts'
 import { MessageAttachments } from './MessageAttachments'
 import { MessageBody, type MessageActions } from './MessageTools'
-import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Motion, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import { StyleSheet, Text, View } from 'react-native'
 import { TurnActivity } from './TurnActivity'
@@ -14,7 +14,7 @@ import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
 import { Markdown, type FileLinks, type ReplyImages } from './Markdown'
 import type { ResumeEntry } from '@shared/agentResume.ts'
-import { useRead } from '../remote/connection'
+import type { ReplyFiles } from '@shared/remote/client/replyFiles.ts'
 import { usePalette, type Palette } from './theme'
 
 const settle = LinearTransition.duration(240)
@@ -23,11 +23,14 @@ const reveal = FadeIn.duration(220)
 const endingColour = (ending: TurnEnding, palette: Palette) => ending.tone === 'failed' ? palette.danger : ending.tone === 'usage' ? palette.warning : palette.muted
 
 /** The files an ended reply names, asked of the computer once. */
-function useReplyFiles(conversationId: string | undefined, turnId: string, answer: string | undefined, links?: Omit<FileLinks, 'paths'>): FileLinks | undefined {
-  const read = useRead<{ paths: string[] }>('files.resolve', { conversationId, text: answer }, `${turnId}:${answer?.length ?? 0}`, !!conversationId && !!answer && !!links)
-  const found = read.data?.paths
-  const paths = useMemo(() => new Set(found ?? []), [found])
-  return links && paths.size ? { ...links, paths } : undefined
+function useReplyFiles(lookup: ReplyFiles | undefined, turnId: string, answer: string | undefined, links?: Omit<FileLinks, 'paths'>): FileLinks | undefined {
+  const [resolved, setResolved] = useState<{ lookup: ReplyFiles; answer: string; paths: Set<string> }>()
+  useEffect(() => {
+    if (!lookup || !answer) return
+    return lookup.watch(turnId, answer, paths => setResolved({ lookup, answer, paths: new Set(paths) }))
+  }, [lookup, turnId, answer])
+  return useMemo(() => links && resolved && resolved.lookup === lookup && resolved.answer === answer
+    ? { ...links, paths: resolved.paths } : undefined, [resolved, links, lookup, answer])
 }
 
 /** A first send already has everything we need to draw its bubble before the host assigns an id. */
@@ -92,7 +95,7 @@ function NewMarker() {
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, files: links, resume, actions, record }: {
+export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record }: {
   actions: MessageActions
   record: (id: string, y: number) => void
   turn: TurnState
@@ -101,6 +104,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
   receipts?: Receipt[]
   conversationId?: string
   /** Which files open, and how: the conversation's changed files open their change in review. */
+  lookup?: ReplyFiles
   files?: Omit<FileLinks, 'paths'>
   /** The planned continuation, when this turn ran out of usage. */
   resume?: ResumeEntry
@@ -114,7 +118,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
   const finishing = wasWorking.current && !working
   const items = remoteWorkItems(turn.items)
   const answer = turn.ended?.answer?.trim() || undefined
-  const files = useReplyFiles(conversationId, turn.id, answer, links)
+  const files = useReplyFiles(lookup, turn.id, answer, links)
   // The computer reads an image only for a reply in this turn.
   const images = useMemo<ReplyImages | undefined>(() => (conversationId ? { conversationId, turnId: turn.id } : undefined), [conversationId, turn.id])
   const ending = turnEnding({

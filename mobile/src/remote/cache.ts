@@ -23,24 +23,46 @@ async function read<T>(file: File): Promise<T | undefined> {
   try { return file.exists ? JSON.parse(await file.text()) as T : undefined } catch { return undefined }
 }
 
-function writeNow(hostId: string, name: string, value: unknown) {
+async function writeNow(hostId: string, name: string, value: unknown) {
   try {
     const dir = folder(hostId)
     if (!dir.exists) dir.create({ intermediates: true, idempotent: true })
     const file = fileOf(hostId, name)
     if (!file.exists) file.create()
-    void file.write(JSON.stringify(value)).catch(() => {})
+    await file.write(JSON.stringify(value))
   } catch { /* a cache: the next write tries again */ }
 }
 
 /** Writes wait a moment, so a streaming turn is written once a second rather than on every change. */
-const waiting = new Map<string, { timer: ReturnType<typeof setTimeout>; value: unknown }>()
+interface Pending {
+  value: unknown
+  flush: () => void
+  timer?: ReturnType<typeof setTimeout>
+}
+const waiting = new Map<string, Pending>()
 function writeSoon(hostId: string, name: string, value: unknown) {
   const key = `${hostId}/${name}`
   const pending = waiting.get(key)
   if (pending) { pending.value = value; return }
-  const entry = { value, timer: setTimeout(() => { waiting.delete(key); writeNow(hostId, name, entry.value) }, WRITE_AFTER_MS) }
+  // Keep the newest snapshot available while native I/O is in flight. If
+  // another update lands, write it afterwards so an old write can't win.
+  const entry: Pending = { value, flush: () => {
+    if (entry.timer === undefined) return
+    clearTimeout(entry.timer)
+    entry.timer = undefined
+    const writing = entry.value
+    void writeNow(hostId, name, writing).then(() => {
+      if (waiting.get(key) !== entry) return
+      if (entry.value === writing) waiting.delete(key)
+      else entry.timer = setTimeout(entry.flush, WRITE_AFTER_MS)
+    })
+  } }
+  entry.timer = setTimeout(entry.flush, WRITE_AFTER_MS)
   waiting.set(key, entry)
+}
+
+export function flushKept(hostId: string) {
+  for (const [key, entry] of waiting) if (key.startsWith(hostId + '/')) entry.flush()
 }
 
 /** Each computer's conversation list as last received, read once at start. */
@@ -60,15 +82,23 @@ export function keepFeed(hostId: string, conversations: ConversationSummary[]) {
   writeSoon(hostId, 'feed', conversations)
 }
 
-export const keptConversation = (hostId: string, conversationId: string) =>
-  read<ConversationState>(fileOf(hostId, `c-${safe(conversationId)}`))
+export async function keptConversation(hostId: string, workspaceId: string, conversationId: string) {
+  const name = 'c-' + safe(conversationId)
+  const pending = () => waiting.get(hostId + '/' + name)?.value as ConversationState | undefined
+  const disk = pending() ?? await read<ConversationState>(fileOf(hostId, name))
+  const state = pending() ?? disk
+  if (state?.summary?.id !== conversationId || state.summary.workspaceId !== workspaceId ||
+      !Number.isSafeInteger(state.rev) || !Array.isArray(state.turns) || !Array.isArray(state.attention)) return
+  return state
+}
 
 /** Which conversations are kept, most recently opened first. */
-const orders = new Map<string, string[]>()
-async function orderOf(hostId: string): Promise<string[]> {
+const orders = new Map<string, Promise<string[]>>()
+function orderOf(hostId: string) {
   let order = orders.get(hostId)
   if (!order) {
-    order = (await read<string[]>(fileOf(hostId, 'kept'))) ?? []
+    order = read<string[]>(fileOf(hostId, 'kept')).then(list =>
+      Array.isArray(list) ? list.filter(id => typeof id === 'string') : [])
     orders.set(hostId, order)
   }
   return order
@@ -76,14 +106,19 @@ async function orderOf(hostId: string): Promise<string[]> {
 
 export function keepConversation(hostId: string, conversationId: string, state: ConversationState) {
   writeSoon(hostId, `c-${safe(conversationId)}`, state)
-  void orderOf(hostId).then(order => {
-    if (order[0] === conversationId) return
-    const next = [conversationId, ...order.filter(id => id !== conversationId)]
-    for (const dropped of next.splice(KEEP)) {
+  const kept = orderOf(hostId)
+  void kept.then(order => {
+    if (orders.get(hostId) !== kept || order[0] === conversationId) return
+    const index = order.indexOf(conversationId)
+    if (index >= 0) order.splice(index, 1)
+    order.unshift(conversationId)
+    for (const dropped of order.splice(KEEP)) {
+      const key = hostId + '/c-' + safe(dropped)
+      clearTimeout(waiting.get(key)?.timer)
+      waiting.delete(key)
       try { const file = fileOf(hostId, `c-${safe(dropped)}`); if (file.exists) file.delete() } catch { /* already gone */ }
     }
-    orders.set(hostId, next)
-    writeNow(hostId, 'kept', next)
+    writeSoon(hostId, 'kept', [...order])
   })
 }
 

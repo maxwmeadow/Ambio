@@ -24,7 +24,7 @@ import { EMPTY_PREFERENCES, readPreferences, type AgentPreferences, type Prefere
 import { createPlatform } from './platform'
 import { tellRelayProblem } from './relayNotice'
 import { useAmbioAccount } from './ambioAccount'
-import { dropKept, keepConversation, keepFeed, keptConversation, keptFeed, loadKeptFeeds } from './cache'
+import { dropKept, flushKept, keepConversation, keepFeed, keptConversation, keptFeed, loadKeptFeeds } from './cache'
 
 /** The single pairing kept before several computers: read once, then moved into the list. */
 const PAIRED_ITEM = 'ambio.paired-host'
@@ -157,9 +157,21 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
     next.connect()
     setClient(next)
     opened(hostId, next)
-    // Back in the foreground: check the connection now rather than at the next heartbeat.
-    const foreground = AppState.addEventListener('change', state => { if (state === 'active') next.probe() })
+    // A Wi-Fi to cellular switch can leave an apparently open socket with
+    // no close event. Only check quiet connections while the app is active.
+    let heartbeat: ReturnType<typeof setInterval> | undefined
+    const watch = (active: boolean) => {
+      clearInterval(heartbeat)
+      if (active) heartbeat = setInterval(() => next.checkIdle(), 10_000)
+    }
+    watch(AppState.currentState === 'active')
+    const foreground = AppState.addEventListener('change', state => {
+      watch(state === 'active')
+      if (state === 'active') next.probe()
+      else if (state === 'background') flushKept(hostId)
+    })
     return () => {
+      clearInterval(heartbeat)
       foreground.remove(); off(); offKey(); next.close()
       setClient(undefined); opened(hostId, undefined)
       if (wasOnline) touch(hostId, { lastSeen: Date.now() })
@@ -346,22 +358,41 @@ export function useFeeds(): Array<{ hostId: string; view: FeedView }> {
 export function useConversation(workspaceId: string, conversationId: string): ConversationView {
   const { client, paired } = useConnection()
   const hostId = paired?.host.id
-  const [view, setView] = useState<ConversationView>({ stale: true })
+  const [entry, setEntry] = useState<{ hostId: string; conversationId: string; workspaceId: string; view: ConversationView }>()
   useEffect(() => {
     // A new conversation has no id until its first message: nothing to follow yet.
     if (!conversationId || !client || !hostId) return
     let current = true
     let off: (() => void) | undefined
-    void keptConversation(hostId, conversationId).then(kept => {
+    let paint: number | undefined
+    let latest: ConversationView
+    const publish = () => {
+      paint = undefined
+      if (current) setEntry({ hostId, workspaceId, conversationId, view: latest })
+    }
+    void keptConversation(hostId, workspaceId, conversationId).then(kept => {
       if (!current) return
       off = client.followConversation(workspaceId, conversationId, next => {
-        setView(next)
+        latest = next
         if (next.state && !next.stale) keepConversation(hostId, conversationId, next.state)
+        // Fold every update, but render at most once per frame while work
+        // streams. Staleness and attention must still be visible immediately.
+        if (!next.stale && next.state?.summary.status === 'running' && !next.state.attention.length) {
+          if (paint === undefined) paint = requestAnimationFrame(publish)
+        } else {
+          if (paint !== undefined) cancelAnimationFrame(paint)
+          publish()
+        }
       }, kept)
     })
-    return () => { current = false; off?.() }
+    return () => {
+      current = false
+      if (paint !== undefined) cancelAnimationFrame(paint)
+      off?.()
+    }
   }, [client, hostId, workspaceId, conversationId])
-  return view
+  return entry && entry.hostId === hostId && entry.workspaceId === workspaceId && entry.conversationId === conversationId
+    ? entry.view : { stale: true }
 }
 
 /** A request whose result or error the screen shows. A new request id each time: the user asked again. */

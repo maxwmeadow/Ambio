@@ -297,6 +297,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 - ⬜ `mobile-prebuild-deps` Check compatible updates to the Apple targets and Expo build tooling. Mobile npm audit reports seven moderate entries after aligning the plist parser with Expo.
 - ⬜ `mobile-live-preview` Later, explore viewing an app running on the paired computer from iPhone, with screenshot annotations sent back to the agent. Consider the desktop Browser panel, project permissions and relay bandwidth. (2026-12-18)
+- ⬜ `phone-recovery-device` Exercise Wi-Fi to cellular transitions during a send, background and resume during a long reply, quick chat switches and idle battery use on a paired iPhone. (2026-12-19)
 - ⬜ `phone-continuity-device` Verify the New divider after backgrounding, line selection and scroll position across pages, reduced-motion handoff and project switching on a paired iPhone and updated desktop. (2026-12-18)
 - 👤 `lookout-device` Configure the relay's APNs signing key and topic (relay/wrangler.jsonc), sign AmbioLookout and test ActivityKit on iPhone. Check suspended updates, private previews, locked replies, token rotation, dismissal and completion on a signed build.
 
@@ -618,6 +619,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `expo-animation-versions` Check the mobile Reanimated 4.8.1 and Worklets 0.14.1 pins before the next device build. Expo Doctor expects 4.7.1 and 0.13.0 with SDK 58. (2026-12-15, mobile-attachments)
 
 ## Done log
+
+- 2026-12-19 `phone-recovery` Bounded link lookups in long chats, added foreground connection checks and single-publication catch-up, protected in-flight cache writes and limited streaming renders. Tested silent drops, interrupted catch-up, refusal, missing updates, older hosts and a 240-answer thread.
 
 - 2026-12-18 `phone-reading-polish` Kept Explorer tree state across tabs and search, continued scrolling across source pages, guarded against file changes mid-read and paused read acknowledgements behind conversation sheets.
 

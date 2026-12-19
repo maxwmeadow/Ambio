@@ -257,6 +257,21 @@ test('Explorer pages one indexed project, finds literal code and hands the verif
   assert.equal(opened.length, 2)
 })
 
+test('batched reply links only look up turns in the authorized conversation', async t => {
+  const files = ['src/a.ts', 'src/b.ts'].map(relPath => ({ relPath }))
+  const { remote, service } = setup(t, undefined, { archd: async () => ({ status: 200, body: { files } }) })
+  const send = id => remote.run(phone, id, 'send', sendArgs()).result
+  const first = send('first')
+  const second = send('second')
+  for (const { turnId, conversationId } of [first, second]) {
+    service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed', answer: 'Updated b.ts' })
+  }
+  const ask = more => remote.run(phone, 'files', 'files.resolve', { conversationId: first.conversationId, text: 'Inspect a.ts', more })
+  const batch = await ask([first.turnId, second.turnId, 'missing'])
+  assert.deepEqual(batch.result, { paths: ['src/a.ts'], more: [['src/b.ts'], [], []] })
+  assert.equal((await ask(Array(24).fill(first.turnId))).error.code, 'invalid')
+})
+
 test('a phone learns which indexed files a reply names, and nothing else of the index', async t => {
   const files = ['src/auth/login.ts', 'src/auth/session.ts', 'docs/README.md', 'a/util.ts', 'b/util.ts'].map(relPath => ({ relPath }))
   const archd = async path => (path === '/api/snapshot/ws1' ? { status: 200, body: { files } } : { status: 404, body: {} })

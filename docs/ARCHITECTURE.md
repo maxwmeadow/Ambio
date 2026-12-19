@@ -1022,7 +1022,12 @@ a command and the host adds the path. `files.resolve` reads the project's file
 index from archd's snapshot (cached for 30 seconds, `host/remote/fileReferences.ts`)
 and answers with only the indexed paths a reply resolves to, by
 `src/shared/codeReference.ts`; the phone links them with the desktop's
-`remarkCodeReferences`.
+`remarkCodeReferences`. Each mounted chat groups up to 24 possible file
+mentions by reply, newest first. The first reply uses the original text field.
+The optional `more` list identifies earlier turns from the same authorized
+conversation. Their answers stay on the host. Older hosts answer only the
+first lookup, so the phone paces the remaining individual requests. Completed
+lookups survive a reconnect while the chat stays open.
 
 The phone keeps a last-seen turn ID and completion flag per computer and
 conversation. It freezes one New divider per visit. Only a foreground chat
@@ -1081,7 +1086,14 @@ its tasks' conversations, and the gateway resends it when a task's summary
 changes. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
-from its cursors and never resends a command by itself.
+from its cursors and never resends a command by itself. While active, the
+phone checks for idle sockets every ten seconds. After at least fifteen
+seconds of silence it expects a matching pong within three seconds. App
+foregrounding and inbox refresh also check the connection. A cursor replay
+is folded in order and published once at the host's `current` revision.
+A gap requests one snapshot. A running chat without pending questions renders
+at most once per frame. Its newest pending cache write can be read immediately.
+Writes for a given file are serialized and backgrounding flushes queued writes.
 
 On Windows and macOS, Settings → Devices also offers *Keep this computer
 awake*, off by default and saved in the host store. Electron main holds a

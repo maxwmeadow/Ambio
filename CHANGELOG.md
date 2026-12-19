@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On iPhone, long conversations put less load on your computer. Ambio checks for a lost connection while you’re using the app, catches up without flashing through missed updates, and remembers recent messages when you switch chats quickly.
+
 - On iPhone, Explorer remembers open folders while you switch tabs or search. Keep scrolling to read more code and select lines across pages. If the file changes between pages, Explorer asks you to reload. Replies that arrive behind conversation search stay unread until you return to the latest messages.
 
 - On iPhone, a small **New** divider marks the first reply or message since your last visit. Use **Explore project** from the conversation menu or the composer to browse systems and files, search code and attach a file or line range. **Continue on desktop** opens the conversation and any selected lines on your paired computer. Explorer and handoff need the updated desktop app.

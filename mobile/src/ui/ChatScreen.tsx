@@ -1,5 +1,6 @@
 import { STEER_MAX } from '@shared/remote/changes.ts'
 import { forkedNote } from '@shared/conversationFork.ts'
+import { ReplyFiles, type ReplyLookup } from '@shared/remote/client/replyFiles.ts'
 import { useReadMarker } from '../remote/useReadMarker'
 import { sourceLabel, type SourceRef } from '@shared/remote/explorer.ts'
 import { Explorer } from './Explorer'
@@ -183,15 +184,25 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const review = useRead<ReviewView>('review.open', { conversationId }, `${conversationId}:${ended}`, !isNew && ended > 0)
 
   // A file a reply names opens its change when this conversation changed it.
-  const changed = review.data?.files
+  const lookup = useMemo(() => remote && conversationId ? new ReplyFiles((text, more) =>
+    remote.request<ReplyLookup>('files.resolve', { conversationId, text, ...(more.length ? { more } : {}) })) : undefined,
+    [remote, conversationId])
+  useEffect(() => {
+    lookup?.setOnline(online && !stale)
+    return () => lookup?.setOnline(false)
+  }, [lookup, online, stale])
+  // Updating review metadata must not render every completed turn again.
+  // The latest change is only needed when somebody actually opens a link.
+  const changed = useRef(review.data?.files)
+  changed.current = review.data?.files
   const fileLinks = useMemo(() => conversationId ? {
     opens: () => true,
     open: ({ relPath, line, endLine }: { relPath: string; line?: number; endLine?: number }) => {
-      const file = changed?.find(item => item.path === relPath)
+      const file = changed.current?.find(item => item.path === relPath)
       if (!file) { setExplorer({ source: { relPath, lineStart: line, lineEnd: endLine } }); return }
       router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { ...hostParam, workspaceId, conversationId, path: relPath, ...(file?.previousPath ? { previousPath: file.previousPath } : {}) } })
     },
-  } : undefined, [changed, conversationId, workspaceId])
+  } : undefined, [conversationId, workspaceId, paired?.host.id])
   // A conversation that ran out of usage, and when Ambio continues it.
   const waiting = useRead<ResumeEntry[]>('resume.list', {}, `${conversationId}:${ended}`, !!conversationId)
   const resume = waiting.data?.find(entry => entry.threadId === conversationId)
@@ -358,7 +369,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {state && <>
               {turns.map(turn => <TurnView key={turn.id} turn={turn} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
-                actions={messageActions} conversationId={conversationId} files={fileLinks}
+                actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
               {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
                 <View style={styles.resume}>
