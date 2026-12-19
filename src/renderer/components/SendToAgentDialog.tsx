@@ -137,6 +137,12 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     if (isOpen && requestedConversation?.workspaceId === graph.workspaceId) {
       setCaseTarget(null); setThreadId(requestedConversation.threadId); setFileStep(requestedConversation.step ? { ...requestedConversation.step } : null)
       if (requestedConversation.step) nearBottom.current = false
+      const { file, ticket } = requestedConversation
+      if (file) useSourcePreviewStore.getState().open({
+        workspaceId: graph.workspaceId, fileId: file.fileId, name: file.relPath,
+        lineStart: file.lineStart ?? 1, ...(file.lineEnd ? { lineEnd: file.lineEnd } : {}), wholeFile: !file.lineStart,
+      })
+      if (ticket) window.ambio?.confirmConversation(ticket)
       useConversationPreferences.setState({ requested: null })
     }
   }, [isOpen, graph.workspaceId, requestedConversation])

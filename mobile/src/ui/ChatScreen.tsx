@@ -1,5 +1,9 @@
 import { STEER_MAX } from '@shared/remote/changes.ts'
 import { forkedNote } from '@shared/conversationFork.ts'
+import { useReadMarker } from '../remote/useReadMarker'
+import { sourceLabel, type SourceRef } from '@shared/remote/explorer.ts'
+import { Explorer } from './Explorer'
+import { Handoff } from './Handoff'
 import { useDraft } from '../remote/useDraft'
 import { messageKey, withReply, type Fork, type Message } from '@shared/remote/messages.ts'
 import { ConversationSearch, MessageMenu, type MessageAction, type MessageSelection } from './MessageTools'
@@ -84,6 +88,8 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const insets = useSafeAreaInsets()
   const transcript = useTranscript()
   const [selected, setSelected] = useState<MessageSelection>()
+  const [explorer, setExplorer] = useState<{ source?: SourceRef }>()
+  const [handoff, setHandoff] = useState(false)
   const [search, setSearch] = useState(false)
   const input = useRef<TextInputInstance>(null)
   const projects = paired?.grants.projects ?? []
@@ -99,11 +105,14 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const { state, stale } = useConversation(workspaceId, conversationId ?? '')
   const draft = useDraft(paired?.host.id ?? '', workspaceId, conversationId,
     fork && { id: fork.source + ':' + messageKey(fork.point), initial: fork.initial })
-  const { text, setText, reply } = draft
-  const outgoing = useMemo(() => withReply(text, reply), [text, reply])
+  const { text, setText, reply, file: attachedFile } = draft
+  const outgoing = useMemo(() => {
+    const message = withReply(text, reply)
+    return attachedFile ? message + '\n\nFile: `' + sourceLabel(attachedFile) + '`' : message
+  }, [text, reply, attachedFile])
   const focus = () => requestAnimationFrame(() => input.current?.focus())
   const respond = ({ text: quoted, author }: Message) => {
-    draft.update({ text, reply: { author, text: quoted } })
+    draft.update({ text, file: attachedFile, reply: { author, text: quoted } })
     focus()
   }
   // Keep the turn props stable while the composer is edited. A later swipe
@@ -175,10 +184,11 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
 
   // A file a reply names opens its change when this conversation changed it.
   const changed = review.data?.files
-  const fileLinks = useMemo(() => changed && conversationId ? {
-    opens: (relPath: string) => changed.some(file => file.path === relPath),
-    open: ({ relPath }: { relPath: string }) => {
-      const file = changed.find(item => item.path === relPath)
+  const fileLinks = useMemo(() => conversationId ? {
+    opens: () => true,
+    open: ({ relPath, line, endLine }: { relPath: string; line?: number; endLine?: number }) => {
+      const file = changed?.find(item => item.path === relPath)
+      if (!file) { setExplorer({ source: { relPath, lineStart: line, lineEnd: endLine } }); return }
       router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { ...hostParam, workspaceId, conversationId, path: relPath, ...(file?.previousPath ? { previousPath: file.previousPath } : {}) } })
     },
   } : undefined, [changed, conversationId, workspaceId])
@@ -215,7 +225,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   }
   const send = async (sending: TurnChoice) => {
     const { model, thinking, access, plan, where } = sending
-    const command = fork || reply ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    const command = fork || reply || attachedFile ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
     const body = fork ? forkedNote(fork.transcript, outgoing) : outgoing
     if (body.length > 100_000) {
       Alert.alert('Message too long', fork ? 'This fork exceeds the message limit. Try an earlier message or quote just the part you need.' : 'Shorten your message or quote before sending.')
@@ -260,7 +270,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   }
   const queue = async (sending: TurnChoice) => {
     const { model, thinking, access, plan } = sending
-    const command = fork || reply ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    const command = fork || reply || attachedFile ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
     tap()
     const result = await run('queue', {
       workspaceId, conversationId, text: outgoing, client: sending.client, plan,
@@ -275,12 +285,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   }
   const queued = state?.summary.queued ?? []
 
-  // Open on this phone: what has ended here is seen.
-  const endedAt = state?.summary.lastEndedAt
-  useEffect(() => {
-    if (!remote || !online || isNew || !conversationId || !endedAt) return
-    remote.request('conversation.read', { conversationId }).catch(() => {})
-  }, [remote, online, isNew, conversationId, endedAt])
+  const marker = useReadMarker(conversationId, state, stale, !!explorer || handoff, transcript.away)
 
   const summary = state?.summary ?? (conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined)
   const title = isNew && fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
@@ -293,11 +298,14 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const follow = useFollowAction(state, stale)
   const actions: MenuAction[] = [
     ...follow,
+    { label: 'Explore project', icon: 'folder', onPress: () => setExplorer({}) },
+    ...(canConverse ? [{ label: 'Continue on desktop', icon: 'computer' as const, onPress: () => setHandoff(true) }] : []),
     { label: 'New conversation', icon: 'new', onPress: () => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } }) },
     ...(turns.length ? [{ label: 'Find in conversation', icon: 'search' as const, onPress: () => setSearch(true) }] : []),
     ...(canConverse && online && state ? [{ label: 'Rename', icon: 'rename' as const, onPress: () => setRenaming(true) }] : []),
     ...(ended ? [{ label: 'Review changes', icon: 'changes' as const, onPress: openReview }] : []),
   ]
+  const destination = conversationId && canConverse ? { conversationId, project, title } : undefined
   const subtitle = isNew && fork ? project : isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
 
   return (
@@ -348,7 +356,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
             {state && <>
-              {turns.map(turn => <TurnView key={turn.id} turn={turn} receipts={receipts} record={transcript.record}
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
                 actions={messageActions} conversationId={conversationId} files={fileLinks}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
@@ -393,12 +401,22 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                 onSendNow={item => { tap(); void run('queue.send', { conversationId, queueId: item.id }) }}
                 onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
             )}
+            {!sendingFirst && attachedFile && canConverse && <View style={[styles.reply, { borderColor: palette.accent }]}>
+              <Pressable accessibilityRole="button" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40 }}
+                onPress={() => setExplorer({ source: attachedFile })}>
+                <Icon name="code" color={palette.accent} />
+                <Text numberOfLines={1} ellipsizeMode="head" style={[type.small, { flex: 1, color: palette.accent }]}>{sourceLabel(attachedFile)}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove file reference" disabled={busy} onPress={() => draft.update({ text, reply })} style={styles.cancel}>
+                <Icon name="close" size={14} color={palette.muted} />
+              </Pressable>
+            </View>}
             {!sendingFirst && reply && canConverse && <View style={[styles.reply, { borderColor: palette.accent }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[type.small, { color: palette.accent }]}>{reply.author === 'You' ? 'Replying to yourself' : 'Replying to ' + reply.author}</Text>
                 <Text numberOfLines={1} style={[type.small, { color: palette.muted }]}>{reply.text}</Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Remove reply" disabled={busy} onPress={() => draft.update({ text })} style={styles.cancel}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove reply" disabled={busy} onPress={() => draft.update({ text, file: attachedFile })} style={styles.cancel}>
                 <Icon name="close" size={14} color={palette.muted} />
               </Pressable>
             </View>}
@@ -406,16 +424,20 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               : loading || (loadingAgents && !opening) ? <ChatSkeleton composer />
               : !isNew && !opening && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
               : (
-                <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
+                <Composer onExplore={workspaceId && !sendingFirst ? () => setExplorer({}) : undefined} inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
                   text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
                   working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
                   busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}
                   placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
                   accessNote={agent ? accessNote(agent, preferences) : undefined}
-                  attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply ? undefined : commands.data} />
+                  attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply || attachedFile ? undefined : commands.data} />
               )}
         </>}
       </Animated.View>
+      {handoff && destination && <Handoff destination={destination} file={attachedFile} onClose={() => setHandoff(false)} />}
+      {explorer && <Explorer key={workspaceId} workspaceId={workspaceId} project={project} title={title}
+        initial={explorer.source} destination={destination} onClose={() => setExplorer(undefined)}
+        onAttach={canConverse && !busy ? file => { draft.update({ text, reply, file }); setExplorer(undefined) } : undefined} />}
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}
         onRename={async name => { if (await run('conversation.rename', { conversationId, title: name })) setRenaming(false) }} />}
       {isNew && <ProjectPicker open={pickingProject} value={`${paired?.host.id}/${workspaceId}`}

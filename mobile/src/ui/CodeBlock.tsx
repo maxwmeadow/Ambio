@@ -58,14 +58,20 @@ syntax.registerAliases('tsx', { languageName: 'typescript' })
 syntax.registerAliases('jsx', { languageName: 'javascript' })
 syntax.registerAliases(['shell', 'zsh'], { languageName: 'bash' })
 
-function highlight(code: string, language: string, palette: Palette): ReactNode {
+const desktopColors: Record<string, string> = {
+  keyword: '#569cd6', tag: '#569cd6', type: '#4ec9b0', title: '#dcdcaa', number: '#b5cea8',
+  literal: '#569cd6', variable: '#9cdcfe', built_in: '#4ec9b0', string: '#ce9178', regexp: '#d16969',
+  comment: '#79a66c', attr: '#9cdcfe', meta: '#c586c0', name: '#4ec9b0',
+}
+
+export function highlight(code: string, language: string, palette?: Palette): ReactNode {
   if (!syntax.getLanguage(language) || code.length > 20000) return code
   try {
     const { _emitter } = syntax.highlight(code, { language })
     if (!(_emitter instanceof CodeRuns) || _emitter.runs.length > 1400) return code
     if (_emitter.runs.map(run => run.text).join('') !== code) return code
     return _emitter.runs.map(({ text, scope = '' }, i) => {
-      const color = ['keyword', 'tag', 'selector-tag', 'name', 'type'].includes(scope) ? palette.accent
+      const color = !palette ? desktopColors[scope] : ['keyword', 'tag', 'selector-tag', 'name', 'type'].includes(scope) ? palette.accent
         : ['number', 'literal', 'attr', 'variable', 'title', 'built_in'].includes(scope) ? palette.warning
         : ['string', 'addition', 'regexp'].includes(scope) ? palette.success
         : scope === 'deletion' ? palette.danger : scope === 'comment' ? palette.muted : undefined

@@ -83,11 +83,20 @@ export function FirstTurn({ request, client, accepted }: {
   )
 }
 
+function NewMarker() {
+  const palette = usePalette()
+  const line = { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: palette.line }
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <View style={line} /><Text style={{ fontSize: 12, color: palette.muted }}>New</Text><View style={line} />
+  </View>
+}
+
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, waiting, receipts, conversationId, files: links, resume, actions, record }: {
+export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, files: links, resume, actions, record }: {
   actions: MessageActions
   record: (id: string, y: number) => void
   turn: TurnState
+  marker?: 'prompt' | 'answer'
   waiting?: boolean
   receipts?: Receipt[]
   conversationId?: string
@@ -118,6 +127,7 @@ export const TurnView = memo(function TurnView({ turn, waiting, receipts, conver
   const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''
   return (
     <Motion.View layout={finishing ? settle : undefined} style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
+      {marker === 'prompt' && <NewMarker />}
       <MessageBody message={prompt} actions={actions}>
         <PromptBubble request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
           {!!turn.request.attachments?.length && (
@@ -125,6 +135,7 @@ export const TurnView = memo(function TurnView({ turn, waiting, receipts, conver
           )}
         </PromptBubble>
       </MessageBody>
+      {marker === 'answer' && <NewMarker />}
       {receipts?.filter(entry => entry.turnId === turn.id && entry.conversationId === conversationId).map(entry => (
         <View key={entry.id} style={styles.turn}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

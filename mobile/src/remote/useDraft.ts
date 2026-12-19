@@ -4,14 +4,15 @@ import { readDraft, writeDraft } from './cache'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import type { Reply } from '@shared/remote/messages.ts'
+import type { SourceRef } from '@shared/remote/explorer.ts'
 
-interface Draft { text: string; reply?: Reply }
+interface Draft { text: string; reply?: Reply; file?: SourceRef }
 
 function load(host: string, key: string, initial: string): Draft {
   try {
     const saved = readDraft(host, key)
     const draft = saved && JSON.parse(saved)
-    if (typeof draft?.text === 'string' && (!draft.reply || (typeof draft.reply.author === 'string' && typeof draft.reply.text === 'string'))) return draft
+    if (typeof draft?.text === 'string' && (!draft.file || typeof draft.file.relPath === 'string') && (!draft.reply || (typeof draft.reply.author === 'string' && typeof draft.reply.text === 'string'))) return draft
   } catch { /* ignore incomplete writes */ }
   return { text: initial }
 }
@@ -30,7 +31,7 @@ export function useDraft(host: string, workspace: string, conversation?: string,
     const flush = () => {
       clearTimeout(timer)
       if (!pending) return
-      writeDraft(host, key, pending.text || pending.reply || fork?.initial ? JSON.stringify(pending) : undefined)
+      writeDraft(host, key, pending.text || pending.file || pending.reply || fork?.initial ? JSON.stringify(pending) : undefined)
       pending = undefined
     }
     return {

@@ -296,6 +296,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 ## Inbox
 
 - ⬜ `mobile-prebuild-deps` Check compatible updates to the Apple targets and Expo build tooling. Mobile npm audit reports seven moderate entries after aligning the plist parser with Expo.
+- ⬜ `phone-continuity-device` Verify the New divider after backgrounding, line selection across pages, reduced-motion handoff and project switching on a paired iPhone and updated desktop. (2026-12-18)
 - 👤 `lookout-device` Configure the relay's APNs signing key and topic (relay/wrangler.jsonc), sign AmbioLookout and test ActivityKit on iPhone. Check suspended updates, private previews, locked replies, token rotation, dismissal and completion on a signed build.
 
 - ❓ `desktop-diagram-licenses` The desktop notices check flags elkjs 0.12.2 and khroma 2.1.0 after the Mermaid integration. Review their license files and choose whether to approve or replace them before shipping desktop. Neither is in the mobile lockfile.
@@ -616,6 +617,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `expo-animation-versions` Check the mobile Reanimated 4.8.1 and Worklets 0.14.1 pins before the next device build. Expo Doctor expects 4.7.1 and 0.13.0 with SDK 58. (2026-12-15, mobile-attachments)
 
 ## Done log
+
+- 2026-12-18 `phone-continuity` Added a quiet New divider, desktop conversation and source handoff, and a read-only Systems and Files explorer with code search and line references in drafts. Covered by remote, projection and Electron tests.
 
 - 2026-12-18 `ios-live-activities` Added opt-in Lock Screen and Dynamic Island tracking, encrypted relay updates and verified question links. Native push and device checks remain under `lookout-device`.
 - 2026-12-16 `merged-service-ci` Install the accounts service's locked runtime dependencies for root typechecking and JS tests. Refresh the Ubuntu package index before installing gdb after a stale package URL returned 404. Verified clean accounts install, root types and accounts tests.

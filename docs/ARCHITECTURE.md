@@ -1022,7 +1022,32 @@ a command and the host adds the path. `files.resolve` reads the project's file
 index from archd's snapshot (cached for 30 seconds, `host/remote/fileReferences.ts`)
 and answers with only the indexed paths a reply resolves to, by
 `src/shared/codeReference.ts`; the phone links them with the desktop's
-`remarkCodeReferences`. `usage.read` serves the desktop's usage numbers, and
+`remarkCodeReferences`.
+
+The phone keeps a last-seen turn ID and completion flag per computer and
+conversation. It freezes one New divider per visit. Only a foreground chat
+following the latest turn advances that cursor. `conversation.read` accepts
+the completion time displayed so a newer reply in flight stays unread.
+
+`explorer.list`, `explorer.search` and `explorer.read` require the device's
+project read grant. `host/remote/explorer.ts` caches one archd snapshot and
+read-only checkout status for 15 seconds. The phone requests one branch of
+the systems or directory tree at a time. Literal search scans batches of up
+to 256 indexed files. Source pages contain up to 120 lines. Reads are
+limited to regular UTF-8 files up to 1 MiB whose indexed path resolves
+directly under the project's root, excluding links and common credential
+files. The draft carries a relative path and optional line range, rendered
+as a reference in the outgoing prompt. It does not upload the source.
+
+`conversation.handoff` requires the conversation's project and converse
+grant. The host derives the desktop thread ID and validates an optional
+source selection against that project's index and read grant. Electron
+focuses the main window and uses the existing notification and project
+switch flow. After the matching inbox selects the thread and requests any
+source range, the renderer acknowledges a unique ticket on that window.
+The phone times out without a success indication if no receipt arrives.
+
+`usage.read` serves the desktop's usage numbers, and
 `resume.list`, `resume.now` and `resume.cancel` the `ResumeScheduler`'s entries
 in the device's projects. `steer` puts a message into a running turn of an
 agent that takes one (a steer effect the delivery engine passes to

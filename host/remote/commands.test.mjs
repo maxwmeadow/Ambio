@@ -186,6 +186,73 @@ test('a phone lists an agent’s commands without their paths and sends one the 
   assert.deepEqual(asked.at(-1), ['ws1', 'codex', 'x'])
 })
 
+test('Explorer pages one indexed project, finds literal code and hands the verified range to desktop', async t => {
+  const root = tempDir()
+  fs.mkdirSync(path.join(root, 'src'))
+  const rows = Array.from({ length: 145 }, (_, i) => i === 134 ? 'return fetchDraft(key)' : 'x')
+  fs.writeFileSync(path.join(root, 'src/draft.ts'), rows.join('\r\n'))
+  fs.writeFileSync(path.join(root, 'binary'), Buffer.from([1, 0, 2]))
+  fs.writeFileSync(path.join(root, '.env.local'), 'SECRET=fetchDraft')
+  fs.writeFileSync(path.join(root, 'private.ts'), 'fetchDraft')
+  const outside = tempDir()
+  fs.writeFileSync(path.join(outside, 'secret.ts'), 'fetchDraft')
+  fs.symlinkSync(outside, path.join(root, 'linked'), 'junction')
+  const files = ['src/draft.ts', 'binary', '.env.local', '../secret.ts', 'linked/secret.ts'].map((relPath, i) => ({
+    id: 'f' + i, relPath, path: path.resolve(root, relPath), systemId: i ? null : 'drafts',
+  }))
+  const systems = [{ id: 'mobile', name: 'Mobile' }, { id: 'drafts', name: 'Drafts', parentId: 'mobile' }]
+  let reads = 0
+  const opened = []
+  const { remote, current } = setup(t, undefined, {
+    projectRoot: () => root,
+    archd: async url => {
+      if (url === '/api/checkouts/changes?workspace=ws1') return { status: 200, body: { branch: 'feature/drafts', files: [{ path: 'src/draft.ts', unstaged: 'M' }] } }
+      assert.equal(url, '/api/snapshot/ws1')
+      reads++
+      return { status: 200, body: { files, systems } }
+    },
+    handoff: async target => { opened.push(target); return true },
+  })
+  const call = (op, args = {}) => remote.run(phone, 'q', op, { workspaceId: 'ws1', ...args })
+  for (const op of ['explorer.list', 'explorer.search', 'explorer.read']) {
+    assert.equal((await call(op, { workspaceId: 'ws2' })).error.code, 'forbidden')
+  }
+  assert.equal(reads, 0)
+  const rootPage = await call('explorer.list', { view: 'systems' })
+  assert.deepEqual(rootPage.result.items.map(r => r.name), ['Mobile', 'Unsorted'])
+  assert.equal((await call('explorer.list', { view: 'systems', parent: 'mobile' })).result.items[0].key, 'drafts')
+  const bySystem = await call('explorer.list', { view: 'systems', parent: 'drafts' })
+  const byPath = await call('explorer.list', { view: 'files', parent: 'src' })
+  assert.deepEqual(bySystem, byPath)
+  assert.equal(byPath.result.branch, 'feature/drafts')
+  assert.equal(byPath.result.items[0].status, 'modified')
+  assert.equal(JSON.stringify(byPath).includes(root), false)
+  const relPath = 'src/draft.ts'
+  const hits = await call('explorer.search', { query: 'FETCHDRAFT(' })
+  assert.deepEqual(hits.result.items.map(hit => hit.source), [{ relPath, lineStart: 135 }])
+  const first = await call('explorer.read', { relPath })
+  assert.equal(first.result.lines.length, 120)
+  assert.equal(first.result.total, 145)
+  const second = await call('explorer.read', { relPath, start: 121 })
+  assert.equal(second.result.lines[14], rows[134])
+  assert.equal(second.result.previous, 1)
+  for (const relPath of ['linked/secret.ts', '.env.local', 'binary', 'private.ts', '../secret.ts', path.join(root, 'src/draft.ts')]) {
+    assert.equal((await call('explorer.read', { relPath })).ok, false)
+  }
+  assert.equal(reads, 1)
+  const { conversationId } = remote.run(phone, 's', 'send', sendArgs()).result
+  const hand = file => call('conversation.handoff', { conversationId, workspaceId: 'ws2', file })
+  const file = { relPath, lineStart: 134, lineEnd: 135 }
+  assert.equal((await hand({ ...file, lineEnd: 99999 })).ok, false)
+  assert.equal((await hand({ ...file, relPath: 'linked/secret.ts' })).ok, false)
+  assert.equal((await hand({ ...file, fileId: 'untrusted' })).ok, true)
+  assert.deepEqual(opened, [{ workspaceId: 'ws1', threadId: conversationId, file: { ...file, fileId: 'f0' } }])
+  assert.equal((await hand()).ok, true)
+  current.grants.converse = false
+  assert.equal((await hand()).ok, false)
+  assert.equal(opened.length, 2)
+})
+
 test('a phone learns which indexed files a reply names, and nothing else of the index', async t => {
   const files = ['src/auth/login.ts', 'src/auth/session.ts', 'docs/README.md', 'a/util.ts', 'b/util.ts'].map(relPath => ({ relPath }))
   const archd = async path => (path === '/api/snapshot/ws1' ? { status: 200, body: { files } } : { status: 404, body: {} })
