@@ -1,4 +1,5 @@
 import { DisclosureSummary } from './ui/Chevron'
+import { Select } from './ui/Select'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { CHAT_CONTEXT_WINDOW_MAX, CHAT_CONTEXT_WINDOW_MIN, CHAT_PROVIDER_DEFAULTS, type ChatProvider, type ChatProviderInput, type ChatProviderKind } from '../../shared/agentChat'
 import { ChatGPTConnection } from './ChatGPTConnection'
@@ -85,7 +86,7 @@ export function ChatProviderSettings({ providers, onSaved, setupRequest }: { pro
       </div>
     {editorOpen && <form onSubmit={save} className="ambio-agent-settings__editor">
       <header className="ambio-agent-settings__card-heading"><div><h4>{input.id ? `Edit ${input.name}` : `Connect ${CHAT_PROVIDER_DEFAULTS[input.kind].name}`}</h4><p>Add a key, check the connection, then choose a model.</p></div><button type="button" disabled={busy} onClick={closeEditor} aria-label="Close API connection setup">×</button></header>
-      <label>Provider<select aria-label="Model provider" value={input.kind} disabled={busy || !!input.id} onChange={event => { const kind = event.target.value as ChatProviderKind; setInput({ kind, ...CHAT_PROVIDER_DEFAULTS[kind], model: '', apiKey: '' }); setModels([]); setNotice('') }}>{Object.entries(CHAT_PROVIDER_DEFAULTS).map(([id, item]) => <option key={id} value={id}>{item.name}</option>)}</select></label>
+      <label>Provider<Select<ChatProviderKind> label="Model provider" value={input.kind} disabled={busy || !!input.id} onChange={kind => { setInput({ kind, ...CHAT_PROVIDER_DEFAULTS[kind], model: '', apiKey: '' }); setModels([]); setNotice('') }} options={(Object.keys(CHAT_PROVIDER_DEFAULTS) as ChatProviderKind[]).map(kind => ({ value: kind, label: CHAT_PROVIDER_DEFAULTS[kind].name }))} /></label>
       {input.kind === 'compatible' && <label>Service URL<input ref={serviceUrl} aria-label="Service URL" type="url" value={input.baseUrl} required disabled={busy} placeholder="https://your-service.example/v1" onChange={event => setInput(value => ({ ...value, baseUrl: event.target.value }))} /></label>}
       <label>API key<input ref={apiKey} aria-label="Service API key" type="password" autoComplete="off" spellCheck={false} value={input.apiKey} disabled={busy} placeholder={input.id ? 'Leave blank to keep your saved key' : 'Your provider API key'} onChange={event => setInput(value => ({ ...value, apiKey: event.target.value }))} /></label>
       <div className="ambio-chat__actions"><button type="button" disabled={busy || !input.baseUrl} onClick={() => { void test() }}>{busy ? 'Connecting…' : 'Test connection & find models'}</button></div>

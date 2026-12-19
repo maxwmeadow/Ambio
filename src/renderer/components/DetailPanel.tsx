@@ -5,6 +5,7 @@ import { IMPLEMENTATION_LABEL, RELATIONSHIP_GROUPS, RELATIONSHIP_VERB, ROLE_LABE
 import { filenameForLanguage, languageDefinition, languageFromFilename, LanguagePicker } from '../canvas/languages'
 import { plannedFileProperties, plannedFileSymbols, renamePlannedFile, fileSymbolTab, plannedDescription } from '../canvas/plannedFileIdentity'
 import { UmlMetadataPanel } from '../canvas/nodes/UmlMetadataPanel'
+import { Select } from './ui/Select'
 import { useGraphStore } from '../store/graphStore'
 import { usePresence } from './ui/usePresence'
 import { useRegistryStore } from '../store/registryStore'
@@ -347,15 +348,17 @@ function PlannedDetail({ node }: { node: PlannedNode }) {
           <>
             <label className="ambio-inspector-field">
               <span className="ambio-inspector-field__label">CLASS KIND</span>
-              <select
+              <Select<NonNullable<PlannedNodeMetadata['classKind']>>
+                label="Class kind"
                 className="ambio-inspector-input"
                 value={metadata.classKind ?? 'class'}
-                onChange={event => update({}, { classKind: event.target.value as PlannedNodeMetadata['classKind'] })}
-              >
-                <option value="class">Class</option>
-                <option value="interface">Interface</option>
-                <option value="abstract">Abstract class</option>
-              </select>
+                options={[
+                  { value: 'class', label: 'Class' },
+                  { value: 'interface', label: 'Interface' },
+                  { value: 'abstract', label: 'Abstract class' },
+                ]}
+                onChange={classKind => update({}, { classKind })}
+              />
             </label>
             <InspectorText label="ROLE (OPTIONAL)" value={metadata.role ?? ''} onCommit={role => update({}, { role })} />
           </>

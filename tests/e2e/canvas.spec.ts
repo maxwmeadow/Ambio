@@ -705,7 +705,8 @@ test('a host an agent planned shows what to set up, and a developer corrects and
   await variables.locator('summary').getByText('MONGODB_URI', { exact: true }).click()
   await expect(variables.locator('dd').filter({ hasText: 'Connects the API to its database' })).toContainText('by codex')
   await variables.getByRole('button', { name: 'Edit MONGODB_URI' }).click()
-  await variables.getByRole('combobox', { name: 'Secret', exact: true }).selectOption('Yes')
+  await variables.getByRole('combobox', { name: 'Secret', exact: true }).click()
+  await page.getByRole('option', { name: 'Yes', exact: true }).click()
   await variables.getByRole('textbox', { name: 'Points to', exact: true }).fill('')
   await variables.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => itemWrites).toEqual([{
@@ -719,7 +720,8 @@ test('a host an agent planned shows what to set up, and a developer corrects and
   await expect(settings.getByRole('button', { name: 'Record Region' })).toBeVisible()
   await settings.getByRole('button', { name: 'Edit What triggers a deploy for staging' }).click()
   await expect(settings.getByRole('textbox', { name: 'What triggers a deploy', exact: true })).toHaveValue('Push to main')
-  await settings.getByRole('combobox', { name: 'Status', exact: true }).selectOption('confirmed')
+  await settings.getByRole('combobox', { name: 'Status', exact: true }).click()
+  await page.getByRole('option', { name: 'Confirmed', exact: true }).click()
   await settings.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(settings.getByText('staging, confirmed by you')).toBeVisible()
   expect(settingWrites).toEqual([{
@@ -4809,7 +4811,8 @@ test('a pasted Markdown spec becomes a draft sheet, and a sheet copies out as Ma
 
   await runCommand('New Sheet from Markdown')
   const dialog = page.getByRole('dialog', { name: 'New Sheet from Markdown' })
-  await dialog.getByRole('combobox', { name: 'Start from' }).selectOption({ label: 'Add a queue consumer' })
+  await dialog.getByRole('combobox', { name: 'Start from' }).click()
+  await page.getByRole('option', { name: 'Add a queue consumer' }).click()
   await expect(dialog.getByRole('textbox', { name: 'Markdown spec' })).toHaveValue(/^# Consume <topic>/)
   await dialog.getByRole('textbox', { name: 'Markdown spec' }).fill('# Runtime Draft\n\n## Add\n- system `Queue`\n')
   await dialog.getByRole('button', { name: 'Draft Sheet' }).click()

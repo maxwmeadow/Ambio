@@ -1,12 +1,12 @@
 .ambio-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; color: light-dark(#334e40, var(--dark-ink-muted)); background: light-dark(#f5f4ed, var(--dark-surface)); }
-:is(.ambio-inbox, .ambio-settings) :is(.ambio-chat, .ambio-chat__request, .ambio-chat__status) button { padding: 6px 9px; border: 1px solid light-dark(#b3c1b4, var(--dark-rule)); background: light-dark(#e5ece2, var(--dark-surface)); color: light-dark(#315b46, var(--dark-ink-muted)); cursor: pointer; font: 600 11px var(--font-ui, sans-serif); border-radius: 4px; }
-:is(.ambio-inbox, .ambio-settings) :is(.ambio-chat, .ambio-chat__request, .ambio-chat__status) button:hover:not(:disabled) { background: light-dark(#d2e1d1, var(--dark-surface-hover)); }
-:is(.ambio-inbox, .ambio-settings) :is(.ambio-chat, .ambio-chat__request, .ambio-chat__status) button:disabled { opacity: .5; cursor: default; }
+:is(.ambio-inbox, .ambio-settings) :is(.ambio-chat, .ambio-chat__request, .ambio-chat__status) button:where(:not(.ambio-select)) { padding: 6px 9px; border: 1px solid light-dark(#b3c1b4, var(--dark-rule)); background: light-dark(#e5ece2, var(--dark-surface)); color: light-dark(#315b46, var(--dark-ink-muted)); cursor: pointer; font: 600 11px var(--font-ui, sans-serif); border-radius: 4px; }
+:is(.ambio-inbox, .ambio-settings) :is(.ambio-chat, .ambio-chat__request, .ambio-chat__status) button:where(:not(.ambio-select)):hover:not(:disabled) { background: light-dark(#d2e1d1, var(--dark-surface-hover)); }
+:is(.ambio-inbox, .ambio-settings) :is(.ambio-chat, .ambio-chat__request, .ambio-chat__status) button:where(:not(.ambio-select)):disabled { opacity: .5; cursor: default; }
 .ambio-chat :is(button, input, select, textarea):focus-visible { outline: 2px solid light-dark(#38846b, var(--dark-focus)); outline-offset: 2px; }
 .ambio-chat :is(input, select, textarea) { box-sizing: border-box; max-width: 100%; min-width: 0; padding: 8px; border: 1px solid light-dark(#bbc6b8, var(--dark-rule)); border-radius: 4px; color: light-dark(#334e40, var(--dark-ink-muted)); background: light-dark(#fffef8, var(--dark-surface)); font: 12px var(--font-ui, sans-serif); }
 /* Settings keeps the tight corners of its cards; the Message agent sidebar keeps 4px. */
 .ambio-settings :is(.ambio-chat, .ambio-chat__request, .ambio-chat__status) button,
-.ambio-settings .ambio-chat :is(input, select, textarea) { border-radius: 2px; }
+.ambio-settings .ambio-chat :is(input, textarea) { border-radius: 2px; }
 .ambio-chat input[type=checkbox], .ambio-chat input[type=radio] { accent-color: light-dark(#356b54, var(--dark-focus)); }
 .ambio-chat__request pre { margin: 5px 0; padding: 8px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 10px/1.5 var(--font-mono, monospace); }
 .ambio-chat__status > span { width: 6px; height: 6px; flex: none; border-radius: 50%; background: light-dark(#638675, var(--dark-surface-raised)); }
@@ -42,4 +42,4 @@
 .ambio-chat__actions button { padding: 6px 9px; }
 .ambio-chat__settings .ambio-chatgpt { border-bottom: 1px solid light-dark(#cfccc0, var(--dark-rule)); padding-bottom: 16px; margin-bottom: 16px; }
 .ambio-chatgpt__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ambio-chatgpt select { max-width: 65%; }
+.ambio-chatgpt .ambio-select { max-width: 65%; }

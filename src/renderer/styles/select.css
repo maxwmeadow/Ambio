@@ -24,6 +24,16 @@
 .ambio-select:disabled { opacity: 0.55; cursor: default; }
 .ambio-select .ambio-chevron { flex: none; color: light-dark(#5f6b66, var(--dark-ink-muted)); }
 
+/* Among text fields the closed dropdown takes the same box as its neighbours. */
+.ambio-select:is(.ambio-inspector-input, .ambio-dialog-input) { resize: none; }
+.ambio-select.ambio-inspector-input { height: 30px; padding: 0 8px; border-color: light-dark(#858e89, var(--dark-stroke)); background: light-dark(#fffdf6, var(--dark-surface)); font-size: 11px; }
+.ambio-select.ambio-dialog-input { padding: 0 9px; border-color: light-dark(#7a8681, var(--dark-stroke)); background: light-dark(#fffef8, var(--dark-surface)); font-size: 12px; }
+
+/* One character in a line of text, such as a member's + or -. */
+.ambio-select.ambio-select--glyph { justify-content: center; width: 14px; height: 14px; padding: 0; border-color: transparent; background: none; color: inherit; font: inherit; }
+.ambio-select--glyph:is(:hover, [aria-expanded='true']) { background: light-dark(#dcd9ce, var(--dark-surface-hover)); }
+.ambio-select--glyph .ambio-chevron { display: none; }
+
 .ambio-select__value {
   display: flex;
   align-items: baseline;
@@ -52,7 +62,7 @@
   margin: 2px 0 0;
   border: 1px solid light-dark(#56635f, var(--dark-stroke));
   background: light-dark(#f1efe8, var(--dark-surface-overlay));
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--shadow-card);
 }
 
 .ambio-select__popup[data-above] { margin: -2px 0 0; transform: translateY(-100%); }

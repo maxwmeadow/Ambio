@@ -26,8 +26,7 @@
 .ambio-agent-settings__saved small { color: light-dark(#6b7967, var(--dark-ink-muted)); font-size: 11px; }
 .ambio-agent-settings__editor { margin-top: 20px; padding-top: 20px; border-top: 1px solid light-dark(#d6ded2, var(--dark-rule)); }
 .ambio-agent-settings__editor .ambio-chat__actions { flex-wrap: wrap; }
-.ambio-agent-settings__editor :is(input, select) { width: 100%; }
-.ambio-chat__settings .ambio-chatgpt select { max-width: 100%; }
+.ambio-agent-settings__editor :is(input, .ambio-select) { width: 100%; font-size: 12px; }
 @media (max-width: 580px) {
   .ambio-chat__settings .ambio-chatgpt,
   .ambio-agent-settings__api { padding: 15px; }

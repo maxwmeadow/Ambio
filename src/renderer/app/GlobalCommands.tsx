@@ -1,5 +1,5 @@
 import { DisclosureSummary } from '../components/ui/Chevron'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { COMMANDS, buildMenu, commandForKey, commandIds, formatAccelerator, paletteCommands, type CommandId } from '../../shared/appMenu'
 import { DEFAULT_SETTINGS, UI_ZOOM_MAX, UI_ZOOM_MIN, type AppSettings, type ThemePreference } from '../../shared/appSettings'
 import { useTutorialStore } from '../store/tutorialStore'
@@ -687,6 +687,7 @@ function ZoomSlider({ value, onCommit }: { value: number; onCommit: (value: numb
         max={UI_ZOOM_MAX}
         step={0.1}
         value={shown}
+        style={{ '--fill': (shown - UI_ZOOM_MIN) / (UI_ZOOM_MAX - UI_ZOOM_MIN), '--steps': Math.round((UI_ZOOM_MAX - UI_ZOOM_MIN) / 0.1) } as CSSProperties}
         aria-label="Interface zoom"
         aria-valuetext={`${Math.round(shown * 100)}%`}
         onChange={event => setDraft(Number(event.target.value))}

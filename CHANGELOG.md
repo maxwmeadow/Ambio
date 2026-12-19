@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Every dropdown now opens Ambio's own list, and the interface zoom slider
+  matches the map's depth control. On a planned class, each member shows
+  whether it is public or private again, and the list names each choice.
 - Agent buttons, connection cards and the account card in Settings and agent
   setup now have the same crisp corners as the rest of Ambio, and the menu bar
   and project switcher menus have the same solid shadow as panels on the map.

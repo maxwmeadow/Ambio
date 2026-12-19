@@ -69,7 +69,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
         await expect(settings.getByRole('heading', { name: 'ChatGPT subscription', exact: true })).toBeInViewport()
         await expect(settings.getByRole('button', { name: 'Continue with ChatGPT', exact: true })).toBeInViewport()
       } else {
-        await expect(settings.getByRole('combobox', { name: 'Model provider', exact: true })).toHaveValue(kind)
+        await expect(settings.getByRole('combobox', { name: 'Model provider', exact: true })).toHaveAttribute('data-value', kind)
         await expect(settings.getByLabel(kind === 'compatible' ? 'Service URL' : 'Service API key', { exact: true })).toBeFocused()
         await expect(settings.getByRole('button', { name: 'Remove service', exact: true })).toHaveCount(0)
       }
