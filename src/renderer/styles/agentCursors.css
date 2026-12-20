@@ -165,7 +165,7 @@
   .ambio-agent-cursor[data-verb='done'][data-home='true'] { animation: ambioAgentCursorDock 0.32s ease-in forwards; }
   .ambio-agent-cursor__dot { animation: ambioAgentCursorDotIn 0.28s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
   .ambio-agent-cursor[data-verb='done'][data-home='true'] .ambio-agent-cursor__dot { animation: ambioAgentCursorDotDock 0.32s ease-in forwards; }
-  .ambio-agent-cursor[data-edge='true'] .ambio-agent-cursor__arrow { animation: ambioAgentCursorNudge 1.2s ease-in-out infinite; }
+  .ambio-agent-cursor[data-edge='true'] .ambio-agent-cursor__arrow { animation: ambioAgentCursorNudge 1.2s steps(4) infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ambio-agent-cursor { animation: none; }
@@ -340,7 +340,7 @@
   translate: -1px -1px;
   box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.36), var(--dark-shadow)), 0 0 0 2px color-mix(in srgb, var(--agent-ink) 35%, transparent);
 }
-.ambio-agent-cursor[data-emphasis='true'] .ambio-agent-cursor__dot::after { animation: ambioAgentCursorFind 0.9s ease-out infinite; }
+.ambio-agent-cursor[data-emphasis='true'] .ambio-agent-cursor__dot::after { animation: ambioAgentCursorFind 0.9s steps(16) infinite; }
 @keyframes ambioAgentCursorFind {
   from { inset: -4px; opacity: 0.9; }
   to   { inset: -14px; opacity: 0; }

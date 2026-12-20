@@ -248,7 +248,7 @@
 }
 
 /* The Floor is on its way to this session's map. */
-.ambio-session-strip__square[data-switching] { animation: ambioSessionSwitch 0.9s ease-in-out infinite alternate; }
+.ambio-session-strip__square[data-switching] { animation: ambioSessionSwitch 0.9s steps(12) infinite alternate; }
 @keyframes ambioSessionSwitch { to { box-shadow: var(--strip-shadow), 0 0 0 3px color-mix(in srgb, var(--agent-ink) 30%, transparent); } }
 
 /* The word under a square: what it is doing, without hovering. */

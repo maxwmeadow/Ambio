@@ -440,7 +440,7 @@
 .ambio-connect__host-signal[data-state='live'] {
   background: light-dark(#47d99a, var(--dark-surface-selected));
   color: light-dark(#0f4f37, var(--dark-accent));
-  animation: ambio-connect-live-signal 1.15s ease-in-out infinite;
+  animation: ambio-connect-live-signal 1.15s steps(10) infinite;
 }
 
 @keyframes ambio-connect-live-signal {
@@ -615,7 +615,7 @@
   height: 10px;
   border-radius: 50%;
   background: light-dark(#b28a35, var(--dark-action-gold));
-  animation: ambio-connect-wait 1.4s ease-in-out infinite;
+  animation: ambio-connect-wait 1.4s steps(10) infinite;
 }
 
 .ambio-connect__waiting-line[data-state='connected'] {
@@ -1155,7 +1155,7 @@
   border: 2px solid light-dark(#c8cec9, var(--dark-rule));
   border-top-color: light-dark(#34735f, var(--dark-accent));
   border-radius: 50%;
-  animation: ambio-rescan-spin 700ms linear infinite;
+  animation: ambio-rescan-spin 700ms steps(12) infinite;
 }
 
 @keyframes ambio-rescan-spin {

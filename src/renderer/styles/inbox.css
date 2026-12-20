@@ -222,7 +222,7 @@
   border: 1.75px solid light-dark(#bfd0c6, var(--dark-rule));
   border-top-color: light-dark(#2d625c, var(--dark-accent));
   border-radius: 50%;
-  animation: ambio-dictation-spin 700ms linear infinite;
+  animation: ambio-dictation-spin 700ms steps(12) infinite;
 }
 @keyframes ambio-dictation-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
@@ -461,7 +461,7 @@
 .ambio-inbox__turn-status > p { display: flex; align-items: center; gap: 8px; margin: 0; }
 .ambio-inbox__turn-status[data-state='ended'] { border-color: light-dark(#dcc7b5, var(--dark-rule)); background: light-dark(#f7efe6, var(--dark-surface)); }
 .ambio-inbox__turn-pulse { width: 7px; height: 7px; flex: none; border-radius: 50%; background: light-dark(#9aa69f, var(--dark-surface-raised)); }
-.ambio-inbox__turn-status[data-state='working'] .ambio-inbox__turn-pulse { background: light-dark(#5ca877, var(--dark-surface-selected)); animation: ambio-turn-pulse 1.4s ease-in-out infinite; }
+.ambio-inbox__turn-status[data-state='working'] .ambio-inbox__turn-pulse { background: light-dark(#5ca877, var(--dark-surface-selected)); animation: ambio-turn-pulse 1.4s steps(10) infinite; }
 .ambio-inbox__turn-status[data-state='waiting'] .ambio-inbox__turn-pulse { background: light-dark(#d1b56a, var(--dark-surface-gold)); }
 .ambio-inbox__turn-status[data-state='ended'] .ambio-inbox__turn-pulse { background: light-dark(#cf9275, var(--dark-surface-red)); }
 .ambio-inbox__turn-actions { display: flex; align-items: center; gap: 12px; }

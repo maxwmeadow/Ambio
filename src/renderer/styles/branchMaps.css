@@ -104,8 +104,9 @@
   bottom: 0;
   width: 30%;
   background: var(--accent);
-  animation: ambioSessionScan 1s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation: ambioSessionScan 1s steps(24) infinite;
 }
+@keyframes ambioSessionScan { from { left: -30%; } to { left: 100%; } }
 
 /* ─── Which map ──────────────────────────────────────────────────────────── */
 
@@ -332,7 +333,7 @@
   background: var(--branch-ink);
   transform: rotate(45deg);
 }
-.ambio-branch-elsewhere__tab[data-working='true'] .ambio-branch-elsewhere__mark { animation: ambioElsewherePulse 1.4s ease-in-out infinite; }
+.ambio-branch-elsewhere__tab[data-working='true'] .ambio-branch-elsewhere__mark { animation: ambioElsewherePulse 1.4s steps(10) infinite; }
 @keyframes ambioElsewherePulse { 50% { opacity: 0.35; } }
 .ambio-branch-elsewhere__branch {
   overflow: hidden;

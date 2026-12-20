@@ -9,6 +9,7 @@ in the app as "What's New" after updating, so write it for users.
 
 - Ambio stays smooth while an agent works, and the map no longer zooms to fit
   new files while you are using it.
+- The loading bar shown while switching branch maps moves again.
 - Every Settings page now shares one layout, saved teams show the lead
   branching to every role, and MCP servers lists your servers first. Account
   shows how much relay you have used, and dropdowns no longer cut off words.

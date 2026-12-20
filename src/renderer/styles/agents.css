@@ -858,8 +858,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-tool[data-danger]:hover:not(:disabled),
 .ambio-tool[data-danger]:focus-visible { border-color: light-dark(#9b554c, var(--dark-red)); background: light-dark(#f3dfd8, var(--dark-surface-red)); color: light-dark(#8a2f27, var(--dark-red)); }
 
-.ambio-tool__spin { animation: ambio-tool-spin 0.9s linear infinite; }
-.ambio-tool__pulse { animation: ambio-tool-pulse 1s ease-in-out infinite; }
+.ambio-tool__spin { animation: ambio-tool-spin 0.9s steps(12) infinite; }
+.ambio-tool__pulse { animation: ambio-tool-pulse 1s steps(8) infinite; }
 @keyframes ambio-tool-spin { to { transform: rotate(360deg); } }
 @keyframes ambio-tool-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .ambio-tool__spin, .ambio-tool__pulse { animation: none; } }

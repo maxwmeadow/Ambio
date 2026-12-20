@@ -1369,7 +1369,7 @@ a { color: var(--accent); text-decoration: none; }
   border: 1px solid light-dark(#24574f, var(--dark-accent));
   background: light-dark(#4b8c83, var(--dark-action));
   box-shadow: 0 0 0 2px light-dark(rgba(60, 125, 118, 0.14), color-mix(in srgb, var(--dark-accent) 14%, transparent));
-  animation: pulse 2s ease-in-out infinite;
+  animation: pulse 2s steps(12) infinite;
 }
 
 .ambio-agent-connect__copy {
@@ -1897,7 +1897,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .ambio-living-file-telemetry__border {
-  animation: ambioFileTelemetryBorderPulse 1.2s ease-in-out infinite;
+  animation: ambioFileTelemetryBorderPulse 1.2s steps(8) infinite;
 }
 
 @keyframes ambioLivingFileBadgeIn {
@@ -1923,7 +1923,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-living-file-signal__beacon {
   border-radius: 50%;
-  animation: ambioLivingFileBeacon 700ms ease-in-out infinite;
+  animation: ambioLivingFileBeacon 700ms steps(6) infinite;
 }
 
 @keyframes ambioLivingInspectionOpen {
@@ -2020,7 +2020,7 @@ a { color: var(--accent); text-decoration: none; }
   stroke: var(--trace-color) !important;
   stroke-width: 2 !important;
   stroke-dasharray: 8 4;
-  animation: traceFlow 0.6s linear infinite;
+  animation: traceFlow 0.6s steps(12) infinite;
   filter: drop-shadow(0 0 4px var(--trace-color));
 }
 /* ─── Runtime layer animations ────────────────────────────────────────────── */
@@ -2194,7 +2194,7 @@ a { color: var(--accent); text-decoration: none; }
   }
 }
 
-.animate-pulse { animation: pulse 2s ease-in-out infinite; }
+.animate-pulse { animation: pulse 2s steps(12) infinite; }
 /* Selection Box (Lasso) - square, hairline, drafting-marquee */
 .react-flow__selection {
   background: light-dark(rgba(91, 138, 154, 0.04), color-mix(in srgb, var(--dark-blue) 4%, transparent)) !important;
@@ -4311,7 +4311,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   background-position: 50% 0;
   background-size: 28% 100%;
   background-repeat: no-repeat;
-  animation: ambio-clone-progress 1.4s ease-in-out infinite alternate;
+  animation: ambio-clone-progress 1.4s steps(28) infinite alternate;
 }
 
 @keyframes ambio-clone-progress {
@@ -6151,7 +6151,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   height: 10px;
   border: 1px solid light-dark(#9aa29e, var(--dark-rule));
   border-top-color: var(--onboarding-accent-dark);
-  animation: spin 0.8s linear infinite;
+  animation: spin 0.8s steps(12) infinite;
 }
 
 .ambio-setup-tree__row {
@@ -8105,7 +8105,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   height: 9px;
   border-radius: 50%;
   background: light-dark(#c0392b, var(--dark-action-red));
-  animation: ambio-recording-pulse 1.6s ease-in-out infinite;
+  animation: ambio-recording-pulse 1.6s steps(10) infinite;
 }
 
 @keyframes ambio-recording-pulse {
@@ -8175,7 +8175,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-dasharray: 7 5;
-  animation: ambioRunTraceFlow 0.9s linear infinite;
+  animation: ambioRunTraceFlow 0.9s steps(12) infinite;
 }
 
 .ambio-run-trace__line--focus .ambio-run-trace__casing { stroke-width: 7; }
