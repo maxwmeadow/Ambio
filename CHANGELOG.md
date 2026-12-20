@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- In a team conversation, a task you opened stays open when it finishes.
+
 - Agents can leave commands and subagents running in the background. The reply ends, you can keep chatting, and each task stays in a row above the message box with its time, output and its own Stop. When a task ends, agents that report back do so as a new reply. Running tasks also show on your phone.
 - Ambio uses Git's local history to find the parent map of a branch created in a terminal. When it detects a reused branch name, it offers the previous map for recovery. A detached checkout remembers separate edits at each commit.
 

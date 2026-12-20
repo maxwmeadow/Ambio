@@ -393,7 +393,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const taskHere = leadThread ? teamSessions.flatMap(session => session.tasks.map(task => ({ session, task }))).find(item => item.task.attempts.some(attempt => attempt.threadId === leadThread)) : undefined
   const teamNames = (member: TeamMember) => memberWords(member, teamClients.clientName, teamClients.connectionName)
   const openTeamThread = (thread: string) => { setCaseTarget(null); setThreadId(thread.startsWith('chat:') ? thread.slice('chat:'.length) : thread) }
+  // Kept here because a row moves from below the conversation into it, and between messages, as its task ends.
+  const [openTasks, setOpenTasks] = useState<Record<string, boolean>>({})
   const taskCard = (session: TeamSession, task: TeamTask) => <TeamTaskCard key={task.id} session={session} task={task} names={teamNames}
+      open={!!openTasks[task.id]} onToggle={() => setOpenTasks(current => ({ ...current, [task.id]: !current[task.id] }))}
       hosts={delivery.hosts} runs={delivery.runs} events={delivery.events} onOpen={openTeamThread}
       replyOf={messageId => sheet.messages.find(message => message.id === messageId)?.reply}
       requests={thread => {
