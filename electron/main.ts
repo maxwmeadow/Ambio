@@ -46,8 +46,7 @@ import { applyApplicationMenu, runMenuRole, type MenuState } from './appMenu'
 import { clampZoom, normalizeSettings, patchSettings, UI_ZOOM_STEP, type AppSettings } from '../src/shared/appSettings'
 import { windowAppearance } from '../src/shared/windowAppearance'
 import type { SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
-import { format } from 'util'
-import { createLogs, formatDiagnostics, timestamped } from './logging'
+import { createLogs, formatDiagnostics, installProcessLogging, isBrokenPipeError, timestamped } from './logging'
 import { readDaemonToken, mappingAttemptState } from './daemonAuth'
 import { startRemoteHost } from './remoteHost'
 import type { HostRuntime } from '../host/hostRuntime'
@@ -171,20 +170,12 @@ function setArchdPorts(next: ArchdPorts): void {
 // Everything the main process says also lands in ~/.ambio/logs, so a user
 // who hits a problem has something to look at, or to attach to a report.
 const logs = createLogs(LOG_DIR)
-for (const level of ['log', 'info', 'warn', 'error'] as const) {
-  const original = console[level].bind(console)
-  console[level] = (...args: unknown[]) => {
-    original(...args)
-    logs.main.write(timestamped(level === 'log' ? 'info' : level, format(...args)))
-  }
-}
 
 // Crashes are kept on this machine (Electron minidumps) and counted in
 // diagnostics. Nothing is uploaded: an opt-in upload needs a destination
 // Ambio does not have yet (see WORK.md).
 crashReporter.start({ uploadToServer: false })
-process.on('uncaughtException', error => console.error('[main] uncaught exception:', error))
-process.on('unhandledRejection', reason => console.error('[main] unhandled rejection:', reason))
+installProcessLogging(logs.main)
 
 let mainWindow: BrowserWindow | null = null
 const dictation = new Dictation(app.isPackaged ? join(process.resourcesPath, 'dictation') : join(__dirname, '../dictation'))
@@ -694,7 +685,11 @@ function startArchd(): void {
   archdRecentStderr = []
   archdProcess.stderr?.on('data', (chunk: Buffer) => {
     const text = chunk.toString()
-    process.stderr.write('[archd] ' + text)
+    try {
+      process.stderr.write('[archd] ' + text)
+    } catch (error) {
+      if (!isBrokenPipeError(error)) logs.main.write(timestamped('error', `[main] stderr write failed: ${String(error)}`))
+    }
     const lines = text.split('\n').filter(Boolean)
     for (const line of lines) logs.archd.write(line)
     archdRecentStderr = [...archdRecentStderr, ...lines].slice(-40)
