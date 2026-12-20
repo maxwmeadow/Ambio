@@ -90,7 +90,7 @@ func (s *Server) handlePortableMap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(result.Changes) != 0 {
-		s.broadcastMeaning(req.WorkspaceID, result)
+		s.broadcastMeaning(sqlDB, req.WorkspaceID, result)
 	}
 	jsonOK(w, plan)
 }

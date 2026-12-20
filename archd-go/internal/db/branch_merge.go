@@ -15,6 +15,7 @@ type MapMergeWrite struct {
 	RootID     string
 	Maps       map[string]BranchMap
 	Plan       MapMergePlan
+	Deferred   MapLayer
 	Resolved   []string
 }
 
@@ -112,6 +113,19 @@ func ApplyMapMerge(database *sql.DB, workspaceID string, target *MeaningTarget, 
 			return err
 		}
 		source := write.Maps[write.From]
+		if len(write.Deferred) > 0 {
+			// A partial automatic merge has no conflicts and only targets
+			// the existing parent. Keep the original bases for a later poll.
+			if len(write.Plan.Conflicts) != 0 || source.Parent != write.Into || source.MergedInto != "" {
+				return conflictErr("the branch changed while its map was waiting")
+			}
+			source.Layer = write.Deferred
+			if err := SaveBranchMap(b.tx, source); err != nil {
+				return err
+			}
+			working[write.From] = source
+			return nil
+		}
 		source.MergedInto, source.MergedAt, source.Parent = write.Into, time.Now().UnixMilli(), write.Into
 		source.Layer = PruneLayer(source.Layer, ResolveBranchMap(working, write.Into))
 		if err := SaveBranchMap(b.tx, source); err != nil {

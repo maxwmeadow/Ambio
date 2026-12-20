@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -48,6 +49,13 @@ type MapModel map[string]string
 type LayerEntry struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	// Requires records the Git blobs of uncommitted files this decision
+	// used. Older layers have no such evidence. Only local IDs are stored.
+	Requires map[string]string `json:"requires,omitempty"`
+}
+
+func (entry LayerEntry) Equal(other LayerEntry) bool {
+	return entry.From == other.From && entry.To == other.To && maps.Equal(entry.Requires, other.Requires)
 }
 
 // MapLayer is what a branch changed over its parent's map.
@@ -370,6 +378,11 @@ func CaptureLayer(old MapLayer, parent, live MapModel, observed map[string]bool,
 		}
 		from := parentValue
 		if entry, ok := old[key]; ok {
+			if entry.To == liveValue {
+				// Re-indexing or switching back is not a new decision.
+				next[key] = entry
+				continue
+			}
 			from = entry.From
 		}
 		next[key] = LayerEntry{From: from, To: liveValue}
@@ -555,7 +568,7 @@ func SameLayer(a, b MapLayer) bool {
 		return false
 	}
 	for key, entry := range a {
-		if other, ok := b[key]; !ok || other != entry {
+		if other, ok := b[key]; !ok || !other.Equal(entry) {
 			return false
 		}
 	}

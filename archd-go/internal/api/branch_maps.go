@@ -267,6 +267,7 @@ func (s *Server) captureLiveBranchLocked(sqlDB *sql.DB, workspaceID string) (boo
 	if db.SameLayer(next, row.Layer) {
 		return false, nil
 	}
+	rememberMapDependencies(floor, row, next, db.ResolveBranchMap(maps, row.Branch), live)
 	row.Layer = next
 	if err := db.SaveBranchMap(sqlDB, row); err != nil {
 		return false, err
@@ -652,7 +653,7 @@ func (s *Server) onBranchMap(
 	if err != nil {
 		return result, err
 	}
-	if err := s.storeShadowLayer(sqlDB, workspaceID, target.key, shadow, maps); err != nil {
+	if err := s.storeShadowLayer(sqlDB, workspaceID, target, shadow, maps); err != nil {
 		return result, err
 	}
 	return result, nil
@@ -759,7 +760,8 @@ func (s *Server) undoGroups(sqlDB *sql.DB, workspaceID string, ids []int64) ([]u
 	return groups, nil
 }
 
-func (s *Server) storeShadowLayer(sqlDB *sql.DB, workspaceID, key string, shadow *db.ShadowMap, maps map[string]db.BranchMap) error {
+func (s *Server) storeShadowLayer(sqlDB *sql.DB, workspaceID string, target *branchTarget, shadow *db.ShadowMap, maps map[string]db.BranchMap) error {
+	key := target.key
 	after, observed, err := shadow.Read()
 	if err != nil {
 		return err
@@ -769,7 +771,9 @@ func (s *Server) storeShadowLayer(sqlDB *sql.DB, workspaceID, key string, shadow
 	if row.Parent != "" {
 		parent = db.ResolveBranchMap(maps, row.Parent)
 	}
-	row.Layer = db.CaptureLayer(row.Layer, parent, after, observed, nil)
+	next := db.CaptureLayer(row.Layer, parent, after, observed, nil)
+	rememberMapDependencies(target.root, row, next, db.ResolveBranchMap(maps, key), after)
+	row.Layer = next
 	if err := db.SaveBranchMap(sqlDB, row); err != nil {
 		return err
 	}
@@ -880,10 +884,15 @@ type branchMergeResult struct {
 	Into      string `json:"into"`
 	Applied   int    `json:"applied"`
 	Conflicts int    `json:"conflicts"`
+	waiting   []string
 }
 
 // mergeBranchMap brings a branch's map changes into another branch's map.
 func (s *Server) mergeBranchMap(sqlDB *sql.DB, workspaceID, from, into string) (branchMergeResult, error) {
+	return s.mergeMap(sqlDB, workspaceID, from, into, nil)
+}
+
+func (s *Server) mergeMap(sqlDB *sql.DB, workspaceID, from, into string, evidence *mapMergeEvidence) (branchMergeResult, error) {
 	unlock := s.branchLock(workspaceID)
 	defer unlock()
 	result := branchMergeResult{From: from, Into: into}
@@ -917,8 +926,30 @@ func (s *Server) mergeBranchMap(sqlDB *sql.DB, workspaceID, from, into string) (
 	if descendsFrom(maps, into, from) {
 		return result, fmt.Errorf("%s is built on %s's map", into, from)
 	}
+	layer := fromRow.Layer
+	var deferred db.MapLayer
+	if evidence != nil {
+		roots, err := db.GetActiveRoots(sqlDB, workspaceID)
+		if err != nil {
+			return result, err
+		}
+		layer, deferred, result.waiting, err = evidence.split(roots, fromRow, maps[into])
+		if err != nil || (len(deferred) > 0 && len(layer) == 0) {
+			return result, err
+		}
+	}
 	before := db.ResolveBranchMap(maps, into)
-	plan := db.PlanMapMerge(fromRow.Layer, before)
+	if evidence != nil {
+		if err := db.AcceptIndexedFiles(sqlDB, workspaceID, into, layer, before); err != nil {
+			return result, err
+		}
+	}
+	plan := db.PlanMapMerge(layer, before)
+	// A saved choice must keep both sides until it is settled. Leave the
+	// entire proposal intact if a partial merge would also create clashes.
+	if len(deferred) > 0 && len(plan.Conflicts) > 0 {
+		return result, nil
+	}
 	outstanding, err := db.GetBranchMapConflicts(sqlDB, workspaceID, into)
 	if err != nil {
 		return result, err
@@ -935,7 +966,9 @@ func (s *Server) mergeBranchMap(sqlDB *sql.DB, workspaceID, from, into string) (
 		}
 	}
 	result.Conflicts = len(plan.Conflicts)
-	result.Applied, err = s.commitMapChanges(sqlDB, workspaceID, db.MapMergeWrite{From: from, Into: into, Maps: maps, Plan: plan})
+	result.Applied, err = s.commitMapChanges(sqlDB, workspaceID, db.MapMergeWrite{
+		From: from, Into: into, Maps: maps, Plan: plan, Deferred: deferred,
+	}, evidence)
 	return result, err
 }
 
@@ -948,7 +981,7 @@ func mapSubject(key string) string {
 
 // commitMapChanges runs under the workspace branch lock. Never publish
 // edits until the journal, layers and review state have all committed.
-func (s *Server) commitMapChanges(sqlDB *sql.DB, workspaceID string, write db.MapMergeWrite) (int, error) {
+func (s *Server) commitMapChanges(sqlDB *sql.DB, workspaceID string, write db.MapMergeWrite, evidence *mapMergeEvidence) (int, error) {
 	state, err := db.GetBranchMapState(sqlDB, workspaceID)
 	if err != nil {
 		return 0, err
@@ -974,11 +1007,16 @@ func (s *Server) commitMapChanges(sqlDB *sql.DB, workspaceID string, write db.Ma
 		defer shadow.Close()
 		target = &db.MeaningTarget{Shadow: shadow, RootID: branch.root.ID, Branch: write.Into}
 	}
+	if evidence != nil {
+		if err := evidence.verify(write.Maps[write.From], write.Maps[write.Into]); err != nil {
+			return 0, err
+		}
+	}
 	result, applied, err := db.ApplyMapMerge(sqlDB, workspaceID, target, write)
 	if err != nil {
 		return 0, fmt.Errorf("map changes were not applied: %w", err)
 	}
-	if len(write.Resolved) == 0 {
+	if len(write.Resolved) == 0 && len(write.Deferred) == 0 {
 		s.branchMaps.mu.Lock()
 		delete(s.branchMaps.mergeErrors[workspaceID], write.From)
 		s.branchMaps.mu.Unlock()
@@ -989,7 +1027,7 @@ func (s *Server) commitMapChanges(sqlDB *sql.DB, workspaceID string, write db.Ma
 			return applied, fmt.Errorf("map saved, but the Floor could not refresh: %w", err)
 		}
 	} else if len(result.Changes) > 0 {
-		s.broadcastMeaning(workspaceID, result)
+		s.broadcastMeaning(sqlDB, workspaceID, result)
 	}
 	return applied, nil
 }
@@ -1050,9 +1088,13 @@ func (s *Server) detectBranchMerges(sqlDB *sql.DB, workspaceID string) {
 			continue
 		}
 		if gitworktree.IsAncestor(floor.Path, tip, parentTip) {
-			if _, err := s.mergeBranchMap(sqlDB, workspaceID, name, row.Parent); err != nil {
+			evidence := &mapMergeEvidence{checkout: checkout, source: tip, target: parentTip}
+			result, err := s.mergeMap(sqlDB, workspaceID, name, row.Parent, evidence)
+			if err != nil {
 				s.reportMapMergeFailure(workspaceID, name, err)
 				log.Printf("[archd] merge %s's map into %s: %v", name, row.Parent, err)
+			} else if len(result.waiting) > 0 {
+				s.reportMapMergeFailure(workspaceID, name, fmt.Errorf("Some map edits are waiting for matching committed files on both branches. Check %s. Ambio will retry automatically.", result.waiting[0]))
 			}
 		}
 	}
@@ -1428,7 +1470,7 @@ func (s *Server) handleBranchMapResolve(w http.ResponseWriter, r *http.Request) 
 		plan := db.PlanMapMerge(layer, before)
 		applied, err := s.commitMapChanges(sqlDB, body.WorkspaceID, db.MapMergeWrite{
 			From: group.From, Into: body.Into, Maps: maps, Plan: plan, Resolved: group.Keys,
-		})
+		}, nil)
 		if err != nil {
 			jsonError(w, err.Error(), http.StatusConflict)
 			return

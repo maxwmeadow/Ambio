@@ -598,6 +598,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   notice. A failed choice stays available. If either side changed, the
   Floor refreshes the choice for review. A second merge touching the same
   system or file waits until the first choice is settled.
+- "MAP MERGE PAUSED" also names a file when automatic map edits are
+  waiting for matching committed versions. Unrelated edits can arrive
+  first. Ambio retries automatically and clears the notice on success.
 - In a project holding several repositories, each repository is a top-level
   frame of kind `repository` named for its folder. The frame can be
   renamed, moved, resized and nested like a system. Its identity carries a

@@ -1532,6 +1532,19 @@ to API-key billing or another account. Setup and live-account validation:
   stays available for recovery. Detached and archived maps never start
   an automatic merge.
 
+  For automatic merges, a branch records the Git blob IDs of locally changed
+  files involved in an assignment or a system edit. These optional
+  `requires` entries live in the existing layer JSON. Live edits on child
+  branches capture them before the response, as do edits in other worktrees.
+  `mapMergeEvidence` checks both committed trees and active checkouts.
+  `SplitMapLayer` holds an assignment when its file is dirty, missing,
+  different between tips or inconsistent with the recorded ID. It keeps
+  connected system edits together. Independent edits can merge in the same
+  transaction that retains the waiting edits and their original bases on
+  the source. If that would also create conflicts, the whole proposal waits.
+  A retry distinguishes a new file indexed into Unsorted from a journaled
+  placement. Explicit map recovery and applying a run bypass this check.
+
   Merging (`PlanMapMerge`) applies what
   does not clash as ordinary meaning edits (`MapChangesToEdits`), so it is
   journaled and undoable, and holds a system with any clash back whole in

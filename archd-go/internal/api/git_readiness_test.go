@@ -66,46 +66,6 @@ func TestGitReadinessNestedBranch(t *testing.T) {
 	}
 }
 
-func TestGitReadinessUncommittedFiles(t *testing.T) {
-	f := newBranchMapFixture(t)
-	writeCheckoutFile(t, f.agent, "local.go", "package sample\nfunc Unfinished() {}\n")
-	waitForWorktreeTest(t, "local.go in the agent checkout", func() bool {
-		f.server.invalidateCollisionCache("ws")
-		for _, checkout := range getCheckouts(t, f.server).Checkouts {
-			if checkout.RootID == f.agentRoot {
-				for _, file := range checkout.Overlay {
-					if file.Path == "local.go" && file.Change == overlayAdded {
-						return true
-					}
-				}
-			}
-		}
-		return false
-	})
-	files := branchQuery(t, f.server, f.agent, "SELECT id FROM files WHERE rel_path='local.go'")
-	if len(files) != 1 {
-		t.Fatalf("agent could not see its own untracked file: %v", files)
-	}
-	editMap(t, f.server, f.agent, auditAgent, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "unfinished", Name: "Unfinished", FileIDs: []string{files[0]["id"].(string)}})
-	runWorktreeGit(t, f.repo, "merge", "--ff-only", "agent")
-	if got := runWorktreeGit(t, f.repo, "ls-files", "--", "local.go"); got != "" {
-		t.Fatalf("fixture unexpectedly committed %s", got)
-	}
-	d := mustDB(t, f.server)
-	f.server.branchMaps.mu.Lock()
-	delete(f.server.branchMaps.lastDetect, "ws")
-	f.server.branchMaps.mu.Unlock()
-	f.server.detectBranchMerges(d, "ws")
-	settleCheckout(f.server)
-	if name := liveSystemName(t, f.server, "unfinished"); name != "" {
-		state, err := db.GetBranchMapState(d, "ws")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Fatalf("merged %q although local.go was never committed, pending %v", name, state.Pending)
-	}
-}
-
 func TestGitReadinessPulledRename(t *testing.T) {
 	_, repo, teammate := newSyncedCheckout(t)
 	s := auditOpen(t, repo)

@@ -231,7 +231,7 @@ func TestUpgradeRetiresGuessesInSavedBranchMaps(t *testing.T) {
 	if feature.Name("payments") != "Payments" || feature[fileKey] != "payments" || feature[mapSystemKey("payments", "source")] != "agent" {
 		t.Fatalf("feature lost authored work on an older group: %#v", feature)
 	}
-	if got := maps["feature"].Layer[mapSystemKey("orders", "name")]; got != topic.Layer[mapSystemKey("orders", "name")] {
+	if got := maps["feature"].Layer[mapSystemKey("orders", "name")]; !got.Equal(topic.Layer[mapSystemKey("orders", "name")]) {
 		t.Fatalf("upgrade changed an unrelated merge base: %#v", got)
 	}
 	state, err := GetBranchMapState(database, "ws")

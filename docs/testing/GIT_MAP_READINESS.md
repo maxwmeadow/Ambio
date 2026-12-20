@@ -8,11 +8,31 @@ provider was used.
 **Automatic map sync is on hold.** The original audit below records the
 baseline at `395f27a5`.
 
+## Phase 3 results on Windows
+
+On 2026-12-20, **12 of 13 scenarios passed**. `NestedBranch` still fails
+when a project contains independently switching repositories.
+
+The [uncommitted file tests](../../archd-go/internal/api/branch_dependencies_test.go)
+now run by default. In a linked worktree, an agent creates a system for
+an untracked file and renames an unrelated system. Only the rename reaches
+the parent on the first merge. After a restart, committing different code
+at the same path still leaves the new system on the agent's branch.
+Committing and merging the original contents brings in the system and
+assignment, with one rename in history. Other tests cover a staged member
+that is later discarded, an unstaged edit on the open branch, local and
+committed changes on the receiving branch and a tip moving during a merge.
+
+**Limits.** Ambio records Git file IDs for local changes when it captures
+the map edit. If the file changes again before commit, the automatic
+merge can keep waiting. Older maps lack those IDs. Current file checks
+cannot reconstruct work that was already discarded. Explicit recovery
+and applying a run remain separate user choices.
+
 ## Phase 2 results on Windows
 
 **11 of 13 scenarios passed**, up from eight after Phase 1 and three at
-the baseline. The remaining failures are `UncommittedFiles` and
-`NestedBranch`. Both still block automatic map sync.
+the baseline. `UncommittedFiles` and `NestedBranch` still failed at that point.
 
 The [branch identity tests](../../archd-go/internal/api/branch_identity_test.go)
 now run in the default suite. A branch made outside Ambio inherits its
@@ -150,13 +170,13 @@ count does not estimate the percentage of everyday actions that fail.
 From the project root, with the repository's normal build prerequisites:
 
 ```sh
-npm run test:archd -- -count=1 -run "^Test(GitReadiness|BranchIdentity|BranchOrigin|ArchiveBranch|BranchMerge|BranchResolution|BranchChoice|BranchEdit)" -v
+npm run test:archd -- -count=1 -run "^Test(GitReadiness|BranchIdentity|BranchOrigin|ArchiveBranch|BranchMerge|BranchResolution|BranchChoice|BranchEdit|BranchDependencies|SplitMapLayer|AcceptIndexedFiles|CaptureLayer|WorkingBlobs)" -v
 npm run test:archd -- -count=1 -tags=gitreadiness -run "^TestGitReadiness" -v
 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/renderer/canvas/branchMapApi.test.mjs src/renderer/components/branchMaps.test.mjs src/renderer/components/checkoutModel.test.mjs src/renderer/components/gitFileStatus.test.mjs
 npx playwright test tests/e2e/branch-maps.spec.ts --grep "a clash a merge left|a background merge failure|a previous map|a branch Git no longer has" --workers=1
 ```
 
 The [opt-in acceptance suite](../../archd-go/internal/api/git_readiness_test.go)
-adds five cases and intentionally exits nonzero while the blockers reproduce.
+adds four cases and exits nonzero while the nested repository bug reproduces.
 Run `go test -count=1 ./internal/gitworktree ./internal/collision ./internal/db ./internal/api`
 from `archd-go` for the baseline, using the MSYS2 Go and GCC environment on Windows.

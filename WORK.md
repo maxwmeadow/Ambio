@@ -628,12 +628,13 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `meaning-description-journal` `meaningBatch.describe` updates descriptions without an undo event. Cover description changes in Review Changes and undo before using them for sync. (2026-12-19, portable maps)
 - ⬜ `archd-test-cache-windows` Investigate the 78 MB API test log and several minutes of Go cache processing after the test executable exited on Windows. `npm run test:archd -- -count=1` passed. (2026-12-19, portable maps)
-- 🚧 `git-map-uncommitted-dependencies` Separate uncommitted map dependencies from the committed tip before bringing changes into a parent. See UncommittedFiles in the 2026-12-19 Git audit. (🚧 Codex, codex/git-map-dependencies, 2026-12-20)
+- ⬜ `git-map-deferred-review` Let people review waiting map edits against a later version of a file when it changed again before commit or the original Git file ID was unavailable. (2026-12-20, Phase 3 Git audit)
 - ⬜ `git-map-nested-isolation` Track branch-specific map edits inside a folder of repositories and define shared-system ownership. See NestedBranch in the 2026-12-19 Git audit and `git-nested-repo-worktrees`.
 - ⬜ `git-map-ambiguous-origins` Before automatic sync, support reviewing an uncertain map parent or lifetime when Git creation records are missing or indistinguishable and Ambio did not see the deletion. (2026-12-19, Phase 2 Git audit)
 
 ## Done log
 
+- 2026-12-20 `git-map-uncommitted-dependencies` Keep map edits tied to local files on the source branch across restarts and retry on matching commits. [Phase 3 tests and limitations](docs/testing/GIT_MAP_READINESS.md). (`codex/git-map-dependencies`)
 - 2026-12-19 `background-tasks` A reply ends while its background commands and subagents run on, for every client Ambio runs; task rows on desktop and phone with their own Stop. Live-tested with Claude Code and Antigravity; Codex, Grok and Muse against scripted agents. Branch `claude/background-tasks`.
 - 2026-12-19 `git-map-branch-identity` Use local branch creation evidence, keep replaced maps for recovery and isolate detached edits and undo by checkout and commit. [Phase 2 tests and limitations](docs/testing/GIT_MAP_READINESS.md). (`codex/git-map-safety`)
 - 2026-12-19 `git-map-stale-target` Explicit working folders must resolve to an active checkout before edits can reach its map. (`codex/git-map-safety`)
