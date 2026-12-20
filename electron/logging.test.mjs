@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { RotatingLog, formatDiagnostics, redactHome } from './logging.ts'
+import { RotatingLog, formatDiagnostics, installProcessLogging, isBrokenPipeError, redactHome } from './logging.ts'
 
 test('a log rotates past its size limit and tails across backups', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-log-'))
@@ -29,4 +30,46 @@ test('diagnostics never carry the home directory', () => {
   })
   assert.ok(!report.includes(os.homedir()))
   assert.match(report, /Ambio 0\.1\.0/)
+})
+
+test('broken stdout/stderr pipes stop console writes without looping', () => {
+  const entries = []
+  const log = { write: (line) => entries.push(line) }
+  const stdout = new EventEmitter()
+  const stderr = new EventEmitter()
+  const proc = new EventEmitter()
+  let errorCalls = 0
+  let logCalls = 0
+  const epipe = () => Object.assign(new Error('EPIPE: broken pipe, write'), { code: 'EPIPE' })
+  const fakeConsole = {
+    log: () => { logCalls++; throw epipe() },
+    info: () => { logCalls++ },
+    warn: () => { errorCalls++ },
+    error: () => { errorCalls++; throw epipe() },
+  }
+
+  assert.equal(isBrokenPipeError(epipe()), true)
+  assert.equal(isBrokenPipeError(new Error('other')), false)
+
+  installProcessLogging(log, { console: fakeConsole, stdout, stderr, process: proc })
+
+  fakeConsole.error('first stderr failure')
+  fakeConsole.error('second stderr message')
+  fakeConsole.log('first stdout failure')
+  fakeConsole.info('second stdout message')
+  proc.emit('uncaughtException', epipe())
+  proc.emit('uncaughtException', new Error('boom'))
+  proc.emit('unhandledRejection', new Error('rejected'))
+  stdout.emit('error', epipe())
+  stderr.emit('error', new Error('stream glitch'))
+
+  assert.equal(errorCalls, 1)
+  assert.equal(logCalls, 1)
+  assert.ok(entries.some(line => line.includes('first stderr failure')))
+  assert.ok(entries.some(line => line.includes('second stderr message')))
+  assert.ok(entries.some(line => line.includes('first stdout failure')))
+  assert.ok(entries.some(line => line.includes('second stdout message')))
+  assert.ok(entries.some(line => line.includes('[main] uncaught exception:') && line.includes('boom')))
+  assert.ok(entries.some(line => line.includes('[main] unhandled rejection:') && line.includes('rejected')))
+  assert.ok(entries.some(line => line.includes('[main] stderr error:') && line.includes('stream glitch')))
 })

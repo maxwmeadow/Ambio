@@ -1,6 +1,7 @@
 import fs from 'fs'
 import os from 'os'
 import { join } from 'path'
+import { format } from 'util'
 
 // Local, rotating log files. Nothing here is ever sent anywhere: logs exist so
 // a user can look at them, or choose to attach them to a bug report.
@@ -59,6 +60,77 @@ export class RotatingLog {
 
 export function timestamped(level: string, message: string): string {
   return `${new Date().toISOString()} [${level}] ${message}`
+}
+
+export function isBrokenPipeError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'code' in error && (error as NodeJS.ErrnoException).code === 'EPIPE')
+}
+
+export interface ProcessLoggingOptions {
+  console?: Pick<Console, 'log' | 'info' | 'warn' | 'error'>
+  stdout?: Pick<NodeJS.WriteStream, 'on'>
+  stderr?: Pick<NodeJS.WriteStream, 'on'>
+  process?: Pick<NodeJS.Process, 'on'>
+}
+
+/**
+ * Mirror console output and uncaught errors to the main log file without
+ * recursing through a broken stdout/stderr pipe when a launcher exits.
+ */
+export function installProcessLogging(log: Pick<RotatingLog, 'write'>, options: ProcessLoggingOptions = {}): void {
+  const targetConsole = options.console ?? console
+  const stdout = options.stdout ?? process.stdout
+  const stderr = options.stderr ?? process.stderr
+  const proc = options.process ?? process
+  const broken = { stdout: false, stderr: false }
+
+  const writeToLog = (level: 'info' | 'warn' | 'error', args: unknown[]): void => {
+    log.write(timestamped(level, format(...args)))
+  }
+
+  for (const [key, stream] of [['stdout', stdout], ['stderr', stderr]] as const) {
+    stream?.on('error', error => {
+      if (isBrokenPipeError(error)) {
+        broken[key] = true
+        return
+      }
+      writeToLog('error', [`[main] ${key} error:`, error])
+    })
+  }
+
+  const originals = {
+    log: targetConsole.log.bind(targetConsole),
+    info: targetConsole.info.bind(targetConsole),
+    warn: targetConsole.warn.bind(targetConsole),
+    error: targetConsole.error.bind(targetConsole),
+  }
+
+  const writeConsole = (level: 'log' | 'info' | 'warn' | 'error', args: unknown[]): void => {
+    const streamKey = level === 'warn' || level === 'error' ? 'stderr' : 'stdout'
+    if (broken[streamKey]) return
+    try {
+      originals[level](...args)
+    } catch (error) {
+      if (isBrokenPipeError(error)) broken[streamKey] = true
+      else writeToLog('error', ['[main] console write failed:', error])
+    }
+  }
+
+  for (const level of ['log', 'info', 'warn', 'error'] as const) {
+    targetConsole[level] = (...args: unknown[]) => {
+      writeConsole(level, args)
+      writeToLog(level === 'log' ? 'info' : level, args)
+    }
+  }
+
+  proc.on('uncaughtException', error => {
+    if (!isBrokenPipeError(error)) writeConsole('error', ['[main] uncaught exception:', error])
+    writeToLog('error', ['[main] uncaught exception:', error])
+  })
+  proc.on('unhandledRejection', reason => {
+    if (!isBrokenPipeError(reason)) writeConsole('error', ['[main] unhandled rejection:', reason])
+    writeToLog('error', ['[main] unhandled rejection:', reason])
+  })
 }
 
 /**
