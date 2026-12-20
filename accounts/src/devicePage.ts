@@ -86,6 +86,7 @@ ${HEADER}
     <div class="code" id="code"></div>
     <div class="choices"><button class="primary" id="yes">Approve</button><button id="no">Deny</button></div>
     <p class="who" id="who"></p>
+    <p class="who"><button class="link" type="button" id="switch">Use another account</button></p>
   </section>
   <section id="done" hidden>
     <h1 id="done-title"></h1>
@@ -165,7 +166,14 @@ $('yes').onclick = () => busy($('yes'), async () => {
   await call('/device/approve', { userCode: config.userCode });
   finish('Your computer is signed in.', (email ? 'Ambio on your computer now uses ' + email + '. ' : '') + 'Close this tab and go back to Ambio to connect your phone.');
 });
-$('no').onclick = () => busy($('no'), async () => {
+// A browser already signed in to another account: sign it out here, then sign in again.
+$('switch').onclick = () => busy($('switch'), async () => {
+  await call('/sign-out', {});
+  email = ''; $('email').value = '';
+  $('providers').replaceChildren(); $('providers').hidden = false; $('email-form').hidden = false; $('otp-form').hidden = true;
+  await start();
+});
+$('no').onclick =() => busy($('no'), async () => {
   await call('/device/deny', { userCode: config.userCode });
   finish('Sign-in denied', 'Ambio on that computer was not signed in. You can close this tab.');
 });
