@@ -8,6 +8,10 @@ provider was used.
 **Automatic map sync is on hold.** The original audit below records the
 baseline at `395f27a5`.
 
+The [Phase 4 desktop audit](MULTI_REPO.md) covers setup, the project
+switcher, Files, the Floor and Source Control. It also reproduces a
+wrong-file commit outside the original 13 map scenarios.
+
 ## Phase 3 results on Windows
 
 On 2026-12-20, **12 of 13 scenarios passed**. `NestedBranch` still fails
