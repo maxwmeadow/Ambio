@@ -1124,9 +1124,12 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         {/* A question that names no turn on screen is still a question. */}
         {permissions.filter(request => !shown.some(message => message.id === request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
         {/* Last, so it stays pinned to the bottom while its tasks work. */}
-        {ledSession && pinnedTasks.length > 0 && <div className="ambio-team__dock" role="group" aria-label="Team tasks in progress">{pinnedTasks.map(task => taskCard(ledSession, task))}</div>}
-        {!caseTarget && backgroundTasks.length > 0 && <div className="ambio-team__dock" role="group" aria-label="Background tasks">
-          {backgroundTasks.map(({ run, task }) => <BackgroundTaskRow key={`${run.threadId}:${task.id}`} run={run} task={task} working={runWorking(run)} />)}
+        {/* One strip that stays in view below the conversation: two would stick to the same place. */}
+        {(pinnedTasks.length > 0 || !caseTarget && backgroundTasks.length > 0) && <div className="ambio-team__dock">
+          {ledSession && pinnedTasks.length > 0 && <div className="ambio-team__dock-group" role="group" aria-label="Team tasks in progress">{pinnedTasks.map(task => taskCard(ledSession, task))}</div>}
+          {!caseTarget && backgroundTasks.length > 0 && <div className="ambio-team__dock-group" role="group" aria-label="Background tasks">
+            {backgroundTasks.map(({ run, task }) => <BackgroundTaskRow key={`${run.threadId}:${task.id}`} run={run} task={task} working={runWorking(run)} />)}
+          </div>}
         </div>}
       </div>
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}

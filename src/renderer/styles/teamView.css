@@ -23,6 +23,7 @@
 .ambio-turn--bare { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 /* Tasks still working stay pinned under the conversation; a finished one takes its place in it. */
 .ambio-team__dock { position: sticky; bottom: -22px; z-index: 2; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 55%; margin: 0 -18px -22px; padding: 8px 18px 10px; overflow-y: auto; border-top: 1px solid light-dark(#d6dcd2, var(--dark-rule)); background: light-dark(#efeee6, var(--dark-surface)); box-shadow: 0 -8px 14px -12px light-dark(#2f4c4040, rgb(7 12 9 / 0.30)); }
+.ambio-team__dock-group { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .ambio-team__dock .ambio-team__task { margin: 0; }
 .ambio-team__logo { display: block; flex: none; width: 15px; height: 15px; object-fit: contain; }
 .ambio-team__role {

@@ -53,7 +53,7 @@ test('background tasks outlive the reply, let the conversation go on, and report
           return held ? json({ messages: [{ ...held, leaseToken: `held:${held.id}` }] }) : json({ error: 'not found' }, 409)
         }
         if (url.pathname === '/api/canvas/context') return json({ text: '', nextOffset: -1 })
-        if (url.pathname === '/api/canvas/reply') { runtime.deliveryReplies[sent.msgId] = sent.body; return json({ message: {} }) }
+        if (url.pathname === '/api/canvas/reply') { runtime.deliveryReplies[sent.msgId] = { body: sent.body, createdAt: Date.now() }; return json({ message: {} }) }
         if (url.pathname === '/api/canvas/release') return json({})
         const found = runtime.deliveryOrders[url.searchParams.get('messageId') ?? '']
         return json(found ?? { error: 'not found' }, found ? 200 : 404)
@@ -75,8 +75,8 @@ test('background tasks outlive the reply, let the conversation go on, and report
         }, sent)
       }
       if (url.pathname === '/api/canvas/history') {
-        const { orders, replies } = await app.evaluate(() => ({ orders: Object.values((globalThis as any).deliveryOrders) as any[], replies: (globalThis as any).deliveryReplies as Record<string, string> }))
-        const messages = orders.map(order => replies[order.id] ? { ...order, status: 'answered', reply: { agent: 'claude-code', body: replies[order.id], createdAt: Date.now() } } : order)
+        const { orders, replies } = await app.evaluate(() => ({ orders: Object.values((globalThis as any).deliveryOrders) as any[], replies: (globalThis as any).deliveryReplies as Record<string, { body: string; createdAt: number }> }))
+        const messages = orders.map(order => replies[order.id] ? { ...order, status: 'answered', reply: { agent: 'claude-code', ...replies[order.id] } } : order)
         body = { messages: messages.sort((a, b) => b.createdAt - a.createdAt), nextCursor: '', availableCount: messages.length }
       }
       if (url.pathname === '/api/agent/presence') body = { connected: false, connections: [] }
@@ -109,6 +109,17 @@ test('background tasks outlive the reply, let the conversation go on, and report
     await expect(inbox.getByText('Heard you while they run.').first()).toBeVisible({ timeout: 30_000 })
     await expect(tasks.getByRole('region')).toHaveCount(2)
 
+    // However far back the conversation is scrolled, the rows stay in view above the message box.
+    const messages = inbox.getByLabel('Messages')
+    await page.setViewportSize({ width: 1280, height: 420 })
+    const scrolls = () => messages.evaluate(el => el.scrollHeight - el.clientHeight)
+    await expect.poll(scrolls).toBeGreaterThan(20)
+    for (const top of [0, 100_000]) {
+      await messages.evaluate((el, value) => { el.scrollTop = value }, top)
+      await expect(build).toBeInViewport({ ratio: 1 })
+    }
+    await page.setViewportSize({ width: 1280, height: 1000 })
+
     // One ends: the agent speaks by itself, with no message of the person's in between.
     fs.writeFileSync(path.join(root, 'finish'), '')
     await expect(inbox.getByText('The tests passed.').first()).toBeVisible({ timeout: 30_000 })
@@ -119,6 +130,8 @@ test('background tasks outlive the reply, let the conversation go on, and report
     // The other is stopped by itself, and the rows are gone.
     await server.getByRole('button', { name: 'Stop npm run dev' }).click()
     await expect(tasks).toHaveCount(0)
+    // It leaves a quiet row in the conversation, which says how it ended.
+    await expect(inbox.getByRole('region', { name: 'Background task: npm run dev' })).toContainText('Stopped')
     await page.screenshot({ path: 'test-results/background-tasks-done.png' })
   } finally {
     await app.close()
