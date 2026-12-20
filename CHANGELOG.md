@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agents can leave commands and subagents running in the background. The reply ends, you can keep chatting, and each task stays in a row above the message box with its time, output and its own Stop. When a task ends, agents that report back do so as a new reply. Running tasks also show on your phone.
+
 - On iPhone, Explorer can now search and open files when your computer uses a shortcut path for the project folder.
 
 - On iPhone, long conversations put less load on your computer. Ambio checks for a lost connection while you’re using the app, catches up without flashing through missed updates, and remembers recent messages when you switch chats quickly.

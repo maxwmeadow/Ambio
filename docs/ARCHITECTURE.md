@@ -1769,6 +1769,19 @@ graph root unless a first Build asks for its own worktree (see the checkouts sec
 above), can be stopped in the inbox, and are asked to stop when Ambio quits.
 See INBOX_PROTOCOL's host table and recovery limits.
 
+**Background tasks** (`electron/backgroundTasks.ts`, `src/shared/backgroundTasks.ts`):
+a turn ends with the agent's reply, not with its process. When tasks still run,
+`DeliveryRunner` holds the process (`held`), records the tasks on the run, and
+the conversation's next turn goes on in it. An agent that speaks by itself when
+a task ends gets a turn Ambio opens for it (`onWake`, a `taskWakeNote` message).
+Claude, Codex, Grok and Muse report and stop tasks one by one. For other ACP
+agents a command still open once the agent has gone on is a task, and stopping
+it ends the process (`stop: 'session'`). A one-shot CLI still running after its
+reply takes no message until it exits (`tasksHold`). Team tasks and mapping
+turns are never held. Quitting stops everything; `recoverTasks` ends what a
+crash left running. A phone uses `task.list` and `task.stop`. Edits made by
+background agents between turns are not in Review Changes.
+
 **Client discovery and executable selection** (`src/shared/agentDelivery.ts`,
 `electron/agentClientDiscovery.ts`, `agentExecutableOverrides.ts`): a stable
 catalog lists every supported terminal and app route, independently of local

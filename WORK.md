@@ -295,6 +295,8 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `background-tasks-live` Try background tasks with the real Codex CLI (a command open at the end of a turn, Stop, a follow-up), then Grok, Muse, Copilot, Cursor and Devin where installed. (2026-12-19)
+- ⬜ `team-row-collapses` `agent-teams.spec.ts` fails intermittently on main (4 of 6 runs): a finished team task's opened row closes when it moves to its place in the conversation, because it is remounted. (2026-12-19)
 - ⬜ `mobile-prebuild-deps` Check compatible updates to the Apple targets and Expo build tooling. Mobile npm audit reports seven moderate entries after aligning the plist parser with Expo.
 - ⬜ `mobile-live-preview` Later, explore viewing an app running on the paired computer from iPhone, with screenshot annotations sent back to the agent. Consider the desktop Browser panel, project permissions and relay bandwidth. (2026-12-18)
 - ⬜ `phone-recovery-device` Exercise Wi-Fi to cellular transitions during a send, background and resume during a long reply, quick chat switches and idle battery use on a paired iPhone. (2026-12-19)
@@ -617,6 +619,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `expo-animation-versions` Check the mobile Reanimated 4.8.1 and Worklets 0.14.1 pins before the next device build. Expo Doctor expects 4.7.1 and 0.13.0 with SDK 58. (2026-12-15, mobile-attachments)
 
 ## Done log
+
+- 2026-12-19 `background-tasks` A reply ends while its background commands and subagents run on, for every client Ambio runs; task rows on desktop and phone with their own Stop. Live-tested with Claude Code and Antigravity; Codex, Grok and Muse against scripted agents. Branch `claude/background-tasks`.
 
 - 2026-12-19 `phone-build` Verified production signing profiles for Ambio and AmbioLookout. Matched the inline Swift module's access level to Expo's generated provider. Added the Apple targets tooling's optional TypeScript peer for npm 10 clean installs. Fixed Explorer reads under aliased checkout roots and tested with a junction.
 

@@ -481,3 +481,22 @@ test('a phone makes a team: read from its draft, checked and saved by the comput
   current.grants = { ...current.grants, converse: false }
   assert.equal((await remote.run(phone, 'r4', 'team.save', { team: draft })).error.code, 'forbidden')
 })
+
+test('a phone sees what an agent runs in the background and stops one task', async t => {
+  const task = { id: 'b1', title: 'npm run dev', kind: 'command', state: 'running', stop: 'task', startedAt: 1 }
+  const stopped = []
+  const tasks = {
+    list: (workspaceId, conversationId) => (workspaceId === 'ws1' && conversationId === 'thread' ? [task] : []),
+    stop: async (...args) => { stopped.push(args) },
+  }
+  const { remote, current } = setup(t, undefined, { tasks })
+  const at = { workspaceId: 'ws1', conversationId: 'thread' }
+  assert.deepEqual((await remote.run(phone, 'b1', 'task.list', at)).result, [task])
+  assert.equal((await remote.run(phone, 'b2', 'task.list', { ...at, workspaceId: 'ws2' })).ok, false)
+  assert.equal((await remote.run(phone, 'b3', 'task.stop', { ...at, taskId: 'gone' })).error.code, 'not-found')
+  assert.equal((await remote.run(phone, 'b4', 'task.stop', { ...at, taskId: 'b1' })).ok, true)
+  // A phone that may only read cannot stop anything.
+  current.grants = { ...current.grants, converse: false }
+  assert.equal((await remote.run(phone, 'b5', 'task.stop', { ...at, taskId: 'b1' })).ok, false)
+  assert.deepEqual(stopped, [['ws1', 'thread', 'b1']])
+})
