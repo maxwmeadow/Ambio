@@ -332,7 +332,6 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 - ⬜ `tutorial-e2e-floor` `tests/e2e/tutorial.spec.ts` "a first launch opens Harbor…" fails on main (87ff9d9f) on Windows: the tour never shows "The Floor". (2026-12-08, agent-setup-installer)
 - ⬜ `mapping-review-hosts-flaky` `canvas.spec.ts:6884` (mapping review systems inside hosts) failed twice beside other journeys, then passed alone and repeated, on main and on agent-setup-installer: the `docker_api` host save is timing-dependent. (2026-12-08)
-- ⬜ `dictation-build-cmake` `npm run build` stops at `build:dictation` on Max's Windows PC (`spawnSync cmake ENOENT`), so the two dictation e2e journeys fail locally. Install CMake there, or say so in the build's error. (2026-12-08)
 - ⬜ `agent-chat-e2e-ack` `tests/e2e/agent-chat.spec.ts` fails on `claude/confident-cray-7fstv3`, also at `20e94909` before the plan-flag change: the first turn stays Working after its reply and the next send reports "Send acknowledgement was lost". Find the cause.
 - ⬜ `chatgpt-e2e-window` `tests/e2e/chatgpt.spec.ts` fails at `appWindow` ("Target page, context or browser has been closed") on this branch; the test opens a foreign BrowserWindow first, which may be what `firstWindow` returns. Also fails on main (87ff9d9f, 2026-12-08).
 - ⬜ `journey-e2e-flake` `work-order-journeys.spec.ts` "Northstar API: following up in chat" failed once in a run of seven specs (its fold stayed closed) and passed alone twice (2026-12-08).
@@ -634,6 +633,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-19 `dictation-build-cmake` `build:dictation` says when CMake is missing and, on Windows, builds with the first gcc on PATH (or `CC`) whose headers have the Windows 10 APIs ggml needs, skipping TDM-GCC; a build folder configured with another toolchain starts over. Built on Max's PC with WinLibs GCC 16.
 - 2026-12-19 `background-tasks` A reply ends while its background commands and subagents run on, for every client Ambio runs; task rows on desktop and phone with their own Stop. Live-tested with Claude Code and Antigravity; Codex, Grok and Muse against scripted agents. Branch `claude/background-tasks`.
 - 2026-12-19 `git-map-branch-identity` Use local branch creation evidence, keep replaced maps for recovery and isolate detached edits and undo by checkout and commit. [Phase 2 tests and limitations](docs/testing/GIT_MAP_READINESS.md). (`codex/git-map-safety`)
 - 2026-12-19 `git-map-stale-target` Explicit working folders must resolve to an active checkout before edits can reach its map. (`codex/git-map-safety`)
