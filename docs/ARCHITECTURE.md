@@ -1500,20 +1500,74 @@ to API-key billing or another account. Setup and live-account validation:
   branch's map through a shadow map: temporary `systems`, `files` and
   `floor_layouts` on its own connection, which SQLite resolves before the
   real tables, so every query and `ApplyMeaningEditsOn` works unchanged
-  while history is written for real. An agent's reads reuse one kept shadow
-  map until a broadcast announces a change (`hub.Changes`, `keptShadow`, 8 s
-  at most). Undo puts an edit back on the map it was made on
-  (`undoGroups`). Merging (`PlanMapMerge`) applies what
+  while history is written for real. A shadow reads path changes directly
+  from the target checkout's overlay. An agent's reads reuse one kept
+  shadow map until a broadcast announces a change (`hub.Changes`,
+  `keptShadow`, 8 s at most). The change counter is sampled after capturing
+  the live branch and before reading the stored layers. Undo puts an edit back on the map it was made on
+  (`undoGroups`). Meaning writes and undo hold the workspace branch lock
+  through target selection and application. An omitted working directory
+  targets the Floor. An explicit directory must exist in an active root,
+  and for Git checkouts the recorded branch must match HEAD. A stale
+  target returns HTTP 409.
+
+  **Branch identity.** Schema 24 stores an origin in `branch_maps`.
+  `gitworktree/branch_origin.go` fingerprints the creation entry of a
+  local branch reflog. A named starting ref or a matching HEAD checkout
+  can identify the source even when several branches point to one commit.
+  With no evidence of a specific parent, Ambio compares merge bases and
+  uses the project base on a tie. Creating a branch inside Ambio supplies
+  its parent directly.
+
+  `api/branch_identity.go` records a missing ref only after a successful
+  local listing. A reappearing ref or a changed creation record moves the
+  earlier map to an `archive:` key, along with its child links, conflicts
+  and history. Archived changes require explicit recovery. A confirmed
+  Git rename keeps the map. Expired or disabled reflogs alone do not
+  establish that a name was reused. Ambio cannot distinguish every
+  delete-and-recreate sequence that happens while it is closed.
+
+  A detached map is keyed by checkout ID and the full commit ID. The
+  journal uses that key for undo. The previous shared `(detached)` map
+  stays available for recovery. Detached and archived maps never start
+  an automatic merge.
+
+  Merging (`PlanMapMerge`) applies what
   does not clash as ordinary meaning edits (`MapChangesToEdits`), so it is
   journaled and undoable, and holds a system with any clash back whole in
-  `branch_map_conflicts`. Merges are noticed when a branch's tip reaches its
+  `branch_map_conflicts`. Under the same lock, `db.ApplyMapMerge` writes
+  the edits, history, layer, pending assignments and conflicts together
+  with the source's completion marker or the deletion of a resolved choice.
+  A failed write rolls back the batch. Broadcasts and refresh of dependent
+  maps follow the commit. A later merge touching an unresolved system or
+  file waits on its source branch. The conflict view includes a revision
+  for the source, destination, keys and current values on both sides.
+  `POST /api/branch-maps/resolve` requires the complete group of keys and
+  that revision. A stale or missing revision returns HTTP 409.
+
+  Merges are noticed when a branch's tip reaches its
   parent's (`detectBranchMerges`, every 10 s), when an Ambio run is applied,
   or asked for (`/api/branch-maps/merge`); a branch Git no longer has with
-  unmerged changes is reported `gone` for the person. The renderer keeps the
+  unmerged changes is reported `gone` for the person. Background errors
+  appear as `mergeError` in the branch summary until retry succeeds or the
+  project closes. The unmerged layer survives restart. Applying a run can
+  succeed in Git and return `mapError` for a separate map failure.
+  The renderer keeps the
   view in `store/branchMapStore.ts`, draws other branches' work on systems
   (`branchMapModel.ts`, `BranchElsewhereMark`), the switch card, MAP label
   and notices (`BranchMaps.tsx`), and the session strip
   (`SessionStrip.tsx`, fed by the agent panel through `agentSessionStore`).
+- **Portable map** ([format and usage](CLOUD_MAP_SYNC.md)).
+  `scripts/portable-map.mjs` handles the plaintext file. It sends the active
+  workspace ID and working directory separately to the authenticated
+  `POST /api/architecture/map` endpoint. Under the branch lock,
+  `api/portable_map.go` checks the focused checkout and live branch.
+  `db/portable_map.go` exports a stable list of authored systems with assigned
+  paths from one read transaction. Preview and import resolve paths against
+  the local index. Import repeats the checks and runs additive edits in one
+  `withMeaningBatch` transaction. Conflicts and missing files block the batch.
+  Applied edits use the standard journal, undo, broadcasts and branch capture.
+  No automatic file discovery, Git staging or hosted transport runs here.
 - **Review a branch** (`api/branch_review.go`, `GET /api/checkouts/review`):
   a branch's architecture against its base, from Git rather than the
   journal, so it covers work done anywhere. Another checkout is compared

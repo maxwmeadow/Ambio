@@ -267,7 +267,7 @@ func TestClashingMapEditsWaitForAChoice(t *testing.T) {
 	}
 	keys := group["keys"].([]any)
 	response = postBranchJSON(t, f.server.handleBranchMapResolve, "/api/branch-maps/resolve",
-		map[string]any{"workspaceId": "ws", "into": "main", "keys": keys, "choice": "theirs"})
+		map[string]any{"workspaceId": "ws", "into": "main", "keys": keys, "revision": group["revision"], "choice": "theirs"})
 	if response.Code != http.StatusOK {
 		t.Fatalf("resolve: %d %s", response.Code, response.Body.String())
 	}

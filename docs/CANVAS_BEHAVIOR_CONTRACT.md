@@ -583,12 +583,21 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   it is still loading and can be dismissed.
 - When the project has more than one branch map in play, a drafting label at
   the Floor's lower left says which map it shows ("MAP fix-login over main").
+- Detached maps show the first eight characters of the commit ID. Only a
+  revision open in a checkout can mark other systems. For a reused branch
+  name, "PREVIOUS MAP" offers to bring in the saved edits or set them
+  aside. Both actions address the earlier map.
 - A merge that brought a branch's map in says so once at the foot of the
   Floor, with a way to Review Changes. Clashes it left are one notice ("MAP
   CLASH: 1 change from fix-login needs a choice") that opens to one choice per
   system or file: keep this branch's or take the other's, each said in plain
   words. A branch Git no longer has whose map changes never came in (squash
   merged, rebased or deleted) offers to bring them in or set them aside.
+- A failed automatic map merge shows "MAP MERGE PAUSED" with both branches
+  and the reason. For a deleted branch the reason appears in its existing
+  notice. A failed choice stays available. If either side changed, the
+  Floor refreshes the choice for review. A second merge touching the same
+  system or file waits until the first choice is settled.
 - In a project holding several repositories, each repository is a top-level
   frame of kind `repository` named for its folder. The frame can be
   renamed, moved, resized and nested like a system. Its identity carries a

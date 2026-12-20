@@ -66,12 +66,18 @@ collide. Full context for each item is in its section below.
 
 ---
 
+## Cloud map sync
+
+- ⏸ `map-sync-link` **Link a project across devices.** [Plan](docs/CLOUD_MAP_SYNC.md). **Done when** two clones can confirm one project without revealing a remote or path to the service, forks and distinct subfolders stay separate, and ambiguous or unavailable Git history allows manual linking. **Start** in `archd-go/internal/gitworktree` and the desktop project registry.
+- ⏸ `map-sync-operations` **Merge offline edits locally.** **Done when** two databases converge after out-of-order delivery and restart, independent edits merge, competing edits wait for review, and undo propagates once. **Start** in `db/portable_map.go`, `db/meaning.go` and `db/branch_maps.go`. See the [coverage gaps](docs/CLOUD_MAP_SYNC.md).
+- ⏸ `portable-map-coverage` **Extend the shared format and desktop controls.** **Done when** people and agents can preview and transfer layout, annotations, file labels, sheets, infra decisions, repository frame references and branch layers without exposing the index, and can review updates to existing systems.
+- ⏸ `cloud-map-sync` **Automatic, private Pro sync.** Use the same intent format as free Git sharing. **Done when** two authorized devices converge after offline edits, surface conflicts and retain local undo, with only sealed content in hosted storage. Include layout, notes, sheets, infra decisions and branch maps. Keep indexing local.
+
 ## Decisions needed (❓ Max)
 
 Each has a recommendation. Once decided, record it in `docs/DECISIONS.md` §1,
 turn the item into build work, and remove the ❓.
 
-- ❓ `committed-maps` **Should maps (or their human-authored parts) live in the repo as `.ambio/`?** Pros: teams and open-source projects share one map, versioned with the code, readable by agents in CI. Cons: SQLite does not merge (needs a text format for intent only), and it gives away the core of a paid shared-map tier. Notes: DECISIONS §7. Recommendation: yes eventually, intent-only text, opt-in, read-only import first; monetise review/governance rather than sharing.
 - ❓ `multi-window` **More than one window.** First decide which project agents act on when two are open (today `active_project.json` names one). Recommendation: agents name the project explicitly (also needed for multi-root), then per-window state, then File → New Window. Notes: DECISIONS §7.
 - ❓ `cla-or-dco` **Keep the CLA, switch to DCO, or add a public commitment.** Research (Sept 2026): contributors read a CLA as a relicensing warning after Cal.com closed its AGPL code (Apr 2026); HashiCorp and Redis relicensing caused forks. Options: keep CLA + publish a pledge that the local app stays AGPL; or DCO and give up relicensing. Recommendation: keep CLA, add the pledge to README and CONTRIBUTING.
 - ❓ `sql-on-the-map` **Where do SQL files (and other non-source files) live on the map?** Today `.sql` and `schema.prisma` are read by infra detection as a database's contract (table names on the database node) and are not indexed, so they cannot be placed in a system; `.json` and other non-parsed types are not read at all (stylesheets are indexed as source since Oct 2026). Mapping agents list files from disk and try to place them (seen mapping kohler, Oct 2026: SQL, JSON skill definitions); `add_chunk` now skips them with a reason instead of failing. Options for SQL: (a) keep as is, schema belongs to the database node only; (b) index as symbol-less files placeable in a system, with the database node still reading them; (c) attach migrations/schema files to the database node as its own visible files. Open questions: does a migration belong to the system that owns the table or to the database; do tables become symbols; should the same answer cover JSON config/data (see `json-on-the-map`). Recommendation: none yet.
@@ -111,6 +117,8 @@ agent, and each sees the other's changes ([docs/PRODUCT.md §1](docs/PRODUCT.md)
 - ⬜ `verify-beyond-structure` **Raise the trust ceiling on work orders.** Today a work order passes if its structure matches; agent-reported results (commit, checks) are labelled unverified. Options: let the human attach checks (a test command) to a sheet that Ambio runs on reply; record the commit and diff; show which planned members exist as symbols. **Done when:** at least "the tests named on the sheet ran and passed" is verified by Ambio, not reported by the agent.
 
 ## Git and project shapes
+
+Before automatic sync, see the [Git and map readiness audit](docs/testing/GIT_MAP_READINESS.md) and its opt-in checks. Fix wrong-target writes and lost conflicts first.
 
 Design: [docs/GIT_AND_PROJECT_SHAPES.md](docs/GIT_AND_PROJECT_SHAPES.md) (decided 2026-10-20, DECISIONS §1). Stages in order; each ships on its own.
 
@@ -618,9 +626,22 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `desktop-shows-host-queue` Messages queued from the phone are kept by the host and sent by it, but the desktop's message box does not list them (it has its own queue); show the host's queue there, with remove and send now, until `renderer-on-host-protocol` makes them one. (2026-12-10)
 - ⬜ `expo-animation-versions` Check the mobile Reanimated 4.8.1 and Worklets 0.14.1 pins before the next device build. Expo Doctor expects 4.7.1 and 0.13.0 with SDK 58. (2026-12-15, mobile-attachments)
 
+- ⬜ `meaning-description-journal` `meaningBatch.describe` updates descriptions without an undo event. Cover description changes in Review Changes and undo before using them for sync. (2026-12-19, portable maps)
+- ⬜ `archd-test-cache-windows` Investigate the 78 MB API test log and several minutes of Go cache processing after the test executable exited on Windows. `npm run test:archd -- -count=1` passed. (2026-12-19, portable maps)
+- ⬜ `git-map-uncommitted-dependencies` Separate uncommitted map dependencies from the committed tip before bringing changes into a parent. See UncommittedFiles in the 2026-12-19 Git audit.
+- ⬜ `git-map-nested-isolation` Track branch-specific map edits inside a folder of repositories and define shared-system ownership. See NestedBranch in the 2026-12-19 Git audit and `git-nested-repo-worktrees`.
+- ⬜ `git-map-ambiguous-origins` Before automatic sync, support reviewing an uncertain map parent or lifetime when Git creation records are missing or indistinguishable and Ambio did not see the deletion. (2026-12-19, Phase 2 Git audit)
+
 ## Done log
 
 - 2026-12-19 `background-tasks` A reply ends while its background commands and subagents run on, for every client Ambio runs; task rows on desktop and phone with their own Stop. Live-tested with Claude Code and Antigravity; Codex, Grok and Muse against scripted agents. Branch `claude/background-tasks`.
+- 2026-12-19 `git-map-branch-identity` Use local branch creation evidence, keep replaced maps for recovery and isolate detached edits and undo by checkout and commit. [Phase 2 tests and limitations](docs/testing/GIT_MAP_READINESS.md). (`codex/git-map-safety`)
+- 2026-12-19 `git-map-stale-target` Explicit working folders must resolve to an active checkout before edits can reach its map. (`codex/git-map-safety`)
+- 2026-12-19 `git-map-partial-merge` Failed map merges and choices roll back together with history. Desktop notices explain failures. Added restart and rollback checks for [Phase 1](docs/testing/GIT_MAP_READINESS.md). (`codex/git-map-safety`)
+- 2026-12-19 `git-map-competing-conflicts` Overlapping proposals wait on their branches and choices require the reviewed revision from both sides. (`codex/git-map-safety`)
+- 2026-12-19 `git-map-readiness` Audited the existing Git foundation with real repos and added 13 opt-in acceptance checks. [Results and follow-ups](docs/testing/GIT_MAP_READINESS.md). (`codex/cloud-map-sync`)
+
+- 2026-12-19 `committed-maps` Settled the free Git and Pro sync split. Added versioned JSON export, preview and additive, undoable import for systems and their assigned files on the focused branch. (`codex/cloud-map-sync`)
 
 - 2026-12-19 `phone-build` Verified production signing profiles for Ambio and AmbioLookout. Matched the inline Swift module's access level to Expo's generated provider. Added the Apple targets tooling's optional TypeScript peer for npm 10 clean installs. Fixed Explorer reads under aliased checkout roots and tested with a junction.
 

@@ -547,6 +547,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/workspace", s.handleWorkspace)
 	mux.HandleFunc("/api/roots", s.handleRoots)
 	mux.HandleFunc("/api/architecture/edits", s.handleArchitectureEdits)
+	mux.HandleFunc("/api/architecture/map", s.handlePortableMap)
 	mux.HandleFunc("/api/architecture/undo", s.handleArchitectureUndo)
 	mux.HandleFunc("/api/architecture/changes", s.handleArchitectureChanges)
 	mux.HandleFunc("/api/systems", s.handleSystems)
@@ -1236,7 +1237,8 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), 404)
 		return
 	}
-	if target := s.branchTargetFor(sqlDB, body.WorkspaceID, body.Cwd); target != nil {
+	// Queries retain the historical live-map fallback for unscoped readers.
+	if target, _ := s.branchTargetFor(sqlDB, body.WorkspaceID, body.Cwd, false); target != nil {
 		result, err := s.queryBranchMap(sqlDB, body.WorkspaceID, target, body.SQL, body.Params)
 		if err != nil {
 			jsonError(w, err.Error(), 500)

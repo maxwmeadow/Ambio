@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { branchLabel, branchTint, buildElsewhereMarks, cursorCheckout, goneBranches, liveConflicts, mapChangeSummary } from './branchMapModel.ts'
+import { branchLabel, branchTint, buildElsewhereMarks, checkoutMapKey, cursorCheckout, goneBranches, liveConflicts, mapChangeSummary } from './branchMapModel.ts'
 import { buildStripSessions, plainLine, sessionPlace, sessionSentence, sessionState, sessionStateWord, sessionStatus, sessionTime, shortDuration, visibleSessions, STRIP_RECENT_MS } from './sessionStripModel.ts'
 import { agentIdentity, applyActionToCursors, applyStepToCursors, cursorOnFloor, floorCursors } from '../canvas/agentCursors.ts'
 import { checkoutAgentFile } from '../canvas/agentFileActivity.ts'
@@ -13,6 +13,21 @@ const main = checkout({})
 const worktree = checkout({ rootId: 'wt-root', path: '/home/.ambio/worktrees/ws/fix-login-3fa2c1', branch: 'ambio/fix-login-3fa2c1', isPrimary: false, isFocused: false })
 const snapshot = { workspaceId: 'ws', vcs: 'git', checkouts: [main, worktree], collisions: [], repositories: [] }
 const summary = (fields) => ({ branch: 'x', parent: 'main', rootIds: [], systems: [], created: [], files: 0, ...fields })
+
+test('old branch names and detached revisions identify the right map', () => {
+  const current = '@detached:wt-root:1234567890'
+  const view = { live: 'main', branches: [
+    summary({ branch: '@detached:wt-root:0123456789', systems: ['old'] }),
+    summary({ branch: current, rootIds: ['wt-root'], systems: ['now'] }),
+  ] }
+  assert.equal(branchLabel('archive:1234:feature/design'), 'previous feature/design')
+  assert.equal(branchLabel(current), 'detached at 12345678')
+  assert.equal(checkoutMapKey(view, 'wt-root', '(detached)'), current)
+  const marks = buildElsewhereMarks({ view, lens: 'all', cursors: [], fileSystems: new Map(), parents: new Map(),
+    snapshot: { ...snapshot, checkouts: [main, { ...worktree, branch: '(detached)' }] } })
+  assert.equal(marks.has('old'), false)
+  assert.equal(marks.get('now')[0].rootId, 'wt-root')
+})
 
 test('a branch is named the way a person would say it', () => {
   assert.equal(branchLabel('ambio/fix-login-3fa2c1'), 'fix-login')

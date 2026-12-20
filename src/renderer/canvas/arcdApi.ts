@@ -87,7 +87,7 @@ function checkoutQuery(workspaceId: string, repository?: string) {
 /** Finish an Ambio run's worktree: apply its work to the Floor's branch as
  *  uncommitted changes, or discard it. */
 export function apiFinishRunWorktree(workspaceId: string, rootId: string, action: 'apply' | 'discard') {
-  return postCheckout<{ action: string; into: string; files?: number; conflicted?: boolean }>(
+  return postCheckout<{ action: string; into: string; files?: number; conflicted?: boolean; mapError?: string }>(
     '/api/checkouts/finish', { workspaceId, rootId, action }, 'Unable to finish that run')
 }
 

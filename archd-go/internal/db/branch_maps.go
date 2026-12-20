@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -52,6 +53,9 @@ type LayerEntry struct {
 // MapLayer is what a branch changed over its parent's map.
 type MapLayer map[string]LayerEntry
 
+// DetachedMapPrefix separates a checkout at a revision from a named ref.
+const DetachedMapPrefix = "@detached:"
+
 // BranchMap is one branch's stored layer.
 type BranchMap struct {
 	WorkspaceID string   `json:"workspaceId"`
@@ -59,6 +63,7 @@ type BranchMap struct {
 	Parent      string   `json:"parent"`
 	Layer       MapLayer `json:"-"`
 	ForkCommit  string   `json:"forkCommit"`
+	Origin      string   `json:"-"` // fingerprint of Git's creation record, or a witnessed absence
 	MergedInto  string   `json:"mergedInto,omitempty"`
 	MergedAt    int64    `json:"mergedAt,omitempty"`
 	// Dismissed is set when the person chose not to bring a branch's map in.
@@ -123,6 +128,16 @@ func migrateBranchMaps(db *sql.DB) error {
 		created_at   INTEGER NOT NULL,
 		PRIMARY KEY (workspace_id, into_branch, key)
 	);`)
+	if err != nil {
+		return err
+	}
+	var hasOrigin bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('branch_maps') WHERE name='origin')`).Scan(&hasOrigin); err != nil {
+		return err
+	}
+	if !hasOrigin {
+		_, err = db.Exec(`ALTER TABLE branch_maps ADD COLUMN origin TEXT NOT NULL DEFAULT ''`)
+	}
 	return err
 }
 
@@ -175,6 +190,16 @@ func (m MapModel) has(id string) bool { return m[mapSystemKey(id, "exists")] != 
 
 // Name is a system's name in this map.
 func (m MapModel) Name(id string) string { return m[mapSystemKey(id, "name")] }
+
+// SystemValues gives conflict review a stable view of the whole system,
+// including fields that did not clash when the merge was first attempted.
+func (m MapModel) SystemValues(id string) []string {
+	values := []string{}
+	for _, field := range []string{"exists", "name", "parent", "description", "color", "kind", "source", "notes"} {
+		values = append(values, m[mapSystemKey(id, field)])
+	}
+	return values
+}
 
 func (m MapModel) clone() MapModel {
 	out := make(MapModel, len(m))
@@ -436,8 +461,12 @@ func GetBranchMapState(r Reader, workspaceID string) (*BranchMapState, error) {
 	if err != nil {
 		return nil, err
 	}
-	state.Pending = map[string]string{}
-	_ = json.Unmarshal([]byte(pending), &state.Pending)
+	if err := json.Unmarshal([]byte(pending), &state.Pending); err != nil {
+		return nil, fmt.Errorf("read pending map assignments: %w", err)
+	}
+	if state.Pending == nil {
+		state.Pending = map[string]string{}
+	}
 	return state, nil
 }
 
@@ -465,7 +494,7 @@ func SaveBranchMapState(e execer, state BranchMapState) error {
 
 func GetBranchMaps(r Reader, workspaceID string) (map[string]BranchMap, error) {
 	rows, err := r.Query(`
-		SELECT branch, parent, layer_json, fork_commit, merged_into, merged_at, dismissed, created_at, updated_at
+		SELECT branch, parent, layer_json, fork_commit, merged_into, merged_at, dismissed, created_at, updated_at, origin
 		FROM branch_maps WHERE workspace_id = ?`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -477,12 +506,14 @@ func GetBranchMaps(r Reader, workspaceID string) (map[string]BranchMap, error) {
 		var layer string
 		var dismissed int
 		if err := rows.Scan(&row.Branch, &row.Parent, &layer, &row.ForkCommit, &row.MergedInto,
-			&row.MergedAt, &dismissed, &row.CreatedAt, &row.UpdatedAt); err != nil {
+			&row.MergedAt, &dismissed, &row.CreatedAt, &row.UpdatedAt, &row.Origin); err != nil {
 			return nil, err
 		}
 		row.Dismissed = dismissed != 0
 		row.Layer = MapLayer{}
-		_ = json.Unmarshal([]byte(layer), &row.Layer)
+		if err := json.Unmarshal([]byte(layer), &row.Layer); err != nil {
+			return nil, fmt.Errorf("read map for %s: %w", row.Branch, err)
+		}
 		maps[row.Branch] = row
 	}
 	return maps, rows.Err()
@@ -507,14 +538,14 @@ func SaveBranchMap(e execer, row BranchMap) error {
 	}
 	_, err = e.Exec(`
 		INSERT INTO branch_maps (workspace_id, branch, parent, layer_json, fork_commit, merged_into,
-			merged_at, dismissed, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?)
+			merged_at, dismissed, created_at, updated_at, origin)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(workspace_id, branch) DO UPDATE SET parent=excluded.parent,
 			layer_json=excluded.layer_json, fork_commit=excluded.fork_commit,
 			merged_into=excluded.merged_into, merged_at=excluded.merged_at,
-			dismissed=excluded.dismissed, updated_at=excluded.updated_at`,
+			dismissed=excluded.dismissed, updated_at=excluded.updated_at, origin=excluded.origin`,
 		row.WorkspaceID, row.Branch, row.Parent, string(encoded), row.ForkCommit, row.MergedInto,
-		row.MergedAt, dismissed, row.CreatedAt, now)
+		row.MergedAt, dismissed, row.CreatedAt, now, row.Origin)
 	return err
 }
 
@@ -561,9 +592,7 @@ func SaveBranchMapConflicts(e execer, workspaceID, into, from string, conflicts 
 	for _, conflict := range conflicts {
 		if _, err := e.Exec(`
 			INSERT INTO branch_map_conflicts (workspace_id, into_branch, from_branch, key, base, ours, theirs, created_at)
-			VALUES (?,?,?,?,?,?,?,?)
-			ON CONFLICT(workspace_id, into_branch, key) DO UPDATE SET from_branch=excluded.from_branch,
-				base=excluded.base, ours=excluded.ours, theirs=excluded.theirs, created_at=excluded.created_at`,
+			VALUES (?,?,?,?,?,?,?,?)`,
 			workspaceID, into, from, conflict.Key, conflict.Base, conflict.Ours, conflict.Theirs, now); err != nil {
 			return err
 		}
@@ -581,6 +610,13 @@ func DeleteBranchMapConflicts(e execer, workspaceID, into string, keys []string)
 	return nil
 }
 
+// SetBranchOrigin only touches identity. A different branch may just have
+// been archived, changing this row's parent or merge destination.
+func SetBranchOrigin(database *sql.DB, workspaceID, name, origin string) error {
+	_, err := database.Exec(`UPDATE branch_maps SET origin=? WHERE workspace_id=? AND branch=?`, origin, workspaceID, name)
+	return err
+}
+
 // RenameBranchMap follows a branch renamed in Git (git branch -m).
 func RenameBranchMap(database *sql.DB, workspaceID, from, to string) error {
 	tx, err := database.Begin()
@@ -588,18 +624,60 @@ func RenameBranchMap(database *sql.DB, workspaceID, from, to string) error {
 		return err
 	}
 	defer tx.Rollback() //nolint:errcheck
+	if err := moveBranchMap(tx, workspaceID, from, to); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ArchiveBranchMap frees a reused Git name without letting old children,
+// pending choices, review watermarks or undo follow it to a new branch.
+// A colon cannot occur in a Git ref. The old map remains available for
+// the same explicit recovery as a deleted branch.
+func ArchiveBranchMap(database *sql.DB, workspaceID, from string) error {
+	tx, err := database.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var to string
+	if err := tx.QueryRow(`SELECT 'archive:' || lower(hex(randomblob(8))) || ':' || ?`, from).Scan(&to); err != nil {
+		return err
+	}
+	if err := moveBranchMap(tx, workspaceID, from, to); err != nil {
+		return err
+	}
+	// The project's default is still the named ref, even if it was recreated.
+	if _, err := tx.Exec(`UPDATE branch_map_state SET root_branch=? WHERE workspace_id=? AND root_branch=?`, from, workspaceID, to); err != nil {
+		return err
+	}
+	for _, table := range []string{"structural_events", "delta_watermarks", "root_delta_snapshots", "work_sessions", "agent_actions"} {
+		if _, err := tx.Exec(`UPDATE `+table+` SET branch=? WHERE branch=? AND root_id IN (SELECT id FROM roots WHERE workspace_id=?)`, to, from, workspaceID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func moveBranchMap(tx *sql.Tx, workspaceID, from, to string) error {
+	result, err := tx.Exec(`UPDATE branch_maps SET branch=? WHERE workspace_id=? AND branch=?`, to, workspaceID, from)
+	if err != nil {
+		return err
+	}
+	if count, err := result.RowsAffected(); err != nil || count == 0 {
+		return err
+	}
 	for _, statement := range []string{
-		`UPDATE OR IGNORE branch_maps SET branch=? WHERE workspace_id=? AND branch=?`,
 		`UPDATE branch_maps SET parent=? WHERE workspace_id=? AND parent=?`,
 		`UPDATE branch_maps SET merged_into=? WHERE workspace_id=? AND merged_into=?`,
 		`UPDATE branch_map_state SET live_branch=? WHERE workspace_id=? AND live_branch=?`,
 		`UPDATE branch_map_state SET root_branch=? WHERE workspace_id=? AND root_branch=?`,
-		`UPDATE OR IGNORE branch_map_conflicts SET into_branch=? WHERE workspace_id=? AND into_branch=?`,
+		`UPDATE branch_map_conflicts SET into_branch=? WHERE workspace_id=? AND into_branch=?`,
 		`UPDATE branch_map_conflicts SET from_branch=? WHERE workspace_id=? AND from_branch=?`,
 	} {
 		if _, err := tx.Exec(statement, to, workspaceID, from); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

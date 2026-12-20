@@ -36,9 +36,19 @@ export function branchTint(branch: string): string {
 
 /** How a branch is named to a person: "agent", not "ambio/fix-login-3fa2c1". */
 export function branchLabel(branch: string): string {
+  if (branch.startsWith('archive:')) return `previous ${branch.slice(branch.lastIndexOf(':') + 1)}`
+  if (branch.startsWith('@detached:')) return `detached at ${branch.slice(branch.lastIndexOf(':') + 1).slice(0, 8)}`
+  if (branch.startsWith('@base:')) return 'project base'
   if (branch.startsWith('@')) return 'detached checkout'
   const run = /^ambio\/(.+)-[0-9a-f]{6}$/.exec(branch)
   return run ? run[1] : branch
+}
+
+// Several worktrees can have Git's same "(detached)" label. Use the map
+// the daemon paired with this checkout, including its exact revision.
+export function checkoutMapKey(view: BranchMapsView | null, rootId: string, branch: string): string {
+  if (branch && branch !== '(detached)') return branch
+  return view?.branches.find(item => item.rootIds.includes(rootId))?.branch || branch || `@${rootId}`
 }
 
 const list = <T,>(value: T[] | null | undefined): T[] => Array.isArray(value) ? value : []
@@ -75,13 +85,14 @@ export function buildElsewhereMarks(input: ElsewhereInput): Map<string, Elsewher
   const branches = new Map<string, { checkouts: CheckoutStatus[]; summary?: BranchMapSummary }>()
   for (const checkout of checkouts) {
     if (checkout.isFocused) continue
-    const key = checkout.branch || `@${checkout.rootId}`
+    const key = checkoutMapKey(input.view, checkout.rootId, checkout.branch ?? '')
     if (key === live) continue
     const entry = branches.get(key) ?? { checkouts: [] }
     entry.checkouts.push(checkout)
     branches.set(key, entry)
   }
   for (const summary of summaries.values()) {
+    if (summary.branch.startsWith('@detached:') && !summary.rootIds.length) continue
     if (summary.branch === live || summary.mergedInto || summary.dismissed || summary.gone) continue
     if (!summary.systems.length && !summary.created.length) continue
     const entry = branches.get(summary.branch) ?? { checkouts: [] }

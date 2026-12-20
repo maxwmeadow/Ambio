@@ -18,6 +18,35 @@ func headGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(output))
 }
 
+func TestBranchOriginSurvivesResetRenameAndLogExpiry(t *testing.T) {
+	repo := t.TempDir()
+	headGit(t, repo, "init", "-b", "main")
+	headGit(t, repo, "config", "user.email", "ambio-test@example.com")
+	headGit(t, repo, "config", "user.name", "Ambio Test")
+	headGit(t, repo, "commit", "--allow-empty", "-m", "base")
+	headGit(t, repo, "switch", "-c", "feature/one")
+	checkout, err := Locate(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := checkout.ReadBranchOrigin("feature/one")
+	if first.ID == "" || checkout.CreationParent("feature/one", first) != "main" {
+		t.Fatalf("missing creation evidence: %+v", first)
+	}
+	headGit(t, repo, "commit", "--allow-empty", "-m", "second")
+	headGit(t, repo, "reset", "--soft", "main")
+	headGit(t, repo, "branch", "-m", "feature/two")
+	headGit(t, repo, "pack-refs", "--all")
+	if got := checkout.ReadBranchOrigin("feature/two"); got.ID != first.ID {
+		t.Fatalf("a reset or rename changed branch identity: %+v", got)
+	}
+	headGit(t, repo, "reflog", "expire", "--expire=all", "--all")
+	headGit(t, repo, "commit", "--allow-empty", "-m", "after expiry")
+	if got := checkout.ReadBranchOrigin("feature/two"); got.ID != "" {
+		t.Fatalf("ordinary commit mistaken for creation: %+v", got)
+	}
+}
+
 func TestReadHeadFollowsGitThroughEveryState(t *testing.T) {
 	repo := t.TempDir()
 	headGit(t, repo, "init", "-b", "main")

@@ -513,6 +513,8 @@ func MapChangesToEdits(changes MapLayer, before, after MapModel, fileIDs map[str
 		edits = append(edits, MeaningEdit{
 			Op: MeaningCreate, SystemID: id, Name: after.Name(id), ParentID: optional(parent),
 			Description: optional(after[mapSystemKey(id, "description")]),
+			color:       optional(after[mapSystemKey(id, "color")]),
+			agentNotes:  optional(after[mapSystemKey(id, "notes")]),
 		})
 	}
 	ids := make([]string, 0, len(touched))
