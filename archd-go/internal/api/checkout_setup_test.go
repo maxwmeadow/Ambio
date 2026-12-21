@@ -76,7 +76,7 @@ func TestInitGitAndManageRemotesEndToEnd(t *testing.T) {
 		t.Fatalf("status with remote = %+v", status)
 	}
 
-	postRun(t, server.handleCommit, "/api/checkouts/commit", map[string]any{
+	postRun(t, server.handleCommit, "/api/checkouts/commit", map[string]any{"revision": reviewedRevision(t, server, ""),
 		"workspaceId": "ws", "message": "Initial commit", "all": true,
 	}, http.StatusOK)
 	syncAction(t, server, "publish", http.StatusOK)

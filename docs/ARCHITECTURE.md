@@ -1664,10 +1664,11 @@ to API-key billing or another account. Setup and live-account validation:
   `checkout.switched` row naming it on the root's branch. `GET
   /api/checkouts` reports them as `repositories` (`vcs: "repos"` for a plain
   folder of repositories); the chip reads "N repos". The map is one
-  projection of the parent folder, with a top-level frame per repository: a
+  projection of the parent folder. For each repository the database stores a
   system of kind `repository` (`systems.kind`, schema 10) with an ID stable
   per folder (`RepositoryFrameID`). Root sync maintains frames from the Git
-  inventory. File membership comes from explicit architecture edits. Imports
+  inventory. The renderer hides empty automatic top-level frames. Authored
+  groupings remain visible. File membership comes from explicit architecture edits. Imports
   resolve against the whole project, so an
   edge between repositories is drawn wherever an import resolves across them
   (DECISIONS 2026-10-21). The Source Control handlers accept an optional
@@ -1676,6 +1677,30 @@ to API-key billing or another account. Setup and live-account validation:
   paths back to the corresponding Floor file identities. Linked worktrees
   for nested repositories remain overlays. Worktree focus, agent worktree
   runs and adding unrelated folders are tracked in WORK.
+- **Independent branches on one Floor** (`api/nested_branch_maps.go` and
+  `db/nested_branch_maps.go`). For a plain project folder, the primary
+  root owns one `nested_branch_maps` row (schema 25). Its JSON records the
+  active branch and map layers per repository folder, with local branch
+  origin evidence and shared system IDs. The first observation attributes
+  existing placements to the current checkouts. New branches inherit a known
+  creation parent or the local default branch. Detached states use the commit.
+  A file belongs to the longest matching folder prefix. Its system and
+  ancestors follow that repository unless their descendants span repositories
+  or include project files. Once shared, a system remains project-wide.
+  File assignments can differ on each branch. The branch lock serializes
+  map edits and checkout changes. After indexing, verify HEAD again and
+  combine the incoming layers with the other repositories and shared systems
+  in one SQLite transaction. Layout stays on the project. No automatic
+  merging of nested branch layers is performed.
+- **Source Control review** (`gitworktree/review_changes.go`). Each repository
+  section keeps a draft per branch. The changes response includes a revision
+  of the checkout path, Git porcelain v2 branch and index data and unstaged
+  file contents. Explorer reads with `ignored=1` skip the digest. Stage,
+  discard and commit require the revision and recheck it under the index
+  action lock. A stale request returns 409. Commit all stages explicit
+  reviewed paths. A subfolder project rejects commits with files staged
+  elsewhere in the repository. External processes can still write during
+  the interval between validation and Git's own operation.
 - **Git moves files too** (`internal/indexer/checkout.go`): before a file
   change is journaled, its checkout's HEAD is read from the administration
   files, once any running Git command releases `index.lock` and `HEAD.lock`

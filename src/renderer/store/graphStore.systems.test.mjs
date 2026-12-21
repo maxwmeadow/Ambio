@@ -103,6 +103,20 @@ test('a snapshot with null lists still applies', () => {
   assert.deepEqual(useGraphStore.getState().systems, [])
 })
 
+test('empty Git boundaries stay off the Floor while adopted and populated frames survive', () => {
+  const repo = { id: 'web', name: 'web', source: 'repository', kind: 'repository', parentId: null, workspaceId: 'ws' }
+  const snap = { workspaceId: 'ws', files: [], infraNodes: [], dependencies: [], floorLayouts: [],
+    systems: [repo, { ...repo, id: 'api' }, { ...repo, id: 'manual', source: 'user' },
+      { id: 'cart', name: 'Cart', source: 'agent', parentId: 'api' }] }
+  const store = useGraphStore.getState
+  store().applySnapshot(snap)
+  assert.deepEqual(store().systems.map(s => s.id), ['api', 'manual', 'cart'])
+  store().applyDbPatch({ type: 'system:upserted', payload: repo })
+  assert.equal(store().systems.some(s => s.id === 'web'), false)
+  withTimersOff(() => store().applyClassification(snap))
+  assert.deepEqual(store().systems.map(s => s.id), ['api', 'manual', 'cart'])
+})
+
 test('repository frames preserve explicit membership and leave other files unassigned', () => {
   const web = { id: 'repo-web', name: 'web', source: 'repository', kind: 'repository', parentId: null, workspaceId: 'ws' }
   const file = (id, systemId) => ({ id, rootId: 'r', path: '/r/' + id, relPath: id, language: 'typescript', lineCount: 1, systemId })

@@ -131,6 +131,7 @@ export type { CheckoutChange } from '../../shared/checkoutChange.ts'
 
 export async function apiListChanges(workspaceId: string, signal?: AbortSignal, repository?: string, ignored?: boolean): Promise<{
   branch: string
+  revision?: string
   files: CheckoutChange[]
   /** Asked for with `ignored`: what .gitignore leaves out; a whole folder ends in "/". */
   ignored?: string[]
@@ -142,18 +143,18 @@ export async function apiListChanges(workspaceId: string, signal?: AbortSignal, 
 }
 
 /** Stage or unstage files in the Floor's checkout. */
-export function apiStageChanges(workspaceId: string, paths: string[], stage: boolean, repository?: string) {
-  return postCheckout<{ files: number }>('/api/checkouts/stage', { workspaceId, paths, stage, repository }, stage ? 'Unable to stage' : 'Unable to unstage')
+export function apiStageChanges(workspaceId: string, paths: string[], stage: boolean, repository?: string, revision?: string) {
+  return postCheckout<{ files: number }>('/api/checkouts/stage', { workspaceId, paths, stage, repository, revision }, stage ? 'Unable to stage' : 'Unable to unstage')
 }
 
 /** Throw away files' unstaged changes; an untracked file is deleted. */
-export function apiDiscardChanges(workspaceId: string, paths: string[], repository?: string) {
-  return postCheckout<{ files: number }>('/api/checkouts/discard', { workspaceId, paths, repository }, 'Unable to discard')
+export function apiDiscardChanges(workspaceId: string, paths: string[], repository?: string, revision?: string) {
+  return postCheckout<{ files: number }>('/api/checkouts/discard', { workspaceId, paths, repository, revision }, 'Unable to discard')
 }
 
 /** Commit what is staged, or with all, every change. */
-export function apiCommit(workspaceId: string, message: string, all: boolean, repository?: string) {
-  return postCheckout<{ commit: string; branch: string; files: number }>('/api/checkouts/commit', { workspaceId, message, all, repository }, 'Unable to commit')
+export function apiCommit(workspaceId: string, message: string, all: boolean, repository?: string, revision?: string) {
+  return postCheckout<{ commit: string; branch: string; files: number }>('/api/checkouts/commit', { workspaceId, message, all, repository, revision }, 'Unable to commit')
 }
 
 /** A branch as the branch menu lists it: local, or only on a remote. */

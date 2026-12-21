@@ -601,13 +601,13 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - "MAP MERGE PAUSED" also names a file when automatic map edits are
   waiting for matching committed versions. Unrelated edits can arrive
   first. Ambio retries automatically and clears the notice on success.
-- In a project holding several repositories, each repository is a top-level
-  frame of kind `repository` named for its folder. The frame can be
-  renamed, moved, resized and nested like a system. Its identity carries a
-  `REPOSITORY · branch` kicker above the title, and its tab band a
-  `REPO · branch` tag once open; the branch is that repository's own HEAD
-  (`GET /api/checkouts`). A frame records a Git boundary. Files are placed
-  through explicit architecture edits.
+- A project holding several repositories has one Floor. Empty automatic
+  top-level repository frames are hidden. Keep authored frames, frames
+  with children or files, and deliberately nested frames visible. Retain
+  their layouts and branch labels. A system can contain files from several
+  repositories. A branch switch in one repository replaces that repository's
+  systems and assignments, keeping the other systems and shared names in
+  place. Opening a repository in Source Control only selects a Git target.
 - The Repositories menu can locate an existing repository frame on the Floor.
   Opening a repository row shows Source Control for that checkout while the
   shared Floor continues to show the project. Linked worktrees draw their
@@ -877,7 +877,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Rearranging within the same parent is presentation and records nothing.
 - Indexing leaves source unassigned. Unplaced source appears in Unsorted
   from the first indexed file, including before anyone creates a system.
-  Git repository frames remain visible and hold files placed there explicitly.
+  Repository frames with explicit file placements remain visible.
 - A live system's title is renamable in place.
 - Every meaning edit confirms itself with a notice that offers Undo, and
   appears in Review Changes attributed to you.
@@ -1651,7 +1651,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Indexing records files, symbols and dependencies. It creates no semantic
   systems and assigns no files to systems.
 - An agent or person sets system membership through recorded map edits.
-  Repository frames record Git boundaries without assigning files.
+  Repository frames record Git boundaries without assigning files. Empty automatic top-level frames stay hidden.
 
 ## Required regression matrix
 

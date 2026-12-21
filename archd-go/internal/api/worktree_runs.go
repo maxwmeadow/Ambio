@@ -373,6 +373,12 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		indexer.NoteRepositoryHead(sqlDB, floor, body.Repository)
+		unlock := s.branchLock(body.WorkspaceID)
+		defer unlock()
+		if _, err := s.nestedMapsLocked(sqlDB, floor, nil); err != nil {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
 	}
 	if body.Repository == "" {
 		// The map as it is now is the leaving branch's.

@@ -28,7 +28,7 @@ import type {
 import { apiGetActiveWork, apiGetAgentActions } from '../canvas/arcdApi.ts'
 import { HISTORY_REFRESH } from '../../shared/changeHistory.ts'
 import { isCanvasSourceFile } from '../../shared/fileKinds.ts'
-import { createLooseFileLookup, isShownSystem } from '../../shared/floorPlacement.ts'
+import { createLooseFileLookup, isShownSystem, visibleMapSystems } from '../../shared/floorPlacement.ts'
 import {
   CASE_EVENT_TYPES,
   caseFromState,
@@ -933,7 +933,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const files = snap.files ?? []
     const fileIds = new Set(files.map(file => file.id))
     set(state => ({
-      systems: systems.filter(isShownSystem),
+      systems: visibleMapSystems(systems, files),
       files,
       // Membership in the snapshot is newer than anything held for its files.
       pendingAssignments: Object.fromEntries(Object.entries(state.pendingAssignments)
@@ -974,7 +974,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const animateIndividualFiles = shouldAnimateIndividualClassification(classificationMoveCount)
 
     // Apply the same system visibility rule to the watcher batch as to a snapshot.
-    const shownSystems = systems.filter(isShownSystem)
+    const shownSystems = visibleMapSystems(systems, nextFiles)
     for (const system of shownSystems) {
       if (previousSystems.has(system.id)) continue
       const key = nextFxKey()
@@ -1080,7 +1080,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         case 'system:upserted': {
           const sys = patch.payload as DbSystem
           const exists = state.systems.some(system => system.id === sys.id)
-          if (!isShownSystem(sys)) {
+          if (!isShownSystem(sys) || (sys.source === 'repository' && !sys.parentId &&
+            !state.systems.some(child => child.parentId === sys.id) && !state.files.some(file => file.systemId === sys.id))) {
             return exists ? { systems: state.systems.filter(system => system.id !== sys.id) } : state
           }
           const systems = exists

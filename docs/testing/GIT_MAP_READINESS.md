@@ -12,9 +12,18 @@ The [Phase 4 desktop audit](MULTI_REPO.md) covers setup, the project
 switcher, Files, the Floor and Source Control. It also reproduces a
 wrong-file commit outside the original 13 map scenarios.
 
+## Phase 4 results on Windows
+
+On 2026-12-20, **13 of 13 scenarios passed**. The
+[nested branch regression](../../archd-go/internal/api/nested_branch_maps_test.go)
+now runs by default. It checks a switch in Source Control, external switches
+while closed, two repositories with identical branch names and two branches
+sharing a commit. It also checks shared file placements and independent
+system names. See [scope and open cases](MULTI_REPO.md) before enabling sync.
+
 ## Phase 3 results on Windows
 
-On 2026-12-20, **12 of 13 scenarios passed**. `NestedBranch` still fails
+On 2026-12-20, **12 of 13 scenarios passed**. `NestedBranch` still failed
 when a project contains independently switching repositories.
 
 The [uncommitted file tests](../../archd-go/internal/api/branch_dependencies_test.go)
@@ -181,6 +190,6 @@ npx playwright test tests/e2e/branch-maps.spec.ts --grep "a clash a merge left|a
 ```
 
 The [opt-in acceptance suite](../../archd-go/internal/api/git_readiness_test.go)
-adds four cases and exits nonzero while the nested repository bug reproduces.
+adds three cases to the default tests.
 Run `go test -count=1 ./internal/gitworktree ./internal/collision ./internal/db ./internal/api`
 from `archd-go` for the baseline, using the MSYS2 Go and GCC environment on Windows.

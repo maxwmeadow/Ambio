@@ -547,6 +547,16 @@ func (s *Server) scheduleRootSync(sqlDB *sql.DB, root db.Root, fullIndex, queueW
 			}
 			mapChanged = mapChanged || changed
 		}
+		if checkpoint && len(repositoryHeads) > 0 && branchKey(root) == "" {
+			unlock := s.branchLock(root.WorkspaceID)
+			changed, err := s.nestedMapsLocked(sqlDB, root, repositoryHeads)
+			unlock()
+			if err != nil {
+				log.Printf("api: compose repository maps %s: %v", root.Path, err)
+				checkpoint = false
+			}
+			mapChanged = mapChanged || changed
+		}
 		if checkpoint {
 			if err := indexer.SaveIndexedRepositoryHeads(sqlDB, root, repositoryHeads); err != nil {
 				log.Printf("api: checkpoint repository HEADs for %s: %v", root.Path, err)
@@ -720,7 +730,7 @@ func (s *Server) startWorktreeMonitor(
 					s.mu.RLock()
 					syncing := s.rootSyncing[floor.ID]
 					s.mu.RUnlock()
-					if moved && !syncing {
+					if moved {
 						s.launchRootSync(sqlDB, floor, false)
 					} else if floor.IsPrimary && !syncing &&
 						(floor.ID != frameRootID || !slices.Equal(frameFolders, repositories)) {

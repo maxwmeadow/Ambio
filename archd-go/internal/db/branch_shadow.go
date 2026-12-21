@@ -27,6 +27,12 @@ type MaterializedMap struct {
 // are off so a system the branch does not have is removed without clearing
 // sheets and history that refer to it on other branches.
 func MaterializeMap(ctx context.Context, conn *sql.Conn, workspaceID, rootID string, model MapModel) (MaterializedMap, error) {
+	return writeMap(ctx, conn, func(tx *sql.Tx) (MaterializedMap, error) {
+		return materializeMapTx(tx, workspaceID, rootID, model)
+	})
+}
+
+func writeMap(ctx context.Context, conn *sql.Conn, apply func(*sql.Tx) (MaterializedMap, error)) (MaterializedMap, error) {
 	result := MaterializedMap{Pending: map[string]string{}}
 	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
 		return result, err
@@ -37,6 +43,15 @@ func MaterializeMap(ctx context.Context, conn *sql.Conn, workspaceID, rootID str
 		return result, err
 	}
 	defer tx.Rollback() //nolint:errcheck
+	result, err = apply(tx)
+	if err != nil {
+		return result, err
+	}
+	return result, tx.Commit()
+}
+
+func materializeMapTx(tx *sql.Tx, workspaceID, rootID string, model MapModel) (MaterializedMap, error) {
+	result := MaterializedMap{Pending: map[string]string{}}
 	existing, err := GetSystems(tx, workspaceID)
 	if err != nil {
 		return result, err
@@ -144,7 +159,7 @@ func MaterializeMap(ctx context.Context, conn *sql.Conn, workspaceID, rootID str
 		  AND root_id IN (SELECT id FROM roots WHERE workspace_id = ?)`, workspaceID); err != nil {
 		return result, err
 	}
-	return result, tx.Commit()
+	return result, nil
 }
 
 // ApplyPendingFiles places files that arrived after a branch switch where

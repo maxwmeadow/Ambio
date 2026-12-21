@@ -12,7 +12,7 @@ const STATE_NAMES: Record<string, string> = {
   M: 'Modified', A: 'Added', D: 'Deleted', R: 'Renamed', C: 'Copied', T: 'Type changed', U: 'Untracked',
 }
 
-/** Messages being written survive closing the menu, per project. */
+/** A message stays with the repository and branch it was written for. */
 const drafts = new Map<string, string>()
 
 /**
@@ -33,8 +33,11 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
   onNotice: (text: string | null, done: boolean) => void
   onOpenFile: () => void
 }) {
-  const draftKey = JSON.stringify([workspaceId, repository])
-  const [changes, setChanges] = useState<CheckoutChange[] | null>(null)
+  const draftKey = JSON.stringify([workspaceId, repository, branch])
+  const [review, setReview] = useState<{ files: CheckoutChange[]; revision?: string } | null>(null)
+  const changes = review?.files
+  const [paused, setPaused] = useState(false)
+  const latest = useRef(0)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [message, setMessageState] = useState(() => drafts.get(draftKey) ?? '')
   const [busy, setBusy] = useState<string | null>(null)
@@ -49,14 +52,23 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
     else drafts.delete(draftKey)
   }
 
-  const load = useCallback((signal?: AbortSignal) => apiListChanges(workspaceId, signal, repository)
-    .then(result => { setChanges(result.files); setLoadError(null) })
-    .catch((error: unknown) => {
-      if (!(error instanceof Error && error.name === 'AbortError')) {
-        setChanges(null)
-        setLoadError(error instanceof Error ? error.message : 'Could not read Git changes.')
-      }
-    }), [workspaceId, repository])
+  const load = useCallback((signal?: AbortSignal) => {
+    const request = ++latest.current
+    return apiListChanges(workspaceId, signal, repository)
+      .then(result => {
+        if (request !== latest.current || signal?.aborted) return
+        setConfirmDiscard(null)
+        setReview(result)
+        setLoadError(null)
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error && error.name === 'AbortError')) {
+          if (request !== latest.current) return
+          setReview(null)
+          setLoadError(error instanceof Error ? error.message : 'Could not read Git changes.')
+        }
+      })
+  }, [workspaceId, repository])
 
   useEffect(() => {
     const request = new AbortController()
@@ -72,7 +84,7 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
   const unstaged = (changes ?? []).filter(change => change.unstaged)
   const total = changes?.length ?? uncommitted
   const commitAll = staged.length === 0
-  const canCommit = !readOnly && !!message.trim() && !!changes?.length && busy === null
+  const canCommit = !readOnly && !!message.trim() && !!changes?.length && !paused && busy === null
 
   const mounted = useRef(false)
   useEffect(() => {
@@ -87,7 +99,11 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
       const done = await work()
       if (done && mounted.current) onNotice(done, true)
     } catch (error) {
-      if (mounted.current) onNotice(error instanceof Error ? error.message : 'Git refused without saying why.', false)
+      if (mounted.current) {
+        const reason = error instanceof Error ? error.message : 'Git refused without saying why.'
+        if (reason.startsWith('Commit paused.')) setPaused(true)
+        onNotice(reason, false)
+      }
     } finally {
       if (mounted.current) {
         setBusy(null)
@@ -98,20 +114,20 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
   }
 
   const stage = (paths: string[], to: boolean) => act(`${to ? 'stage' : 'unstage'}:${paths.join('\n')}`, async () => {
-    await apiStageChanges(workspaceId, paths, to, repository)
+    await apiStageChanges(workspaceId, paths, to, repository, review?.revision)
     return null
   })
 
   const discard = (change: CheckoutChange) => act(`discard:${change.path}`, async () => {
     setConfirmDiscard(null)
-    await apiDiscardChanges(workspaceId, [change.path], repository)
+    await apiDiscardChanges(workspaceId, [change.path], repository, review?.revision)
     return change.untracked ? `Deleted ${change.path}.` : `Discarded the changes to ${change.path}.`
   })
 
   const commit = () => {
     if (!canCommit) return
     void act('commit', async () => {
-      const result = await apiCommit(workspaceId, message.trim(), commitAll, repository)
+      const result = await apiCommit(workspaceId, message.trim(), commitAll, repository, review?.revision)
       setMessage('')
       return `Committed ${result.files} file${result.files === 1 ? '' : 's'} to ${result.branch} as ${result.commit}.`
     })
@@ -164,32 +180,42 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
     )
   }
 
+  const count = commitAll ? total : staged.length
+  const commitLabel = repository
+    ? `Commit ${count} ${commitAll ? '' : 'staged '}file${count === 1 ? '' : 's'} to ${repository} / ${branch}`
+    : commitAll ? `Commit all ${total}` : `Commit ${staged.length}`
+  const commitBox = !readOnly && total > 0 && (
+    <div className="ambio-scm-commit">
+      {paused && <div className="ambio-worktree__confirm" role="alert">
+        <span>Commit paused. The checkout changed.</span>
+        <button type="button" disabled={busy !== null || !review} onClick={() => { setPaused(false); onNotice(null, false) }}>I reviewed the changes</button>
+      </div>}
+      <textarea
+        className="ambio-scm-commit__message"
+        aria-label="Commit message"
+        aria-keyshortcuts="Control+Enter Meta+Enter"
+        placeholder={`Commit message (${commitShortcut})`}
+        value={message}
+        rows={2}
+        spellCheck
+        onChange={event => setMessage(event.target.value)}
+        onKeyDown={event => {
+          event.stopPropagation()
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); commit() }
+        }}
+      />
+      <button type="button" className="ambio-sync__action ambio-scm-commit__button" disabled={!canCommit}
+        title={!message.trim() ? 'Write a message first' : commitAll ? 'Nothing is staged: stage and commit every change' : `Commit the ${staged.length} staged file${staged.length === 1 ? '' : 's'}`}
+        onClick={commit}>
+        <GitIcon name="clean" size={14} className={busy === 'commit' ? 'ambio-tool__pulse' : undefined} />
+        <span>{busy === 'commit' ? 'Committing…' : commitLabel}</span>
+      </button>
+    </div>
+  )
+
   return <>
-    {!readOnly && total > 0 && (
-      <div className="ambio-scm-commit">
-        <textarea
-          className="ambio-scm-commit__message"
-          aria-label="Commit message"
-          aria-keyshortcuts="Control+Enter Meta+Enter"
-          placeholder={`Commit message (${commitShortcut})`}
-          value={message}
-          rows={2}
-          spellCheck
-          onChange={event => setMessage(event.target.value)}
-          onKeyDown={event => {
-            event.stopPropagation()
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); commit() }
-          }}
-        />
-        <button type="button" className="ambio-sync__action ambio-scm-commit__button" disabled={!canCommit}
-          title={!message.trim() ? 'Write a message first' : commitAll ? 'Nothing is staged: stage and commit every change' : `Commit the ${staged.length} staged file${staged.length === 1 ? '' : 's'}`}
-          onClick={commit}>
-          <GitIcon name="clean" size={14} className={busy === 'commit' ? 'ambio-tool__pulse' : undefined} />
-          <span>{busy === 'commit' ? 'Committing…' : commitAll ? `Commit all ${total}` : `Commit ${staged.length}`}</span>
-        </button>
-      </div>
-    )}
-    {between}
+    {!repository && commitBox}
+    {!repository && between}
     {loadError && <p className="ambio-sync__error" role="alert">{loadError}</p>}
     {staged.length > 0 && <>
       <SectionLabel count={staged.length} tools={!readOnly && (
@@ -206,8 +232,10 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
       : !loadError && (
         <div className="ambio-scm__row ambio-sync__tree">
           <GitIcon name="clean" size={14} />
-          <span>{changes === null && uncommitted > 0 ? 'Reading changes…' : staged.length > 0 ? 'Everything else is committed' : 'No uncommitted changes'}</span>
+          <span>{!changes && uncommitted > 0 ? 'Reading changes…' : staged.length > 0 ? 'Everything else is committed' : 'No uncommitted changes'}</span>
         </div>
       )}
+    {repository && commitBox}
+    {repository && between}
   </>
 }

@@ -20,6 +20,7 @@ import (
 //	POST /api/checkouts/discard {workspaceId, paths}          drop unstaged changes
 //	POST /api/checkouts/commit  {workspaceId, message, all}   commit
 //
+// Each POST requires the revision returned by GET (without ignored=1).
 // Paths are relative to the checkout's folder and must be among its current
 // changes, so nothing outside what the person sees can be touched. One of
 // these runs per project at a time. A commit moves HEAD, which the worktree
@@ -31,12 +32,19 @@ func (s *Server) handleCheckoutChanges(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	changes, err := gitworktree.ReadChanges(focused.Path)
+	var changes []gitworktree.Change
+	var revision string
+	var err error
+	if r.URL.Query().Get("ignored") == "1" {
+		changes, err = gitworktree.ReadChanges(focused.Path)
+	} else {
+		changes, revision, err = gitworktree.ReviewedChanges(focused.Path)
+	}
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	result := map[string]any{"branch": focused.Branch, "files": changes}
+	result := map[string]any{"branch": focused.Branch, "files": changes, "revision": revision}
 	// The editor's explorer dims what .gitignore leaves out; the commit list
 	// never asks.
 	if r.URL.Query().Get("ignored") == "1" {
@@ -49,6 +57,7 @@ func (s *Server) handleCheckoutChanges(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleStageChanges(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Revision    string   `json:"revision"`
 		WorkspaceID string   `json:"workspaceId"`
 		Repository  string   `json:"repository"`
 		Paths       []string `json:"paths"`
@@ -57,7 +66,7 @@ func (s *Server) handleStageChanges(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Paths, func(ctx context.Context, dir string, picked []gitworktree.Change) error {
+	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Revision, body.Paths, func(ctx context.Context, dir string, picked []gitworktree.Change) error {
 		paths := make([]string, len(picked))
 		for index, change := range picked {
 			paths[index] = change.Path
@@ -71,6 +80,7 @@ func (s *Server) handleStageChanges(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDiscardChanges(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Revision    string   `json:"revision"`
 		WorkspaceID string   `json:"workspaceId"`
 		Repository  string   `json:"repository"`
 		Paths       []string `json:"paths"`
@@ -78,11 +88,12 @@ func (s *Server) handleDiscardChanges(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Paths, gitworktree.Discard)
+	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Revision, body.Paths, gitworktree.Discard)
 }
 
 func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Revision    string `json:"revision"`
 		WorkspaceID string `json:"workspaceId"`
 		Repository  string `json:"repository"`
 		Message     string `json:"message"`
@@ -110,9 +121,13 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "This checkout is not on a branch. Switch to a branch before committing.", http.StatusConflict)
 		return
 	}
-	changes, err := gitworktree.ReadChanges(focused.Path)
+	changes, current, err := gitworktree.ReviewedChanges(focused.Path)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if body.Revision != current || body.Revision == "" {
+		jsonError(w, "Commit paused. The checkout changed. Review the updated files before committing.", http.StatusConflict)
 		return
 	}
 	staged, conflicted := 0, false
@@ -133,7 +148,26 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "Nothing is staged. Stage the files to commit, or commit all of them.", http.StatusConflict)
 		return
 	}
-	commit, err := gitworktree.Commit(r.Context(), focused.Path, message, body.All)
+	if err := gitworktree.CheckCommitScope(focused.Path); err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
+		return
+	}
+	if body.All {
+		// Never sweep up new paths added after review.
+		paths := make([]string, 0, len(changes))
+		for _, c := range changes {
+			if c.Unstaged != "" {
+				paths = append(paths, c.Path)
+			}
+		}
+		if len(paths) > 0 {
+			if err := gitworktree.Stage(r.Context(), focused.Path, paths); err != nil {
+				jsonError(w, commitRefusal(err), http.StatusConflict)
+				return
+			}
+		}
+	}
+	commit, err := gitworktree.Commit(r.Context(), focused.Path, message, false)
 	s.resyncWorktrees(body.WorkspaceID)
 	if err != nil {
 		jsonError(w, commitRefusal(err), http.StatusConflict)
@@ -163,7 +197,7 @@ func (s *Server) commitCheckout(w http.ResponseWriter, workspaceID, repository s
 
 // changeFiles runs work on the named paths once each is checked against the
 // checkout's current changes.
-func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID, repository string, paths []string,
+func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID, repository, revision string, paths []string,
 	work func(ctx context.Context, dir string, picked []gitworktree.Change) error) {
 	if len(paths) == 0 {
 		jsonError(w, "paths is required", http.StatusBadRequest)
@@ -185,9 +219,13 @@ func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID
 	if !ok {
 		return
 	}
-	changes, err := gitworktree.ReadChanges(focused.Path)
+	changes, current, err := gitworktree.ReviewedChanges(focused.Path)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if revision != current || revision == "" {
+		jsonError(w, "The checkout changed. Review the updated files before trying again.", http.StatusConflict)
 		return
 	}
 	byPath := map[string]gitworktree.Change{}

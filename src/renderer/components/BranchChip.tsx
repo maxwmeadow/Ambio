@@ -235,6 +235,13 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     setRepository(folder)
   }
 
+  useLayoutEffect(() => {
+    if (open && repository && !reviewing && !picking) {
+      const row = document.querySelector<HTMLElement>('#ambio-checkouts .ambio-repo[data-active]')
+      if (row?.parentElement) row.parentElement.scrollTop += row.getBoundingClientRect().top - row.parentElement.getBoundingClientRect().top
+    }
+  }, [open, repository, reviewing, picking])
+
   const showOnFloor = async (rootId: string) => {
     setShowing(rootId)
     setNotice(null)
@@ -427,6 +434,35 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     setNotice(result && !result.ok ? result.detail : null)
   }
 
+  const grouped = !!chip.repositories && !!selectedRepository
+  const activeIndex = repositories.findIndex(row => row.folder === repository)
+  const repositoryRow = (row: typeof repositories[number]) => {
+    const active = row.folder === repository
+    const count = snapshot?.repositories?.find(entry => entry.folder === row.folder)?.changedFiles ?? 0
+    const simpleCount = count > 0 && row.state === `${count} uncommitted`
+    return <article className="ambio-checkout ambio-repo" data-active={active || undefined} key={row.folder}>
+      <div className="ambio-repo__heading">
+        <button type="button" className="ambio-repo__pick" aria-label={row.folder} title={row.folder}
+          aria-expanded={active} disabled={busy !== null || checking} onClick={() => selectRepository(active ? undefined : row.folder)}>
+          <Chevron expanded={active} /><strong>{row.folder}</strong>
+          {(!active || !selectedRow?.canSwitch) && <span className="ambio-repo__ref"><GitIcon name="branch" size={13} />{row.name}</span>}
+        </button>
+        {active && selectedRow?.canSwitch && (
+          <button type="button" className="ambio-checkouts__branch" aria-label="Switch branch…" title={`Switch branch in ${row.folder}`}
+            aria-expanded={false} disabled={busy !== null} onClick={toggleBranches}>
+            <GitIcon name="branch" size={13} /><span>{row.name}</span><Chevron direction="down" />
+          </button>
+        )}
+        {simpleCount && <span className="ambio-repo__count" title={row.state}>{count} {count === 1 ? 'change' : 'changes'}</span>}
+        {row.frameId && frameIds.has(row.frameId) && <ToolButton icon="eye" label={`Show ${row.folder} on the Floor`} onClick={() => {
+          setOpen(false)
+          showOnMap(row.frameId!)
+        }} />}
+      </div>
+      {!simpleCount && row.state && <div className="ambio-repo__state" data-dirty={count > 0 || undefined}>{row.state}</div>}
+    </article>
+  }
+
   if (!chip.visible) return null
   return (
     <>
@@ -489,7 +525,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                   }} />
                 </div>}
               </div>
-              {mainView && selectedRow ? (
+              {grouped && !reviewing && !picking ? null : mainView && selectedRow ? (
                 <div className="ambio-scm__branch" data-picking={picking || undefined}>
                   <div className="ambio-scm__branch-identity">
                     {repository && <strong className="ambio-scm__repository-name" title={repository}>{repository}</strong>}
@@ -626,6 +662,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               </div>
             ) : (<>
             <div className="ambio-checkouts__body">
+              {grouped && repositories.slice(0, activeIndex + 1).map(repositoryRow)}
               {chip.plain && (
                 <div className="ambio-scm__plain">
                   <div className="ambio-sync__status">
@@ -645,7 +682,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               )}
               {!chip.plain && selectedRow && (
                 <article className="ambio-checkout ambio-sync" data-focused data-state={sync.state}>
-                  <SourceControlChanges key={JSON.stringify([workspaceId, repository])} workspaceId={workspaceId} repository={repository}
+                  <SourceControlChanges key={JSON.stringify([workspaceId, repository, selectedRow.name])} workspaceId={workspaceId} repository={repository}
                     readOnly={selectedRepository?.submodule} branch={selectedRow.name} uncommitted={sync.uncommitted}
                     onOpenFile={() => setOpen(false)}
                     onNotice={(text, done) => { setNotice(text); setNoticeDone(done) }}
@@ -861,27 +898,10 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               {!selectedRepository && repositories.length > 0 && (
                 <section className="ambio-checkouts__repositories" aria-label="Repositories in this folder">
                   {!chip.repositories && <SectionLabel count={repositories.length}>Inside this repository</SectionLabel>}
-                  {repositories.map(repository => {
-                    const frameId = repository.frameId
-                    return (
-                      <article className="ambio-checkout" key={repository.folder}>
-                        <div className="ambio-checkout__title">
-                          <button type="button" className="ambio-scm__repository-pick" title={repository.folder}
-                            onClick={() => selectRepository(repository.folder)}>{repository.folder}</button>
-                          <span className="ambio-checkout__tag ambio-checkout__tag--quiet">{repository.name}</span>
-                          {frameId && frameIds.has(frameId) && (
-                            <ToolButton icon="eye" label={`Show ${repository.folder} on the Floor`} onClick={() => {
-                              setOpen(false)
-                              showOnMap(frameId)
-                            }} />
-                          )}
-                        </div>
-                        {repository.state && <p className="ambio-checkout__state">{repository.state}</p>}
-                      </article>
-                    )
-                  })}
+                  {repositories.map(repositoryRow)}
                 </section>
               )}
+              {grouped && repositories.slice(activeIndex + 1).map(repositoryRow)}
               {unplaced > 0 && (
                 <p className="ambio-checkouts__unplaced">
                   {unplaced} new file{unplaced === 1 ? '' : 's'} on other branches {unplaced === 1 ? 'is' : 'are'} in folders no system owns yet.

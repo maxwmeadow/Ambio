@@ -629,7 +629,7 @@ test('nested Source Control keeps branch commands and commit drafts scoped to th
   await expect(panel.getByLabel('backend.go, Modified')).toBeVisible()
   await expect(panel.getByLabel('Commit message')).toHaveValue('')
   await panel.getByLabel('Commit message').fill('Backend commit')
-  await panel.getByRole('button', { name: 'Commit all 1' }).click()
+  await panel.getByRole('button', { name: 'Commit 1 file to services/api / main' }).click()
   await expect.poll(() => requests.find(entry => entry.pathname.endsWith('/commit'))?.body).toMatchObject({ repository: 'services/api', message: 'Backend commit' })
   await panel.getByRole('button', { name: 'Repositories', exact: true }).click()
   await panel.getByRole('button', { name: 'web', exact: true }).click()

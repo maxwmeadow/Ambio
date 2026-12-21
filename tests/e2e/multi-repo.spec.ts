@@ -30,7 +30,6 @@ test('a real project keeps identically named Git changes separate across reposit
 })
 
 test('Commit all refuses a changed file list even when the count stays the same', async () => {
-  test.skip(process.env.AMBIO_GIT_READINESS !== '1', 'Open safety case in docs/testing/MULTI_REPO.md')
   await exerciseProject(true)
 })
 
@@ -88,6 +87,9 @@ async function exerciseProject(replaceBeforeCommit: boolean) {
     await expect(file).toBeVisible()
     await panel.getByLabel('Commit message').fill('Update storefront')
     await capture('web')
+    if (process.env.AMBIO_E2E_SHOTS) {
+      await panel.screenshot({ path: join(process.env.AMBIO_E2E_SHOTS, 'source-control.png') })
+    }
     if (replaceBeforeCommit) {
       // An agent replaces the only change between review and click. Even
       // a fast refresh cannot close the race at the write boundary.
@@ -96,18 +98,23 @@ async function exerciseProject(replaceBeforeCommit: boolean) {
       writeFileSync(join(web, 'replacement.ts'), 'export const different = true\n')
       expect(git(web, 'status', '--short')).toBe('?? replacement.ts')
       const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/checkouts/commit' && r.request().method() === 'POST')
-      await pick('Commit all 1')
+      await pick('Commit 1 file to web / main')
       const status = (await response).status()
       const actual = git(web, 'show', '--name-only', '--format=%s', 'HEAD')
       expect(git(web, 'rev-parse', 'HEAD'), `Ambio showed shared.ts. Git reported ${actual}`).toBe(before)
       expect(status).toBe(409)
+      await expect(panel.getByLabel('Commit message')).toHaveValue('Update storefront')
+      await expect(panel.getByText('replacement.ts', { exact: true })).toBeVisible()
+      await expect(panel.getByRole('button', { name: 'I reviewed the changes' })).toBeVisible()
       expect(git(web, 'status', '--short')).toBe('?? replacement.ts')
       return
     }
     await pick('Stage all')
     await expect.poll(() => git(web, 'diff', '--cached', '--name-only')).toBe('shared.ts')
     expect(git(api, 'diff', '--cached', '--name-only')).toBe('')
-    await pick('Repositories')
+    for (const name of ['Review this branch', 'Reveal folder', 'Open in editor', 'Switch branch…']) {
+      await expect(panel.getByRole('button', { name, exact: true })).toBeVisible()
+    }
     await pick('services/api')
     await expect(panel.getByLabel('Commit message')).toHaveValue('')
     await expect(file).toBeEnabled()
@@ -127,7 +134,7 @@ async function exerciseProject(replaceBeforeCommit: boolean) {
     await pick('web')
     await expect(panel.getByLabel('Commit message')).toHaveValue('Update storefront')
     await capture('staged')
-    await pick('Commit 1')
+    await pick('Commit 1 staged file to web / main')
     await expect.poll(() => git(web, 'log', '-1', '--format=%s')).toBe('Update storefront')
     expect(git(api, 'log', '-1', '--format=%s')).toBe('base')
     expect(git(api, 'diff', '--name-only')).toBe('shared.ts')

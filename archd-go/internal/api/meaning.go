@@ -262,6 +262,10 @@ func (s *Server) applyMeaningAt(
 		// Another branch's map: the Floor is not drawn from it.
 		return result, true
 	}
+	if err := s.captureNestedLocked(sqlDB, workspaceID); err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
+		return db.MeaningResult{}, false
+	}
 	result, err := db.ApplyMeaningEdits(sqlDB, workspaceID, *actor, edits)
 	if err != nil {
 		jsonError(w, err.Error(), meaningStatus(err))
@@ -295,6 +299,11 @@ func codeFitAfter(sqlDB *sql.DB, workspaceID string, result db.MeaningResult) []
 // discard the working files before the usual debounce fires.
 func (s *Server) broadcastMeaning(sqlDB *sql.DB, workspaceID string, result db.MeaningResult) {
 	state, err := db.GetBranchMapState(sqlDB, workspaceID)
+	if err == nil && state == nil {
+		if err := s.captureNestedLocked(sqlDB, workspaceID); err != nil {
+			log.Printf("[archd] capture nested edit: %v", err)
+		}
+	}
 	captureNow := err == nil && state != nil && state.LiveBranch != state.RootBranch && !detachedMap(state.LiveBranch)
 	if captureNow {
 		_, err = s.captureLiveBranchLocked(sqlDB, workspaceID)

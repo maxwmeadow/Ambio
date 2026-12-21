@@ -303,10 +303,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
-- ⬜ `git-reviewed-write` **Commit all can include an unseen replacement file.** Bind writes to the reviewed checkout and contents. Refuse stale commits and discards without touching the index. [Reproduction](docs/testing/MULTI_REPO.md).
 - ⬜ `git-same-history-setup` Surface auto-skipped nested repositories in setup. A shared first commit can hide independent forks with different working files. (2026-12-20, Phase 4)
-- ⬜ `git-multi-repo-navigation` Keep one project and one map. Group changes by repository in Source Control, name the commit destination and pause on stale files. Leave the project switcher alone. [Proposed interaction and checks](docs/testing/MULTI_REPO.md).
-- ❓ `git-repository-frame-visibility` Should automatic Git frames be hidden by default, with a temporary view of repository ownership? Preserve authored placements. Revisit the 2026-12-01 decision before implementation.
 
 - ⬜ `background-tasks-live` Try background tasks with the real Codex CLI (a command open at the end of a turn, Stop, a follow-up), then Grok, Muse, Copilot, Cursor and Devin where installed. (2026-12-19)
 - ⬜ `team-row-collapses` `agent-teams.spec.ts` fails intermittently on main (4 of 6 runs): a finished team task's opened row closes when it moves to its place in the conversation, because it is remounted. (2026-12-19)
@@ -634,10 +631,14 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `meaning-description-journal` `meaningBatch.describe` updates descriptions without an undo event. Cover description changes in Review Changes and undo before using them for sync. (2026-12-19, portable maps)
 - ⬜ `archd-test-cache-windows` Investigate the 78 MB API test log and several minutes of Go cache processing after the test executable exited on Windows. `npm run test:archd -- -count=1` passed. (2026-12-19, portable maps)
 - ⬜ `git-map-deferred-review` Let people review waiting map edits against a later version of a file when it changed again before commit or the original Git file ID was unavailable. (2026-12-20, Phase 3 Git audit)
-- ⬜ `git-map-nested-isolation` Track branch-specific map edits inside a folder of repositories and define shared-system ownership. See NestedBranch in the 2026-12-19 Git audit and `git-nested-repo-worktrees`.
 - ⬜ `git-map-ambiguous-origins` Before automatic sync, support reviewing an uncertain map parent or lifetime when Git creation records are missing or indistinguishable and Ambio did not see the deletion. (2026-12-19, Phase 2 Git audit)
 
+- ⬜ `git-nested-map-history` Extend nested branch layers to automatic merge, recovery and branch-aware undo. Test branch renames, moved repository folders and switches during agent work.
+- ⬜ `git-external-write-race` Check protection against a concurrent external Git or file write after revision validation and before stage, commit or discard. Exercise large change sets on Windows.
+
 ## Done log
+
+- 2026-12-20 `git-multi-repo-navigation`, `git-repository-frame-visibility`, `git-map-nested-isolation`, `git-reviewed-write` One Floor, independent nested branches, shared systems, grouped Source Control and stale write refusal. [Tests and remaining limits](docs/testing/MULTI_REPO.md). (`codex/git-multi-repo-audit`)
 
 - 2026-12-20 `git-multi-repo-audit` Exercised the desktop against two real repositories and added a separate reproducer for stale commits. [Phase 4 findings](docs/testing/MULTI_REPO.md). (`codex/git-multi-repo-audit`)
 - 2026-12-20 `git-map-uncommitted-dependencies` Keep map edits tied to local files on the source branch across restarts and retry on matching commits. [Phase 3 tests and limitations](docs/testing/GIT_MAP_READINESS.md). (`codex/git-map-dependencies`)

@@ -1,6 +1,7 @@
 package gitworktree
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -47,6 +48,25 @@ func TestSafePathRefusesOptionsAndPathsOutsideTheFolder(t *testing.T) {
 		if SafePath(name) {
 			t.Errorf("SafePath(%q) = true", name)
 		}
+	}
+}
+
+func TestCommitScopeRefusesStagedFilesOutsideTheProject(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "main")
+	writeGitFile(t, dir, "app/main.go", "package app\n")
+	writeGitFile(t, dir, "app-other/main.go", "package other\n")
+	project := filepath.Join(dir, "app")
+	runGit(t, dir, "add", "app")
+	if err := CheckCommitScope(project); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "app-other")
+	if err := CheckCommitScope(project); err == nil {
+		t.Fatal("allowed staged changes in sibling folder")
+	}
+	if err := CheckCommitScope(dir); err != nil {
+		t.Fatal(err)
 	}
 }
 

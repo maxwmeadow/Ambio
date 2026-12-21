@@ -471,12 +471,12 @@ func TestNestedRepositorySourceControlTargetsOneCheckout(t *testing.T) {
 	if webChanges["branch"] != "dev" || len(webChanges["files"].([]any)) != 2 || len(apiChanges["files"].([]any)) != 1 {
 		t.Fatalf("changes web=%v api=%v", webChanges, apiChanges)
 	}
-	postRun(t, server.handleStageChanges, "/api/checkouts/stage", map[string]any{"workspaceId": "ws", "repository": "../web", "paths": []string{"shared.go"}, "stage": true}, http.StatusConflict)
-	postRun(t, server.handleStageChanges, "/api/checkouts/stage", map[string]any{"workspaceId": "ws", "repository": "web", "paths": []string{"shared.go"}, "stage": true}, http.StatusOK)
+	postRun(t, server.handleStageChanges, "/api/checkouts/stage", map[string]any{"revision": reviewedRevision(t, server, "web"), "workspaceId": "ws", "repository": "../web", "paths": []string{"shared.go"}, "stage": true}, http.StatusConflict)
+	postRun(t, server.handleStageChanges, "/api/checkouts/stage", map[string]any{"revision": reviewedRevision(t, server, "web"), "workspaceId": "ws", "repository": "web", "paths": []string{"shared.go"}, "stage": true}, http.StatusOK)
 	if staged := runWorktreeGit(t, api, "diff", "--cached", "--name-only"); staged != "" {
 		t.Fatalf("staged in the API repository: %s", staged)
 	}
-	postRun(t, server.handleCommit, "/api/checkouts/commit", map[string]any{"workspaceId": "ws", "repository": "web", "message": "web change"}, http.StatusOK)
+	postRun(t, server.handleCommit, "/api/checkouts/commit", map[string]any{"revision": reviewedRevision(t, server, "web"), "workspaceId": "ws", "repository": "web", "message": "web change"}, http.StatusOK)
 	postRun(t, server.handleCheckoutSync, "/api/checkouts/sync", map[string]any{"workspaceId": "ws", "repository": "web", "action": "push"}, http.StatusOK)
 	if subject := runWorktreeGit(t, remote, "log", "-1", "--format=%s"); subject != "web change" {
 		t.Fatalf("web push to its remote = %s", subject)
@@ -485,7 +485,7 @@ func TestNestedRepositorySourceControlTargetsOneCheckout(t *testing.T) {
 		t.Fatalf("commit landed in the API repository: %s", subject)
 	}
 	postRun(t, server.handleSwitchBranch, "/api/checkouts/switch", map[string]any{"workspaceId": "ws", "repository": "web", "branch": "standby"}, http.StatusConflict)
-	postRun(t, server.handleDiscardChanges, "/api/checkouts/discard", map[string]any{"workspaceId": "ws", "repository": "web", "paths": []string{"only-web.txt"}}, http.StatusOK)
+	postRun(t, server.handleDiscardChanges, "/api/checkouts/discard", map[string]any{"revision": reviewedRevision(t, server, "web"), "workspaceId": "ws", "repository": "web", "paths": []string{"only-web.txt"}}, http.StatusOK)
 	settleCheckout(server)
 	since := time.Now().UnixMilli()
 	postRun(t, server.handleSwitchBranch, "/api/checkouts/switch", map[string]any{"workspaceId": "ws", "repository": "web", "branch": "standby"}, http.StatusOK)
