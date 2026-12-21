@@ -1470,6 +1470,10 @@ a { color: var(--accent); text-decoration: none; }
   transition: none;
 }
 
+/* While the zoom changes the map gets a drawing surface of its own, so a frame
+   does not repaint the whole window (canvasZoomChrome). */
+.react-flow__viewport[data-ambio-zooming] { will-change: transform; }
+
 /* ─── Canvas material ───────────────────────────────────────────────────────
    Light: the Floor reads as a parchment drafting board with cream cards and
    olive accents (see design-explorations/ambio-uml-workbench). Dark: the same

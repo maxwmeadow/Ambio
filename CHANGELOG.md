@@ -7,6 +7,7 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Zooming the map is smoother, most of all with every level open.
 - Ambio stays smooth while an agent works, and the map no longer zooms to fit
   new files while you are using it.
 - The loading bar shown while switching branch maps moves again.

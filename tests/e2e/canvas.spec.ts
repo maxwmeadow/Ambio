@@ -1237,8 +1237,10 @@ test('a hidden file\'s card opens only once the cursor has landed, and the next 
   await step(3, 'edit', 'edit')
   await expect(fold).toHaveAttribute('data-open', 'true')
   // Open means landed: the cursor is still while its card is down. Measure
-  // once the camera has settled, so only the cursor's own movement counts.
+  // once the camera has settled, and its dot has popped in, so only the cursor's
+  // own movement counts.
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  await dot.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)))
   const first = (await dot.boundingBox())!
   await page.waitForTimeout(200)
   const second = (await dot.boundingBox())!
