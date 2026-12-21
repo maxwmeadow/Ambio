@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Showing every connection on a large sheet is many times faster; on very large
+  maps it no longer hangs Ambio.
 - Zooming the map is smoother, most of all with every level open.
 - Ambio stays smooth while an agent works, and the map no longer zooms to fit
   new files while you are using it.
