@@ -4,7 +4,8 @@
  * the desktop and the phone fold them with `applyChange` (projection.ts) into
  * the same state.
  */
-import type { AgentAccess, DeliveryRun, DeliveryUsage } from '../agentDelivery.ts'
+import type { AgentAccess, DeliveryEvent, DeliveryRun, DeliveryUsage } from '../agentDelivery.ts'
+import { taskRunning, type BackgroundTask } from '../backgroundTasks.ts'
 import type { AgentFailure } from '../agentFailure.ts'
 import type { AgentFileTarget } from '../agentFileActivity.ts'
 import type { SentAttachment } from './attachments.ts'
@@ -36,6 +37,29 @@ export const deskConversationId = (conversationId: string) => (isChatConversatio
 
 /** What a route will actually be able to do, whatever its access label says (plan §7.7). */
 export type EffectiveCapability = 'read-only' | 'edits' | 'commands' | 'full'
+
+/** A delivery event's id as a turn item: its run, and where it falls in the run. */
+export const turnItemId = (runKey: string, index: number) => `${runKey.slice(0, 16)}:${index}`
+
+/**
+ * A conversation's background tasks as a phone reads them: running ones, or
+ * every one with `all`. A task names the step that started it by the phone's
+ * turn item id, in the run of the turn that started it.
+ */
+export function remoteTasks(runs: readonly DeliveryRun[], eventsOf: (key: string) => readonly DeliveryEvent[], all = false): BackgroundTask[] {
+  const steps = new Map<string, Map<string, number>>()
+  const stepOf = (task: BackgroundTask, holder: DeliveryRun) => {
+    const run = runs.find(item => item.messageId === task.origin) ?? holder
+    if (!steps.has(run.key)) steps.set(run.key, new Map(eventsOf(run.key).flatMap((event, index) => event.id ? [[event.id, index] as const] : [])))
+    const index = steps.get(run.key)!.get(task.step!)
+    return index === undefined ? undefined : turnItemId(run.key, index)
+  }
+  return runs.flatMap(run => (run.tasks ?? []).filter(task => all || taskRunning(task)).map(task => {
+    const { step: _step, ...rest } = task
+    const step = task.step && stepOf(task, run)
+    return step ? { ...rest, step } : rest
+  }))
+}
 
 export interface TurnItem {
   id: string

@@ -96,7 +96,7 @@ function NewMarker() {
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record }: {
+export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes }: {
   actions: MessageActions
   record: (id: string, y: number) => void
   turn: TurnState
@@ -109,6 +109,10 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
   files?: Omit<FileLinks, 'paths'>
   /** The planned continuation, when this turn ran out of usage. */
   resume?: ResumeEntry
+  /** What this turn left running after its reply. */
+  background?: { count: number; steps: ReadonlySet<string> }
+  /** Tasks that ended after this turn, where the agent did not come back to them. */
+  notes?: string[]
 }) {
   const palette = usePalette()
   const [prompt, response] = messagesOf(turn, agentName(turn.route.client))
@@ -157,7 +161,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
         </View>
       ))}
       <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} rootPath={turn.rootPath} images={images}
-        work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} />
+        work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} />
       {!working && (answer
         ? <Motion.View entering={finishing ? reveal : undefined} onLayout={event => record(messageKey(response), event.nativeEvent.layout.y)}>
             <MessageBody message={response} actions={actions}>
@@ -175,6 +179,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
               </View>
             )}
           </>)}
+      {notes?.map((note, index) => <Text key={index} style={[type.caption, { color: palette.muted }]}>{note}</Text>)}
     </Motion.View>
   )
 })

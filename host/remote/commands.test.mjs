@@ -485,13 +485,19 @@ test('a phone makes a team: read from its draft, checked and saved by the comput
 test('a phone sees what an agent runs in the background and stops one task', async t => {
   const task = { id: 'b1', title: 'npm run dev', kind: 'command', state: 'running', stop: 'task', startedAt: 1 }
   const stopped = []
+  const done = { ...task, id: 'b0', state: 'completed', endedAt: 2 }
   const tasks = {
-    list: (workspaceId, conversationId) => (workspaceId === 'ws1' && conversationId === 'thread' ? [task] : []),
+    list: (workspaceId, conversationId, all) => (workspaceId === 'ws1' && conversationId === 'thread' ? all ? [done, task] : [task] : []),
     stop: async (...args) => { stopped.push(args) },
+    output: async (_workspaceId, _conversationId, taskId) => (taskId === 'b1' ? 'ready on 5173' : ''),
   }
   const { remote, current } = setup(t, undefined, { tasks })
   const at = { workspaceId: 'ws1', conversationId: 'thread' }
   assert.deepEqual((await remote.run(phone, 'b1', 'task.list', at)).result, [task])
+  // Ended ones too when asked, for the notes in the conversation; and what one printed.
+  assert.deepEqual((await remote.run(phone, 'b1a', 'task.list', { ...at, all: true })).result, [done, task])
+  assert.deepEqual((await remote.run(phone, 'b1b', 'task.output', { ...at, taskId: 'b1' })).result, { output: 'ready on 5173' })
+  assert.equal((await remote.run(phone, 'b1c', 'task.output', { ...at, workspaceId: 'ws2', taskId: 'b1' })).ok, false)
   assert.equal((await remote.run(phone, 'b2', 'task.list', { ...at, workspaceId: 'ws2' })).ok, false)
   assert.equal((await remote.run(phone, 'b3', 'task.stop', { ...at, taskId: 'gone' })).error.code, 'not-found')
   assert.equal((await remote.run(phone, 'b4', 'task.stop', { ...at, taskId: 'b1' })).ok, true)

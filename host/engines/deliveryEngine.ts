@@ -19,7 +19,7 @@
  */
 import type { DeliveryEvent, DeliveryRequest, DeliveryRun } from '../../src/shared/agentDelivery.ts'
 import { currentClientId } from '../../src/shared/agentDelivery.ts'
-import { isChatConversation, type AgentQuestion, type Attention, type Principal, type TurnItem } from '../../src/shared/remote/changes.ts'
+import { isChatConversation, turnItemId, type AgentQuestion, type Attention, type Principal, type TurnItem } from '../../src/shared/remote/changes.ts'
 import { effectiveCapability } from '../../src/shared/remote/routes.ts'
 import { eventKind } from '../../src/shared/turnPresentation.ts'
 import { attachmentReference, type Attachment } from '../../src/shared/attachments.ts'
@@ -93,7 +93,7 @@ export function turnItem(runKey: string, index: number, event: DeliveryEvent): T
   if (event.live) return undefined
   // A failed tool call is the failed step, as the desktop reads it.
   const { kind, failedTool } = eventKind(event)
-  const item: TurnItem = { id: `${runKey.slice(0, 16)}:${index}`, kind, text: event.text ?? '' }
+  const item: TurnItem = { id: turnItemId(runKey, index), kind, text: event.text ?? '' }
   if (kind === 'tool') {
     item.tool = {
       name: event.text ?? '',

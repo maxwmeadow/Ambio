@@ -57,7 +57,7 @@ function SettingSwitch({ icon, label, detail, value, onChange }: { icon: IconNam
  * from it too.
  */
 export function Composer({
-  inputRef, agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, onSteer, onQueue, busy, disabled, placeholder, isNew, accessNote, attachments, commands, onExplore,
+  inputRef, agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, onSteer, onQueue, busy, disabled, placeholder, isNew, accessNote, attachments, commands, onExplore, beside
 }: {
   inputRef?: React.Ref<TextInputInstance>
   agents: AgentRouteView[]
@@ -86,6 +86,8 @@ export function Composer({
   attachments?: DraftAttachments
   /** The agent's own commands and skills, as the computer listed them. */
   commands?: AgentCommandView[]
+  /** Controls right after the agent, such as Background tasks. */
+  beside?: React.ReactNode
 }) {
   const palette = usePalette()
   const [open, setOpen] = useState<Open>()
@@ -201,6 +203,7 @@ export function Composer({
               </Text>
             </Pressable>
           )}
+          {beside}
           <View style={styles.spacer} />
           {micButton}
           {working && steers && !!text.trim() && later}

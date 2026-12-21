@@ -77,8 +77,11 @@ export interface ComputerReads {
   /** Agent teams (docs/AGENT_TEAMS_PLAN.md): the saved ones, a conversation's team, and stopping a task. */
   /** What a conversation's agent runs in the background now, and stopping one of them. */
   tasks?: {
-    list(workspaceId: string, conversationId: string): BackgroundTask[]
+    /** Running tasks, or with `all` the ended ones too. */
+    list(workspaceId: string, conversationId: string, all?: boolean): BackgroundTask[]
     stop(workspaceId: string, conversationId: string, taskId: string): Promise<void>
+    /** What a task has printed so far, or what a subagent is doing. */
+    output?(workspaceId: string, conversationId: string, taskId: string): Promise<string>
   }
   teams?: {
     list(): TeamOffer[]
@@ -367,7 +370,17 @@ export class RemoteCommands {
         case 'task.list': {
           const workspaceId = text(input.workspaceId, 'workspaceId')
           const conversationId = text(input.conversationId, 'conversationId')
-          return this.read(principal, operation, workspaceId, () => this.computer.tasks?.list(workspaceId, conversationId) ?? [])
+          return this.read(principal, operation, workspaceId, () => this.computer.tasks?.list(workspaceId, conversationId, input.all === true) ?? [])
+        }
+        case 'task.output': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const conversationId = text(input.conversationId, 'conversationId')
+          const taskId = text(input.taskId, 'taskId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const output = this.computer.tasks?.output
+          if (!output) return { ok: true, result: { output: '' } }
+          return output(workspaceId, conversationId, taskId).then(text => ({ ok: true as const, result: { output: text } }), () => ({ ok: true as const, result: { output: '' } }))
         }
         case 'task.stop': {
           const tasks = this.computer.tasks

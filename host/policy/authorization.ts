@@ -54,6 +54,7 @@ export const OPERATIONS = {
   'plan.decide': { grant: 'approve' },
   'team.stop': { grant: 'converse' },
   'task.list': { grant: 'read' },
+  'task.output': { grant: 'read' },
   'task.stop': { grant: 'converse' },
   'team.save': { grant: 'converse' },
   'resume.now': { grant: 'converse' },

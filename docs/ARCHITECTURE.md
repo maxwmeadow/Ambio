@@ -1833,8 +1833,13 @@ agents a command still open once the agent has gone on is a task, and stopping
 it ends the process (`stop: 'session'`). A one-shot CLI still running after its
 reply takes no message until it exits (`tasksHold`). Team tasks and mapping
 turns are never held. Quitting stops everything; `recoverTasks` ends what a
-crash left running. A phone uses `task.list` and `task.stop`. Edits made by
-background agents between turns are not in Review Changes.
+crash left running. Each task keeps the message whose turn started it
+(`origin`) and the step that started it (`step`), so that turn shows it running
+after its reply; the composer's Background tasks button lists what runs. A phone
+uses `task.list` (with `all` for ended ones), `task.output` and `task.stop`;
+`remoteTasks` (`src/shared/remote/changes.ts`) renames each step to the phone's
+turn item id. Edits made by background agents between turns are not in Review
+Changes.
 
 **Client discovery and executable selection** (`src/shared/agentDelivery.ts`,
 `electron/agentClientDiscovery.ts`, `agentExecutableOverrides.ts`): a stable

@@ -374,3 +374,18 @@ test('a wake note is told apart from what a person writes, and tasks from anothe
   assert.deepEqual(parseBackgroundTasks([task, { id: 'b' }, null, { ...task, state: 'odd' }]), [task])
   assert.deepEqual(parseBackgroundTasks(undefined), [])
 })
+
+test('a phone is sent the tasks with the step that started them in its own numbering', async () => {
+  const { remoteTasks, turnItemId } = await import('../src/shared/remote/changes.ts')
+  const first = 'a'.repeat(64), second = 'b'.repeat(64)
+  const server = { id: 's', kind: 'command', title: 'npm run dev', state: 'running', stop: 'task', startedAt: 1, step: 'claude:use-s', origin: 'm1' }
+  const tests = { id: 't', kind: 'command', title: 'npm test', state: 'completed', stop: 'task', startedAt: 1, endedAt: 5, step: 'claude:use-t', origin: 'm1' }
+  // After a handover the running task sits on the later run, but its step is in the turn that started it.
+  const runs = [{ key: first, messageId: 'm1', tasks: [tests] }, { key: second, messageId: 'm2', tasks: [server] }]
+  const events = { [first]: [{ id: 'text-1' }, { id: 'claude:use-t' }, { id: 'claude:use-s' }], [second]: [{ id: 'other' }] }
+  assert.deepEqual(remoteTasks(runs, key => events[key]), [{ ...server, step: turnItemId(first, 2) }])
+  assert.deepEqual(remoteTasks(runs, key => events[key], true).map(task => [task.id, task.step]), [['t', turnItemId(first, 1)], ['s', turnItemId(first, 2)]])
+  // A step the phone never saw is left out rather than guessed.
+  const { step: _step, ...unknown } = server
+  assert.deepEqual(remoteTasks([{ key: second, messageId: 'm2', tasks: [{ ...server, origin: 'm2' }] }], key => events[key]), [{ ...unknown, origin: 'm2' }])
+})

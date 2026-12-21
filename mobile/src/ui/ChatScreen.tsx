@@ -40,7 +40,8 @@ import { RenameSheet } from './RenameSheet'
 import { Button } from './Button'
 import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
-import { BackgroundTasks } from './BackgroundTasks'
+import { BackgroundTasksButton, taskEndWords, useBackgroundTasks } from './BackgroundTasks'
+import { isTaskWake, taskRunning } from '@shared/backgroundTasks.ts'
 import { TeamTasks } from './TeamTasks'
 import { type, usePalette } from './theme'
 
@@ -182,6 +183,30 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
 
   // What the conversation changed, read again whenever a turn ends.
   const ended = turns.filter(turn => turn.ended).length
+  const tasks = useBackgroundTasks(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended, working)
+  // Each running task shows on the turn that started it; an ended one is a note after the turn it ended in.
+  const taskViews = useMemo(() => {
+    const running = new Map<string, { count: number; steps: Set<string> }>()
+    const notes = new Map<string, string[]>()
+    const latest = turns.at(-1)?.id
+    for (const task of tasks) {
+      if (taskRunning(task)) {
+        const id = turns.some(turn => turn.id === task.origin) ? task.origin! : latest
+        if (!id) continue
+        const view = running.get(id) ?? { count: 0, steps: new Set<string>() }
+        view.count++
+        if (task.step) view.steps.add(task.step)
+        running.set(id, view)
+        continue
+      }
+      const endedAt = task.endedAt ?? 0
+      const index = turns.findLastIndex(turn => turn.at <= endedAt)
+      const turn = turns[index]
+      if (!turn?.ended || endedAt <= turn.ended.at || isTaskWake(turns[index + 1]?.request.text)) continue
+      notes.set(turn.id, [...notes.get(turn.id) ?? [], taskEndWords(task)])
+    }
+    return { running, notes }
+  }, [tasks, turns])
   const review = useRead<ReviewView>('review.open', { conversationId }, `${conversationId}:${ended}`, !isNew && ended > 0)
 
   // A file a reply names opens its change when this conversation changed it.
@@ -368,7 +393,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
             {state && <>
-              {turns.map(turn => <TurnView key={turn.id} turn={turn} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
@@ -382,11 +407,6 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                 <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
                   canStop={!!paired?.grants.converse && online}
                   onStop={task => { tap(); void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
-              )}
-              {!isNew && !!conversationId && (
-                <BackgroundTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} working={working} busy={busy}
-                  canStop={!!paired?.grants.converse && online}
-                  onStop={task => { tap(); void run('task.stop', { workspaceId, conversationId, taskId: task.id }) }} />
               )}
               {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
                 attention === custom
@@ -447,7 +467,10 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                   busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}
                   placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
                   accessNote={agent ? accessNote(agent, preferences) : undefined}
-                  attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply || attachedFile ? undefined : commands.data} />
+                  attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply || attachedFile ? undefined : commands.data}
+                  beside={!isNew && !!workspaceId && !!conversationId && <BackgroundTasksButton workspaceId={workspaceId} conversationId={conversationId}
+                    tasks={tasks.filter(taskRunning)} working={working} busy={busy} canStop={!!paired?.grants.converse && online}
+                    onStop={task => { tap(); void run('task.stop', { workspaceId, conversationId, taskId: task.id }) }} />} />
               )}
         </>}
       </Animated.View>

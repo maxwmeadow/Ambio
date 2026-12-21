@@ -102,11 +102,13 @@ function Details({ row, palette, rootPath, images }: { row: ActivityRow; palette
   </View>
 }
 
-function Step({ row, last, palette, rootPath, images, live }: {
+function Step({ row, last, palette, rootPath, images, live, running }: {
   row: ActivityRow; last: boolean; palette: Palette; images?: ReplyImages; rootPath?: string; live: boolean
+  /** Its command still runs in the background. */
+  running?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const active = row.state === 'live'
+  const active = row.state === 'live' || !!running
   const failed = row.state === 'failed'
   const icon = failed ? 'close' : row.state === 'waiting' ? 'later' : row.state === 'interrupted' ? 'stop' : 'check'
   const color = failed ? palette.danger : active ? palette.ink : palette.muted
@@ -133,9 +135,11 @@ interface Props {
   work?: WorkItem[]
   waiting?: boolean
   onMenu?: () => void
+  /** What this turn left running after its reply: it says so, and the steps that started them stay live. */
+  background?: { count: number; steps: ReadonlySet<string> }
 }
 
-export function TurnActivity({ client, start, end, rootPath, images, work, waiting, onMenu }: Props) {
+export function TurnActivity({ client, start, end, rootPath, images, work, waiting, onMenu, background }: Props) {
   const palette = usePalette()
   const working = end === undefined
   const phase = waiting ? 'waiting' : working ? 'running' : 'finished'
@@ -162,7 +166,15 @@ export function TurnActivity({ client, start, end, rootPath, images, work, waiti
       </Pressable>}
       {working && !waiting && <Lookout />}
     </View>
-    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} images={images} live={working} />)}
+    {!working && !!background?.count && (
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityHint="Toggle activity details"
+        onPress={() => { tick(); setExpandedFor(expanded ? undefined : phase) }} style={styles.task}>
+        <View style={styles.indicator}><LiveDot color={palette.accent} /></View>
+        <Text style={[styles.label, { color: palette.ink }]}>{background.count === 1 ? '1 background task running' : `${background.count} background tasks running`}</Text>
+      </Pressable>
+    )}
+    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} images={images} live={working}
+      running={!working && !!background?.steps.has(row.key)} />)}
     {working && !waiting && !rows.length && <Text style={[styles.starting, { color: palette.muted }]}>{start === undefined ? 'Sending…' : 'Starting…'}</Text>}
   </View>
 }

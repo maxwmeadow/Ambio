@@ -7,6 +7,7 @@ import { TeamEngine, TeamEndpoint } from './agentTeams'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { taskRunning, taskWakeNote } from '../src/shared/backgroundTasks'
+import { remoteTasks } from '../src/shared/remote/changes'
 import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
@@ -2992,7 +2993,11 @@ function setupIPC(): void {
       })),
     },
     tasks: {
-      list: (workspaceId, conversationId) => deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId).flatMap(run => (run.tasks ?? []).filter(taskRunning)),
+      list: (workspaceId, conversationId, all) => remoteTasks(deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId), key => deliveryRunner.events(workspaceId, key, 0), all),
+      output: async (workspaceId, conversationId, taskId) => {
+        const run = deliveryRunner.list(workspaceId).findLast(run => run.threadId === conversationId && run.tasks?.some(task => task.id === taskId))
+        return run ? deliveryRunner.taskOutput(workspaceId, run.key, taskId) : ''
+      },
       stop: async (workspaceId, conversationId, taskId) => {
         const run = deliveryRunner.list(workspaceId).find(run => run.threadId === conversationId && run.tasks?.some(task => task.id === taskId && taskRunning(task)))
         if (run) await deliveryRunner.stopTask(workspaceId, run.key, taskId)
