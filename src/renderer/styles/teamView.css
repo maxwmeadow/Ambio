@@ -23,7 +23,6 @@
 .ambio-turn--bare { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 /* Tasks still working stay pinned under the conversation; a finished one takes its place in it. */
 .ambio-team__dock { position: sticky; bottom: -22px; z-index: 2; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 55%; margin: 0 -18px -22px; padding: 8px 18px 10px; overflow-y: auto; border-top: 1px solid light-dark(#d6dcd2, var(--dark-rule)); background: light-dark(#efeee6, var(--dark-surface)); box-shadow: 0 -8px 14px -12px light-dark(#2f4c4040, rgb(7 12 9 / 0.30)); }
-.ambio-team__dock-group { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .ambio-team__dock .ambio-team__task { margin: 0; }
 .ambio-team__logo { display: block; flex: none; width: 15px; height: 15px; object-fit: contain; }
 .ambio-team__role {
@@ -84,3 +83,13 @@
 .ambio-inbox .ambio-team__icon:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: -2px; }
 .ambio-inbox .ambio-team__stop:hover:not(:disabled) { color: light-dark(#9b3a2a, var(--dark-red)); background: light-dark(#f3e2da, var(--dark-surface-red)); }
 .ambio-inbox .ambio-team__icon:disabled { opacity: .5; cursor: default; }
+
+/* The Background tasks button beside the client, and the list it opens. */
+.ambio-tasks { position: relative; flex: none; }
+.ambio-inbox .ambio-inbox__icon.ambio-tasks__toggle { width: auto; height: 28px; grid-auto-flow: column; align-items: center; min-width: 25px; padding: 0 5px; display: inline-flex; gap: 4px; }
+.ambio-inbox .ambio-inbox__icon.ambio-tasks__toggle[data-running='true'] { color: var(--inbox-accent); }
+.ambio-inbox .ambio-inbox__icon.ambio-tasks__toggle[aria-expanded='true'] { background: light-dark(#d2ded2, var(--dark-surface)); color: var(--inbox-accent); }
+.ambio-tasks__count { font: 700 10px var(--font-mono, monospace); }
+.ambio-tasks__panel { position: absolute; z-index: 20; bottom: calc(100% + 8px); left: 0; box-sizing: border-box; width: min(340px, calc(100vw - 40px)); max-height: 360px; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px 10px 10px; border: 1px solid light-dark(#cfd7cc, var(--dark-stroke)); border-radius: 6px; background: light-dark(#f6f5ef, var(--dark-surface-raised)); box-shadow: 0 10px 28px -14px light-dark(#2f4c4066, rgb(0 0 0 / 0.6)); }
+.ambio-tasks__panel h3 { margin: 0 0 4px; color: light-dark(#53635a, var(--dark-ink-muted)); font: 700 9px var(--font-mono, monospace); letter-spacing: .06em; text-transform: uppercase; }
+.ambio-tasks__panel .ambio-team__task { margin: 0; }

@@ -7,13 +7,16 @@ const line = (text: unknown, max: number) => String(text ?? '').replace(/\s+/g, 
 /** The tasks of one agent process, as its protocol reports them. They outlive the turns that start them. */
 export class TaskTracker {
   private tasks = new Map<string, BackgroundTask>()
+  /** Steps named for tasks not yet reported. */
+  private steps = new Map<string, string>()
   /** Told after every change that shows. */
   changed: () => void = () => {}
 
   start(task: Pick<BackgroundTask, 'id' | 'kind' | 'title' | 'stop'> & Partial<BackgroundTask>): void {
     const prior = this.tasks.get(task.id)
     if (prior && prior.state !== 'running') return
-    const next: BackgroundTask = { ...prior, ...task, title: line(task.title, TITLE_MAX) || prior?.title || 'Background work', startedAt: prior?.startedAt ?? task.startedAt ?? Date.now(), state: 'running' }
+    const step = task.step ?? prior?.step ?? this.steps.get(task.id)
+    const next: BackgroundTask = { ...prior, ...task, ...(step ? { step } : {}), title: line(task.title, TITLE_MAX) || prior?.title || 'Background work', startedAt: prior?.startedAt ?? task.startedAt ?? Date.now(), state: 'running' }
     if (prior && JSON.stringify(prior) === JSON.stringify(next)) return
     this.tasks.set(task.id, next)
     this.changed()
@@ -46,6 +49,20 @@ export class TaskTracker {
   }
 
   get(id: unknown): BackgroundTask | undefined { return typeof id === 'string' ? this.tasks.get(id) : undefined }
+  /** The step that started a task, which can be told before or after the task itself. */
+  link(id: string, step: string): void {
+    const task = this.tasks.get(id)
+    if (!task) { this.steps.set(id, step); return }
+    if (task.step === step) return
+    task.step = step
+    this.changed()
+  }
+
+  /** Gives the tasks that have no turn yet to this one. */
+  claim(origin: string): void {
+    for (const task of this.tasks.values()) task.origin ??= origin
+  }
+
   all(): BackgroundTask[] { return [...this.tasks.values()].map(task => ({ ...task })) }
   running(): BackgroundTask[] { return [...this.tasks.values()].filter(task => task.state === 'running') }
 
@@ -73,6 +90,7 @@ export function readClaudeTasks(tasks: TaskTracker, message: any): void {
     })
     tasks.only(new Set(running.map((task: any) => task.task_id)))
   } else if (message.subtype === 'task_progress') tasks.detail(message.task_id, message.summary || message.last_tool_name)
+  else if (message.subtype === 'task_started' && typeof message.task_id === 'string' && typeof message.tool_use_id === 'string') tasks.link(message.task_id, `claude:${message.tool_use_id}`)
   else if (message.subtype === 'task_updated') {
     if (['completed', 'failed', 'killed', 'stopped'].includes(message.patch?.status)) tasks.end(message.task_id, endedState(message.patch.status))
   } else if (message.subtype === 'task_notification') {

@@ -820,6 +820,7 @@ export class DeliveryRunner {
         agent.run = run; agent.input = input
         if (agent.tasks.running().length) run.tasks = agent.tasks.all()
       } else agent.tasks.changed = () => {
+        agent.tasks.claim(agent.run.messageId)
         agent.run.tasks = agent.tasks.all()
         this.save(agent.run)
         if (agent.input.codex) this.onRunUpdate?.(agent.run.workspaceId, agent.run.key)

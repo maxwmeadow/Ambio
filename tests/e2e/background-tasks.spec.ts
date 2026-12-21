@@ -93,45 +93,52 @@ test('background tasks outlive the reply, let the conversation go on, and report
 
     await send('Start the tests and the server.')
     await expect(inbox.getByText('Both are running.').first()).toBeVisible({ timeout: 30_000 })
-    const tasks = inbox.getByRole('group', { name: 'Background tasks' })
-    const build = tasks.getByRole('region', { name: 'Background task: npm test' })
-    const server = tasks.getByRole('region', { name: 'Background task: npm run dev' })
-    await expect(build).toBeVisible()
-    await expect(server).toBeVisible()
-    // The reply is over: the box sends, it does not queue.
+    // The reply is over: the box sends, it does not queue, and nothing is pinned below the conversation.
     await expect(inbox.getByRole('button', { name: 'Queue next message' })).toHaveCount(0)
-    expect((await server.boundingBox())!.height).toBeLessThan(40)
+    await expect(inbox.locator('.ambio-team__dock')).toHaveCount(0)
+    // The turn that started them folds shut but keeps moving, and says what still runs.
+    const started = inbox.locator('.ambio-turn').first()
+    const still = started.locator('.ambio-turn__working-summary[data-live="true"]')
+    await expect(still).toHaveText('2 background tasks running')
+    await started.locator('summary').click()
+    await expect(started.locator('.ambio-turn__steps-toggle[data-running="true"]')).toBeVisible()
+    await started.locator('summary').click()
+
+    // Beside the client, a button lists them, each with its output and its own Stop.
+    const button = inbox.getByRole('button', { name: 'Background tasks, 2 running' })
+    await button.click()
+    const panel = inbox.getByRole('dialog', { name: 'Background tasks' })
+    const build = panel.getByRole('region', { name: 'Background task: npm test' })
+    const server = panel.getByRole('region', { name: 'Background task: npm run dev' })
+    await expect(build).toBeVisible()
     await server.getByRole('button', { name: /npm run dev/ }).first().click()
     await expect(server).toContainText('ready on 5173')
     await page.screenshot({ path: 'test-results/background-tasks.png' })
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
 
     await send('What else is there?')
     await expect(inbox.getByText('Heard you while they run.').first()).toBeVisible({ timeout: 30_000 })
-    await expect(tasks.getByRole('region')).toHaveCount(2)
-
-    // However far back the conversation is scrolled, the rows stay in view above the message box.
-    const messages = inbox.getByLabel('Messages')
-    await page.setViewportSize({ width: 1280, height: 420 })
-    const scrolls = () => messages.evaluate(el => el.scrollHeight - el.clientHeight)
-    await expect.poll(scrolls).toBeGreaterThan(20)
-    for (const top of [0, 100_000]) {
-      await messages.evaluate((el, value) => { el.scrollTop = value }, top)
-      await expect(build).toBeInViewport({ ratio: 1 })
-    }
-    await page.setViewportSize({ width: 1280, height: 1000 })
+    // Still on the turn that started them, not the one after.
+    await expect(still).toHaveText('2 background tasks running')
+    await expect(inbox.locator('.ambio-turn').nth(1).locator('.ambio-turn__working-summary')).toHaveCount(0)
 
     // One ends: the agent speaks by itself, with no message of the person's in between.
     fs.writeFileSync(path.join(root, 'finish'), '')
     await expect(inbox.getByText('The tests passed.').first()).toBeVisible({ timeout: 30_000 })
     await expect(inbox.getByText('A background task has finished: npm test')).toBeVisible()
     await expect(inbox.locator('.ambio-inbox__user')).toHaveCount(2)
-    await expect(build).toHaveCount(0)
+    await expect(still).toHaveText('1 background task running')
+    await expect(inbox.getByRole('button', { name: 'Background tasks, 1 running' })).toBeVisible()
 
-    // The other is stopped by itself, and the rows are gone.
-    await server.getByRole('button', { name: 'Stop npm run dev' }).click()
-    await expect(tasks).toHaveCount(0)
-    // It leaves a quiet row in the conversation, which says how it ended.
-    await expect(inbox.getByRole('region', { name: 'Background task: npm run dev' })).toContainText('Stopped')
+    // The other is stopped from the list. Only a note of it stays, and nothing moves any more.
+    await inbox.getByRole('button', { name: 'Background tasks, 1 running' }).click()
+    await panel.getByRole('button', { name: 'Stop npm run dev' }).click()
+    await expect(panel).toContainText('Nothing is running in the background.')
+    await page.keyboard.press('Escape')
+    await expect(inbox.getByText('A background task was stopped: npm run dev')).toBeVisible()
+    await expect(inbox.locator('.ambio-turn__working-summary[data-live="true"]')).toHaveCount(0)
+    await expect(inbox.getByRole('button', { name: 'Background tasks', exact: true })).toBeVisible()
     await page.screenshot({ path: 'test-results/background-tasks-done.png' })
   } finally {
     await app.close()

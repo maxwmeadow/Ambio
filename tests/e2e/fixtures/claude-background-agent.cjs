@@ -32,7 +32,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   }
   if (message.type !== 'user') return
   if (tasks.size) return say('Heard you while they run.')
-  tasks.set('t', 'npm test'); tasks.set('s', 'npm run dev'); list()
+  for (const [id, command] of [['t', 'npm test'], ['s', 'npm run dev']]) {
+    out({ type: 'assistant', session_id: session, parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: `use-${id}`, name: 'Bash', input: { command, run_in_background: true } }] } })
+    tasks.set(id, command); list()
+    out({ type: 'system', subtype: 'task_started', session_id: session, task_id: id, tool_use_id: `use-${id}`, description: command })
+    out({ type: 'user', session_id: session, parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: `use-${id}`, content: `Command running in background with ID: ${id}` }] } })
+  }
   const timer = setInterval(() => {
     if (!fs.existsSync('finish')) return
     clearInterval(timer); end('t', 'completed'); say('The tests passed.')

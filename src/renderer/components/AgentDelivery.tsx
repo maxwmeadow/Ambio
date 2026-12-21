@@ -223,8 +223,10 @@ interface ChatConnectionChoice {
   set: (value: string) => void
 }
 
-export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, connection, onNewConversation, fixed, access, model, modelDisabled, teams = [], teamLead, onEditTeam }: {
+export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, connection, onNewConversation, fixed, access, model, modelDisabled, teams = [], teamLead, onEditTeam, beside }: {
   hosts: DeliveryHost[]; hostId: string; onChange: (value: string) => void; disabled: boolean
+  /** Controls that sit right after the picker, such as Background tasks. */
+  beside?: ReactNode
   /** Opens the chosen team's page; a team sets its own models, so the menu offers this instead. */
   onEditTeam?: (teamId: string) => void
   /** Saved teams (value `team:<id>`), offered for a new conversation; the detail names the lead. */
@@ -290,6 +292,7 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   return <div className="ambio-inbox__agent-picker">
     <AgentSetupMenu value={hostId} groups={groups} disabled={disabled} onChange={choose} onInfo={setReading} connection={connection} onEditTeam={onEditTeam} teamLead={teamLead}
       fixed={fixed ? { label: fixed.label, guideId: fixed.guideId, teamId: fixed.teamId, clientIds: fixed.clientIds, disabled: fixed.disabled, onAbout: () => setReading(fixed.guideId) } : undefined} model={model} modelDisabled={modelDisabled} />
+    {beside}
     {introduce
       ? <DestinationGuide name={nameOf(hostId)} guideId={guideId} accessHost={accessHostOf(hostId)} signInHost={signInHostOf(hostId)} picker={guidePicker(hostId, choose)}
         intro={{ ready: !access?.needsChoice, onConfirm: () => { setSeen(markGuideSeen(guideId)); setIntroduced(null) } }} />

@@ -25,8 +25,8 @@ import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
-import { isTaskWake, taskRunning } from '../../shared/backgroundTasks'
-import { BackgroundTaskRow } from './BackgroundTasks'
+import { isTaskWake, taskEndNote, taskRunning } from '../../shared/backgroundTasks'
+import { BackgroundTasksButton } from './BackgroundTasks'
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, teamClientIds, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
 import { TeamTaskCard } from './TeamView'
@@ -1061,6 +1061,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
               answer={message.reply ? { text: message.reply.body } : undefined} answeredAt={message.reply?.createdAt} onFork={() => forkAt(index)} footer={details} />
             // The agent's turn, from its first step to its answer, in one card.
             if (message.reply || run || opening) return <AgentRunTurn run={run} hosts={delivery.hosts} events={events} reply={message.reply} details={details}
+              background={backgroundTasks.filter(({ run: owner, task }) => (task.origin ?? owner.messageId) === message.id).map(({ task }) => task)}
               opening={opening && { hostId: opening.hostId, startedAt: opening.message.createdAt }}
               onFork={() => forkAt(index)}
               onRetry={unanswered && run && !runWorking(run) && !inProgress ? () => { void retryTurn(message, run) } : undefined}
@@ -1080,7 +1081,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {!!message.codeChecks?.length && <WorkOrderCodeChecks checks={message.codeChecks} />}
           {/* A task that ended after the reply, where the agent does not come back to it itself. */}
           {run && message.reply && !isTaskWake(shown[index + 1] && turnRequest(shown[index + 1]).text) && run.tasks?.filter(task => !taskRunning(task) && (task.endedAt ?? 0) > message.reply!.createdAt)
-            .map(task => <BackgroundTaskRow key={task.id} run={run} task={task} working={false} />)}
+            .map(task => <p key={task.id} className="ambio-inbox__notice">{taskEndNote(task)}</p>)}
           {shownRows[index]?.after}
         </article>})}
         {!caseTarget && queuedForThread.length > 0 && <ul className="ambio-inbox__queue" aria-label="Queued messages">
@@ -1124,13 +1125,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         {/* A question that names no turn on screen is still a question. */}
         {permissions.filter(request => !shown.some(message => message.id === request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
         {/* Last, so it stays pinned to the bottom while its tasks work. */}
-        {/* One strip that stays in view below the conversation: two would stick to the same place. */}
-        {(pinnedTasks.length > 0 || !caseTarget && backgroundTasks.length > 0) && <div className="ambio-team__dock">
-          {ledSession && pinnedTasks.length > 0 && <div className="ambio-team__dock-group" role="group" aria-label="Team tasks in progress">{pinnedTasks.map(task => taskCard(ledSession, task))}</div>}
-          {!caseTarget && backgroundTasks.length > 0 && <div className="ambio-team__dock-group" role="group" aria-label="Background tasks">
-            {backgroundTasks.map(({ run, task }) => <BackgroundTaskRow key={`${run.threadId}:${task.id}`} run={run} task={task} working={runWorking(run)} />)}
-          </div>}
-        </div>}
+        {ledSession && pinnedTasks.length > 0 && <div className="ambio-team__dock" role="group" aria-label="Team tasks in progress">{pinnedTasks.map(task => taskCard(ledSession, task))}</div>}
       </div>
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>
@@ -1241,7 +1236,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
           fixed={tutorial ? { label: 'Tutorial', guideId: 'tutorial', disabled: true } : ledSession ? { label: ledSession.team.name, guideId: chatCurrent ? CHAT_DELIVERY : (hostId || ledSession.lead.member.client), teamId: ledSession.team.id, clientIds: teamClientIds(ledSession.team) }
             : chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined}
-          access={tutorial ? undefined : agentAccess} model={tutorial ? undefined : agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
+          access={tutorial ? undefined : agentAccess} model={tutorial ? undefined : agentModel} modelDisabled={locked || inProgress}
+          beside={current && !chatCurrent && !tutorial && <BackgroundTasksButton tasks={backgroundTasks} working={runWorking} />} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
           worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}
           <button className="ambio-inbox__dictate" type="button"
             data-transcribing={waitingForTranscript || undefined}

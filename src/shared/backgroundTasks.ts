@@ -16,6 +16,8 @@ export interface BackgroundTask {
   detail?: string
   /** The step that started it (DeliveryEvent.id), whose output is the task's output. */
   step?: string
+  /** The message whose turn started it: that turn shows it running. */
+  origin?: string
 }
 
 export const taskRunning = (task: BackgroundTask) => task.state === 'running'
@@ -25,6 +27,10 @@ const WAKE_OPENER = 'A background task has finished: '
 /** The request of a turn the agent began by itself when a task ended. Not something the person wrote. */
 export const taskWakeNote = (titles: string[]) => `${WAKE_OPENER}${titles.join(', ') || 'background work'}`
 export const isTaskWake = (text: string | undefined) => !!text && text.startsWith(WAKE_OPENER)
+
+/** How a task ended, for the conversation, where the agent does not say so itself. */
+export const taskEndNote = (task: BackgroundTask) => task.state === 'stopped' ? `A background task was stopped: ${task.title}`
+  : task.state === 'failed' ? `A background task failed: ${task.title}` : `${WAKE_OPENER}${task.title}`
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 
@@ -39,6 +45,7 @@ export function parseBackgroundTasks(value: unknown): BackgroundTask[] {
       stop: task.stop === 'task' ? 'task' : 'session',
       ...(typeof task.endedAt === 'number' ? { endedAt: task.endedAt } : {}),
       ...(typeof task.detail === 'string' && task.detail ? { detail: task.detail } : {}),
+      ...(typeof task.origin === 'string' && task.origin ? { origin: task.origin } : {}),
     }]
   })
 }
