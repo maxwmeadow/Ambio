@@ -305,7 +305,8 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 - ⬜ `git-reviewed-write` **Commit all can include an unseen replacement file.** Bind writes to the reviewed checkout and contents. Refuse stale commits and discards without touching the index. [Reproduction](docs/testing/MULTI_REPO.md).
 - ⬜ `git-same-history-setup` Surface auto-skipped nested repositories in setup. A shared first commit can hide independent forks with different working files. (2026-12-20, Phase 4)
-- ⬜ `git-multi-repo-navigation` Carry repo identity and status through the switcher, Files, Systems, canvas and Source Control. [Proposed interaction and checks](docs/testing/MULTI_REPO.md).
+- ⬜ `git-multi-repo-navigation` Keep one project and one map. Group changes by repository in Source Control, name the commit destination and pause on stale files. Leave the project switcher alone. [Proposed interaction and checks](docs/testing/MULTI_REPO.md).
+- ❓ `git-repository-frame-visibility` Should automatic Git frames be hidden by default, with a temporary view of repository ownership? Preserve authored placements. Revisit the 2026-12-01 decision before implementation.
 
 - ⬜ `background-tasks-live` Try background tasks with the real Codex CLI (a command open at the end of a turn, Stop, a follow-up), then Grok, Muse, Copilot, Cursor and Devin where installed. (2026-12-19)
 - ⬜ `team-row-collapses` `agent-teams.spec.ts` fails intermittently on main (4 of 6 runs): a finished team task's opened row closes when it moves to its place in the conversation, because it is remounted. (2026-12-19)
