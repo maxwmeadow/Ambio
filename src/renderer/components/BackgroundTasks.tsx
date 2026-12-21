@@ -61,8 +61,9 @@ export function BackgroundTaskRow({ run, task, working }: { run: DeliveryRun; ta
 }
 
 /**
- * Beside the client: what this conversation's agent runs in the background,
- * each with its output and its own Stop. The count says how many run now.
+ * Beside the client while the agent runs something in the background: each
+ * task with its output and its own Stop. The count says how many run now.
+ * With nothing running it is not there at all.
  */
 export function BackgroundTasksButton({ tasks, working }: { tasks: { run: DeliveryRun; task: BackgroundTask }[]; working: (run: DeliveryRun) => boolean }) {
   const [open, setOpen] = useState(false)
@@ -80,15 +81,16 @@ export function BackgroundTasksButton({ tasks, working }: { tasks: { run: Delive
     return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', escape, true) }
   }, [open])
   const count = tasks.length
-  const label = count ? `Background tasks, ${count} running` : 'Background tasks'
+  useEffect(() => { if (!count) setOpen(false) }, [count])
+  if (!count) return null
+  const label = `Background tasks, ${count} running`
   return <div ref={area} className="ambio-tasks">
-    <button type="button" className="ambio-inbox__icon ambio-tasks__toggle" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} data-running={count > 0 || undefined} onClick={() => setOpen(!open)}>
-      <InboxIcon name="tasks" size={14} />{count > 0 && <span className="ambio-tasks__count">{count}</span>}
+    <button type="button" className="ambio-inbox__icon ambio-tasks__toggle" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <InboxIcon name="tasks" size={14} /><span className="ambio-tasks__count">{count}</span>
     </button>
     {open && <div className="ambio-tasks__panel" role="dialog" aria-label="Background tasks">
       <h3>Background tasks</h3>
-      {count ? tasks.map(({ run, task }) => <BackgroundTaskRow key={`${run.key}:${task.id}`} run={run} task={task} working={working(run)} />)
-        : <p className="ambio-team__quiet">Nothing is running in the background.</p>}
+      {tasks.map(({ run, task }) => <BackgroundTaskRow key={`${run.key}:${task.id}`} run={run} task={task} working={working(run)} />)}
     </div>}
   </div>
 }

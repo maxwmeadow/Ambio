@@ -91,6 +91,8 @@ test('background tasks outlive the reply, let the conversation go on, and report
     const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
     const send = async (text: string) => { await box.fill(text); await box.press('Enter') }
 
+    // Nothing runs yet: no button beside the client.
+    await expect(inbox.getByRole('button', { name: /^Background tasks/ })).toHaveCount(0)
     await send('Start the tests and the server.')
     await expect(inbox.getByText('Both are running.').first()).toBeVisible({ timeout: 30_000 })
     // The reply is over: the box sends, it does not queue, and nothing is pinned below the conversation.
@@ -106,6 +108,10 @@ test('background tasks outlive the reply, let the conversation go on, and report
 
     // Beside the client, a button lists them, each with its output and its own Stop.
     const button = inbox.getByRole('button', { name: 'Background tasks, 2 running' })
+    // It arrives with an entrance that ends: opacity and translate, once, leaving nothing behind.
+    const entrance = await inbox.locator('.ambio-tasks').evaluate(el => el.getAnimations().map(a => ({ name: (a as CSSAnimation).animationName, iterations: a.effect?.getTiming().iterations, state: a.playState })))
+    expect(entrance.every(a => a.name === 'ambioTasksIn' && a.iterations === 1)).toBe(true)
+    await expect.poll(() => inbox.locator('.ambio-tasks').evaluate(el => el.getAnimations().length)).toBe(0)
     await button.click()
     const panel = inbox.getByRole('dialog', { name: 'Background tasks' })
     const build = panel.getByRole('region', { name: 'Background task: npm test' })
@@ -134,11 +140,11 @@ test('background tasks outlive the reply, let the conversation go on, and report
     // The other is stopped from the list. Only a note of it stays, and nothing moves any more.
     await inbox.getByRole('button', { name: 'Background tasks, 1 running' }).click()
     await panel.getByRole('button', { name: 'Stop npm run dev' }).click()
-    await expect(panel).toContainText('Nothing is running in the background.')
-    await page.keyboard.press('Escape')
+    // With nothing running the button, and its list, are gone.
+    await expect(inbox.getByRole('button', { name: /^Background tasks/ })).toHaveCount(0)
+    await expect(panel).toHaveCount(0)
     await expect(inbox.getByText('A background task was stopped: npm run dev')).toBeVisible()
     await expect(inbox.locator('.ambio-turn__working-summary[data-live="true"]')).toHaveCount(0)
-    await expect(inbox.getByRole('button', { name: 'Background tasks', exact: true })).toBeVisible()
     await page.screenshot({ path: 'test-results/background-tasks-done.png' })
   } finally {
     await app.close()
