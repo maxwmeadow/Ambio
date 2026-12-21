@@ -608,7 +608,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   repositories. A branch switch in one repository replaces that repository's
   systems and assignments, keeping the other systems and shared names in
   place. Opening a repository in Source Control only selects a Git target.
-- The Repositories menu can locate an existing repository frame on the Floor.
+- Nested branch map notices identify both repository and branch. Only
+  show choices for the current checkouts. Each choice refers to the exact
+  revision displayed. Keep a failed choice available for review.
+- Source Control can locate an existing repository frame on the Floor.
   Opening a repository row shows Source Control for that checkout while the
   shared Floor continues to show the project. Linked worktrees draw their
   overlays via the existing lens and carry the repository name on the mark.

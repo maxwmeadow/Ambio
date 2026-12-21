@@ -37,7 +37,18 @@ func (s *Server) nestedMapsLocked(database *sql.DB, root db.Root, indexed map[st
 		} else {
 			origin := checkout.ReadBranchOrigin(head.Branch)
 			current.Origin = origin.ID
+			current.ForkCommit = origin.Commit
 			current.Parent = checkout.CreationParent(head.Branch, origin)
+			current.RenamedFrom = func(old string) bool {
+				if !checkout.WasRenamed(gitworktree.Head{Branch: old, Commit: head.Commit}, head) {
+					return false
+				}
+				tips, err := gitworktree.LocalTips(path)
+				return err == nil && tips[old] == "" && tips[head.Branch] == head.Commit
+			}
+			current.Record = func(row db.BranchMap, next db.MapLayer, before, live db.MapModel) {
+				rememberDependencies(db.Root{Path: path, HeadCommit: head.Commit}, row, next, before, live, folder+"/")
+			}
 		}
 		if indexed != nil {
 			current.Base = strings.TrimPrefix(gitworktree.DefaultBranch(path), "origin/")

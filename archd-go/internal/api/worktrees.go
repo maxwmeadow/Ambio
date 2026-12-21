@@ -550,6 +550,12 @@ func (s *Server) scheduleRootSync(sqlDB *sql.DB, root db.Root, fullIndex, queueW
 		if checkpoint && len(repositoryHeads) > 0 && branchKey(root) == "" {
 			unlock := s.branchLock(root.WorkspaceID)
 			changed, err := s.nestedMapsLocked(sqlDB, root, repositoryHeads)
+			if err == nil {
+				if mergeErr := s.mergeNestedLocked(sqlDB, root); mergeErr != nil {
+					log.Printf("api: merge repository maps: %v", mergeErr)
+				}
+				s.broadcastBranchMaps(root.WorkspaceID, "")
+			}
 			unlock()
 			if err != nil {
 				log.Printf("api: compose repository maps %s: %v", root.Path, err)

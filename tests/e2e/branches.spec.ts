@@ -624,17 +624,50 @@ test('nested Source Control keeps branch commands and commit drafts scoped to th
   await panel.getByRole('button', { name: 'Switch branch…' }).click()
   await panel.getByRole('button', { name: /feature/ }).click()
   await expect.poll(() => requests.find(entry => entry.pathname.endsWith('/switch'))?.body).toMatchObject({ repository: 'web', branch: 'feature' })
-  await panel.getByRole('button', { name: 'Repositories', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Repositories', exact: true })).toHaveCount(0)
   await panel.getByRole('button', { name: 'services/api', exact: true }).click()
   await expect(panel.getByLabel('backend.go, Modified')).toBeVisible()
   await expect(panel.getByLabel('Commit message')).toHaveValue('')
   await panel.getByLabel('Commit message').fill('Backend commit')
   await panel.getByRole('button', { name: 'Commit 1 file to services/api / main' }).click()
   await expect.poll(() => requests.find(entry => entry.pathname.endsWith('/commit'))?.body).toMatchObject({ repository: 'services/api', message: 'Backend commit' })
-  await panel.getByRole('button', { name: 'Repositories', exact: true }).click()
   await panel.getByRole('button', { name: 'web', exact: true }).click()
   await expect(panel.getByLabel('Commit message')).toHaveValue('Frontend draft')
   expect(requests.every(entry => entry.repository === 'web' || entry.repository === 'services/api')).toBe(true)
+})
+
+test('a long staged and unstaged list scrolls independently of the repository and commit controls', async () => {
+  const many = structuredClone(REPOS)
+  many.repositories[0].changedFiles = 240
+  await launch(many)
+  await page.setViewportSize({ width: 1100, height: 670 })
+  await page.route(/\/api\/checkouts\/changes\?/, route => route.fulfill({ json: {
+    branch: 'redesign', revision: 'many',
+    files: Array.from({ length: 240 }, (_, i) => ({ path: `src/file-${i}.ts`, [i < 80 ? 'staged' : 'unstaged']: 'M' })),
+  } }))
+  await page.locator('.ambio-branch-chip').click()
+  const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  await panel.getByRole('button', { name: 'web', exact: true }).click()
+  const list = panel.getByRole('region', { name: 'Changed files' })
+  const message = panel.getByLabel('Commit message')
+  const commit = panel.getByRole('button', { name: 'Commit 80 staged files to web / redesign' })
+  const branch = panel.getByRole('button', { name: 'Switch branch…' })
+  await message.fill('Keep the draft visible')
+  await expect(commit).toBeEnabled()
+  const controls = [branch, message, commit, panel.getByRole('button', { name: 'services/api', exact: true })]
+  const positions = () => Promise.all(controls.map(control => control.boundingBox()))
+  const before = await positions()
+  expect(before[2]!.y + before[2]!.height).toBeLessThanOrEqual((await list.boundingBox())!.y)
+  await expect(list.getByText('file-0.ts', { exact: true })).toBeInViewport()
+  await list.hover()
+  await page.mouse.wheel(0, 30000)
+  await expect(list.getByText('file-239.ts', { exact: true })).toBeInViewport()
+  await expect(panel.getByRole('button', { name: 'Stage all', exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(list.getByText('file-0.ts', { exact: true })).not.toBeInViewport()
+  for (const control of controls) await expect(control).toBeInViewport({ ratio: 1 })
+  expect(await positions()).toEqual(before)
+  await expect(message).toHaveValue('Keep the draft visible')
+  if (SHOTS) await panel.screenshot({ path: join(SHOTS, 'long-file-list.png') })
 })
 
 test('changed files are listed, staged and committed from the branch menu', async () => {

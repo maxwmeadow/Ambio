@@ -81,12 +81,24 @@ func TestGitReadinessNestedBranch(t *testing.T) {
 	reopened.resyncWorktrees("ws")
 	settleCheckout(reopened)
 	check(reopened, "Cart", "")
-	editMap(t, reopened, "", auditHuman,
+	changes := editMap(t, reopened, "", auditHuman,
 		db.MeaningEdit{Op: db.MeaningRename, SystemID: "cart", Name: "Checkout"},
 		db.MeaningEdit{Op: db.MeaningRename, SystemID: "shared", Name: "Accounts"})
 	postRun(t, reopened.handleSwitchBranch, "/api/checkouts/switch", map[string]any{"workspaceId": "ws", "repository": "web", "branch": "feature"}, http.StatusOK)
 	settleCheckout(reopened)
 	if cart, shared := liveSystemName(t, reopened, "cart"), liveSystemName(t, reopened, "shared"); cart != "Cart" || shared != "Accounts" {
 		t.Fatalf("on returning to feature got cart=%q shared=%q", cart, shared)
+	}
+	// Even identical current values do not make two edits interchangeable.
+	other := editMap(t, reopened, "", auditHuman, db.MeaningEdit{Op: db.MeaningRename, SystemID: "cart", Name: "Checkout"})
+	if response := undoEdits(t, reopened, changes); response.Code != http.StatusConflict || liveSystemName(t, reopened, "shared") != "Accounts" || liveSystemName(t, reopened, "cart") != "Checkout" {
+		t.Fatalf("cross-branch undo did not stop atomically: %d %s", response.Code, response.Body.String())
+	}
+	if response := undoEdits(t, reopened, other); response.Code != http.StatusOK || liveSystemName(t, reopened, "cart") != "Cart" {
+		t.Fatalf("same-branch undo failed: %d %s", response.Code, response.Body.String())
+	}
+	sharedEdit := db.MeaningResult{Changes: changes.Changes[1:]}
+	if response := undoEdits(t, reopened, sharedEdit); response.Code != http.StatusOK || liveSystemName(t, reopened, "shared") != "Shared" {
+		t.Fatalf("shared undo failed: %d %s", response.Code, response.Body.String())
 	}
 }

@@ -1690,15 +1690,37 @@ to API-key billing or another account. Setup and live-account validation:
   File assignments can differ on each branch. The branch lock serializes
   map edits and checkout changes. After indexing, verify HEAD again and
   combine the incoming layers with the other repositories and shared systems
-  in one SQLite transaction. Layout stays on the project. No automatic
-  merging of nested branch layers is performed.
+  in one SQLite transaction. Layout stays on the project. A verified Git
+  branch rename carries the layer and its previous names forward. Track
+  placements for files that arrive after the switch, including stash pop.
+- **Nested map history** (`db/nested_history.go`). Meaning edits record
+  repository folder, branch and creation evidence in the journal transaction.
+  Resolve ownership after assignments so a new system and its files agree.
+  A shared rename is project-wide. Merges and ungrouping can affect several
+  repositories and conservatively record all of them. Check the entire
+  batch before undo. If a required branch differs, return 409. Older edits
+  without attribution require direct review in a folder of repositories.
+- **Nested map merging** (`api/nested_merge.go`, `db/nested_merge.go`).
+  Check after indexing and during the merge poll. Only merge a child into
+  its active parent when its tip has moved past creation or the last merge
+  and Git proves ancestry. Require the expected committed files in both
+  trees and defer dependent changes while the files differ. Keep paths
+  relative to the project in the database and translate at the Git boundary.
+  Apply eligible changes with the ordinary meaning writer. Commit the
+  journal and both layers in that same transaction. Rebuild the review
+  after a write. Conflicts reserve their subject. A deleted or replaced
+  branch requires an explicit recovery choice. Review revisions cover the
+  repository, both refs and tips, the source edits and the receiving map.
+  The nested view lists reviews for checked-out parents across the project,
+  so there is no single live branch for the renderer to filter on.
 - **Source Control review** (`gitworktree/review_changes.go`). Each repository
   section keeps a draft per branch. The changes response includes a revision
   of the checkout path, Git porcelain v2 branch and index data and unstaged
   file contents. Explorer reads with `ignored=1` skip the digest. Stage,
   discard and commit require the revision and recheck it under the index
   action lock. A stale request returns 409. Commit all stages explicit
-  reviewed paths. A subfolder project rejects commits with files staged
+  reviewed paths. Stage and unstage pass NUL-separated literal paths on
+  standard input to handle large selections. A subfolder project rejects commits with files staged
   elsewhere in the repository. External processes can still write during
   the interval between validation and Git's own operation.
 - **Git moves files too** (`internal/indexer/checkout.go`): before a file

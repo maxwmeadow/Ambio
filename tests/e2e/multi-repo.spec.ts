@@ -130,7 +130,6 @@ async function exerciseProject(replaceBeforeCommit: boolean) {
     await explorer.getByRole('tab', { name: 'Systems' }).click()
     await capture('systems')
     await chip.click()
-    await pick('Repositories')
     await pick('web')
     await expect(panel.getByLabel('Commit message')).toHaveValue('Update storefront')
     await capture('staged')

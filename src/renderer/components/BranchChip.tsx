@@ -511,7 +511,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               <div className="ambio-scm__titlebar">
                 <span>Source control</span>
                 {(mainView || chip.plain) && selectedRow && <div className="ambio-scm__title-tools">
-                  {repository && <button type="button" className="ambio-checkouts__back" disabled={busy !== null || checking} onClick={() => selectRepository()}>Repositories</button>}
+                  {repository && !grouped && <button type="button" className="ambio-checkouts__back" disabled={busy !== null || checking} onClick={() => selectRepository()}>← Parent repository</button>}
                   {mainView && sync.canCheck && !selectedRepository?.submodule && (
                     <ToolButton icon="refresh" label="Check for updates" hint="fetch from the remote; changes no files"
                       disabled={checking || busy !== null} spinning={checking || busy === 'sync:fetch'} onClick={() => void runSync('fetch')} />

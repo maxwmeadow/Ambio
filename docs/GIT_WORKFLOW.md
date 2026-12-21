@@ -49,6 +49,15 @@ pull makes Api depend on Storage".
 Git's usual symbols carry the meaning (`GitIcon.tsx`, drawn like the rest of
 Ambio's icons): ↓ pull, ↑ push, a cloud for the remote, a fork for a branch.
 
+For a parent folder of repositories, expand the repository you want to work
+in. Select a sibling row directly or collapse the expanded row. Its branch
+button opens the branch picker. Review, reveal folder and editor actions
+remain in the title bar, along with refresh when a remote is available.
+The message and commit button sit above the file list, and the destination
+includes the repository and branch. Staged and unstaged files scroll together
+with their section headings pinned. Scrolling files leaves the draft, branch
+selector and remote controls in place. Drafts stay with their own branch.
+
 It is drawn as a source control panel in the sheet rail's manner (Max,
 2026-11-10: the rail is the reference look): a dark *Source control* title
 bar, small-caps section labels with a rule and a count, and rail rows.

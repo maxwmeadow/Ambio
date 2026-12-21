@@ -1173,6 +1173,19 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-scm__section-tools .ambio-tool { width: 20px; height: 20px; }
 .ambio-scm__section-tools .ambio-tool > svg { width: 12px; height: 12px; }
 
+.ambio-scm-file-list {
+  max-height: clamp(96px, calc(100vh - var(--ambio-checkouts-top) - 440px), 40vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.ambio-scm-file-list .ambio-scm__section {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--scm-panel);
+}
+
 .ambio-scm-files {
   margin: 0;
   padding: 2px 0;

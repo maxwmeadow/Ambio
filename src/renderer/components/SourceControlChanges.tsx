@@ -213,16 +213,14 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
     </div>
   )
 
-  return <>
-    {!repository && commitBox}
-    {!repository && between}
+  const fileList = <div className="ambio-scm-file-list" role="region" aria-label="Changed files">
     {loadError && <p className="ambio-sync__error" role="alert">{loadError}</p>}
-    {staged.length > 0 && <>
+    {staged.length > 0 && <section>
       <SectionLabel count={staged.length} tools={!readOnly && (
         <ToolButton icon="minus" label="Unstage all" disabled={busy !== null} onClick={() => void stage(staged.map(change => change.path), false)} />
       )}>Staged changes</SectionLabel>
       <ul className="ambio-scm-files" aria-label="Staged changes">{staged.map(change => row(change, true))}</ul>
-    </>}
+    </section>}
     <SectionLabel count={unstaged.length || undefined} tools={!readOnly && unstaged.length > 0 ? (
       <ToolButton icon="plus" label="Stage all" disabled={busy !== null}
         onClick={() => void stage(unstaged.filter(change => !change.conflicted).map(change => change.path), true)} />
@@ -235,7 +233,12 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
           <span>{!changes && uncommitted > 0 ? 'Reading changes…' : staged.length > 0 ? 'Everything else is committed' : 'No uncommitted changes'}</span>
         </div>
       )}
-    {repository && commitBox}
+  </div>
+
+  return <>
+    {commitBox}
+    {!repository && between}
+    {fileList}
     {repository && between}
   </>
 }

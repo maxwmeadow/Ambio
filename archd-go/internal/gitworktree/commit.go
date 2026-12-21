@@ -160,7 +160,22 @@ func writeGit(ctx context.Context, dir string, stdin string, args ...string) (st
 // Stage adds the paths' changes, including deletions and new files, to the
 // index.
 func Stage(ctx context.Context, dir string, paths []string) error {
-	_, err := writeGit(ctx, dir, "", append([]string{"add", "--all", "--"}, literal(paths)...)...)
+	return writePaths(ctx, dir, paths, "add", "--all")
+}
+
+// Pass the entire selection in one operation even when hundreds of long
+// names exceed the Windows command line limit. NUL keeps paths literal.
+func writePaths(ctx context.Context, dir string, paths []string, args ...string) error {
+	if len(paths) == 0 {
+		return errors.New("no Git paths selected")
+	}
+	for _, path := range paths {
+		if path == "" || strings.ContainsRune(path, 0) {
+			return errors.New("invalid Git path")
+		}
+	}
+	input := strings.Join(literal(paths), "\x00") + "\x00"
+	_, err := writeGit(ctx, dir, input, append(args, "--pathspec-from-file=-", "--pathspec-file-nul")...)
 	return err
 }
 
@@ -168,11 +183,9 @@ func Stage(ctx context.Context, dir string, paths []string) error {
 // as they are. A repository with no commit yet has no HEAD to restore from.
 func Unstage(ctx context.Context, dir string, paths []string) error {
 	if _, err := gitOutput(dir, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		_, err := writeGit(ctx, dir, "", append([]string{"rm", "--cached", "-r", "--quiet", "--"}, literal(paths)...)...)
-		return err
+		return writePaths(ctx, dir, paths, "rm", "--cached", "-r", "--quiet")
 	}
-	_, err := writeGit(ctx, dir, "", append([]string{"restore", "--staged", "--"}, literal(paths)...)...)
-	return err
+	return writePaths(ctx, dir, paths, "restore", "--staged")
 }
 
 // Discard throws away the paths' unstaged changes: a tracked file goes back

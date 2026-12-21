@@ -1,12 +1,15 @@
 # Phase 4 | Multiple repositories in one Ambio project
 
-## Implemented on Windows, 2026-12-20
+## Implemented on Windows, 2026-12-21
 
 Open the parent folder for one project. Map the product across repository
 boundaries. In Source Control expand a repository, then use the branch
 name to switch it. The header keeps review, reveal folder, editor and
 remote refresh where available. Commit names the repository and branch.
 Draft messages are independent per project, repository and branch.
+Click the expanded row to collapse it or choose a sibling directly. The
+message and commit button sit above the scrolling file list. Staged and
+unstaged section headings stay visible as their files scroll.
 
 | Action | Expected result |
 |---|---|
@@ -16,6 +19,16 @@ Draft messages are independent per project, repository and branch.
 | Rename a system spanning web and API | Both branches see the new name. The shared placement of a surviving file remains unless the incoming map has another assignment. |
 | Replace a file after reviewing the list | The write returns 409, the list refreshes and the commit draft remains. Review the new list before committing. |
 | Open a subfolder with staged files outside it | Refuse a repository-wide commit before staging any more files. |
+| Scroll through 80 staged and 160 unstaged files | The draft, commit action, branch selector and sibling row stay in place. |
+| Stage and unstage 350 long paths in a new repository | Git receives one literal selection. An unseen sibling stays out of the index. |
+| Undo a batch containing a rename from a different web branch | Refuse the entire batch even if the same system has the same name. A shared rename can be undone independently. |
+| Rename the active branch in Git | Preserve the map and undo when the reflog confirms the rename. |
+| Send an agent edit between an external checkout and the next index pass | Return 409. A retry after indexing stays on the new branch. |
+| Merge feature into web main with one file still stashed | Apply independent edits once. Wait for the matching committed file before bringing in its system and placement. API stays unchanged. |
+| Resolve a map conflict after another edit | Reject the old revision. A refreshed choice applies to the reviewed repository. |
+| Choose a file placement inside a new child system | Create the required parent and child with the file assignment. |
+| Delete a branch with unmerged map edits | Offer recovery on its checked-out parent and reject outdated choices. |
+| Interrupt a merge while saving branch layers | Roll back the new journal entry and live edit. A successful retry writes the edit once. |
 
 Only empty automatic top-level frames disappear. Existing authored layouts
 and groupings are retained. Mapping guidance asks agents to follow product
@@ -25,8 +38,11 @@ An existing lopsided map still needs a deliberate remap or manual edit.
 The first map belongs to the current checkouts. A known parent supplies
 new branch defaults. Ambio cannot infer the history of an older map.
 The [nested branch test](../../archd-go/internal/api/nested_branch_maps_test.go)
-covers independent repositories under a plain parent folder. It does
-not establish automatic merge or branch-specific undo for nested maps.
+covers independent repositories under a plain parent folder. The
+[nested merge tests](../../archd-go/internal/api/nested_merge_test.go)
+exercise Git history, rollback, undo, recovery and stale conflict choices.
+An inactive branch must be checked out to undo its own edits. For edits
+from before repository attribution, review and edit the map directly.
 Linked worktree focus, moved folders, submodule writes, same-history
 setup exclusions, hosted remotes and other operating systems need separate
 coverage. Revalidation is a local guard. Other programs can write during
@@ -76,7 +92,7 @@ captures. Both desktop regressions run by default.
 ```sh
 npm run build:archd
 npx electron-vite build
-npx playwright test tests/e2e/multi-repo.spec.ts tests/e2e/branches.spec.ts --grep "real project keeps|Commit all refuses|folder of repositories|nested Source Control" --workers=1
+npx playwright test tests/e2e/multi-repo.spec.ts tests/e2e/branches.spec.ts tests/e2e/branch-maps.spec.ts --grep "real project keeps|Commit all refuses|folder of repositories|nested Source Control|long staged|nested recovery" --workers=1
 npm run test:archd -- -count=1 -run "^Test(NestedRepositorySourceControlTargetsOneCheckout|AFolderOfRepositoriesListsEachOne|ABranchSwitchInsideOneOfSeveralRepositoriesIsNotCode|RepositoryFramesDoNotAssignFiles)$"
-npm run test:archd -- -count=1 -run "^Test(GitReadinessNestedBranch|StaleCheckoutWrites|CommitScopeRefusesStagedFilesOutsideTheProject)$"
+npm run test:archd -- -count=1 -run "^Test(GitReadinessNestedBranch|NestedMerge|NestedBranchRename|NestedAgentEdits|LongPathSelection|StaleCheckoutWrites|CommitScopeRefusesStagedFilesOutsideTheProject)"
 ```

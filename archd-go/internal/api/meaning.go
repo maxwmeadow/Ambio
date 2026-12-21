@@ -79,6 +79,10 @@ func (s *Server) handleArchitectureUndo(w http.ResponseWriter, r *http.Request) 
 	// Each edit is undone on the map it was made on (DECISIONS 2026-11-24).
 	unlock := s.branchLock(req.WorkspaceID)
 	defer unlock()
+	if err := s.captureNestedLocked(sqlDB, req.WorkspaceID); err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
+		return
+	}
 	groups, err := s.undoGroups(sqlDB, req.WorkspaceID, req.EventIDs)
 	if err != nil {
 		jsonError(w, err.Error(), meaningStatus(err))

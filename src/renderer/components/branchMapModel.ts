@@ -163,6 +163,7 @@ export function buildElsewhereMarks(input: ElsewhereInput): Map<string, Elsewher
 
 /** Clashes a merge into the Floor's branch left, grouped for one choice each. */
 export function liveConflicts(view: BranchMapsView | null): BranchMapConflict[] {
+  if (view?.nested) return list(view.conflicts)
   if (!view?.live) return []
   return list(view.conflicts).filter(conflict => conflict.into === view.live)
 }

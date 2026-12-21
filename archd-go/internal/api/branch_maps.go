@@ -1054,6 +1054,19 @@ func (s *Server) detectBranchMerges(sqlDB *sql.DB, workspaceID string) {
 	s.branchMaps.mu.Unlock()
 	floor, roots, err := s.focusedRoot(sqlDB, workspaceID)
 	if err != nil || branchKey(floor) == "" {
+		if err == nil && floor.IsPrimary && len(s.cachedNestedRepositories(floor)) > 0 {
+			s.mu.RLock()
+			syncing := s.rootSyncing[floor.ID]
+			s.mu.RUnlock()
+			if syncing {
+				return
+			}
+			unlock := s.branchLock(workspaceID)
+			defer unlock()
+			if err := s.mergeNestedLocked(sqlDB, floor); err != nil {
+				log.Printf("api: retry nested merge: %v", err)
+			}
+		}
 		return
 	}
 	state, err := db.GetBranchMapState(sqlDB, workspaceID)
@@ -1103,6 +1116,7 @@ func (s *Server) detectBranchMerges(sqlDB *sql.DB, workspaceID string) {
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
 type branchMapSummary struct {
+	Revision   string `json:"revision,omitempty"`
 	Branch     string `json:"branch"`
 	Parent     string `json:"parent"`
 	MergedInto string `json:"mergedInto,omitempty"`
@@ -1160,6 +1174,15 @@ func (s *Server) handleBranchMaps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if state == nil {
+		if floor, _, err := s.focusedRoot(sqlDB, workspaceID); err == nil && branchKey(floor) == "" && len(s.cachedNestedRepositories(floor)) > 0 {
+			view, err := s.nestedMapView(sqlDB, floor)
+			if err != nil {
+				jsonError(w, err.Error(), http.StatusConflict)
+				return
+			}
+			jsonOK(w, view)
+			return
+		}
 		jsonOK(w, map[string]any{"enabled": false, "branches": []any{}, "conflicts": []any{}})
 		return
 	}
@@ -1400,6 +1423,7 @@ func systemLabel(id string, models ...db.MapModel) string {
 
 func (s *Server) handleBranchMapMerge(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Revision    string `json:"revision"`
 		WorkspaceID string `json:"workspaceId"`
 		Branch      string `json:"branch"`
 		Into        string `json:"into"`
@@ -1412,7 +1436,14 @@ func (s *Server) handleBranchMapMerge(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	result, err := s.mergeBranchMap(sqlDB, body.WorkspaceID, body.Branch, body.Into)
+	var result branchMergeResult
+	if strings.Contains(body.Branch, " / ") {
+		unlock := s.branchLock(body.WorkspaceID)
+		defer unlock()
+		result, err = s.decideNestedLocked(sqlDB, body.WorkspaceID, body.Branch, body.Revision, "merge", nil)
+	} else {
+		result, err = s.mergeBranchMap(sqlDB, body.WorkspaceID, body.Branch, body.Into)
+	}
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusConflict)
 		return
@@ -1442,6 +1473,15 @@ func (s *Server) handleBranchMapResolve(w http.ResponseWriter, r *http.Request) 
 	}
 	unlock := s.branchLock(body.WorkspaceID)
 	defer unlock()
+	if strings.Contains(body.Into, " / ") {
+		result, err := s.decideNestedLocked(sqlDB, body.WorkspaceID, body.Into, body.Revision, body.Choice, body.Keys)
+		if err != nil {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
+		jsonOK(w, result)
+		return
+	}
 	conflicts, err := db.GetBranchMapConflicts(sqlDB, body.WorkspaceID, body.Into)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
@@ -1483,6 +1523,7 @@ func (s *Server) handleBranchMapResolve(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleBranchMapDismiss(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Revision    string `json:"revision"`
 		WorkspaceID string `json:"workspaceId"`
 		Branch      string `json:"branch"`
 	}
@@ -1496,6 +1537,14 @@ func (s *Server) handleBranchMapDismiss(w http.ResponseWriter, r *http.Request) 
 	}
 	unlock := s.branchLock(body.WorkspaceID)
 	defer unlock()
+	if strings.Contains(body.Branch, " / ") {
+		if _, err := s.decideNestedLocked(sqlDB, body.WorkspaceID, body.Branch, body.Revision, "dismiss", nil); err != nil {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
+		jsonOK(w, map[string]any{"branch": body.Branch, "dismissed": true})
+		return
+	}
 	maps, err := db.GetBranchMaps(sqlDB, body.WorkspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)

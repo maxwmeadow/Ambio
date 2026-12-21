@@ -45,15 +45,18 @@ interface Fixture {
   conflicts: unknown[]
   gone: boolean
   previousMap?: string
+  nested?: boolean
   mergeError?: string
 }
 
 const BRANCH_MAPS = (fixture: Fixture) => ({
-  enabled: true, live: fixture.live, root: 'main',
+  enabled: true, live: fixture.nested ? undefined : fixture.live, root: 'main', nested: fixture.nested,
   branches: [
+    ...(fixture.nested && fixture.gone ? ['First draft', 'Later draft'].map((name, index) =>
+      summary({ branch: 'web / previous checkout', parent: 'web / main', gone: true, revision: 'version-' + index, renamed: { sys_canvas: name } })) : []),
     summary({ branch: 'main', parent: '', rootIds: ['root_demo'] }),
     summary({ branch: 'codex/retry-checkout', rootIds: ['root_agent'], systems: ['sys_canvas'], renamed: { sys_canvas: 'Canvas Shell' }, mergeError: fixture.mergeError }),
-    ...(fixture.gone ? [summary({ branch: fixture.previousMap ?? 'spike/old-idea', gone: true, systems: ['sys_daemon'], renamed: { sys_daemon: 'Engine' } })] : []),
+    ...(fixture.gone && !fixture.nested ? [summary({ branch: fixture.previousMap ?? 'spike/old-idea', gone: true, systems: ['sys_daemon'], renamed: { sys_daemon: 'Engine' } })] : []),
   ],
   conflicts: fixture.conflicts,
 })
@@ -538,6 +541,20 @@ test('a clash a merge left is settled with one choice per system', async () => {
   await notice.getByRole('button', { name: /Take codex\/retry-checkout's named Canvas Shell/ }).click()
   await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'main', keys: ['s/sys_canvas/name'], revision: 'reviewed', choice: 'theirs' }])
   await expect(notice).toHaveCount(0)
+})
+
+test('a nested recovery and conflict target the exact reviewed version', async () => {
+  await launch({ nested: true, gone: true, conflicts: [{
+    into: 'api / main', from: 'api / checkout', subject: 'system', id: 'sys_daemon', label: 'Payments',
+    keys: ['s/sys_daemon/name'], revision: 'api-version', ours: 'named Payments', theirs: 'named Orders',
+  }] })
+  const recovery = page.locator('.ambio-branch-notice[data-kind="gone"]').filter({ hasText: 'Later draft' })
+  await recovery.getByRole('button', { name: 'Bring them in' }).click()
+  await expect.poll(() => mergeRequests).toEqual([{ workspaceId: 'demo', branch: 'web / previous checkout', revision: 'version-1' }])
+  const conflict = page.locator('.ambio-branch-notice[data-kind="conflict"]')
+  await conflict.getByRole('button', { expanded: false }).click()
+  await conflict.getByRole('button', { name: /Keep api \/ main's named Payments/ }).click()
+  await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'api / main', keys: ['s/sys_daemon/name'], revision: 'api-version', choice: 'ours' }])
 })
 
 test('a background merge failure is visible without claiming success', async () => {

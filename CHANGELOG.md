@@ -8,7 +8,8 @@ in the app as "What's New" after updating, so write it for users.
 ## [Unreleased]
 
 - A folder of Git repositories now shares one map. Switching branches in one repository brings back its systems and file placements while the others stay in place. Shared systems keep their names across branches. Empty automatic repository frames stay hidden.
-- Source Control groups changes by repository. Expand a row to switch branches, review files or commit to the named destination. If the checkout changed since your review, Ambio pauses the commit and keeps your draft.
+- Source Control groups changes by repository. Expand a row to switch branches, review files or commit to the named destination. The draft and commit button stay visible while you scroll through files. If the checkout changed since your review, Ambio pauses the commit and keeps your draft.
+- When you merge code into a checked-out parent branch, Ambio brings over matching map edits for that repository. Conflicts wait for your choice. Undo checks which branch an edit belongs to, and deleted branches with saved edits can be reviewed on their parent.
 - When Git merges a branch, Ambio keeps map edits tied to uncommitted files on that branch. It shows which file is holding them up and retries when both branches have the matching version.
 - Agents can leave commands and subagents running in the background. The reply ends, you can keep chatting, and each task stays in a row above the message box with its time, output and its own Stop. When a task ends, agents that report back do so as a new reply. Running tasks also show on your phone.
 - Ambio uses Git's local history to find the parent map of a branch created in a terminal. When it detects a reused branch name, it offers the previous map for recovery. A detached checkout remembers separate edits at each commit.

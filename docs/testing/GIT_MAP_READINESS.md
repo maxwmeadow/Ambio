@@ -14,6 +14,14 @@ wrong-file commit outside the original 13 map scenarios.
 
 ## Phase 4 results on Windows
 
+The 2026-12-21 run passed the original 13 scenarios and the additional
+[nested history checks](../../archd-go/internal/api/nested_merge_test.go).
+They exercise a merge with a stashed file, undo after renaming a branch,
+an agent writing during a checkout, rollback and retry, choosing a file's
+new parent systems, stale choices and deleted-branch recovery. All 22
+focused desktop tests passed, including scrolling a 240-file selection.
+The [scope notes](MULTI_REPO.md) list remaining gaps before cloud sync.
+
 On 2026-12-20, **13 of 13 scenarios passed**. The
 [nested branch regression](../../archd-go/internal/api/nested_branch_maps_test.go)
 now runs by default. It checks a switch in Source Control, external switches

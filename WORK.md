@@ -633,11 +633,12 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `git-map-deferred-review` Let people review waiting map edits against a later version of a file when it changed again before commit or the original Git file ID was unavailable. (2026-12-20, Phase 3 Git audit)
 - ⬜ `git-map-ambiguous-origins` Before automatic sync, support reviewing an uncertain map parent or lifetime when Git creation records are missing or indistinguishable and Ambio did not see the deletion. (2026-12-19, Phase 2 Git audit)
 
-- ⬜ `git-nested-map-history` Extend nested branch layers to automatic merge, recovery and branch-aware undo. Test branch renames, moved repository folders and switches during agent work.
-- ⬜ `git-external-write-race` Check protection against a concurrent external Git or file write after revision validation and before stage, commit or discard. Exercise large change sets on Windows.
+- ⬜ `git-nested-folder-identity` Handle moved and replaced repository folders without guessing from shared Git history. Verify active agent sessions spanning a checkout change.
+- ⬜ `git-external-write-race` Check protection against a concurrent external Git or file write after revision validation and before stage, commit or discard. Large Windows selections now use literal paths over stdin.
 
 ## Done log
 
+- 2026-12-21 `git-nested-map-history` Nested merge, conflict review, recovery and branch-aware undo. Source Control keeps the draft and commit action above the scrolling file list. [Tests and scope](docs/testing/MULTI_REPO.md). (`codex/git-multi-repo-audit`)
 - 2026-12-20 `git-multi-repo-navigation`, `git-repository-frame-visibility`, `git-map-nested-isolation`, `git-reviewed-write` One Floor, independent nested branches, shared systems, grouped Source Control and stale write refusal. [Tests and remaining limits](docs/testing/MULTI_REPO.md). (`codex/git-multi-repo-audit`)
 
 - 2026-12-20 `git-multi-repo-audit` Exercised the desktop against two real repositories and added a separate reproducer for stale commits. [Phase 4 findings](docs/testing/MULTI_REPO.md). (`codex/git-multi-repo-audit`)

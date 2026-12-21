@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"ambio.local/archd/internal/db"
 	"ambio.local/archd/internal/gitworktree"
@@ -12,6 +13,10 @@ import (
 // merge time. A stash, a worktree removal or a discard can hide the original
 // file by the time the branch tip reaches its parent.
 func rememberMapDependencies(root db.Root, row db.BranchMap, next db.MapLayer, before, live db.MapModel) {
+	rememberDependencies(root, row, next, before, live, "")
+}
+
+func rememberDependencies(root db.Root, row db.BranchMap, next db.MapLayer, before, live db.MapModel, prefix string) {
 	if row.Parent == "" || detachedMap(row.Branch) || db.SameLayer(row.Layer, next) {
 		return
 	}
@@ -40,7 +45,7 @@ func rememberMapDependencies(root db.Root, row db.BranchMap, next db.MapLayer, b
 	}
 	var relevant []string
 	for _, path := range changed {
-		if len(paths[path]) > 0 {
+		if len(paths[prefix+path]) > 0 {
 			relevant = append(relevant, path)
 		}
 	}
@@ -50,7 +55,7 @@ func rememberMapDependencies(root db.Root, row db.BranchMap, next db.MapLayer, b
 		if err != nil || blob == "" {
 			blob = "unknown"
 		}
-		record(path, blob)
+		record(prefix+path, blob)
 	}
 }
 
@@ -78,6 +83,10 @@ func (e mapMergeEvidence) verify(from, into db.BranchMap) error {
 }
 
 func (e mapMergeEvidence) split(roots []db.Root, from, into db.BranchMap) (db.MapLayer, db.MapLayer, []string, error) {
+	return e.splitAt(roots, from, into, "")
+}
+
+func (e mapMergeEvidence) splitAt(roots []db.Root, from, into db.BranchMap, prefix string) (db.MapLayer, db.MapLayer, []string, error) {
 	if err := e.verify(from, into); err != nil {
 		return nil, nil, nil, err
 	}
@@ -126,9 +135,10 @@ func (e mapMergeEvidence) split(roots []db.Root, from, into db.BranchMap) (db.Ma
 	}
 	blocked := map[string]bool{}
 	ready, held := db.SplitMapLayer(from.Layer, func(path, expected string) bool {
-		key := e.checkout.Prefix + path
+		relative, belongs := strings.CutPrefix(path, prefix)
+		key := e.checkout.Prefix + relative
 		blob := source[key]
-		if dirty[path] || blob == "" || blob != target[key] || (expected != "" && blob != expected) {
+		if !belongs || dirty[relative] || blob == "" || blob != target[key] || (expected != "" && blob != expected) {
 			blocked[path] = true
 			return false
 		}

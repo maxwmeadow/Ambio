@@ -12,16 +12,23 @@ import (
 // project folder. Paths in its map remain relative to the project.
 type RepositoryBranch struct {
 	Branch, Origin, Parent, Base string
+	ForkCommit                   string
+	Record                       func(BranchMap, MapLayer, MapModel, MapModel)
+	RenamedFrom                  func(string) bool
 }
 
 type nestedLayer struct {
 	Parent, Origin string
+	ForkCommit     string
+	Dismissed      bool
+	PreviousNames  []string
 	Layer          MapLayer
 }
 
 type repositoryMap struct {
 	Active   string
 	Branches map[string]nestedLayer
+	Pending  map[string]string
 }
 
 type nestedMap struct {
@@ -61,7 +68,7 @@ func (repo *repositoryMap) selectBranch(head RepositoryBranch) {
 		if parent == key || key == head.Base {
 			parent = ""
 		}
-		row = nestedLayer{Parent: parent}
+		row = nestedLayer{Parent: parent, ForkCommit: head.ForkCommit}
 	}
 	if head.Origin != "" {
 		row.Origin = head.Origin
@@ -166,6 +173,23 @@ func SyncNestedMap(database *sql.DB, root Root, heads map[string]RepositoryBranc
 				state.Repos[folder] = repo
 			}
 			origin := repo.Branches[repo.Active].Origin
+			if allowSwitch && repo.Active != head.Branch && head.RenamedFrom != nil &&
+				origin != "" && origin == head.Origin && head.RenamedFrom(repo.Active) {
+				if _, exists := repo.Branches[head.Branch]; !exists {
+					old := repo.Active
+					row := repo.Branches[old]
+					row.PreviousNames = append(row.PreviousNames, old)
+					repo.Branches[head.Branch] = row
+					delete(repo.Branches, old)
+					repo.Active = head.Branch
+					for name, child := range repo.Branches {
+						if child.Parent == old {
+							child.Parent = head.Branch
+							repo.Branches[name] = child
+						}
+					}
+				}
+			}
 			if repo.Active != head.Branch || (origin != "" && head.Origin != "" && origin != head.Origin) {
 				if !allowSwitch {
 					return result, errors.New("a repository is switching branches. Wait for its map to load and try again")
@@ -177,15 +201,39 @@ func SyncNestedMap(database *sql.DB, root Root, heads map[string]RepositoryBranc
 		if err != nil {
 			return result, err
 		}
+		// A file can arrive after a switch, for example on stash pop. Its
+		// first appearance in Unsorted is not a decision to remove it.
+		restore := false
+		for folder, repo := range state.Repos {
+			if switching[folder] {
+				continue
+			}
+			for path, value := range repo.Pending {
+				if !observed[path] {
+					continue
+				}
+				key := mapFileKey(path)
+				if live[key] == mapFileUnassigned && live.has(value) {
+					live[key] = value
+					restore = true
+				}
+				delete(repo.Pending, path)
+			}
+		}
 		combined, parts := state.split(live)
 		for folder, repo := range state.Repos {
 			part := parts[folder]
 			if head, active := heads[folder]; active {
 				row := repo.Branches[repo.Active]
-				row.Layer = CaptureLayer(row.Layer, repo.resolve(row.Parent), part, observed, nil)
+				next := CaptureLayer(row.Layer, repo.resolve(row.Parent), part, observed, nil)
+				if !switching[folder] && head.Record != nil && !SameLayer(row.Layer, next) {
+					head.Record(BranchMap{Branch: repo.Active, Parent: row.Parent, Layer: row.Layer}, next, repo.resolve(repo.Active), part)
+				}
+				row.Layer = next
 				repo.Branches[repo.Active] = row
 				repo.selectBranch(head)
 				if switching[folder] {
+					repo.Pending = nil
 					// Keep a shared placement for a surviving path unless the
 					// incoming branch has its own explicit choice.
 					for key, value := range part {
@@ -203,10 +251,21 @@ func SyncNestedMap(database *sql.DB, root Root, heads map[string]RepositoryBranc
 				combined[key] = value
 			}
 		}
-		if len(switching) > 0 {
+		if len(switching) > 0 || restore {
 			result, err = materializeMapTx(tx, root.WorkspaceID, root.ID, sanitizeMap(combined))
 			if err != nil {
 				return result, err
+			}
+			for folder := range switching {
+				repo := state.Repos[folder]
+				for key, value := range repo.resolve(repo.Active) {
+					if path, ok := MapKeyFile(key); ok && !observed[path] && combined.has(value) {
+						if repo.Pending == nil {
+							repo.Pending = map[string]string{}
+						}
+						repo.Pending[path] = value
+					}
+				}
 			}
 		}
 		data, err := json.Marshal(state)
