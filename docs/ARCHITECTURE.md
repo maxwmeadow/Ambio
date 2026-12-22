@@ -431,7 +431,7 @@ clients visible.
 
 Models: `electron/agentModels.ts` lists what each agent Ambio runs can use, read
 the way that agent publishes it (Claude Code's aliases, Codex's
-`~/.codex/models_cache.json`, `copilot help config`, `agy models`, `grok models`, and Muse MSP
+`~/.codex/models_cache.json`, `copilot help config`, an empty `agy acp` session, `grok models`, and Muse MSP
 `model/list`), cached per
 session (`agent:models`). A delivery request may carry a model, which each
 driver passes with its own flag. Ambio chat services keep the models found when
@@ -483,8 +483,7 @@ and notes before the final submission.
 
 A managed mapping run goes through the same delivery path, and so the same
 connections, as a conversation turn (Claude stream-json, native Codex App
-Server, Antigravity ACP or print), always at full access: Antigravity ACP's
-permission requests are answered by the turn's mode, since setup shows no
+Server, ACP), always at full access, since setup shows no
 permission cards. Setup feeds delivery events and Ambio chat parts into the
 same `AgentTurnCard` as Message agent. Its transcript uses the same Markdown,
 collapsible steps, tool labels and details. Canvas references stay readable in
@@ -884,8 +883,8 @@ chat conversation yet; the decider refuses it (`unavailable`).
 
 Each route declares what each access level really lets an agent do
 (`ROUTES` in `src/shared/remote/routes.ts`, plan §4.2). Routes that cannot hold
-an agent to a lower level (Copilot, Cursor, Grok, Devin, Muse, Antigravity
-print) count as full access; `routes.list` offers them to a device only with
+an agent to a lower level (Cursor, Devin, Muse, and Grok until its levels are
+checked against a real install) count as full access; `routes.list` offers them to a device only with
 the full ceiling, and only agents this computer can run.
 
 Remote access (Settings, Devices) starts `RemoteGateway`
@@ -1973,7 +1972,7 @@ queue advances. Queue entries save the command and its original client.
 **Send next** moves the entry ahead of later work without interrupting the
 active turn. An unavailable command keeps its draft or failed queue entry.
 Native operations never fall back to print, replay during team failover, or
-resume automatically after a usage limit. Cursor, Antigravity print and
+resume automatically after a usage limit. Cursor and
 legacy Codex exec keep the Ambio composer actions.
 
 Integrated Ambio chat gets the bundled OpenCode inventory from `GET /command`
@@ -2121,9 +2120,8 @@ latest few while it works. Thinking comes from Claude Code's `thinking` blocks
 (`model_reasoning_summary="auto"`), Cursor's streamed `thinking` events and ACP
 `agent_thought_chunk` updates. ACP keeps each streamed thought or reply under a
 stable ID and settles it when the next kind of activity begins. Tool calls
-update by the provider's ID, including Antigravity print, Cursor, Muse and
-Codex exec calls with no file target. Antigravity CLI 1.4 print mode reports
-only a count of thinking tokens. A driver can also `follow`
+update by the provider's ID, including Cursor, Muse and
+Codex exec calls with no file target. A driver can also `follow`
 what its host records outside its output: on the legacy exec route, in code mode (codex-cli 0.165) Codex
 works through JavaScript `exec` snippets, and one that only works on data in
 memory prints nothing on `--json`, so `codexTranscript.ts` tails the session's
@@ -2135,8 +2133,8 @@ Mapping turns also send `MAPPING_PROGRESS` after the contract, asking the agent
 for a one-line progress message before each major step. Ambio chat keeps OpenCode's
 `reasoning` parts as a `reasoning` chat part, shown collapsed above the reply.
 
-**Required CLI setup** (`RUN_NEEDS_INSTALL`): Antigravity and Cursor read
-Ambio’s registration from their app’s MCP settings. Their CLI cards show
+**Required CLI setup** (`RUN_NEEDS_INSTALL`): Cursor reads
+Ambio’s registration from its app’s MCP settings. Its CLI card shows
 the shared registration separately from sign-in and call the same installer
 as guided mapping. A blocked conversation links to the CLI card. While the
 composer is open, it reads the selected CLI's registration directly from the
@@ -2151,31 +2149,26 @@ discovery again. Main publishes a change to every window, while the windows
 keep their last list visible during discovery. Ambio chat reads models from
 the selected connection.
 
-**Antigravity connections** (`antigravityTransport.ts`, `antigravityCatalog.ts`):
+**Antigravity models** (`antigravityTransport.ts`, `antigravityCatalog.ts`):
 Selecting the CLI or reopening the agent panel reads its saved catalog for the
 local profile. Ambio loads a missing catalog from the CLI and refreshes a
 catalog at least 24 hours old in the background. Catalogs from older builds
 are rediscovered before the picker offers their choices.
 Refresh models bypasses the age check. A refresh opens one empty native
 `agy acp` session without a prompt or supplied MCP servers, reads model
-capabilities and slash commands, and uses `agy models` for print choices.
+capabilities and slash commands.
 On Windows these probes run inside a private
 pseudoconsole via `archd agent-catalog`, with standard streams on pipes.
 Only the discovery probes write the picker catalog. ACP turns validate the
 selected model against their own session. Canonical model options
-retain legacy model aliases and separate thinking choices. New CLI conversations
-use ACP for offered models and print for the others; an unspecified Default uses
-print. Delivery receipts store the transport/model/thinking. An existing CLI
-receipt without a transport means print, including after restart. Print
-conversations can keep using their native model aliases; ACP conversations must
-start a new conversation to select a print-only model. Neither route silently
-retries through the other. Antigravity CLI is the only Antigravity client Ambio
-runs: `agentDriver('antigravity-cli', transport)` gives its ACP driver or its
-print driver. The former separate "Antigravity ACP agent" client is retired;
+retain legacy model aliases and separate thinking choices. A conversation can
+change model on any turn. Default leaves the model to Antigravity. Every
+Antigravity turn runs over `agy acp` (DECISIONS 2026-12-22), including
+conversations begun in its former print mode, whose IDs the ACP server also
+opens. The former separate "Antigravity ACP agent" client is retired;
 `currentClientId` (`src/shared/agentDelivery.ts`) reads its saved receipts
-(as ACP), sessions, remembered destination and `agy` location as Antigravity
-CLI, and drops a saved path to the obsolete `agy_acp_server`. The CLI retains
-the installed-MCP prerequisite.
+sessions, remembered destination and `agy` location as Antigravity
+CLI, and drops a saved path to the obsolete `agy_acp_server`.
 
 **Antigravity sign-in** (`agentSignIn.ts`, `antigravitySignIn.ts`) uses the
 same launcher and profile as terminal and Ambio turns. The main process
@@ -2188,17 +2181,32 @@ Antigravity stores the login. Ambio keeps the URL and code in memory during
 sign-in and uses plain failure messages. Cancel and the ten-minute deadline
 terminate the process tree. A successful sign-in verifies the same launcher
 again and refreshes its model catalog. A signed-out run offers the shared
-sign-in component. In print mode Ambio stops the CLI's interactive login
-prompt and omits it from the run log.
+sign-in component.
 
-The shared ACP client applies model and thinking configuration before prompting,
-passes Antigravity's permission requests to the existing daemon permission desk,
-and cancels pending waits on Stop/process exit. The shared access menu offers
-Ask me (requests go to the permission desk) and Full access (the client answers
-them itself); a print conversation offers no level and main refuses any but full
-access there. A /plan turn still refuses requested file edits; vendor permission
-rules may allow actions without a callback. Other agents retain their current
-approval policies. Qualified Antigravity ACP runs
+The shared ACP client applies model and thinking configuration before prompting.
+When the agent cannot reopen its session, the client starts a new one and sends
+`freshPrompt`, the request with the conversation so far; Muse does the same. A
+native command never runs in such an empty session.
+
+Access levels (`AgentDriver.acpAccess`, `AcpTurn.access`) map to each agent's
+own controls: a session mode (Antigravity), a session option plus launch flags
+(Copilot `allow_all`, `--allow-tool`, `--deny-tool`) or `session/new` metadata
+(Grok). They are set on every turn, since a continued session keeps the last
+one. A level or plan mode the agent lacks fails the turn before any prompt.
+Below full access, `session/request_permission` goes to the daemon permission
+desk, except for Ambio's own tools (`ambioToolCall`) and, for Grok at Allow
+edits, edits inside the project. Text is cut to the desk's byte limits first,
+because the desk refuses what is too long. Pending waits are cancelled on Stop
+and process exit. A /plan turn still refuses requested file edits; vendor
+permission rules may allow actions without a callback. Devin and Muse approve
+everything.
+
+An agent's questions (`electron/acpQuestions.ts`) come as `elicitation/create`
+forms (Antigravity, Copilot) or Grok's `x.ai/ask_user_question`. They become the
+desk's question cards at every access level, and the answers go back in the
+agent's own shape. Mapping turns do not declare the capability.
+
+Antigravity runs
 accept composer corrections through the running session, retaining the process
 until both the original request and any steered replacements finish. A completed
 request is acknowledged before its composer draft is cleared. The client reports
@@ -2518,8 +2526,8 @@ Runs and Ambio chat always get the bridge (with no servers it lists nothing),
 so a long session picks up servers added later. Tool names stay within 46
 characters so a client's prefix (`mcp__ambio-tools__`) keeps them under 64,
 and `toolListLimit` lowers the list/call threshold for clients that send the
-model fewer tools (Cursor, Windsurf). Antigravity's print mode refuses MCP calls
-it cannot ask about; Ambio does not allow `mcp(ambio-tools/*)` for the person.
+model fewer tools (Cursor, Windsurf). Below full access Antigravity asks
+about `ambio-tools` calls; Ambio does not allow `mcp(ambio-tools/*)` for the person.
 
 What agents are told has one source, `src/shared/agentWorkflow.ts`.
 `AGENT_GUIDE` is the MCP server's instructions (`SERVER_INSTRUCTIONS`), and

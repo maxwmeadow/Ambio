@@ -60,14 +60,6 @@ export function copilotModels(help: string): ModelOption[] {
   return models
 }
 
-/** `agy models`: one model per line, its ID then a tab and its name. */
-export function antigravityModels(output: string): ModelOption[] {
-  return output.split(/\r?\n/).flatMap(line => {
-    const [id, label] = line.split('\t')
-    return validModel(id?.trim()) && label ? [{ id: id.trim(), label: label.trim() }] : []
-  })
-}
-
 /** Native `grok models` catalog, excluding headings and sign-in messages. */
 export function grokModels(output: string): ModelOption[] {
   return output.split(/\r?\n/).flatMap(line => {

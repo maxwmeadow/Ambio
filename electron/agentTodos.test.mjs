@@ -125,7 +125,7 @@ test('an ACP agent\'s plan is its to-do list, but not while an old session is re
   assert.deepEqual(states(last()), ['1:Find it:active'])
 })
 
-test('Antigravity\'s update_steps is its list over both of its connections, and leaves no row', () => {
+test('Antigravity\'s update_steps is its list, and leaves no row', () => {
   const steps = [{ title: 'Read notes.txt', status: 'done' }, { title: 'Count its lines', status: 'in_progress' }]
   const { todos, told, last } = tracker(), events = []
   const client = new AcpClient({ ...quietTurn(todos), onEvent: event => events.push(event) })
@@ -134,8 +134,6 @@ test('Antigravity\'s update_steps is its list over both of its connections, and 
   update({ sessionUpdate: 'tool_call', status: 'in_progress' }); update({ sessionUpdate: 'tool_call_update', status: 'completed' })
   assert.deepEqual([told.length, events.length], [1, 0])
   assert.deepEqual(states(last()), ['1:Read notes.txt:done', '2:Count its lines:active'])
-  const print = agentDriver('antigravity-cli').read(JSON.stringify({ event: 'step_update', step_update: { conversation_id: 's', step_index: 1, step_type: 'tool', state: 'ACTIVE', tool_name: 'update_steps', tool_info: { name: 'update_steps', parameters: { steps } } } }))
-  assert.deepEqual(print, { sessionId: 's', events: [], todos: { items: steps } })
 })
 
 test('Muse replaces its list whole, and can empty it', () => {

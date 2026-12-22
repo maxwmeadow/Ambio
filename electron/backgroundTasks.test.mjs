@@ -206,7 +206,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   update({ sessionUpdate: 'tool_call', toolCallId: 'cmd', kind: 'execute', title: 'npm test', status: 'in_progress' })
   say('Started the tests.')
 })`
-const agy = t => conversation(t, 'antigravity-cli', AGY, () => ({ args: [], driver: agentDriver('antigravity-cli', 'acp'), transport: 'acp', acp: { mcpServers: [] } }))
+const agy = t => conversation(t, 'antigravity-cli', AGY, () => ({ args: [], driver: agentDriver('antigravity-cli'), transport: 'acp', acp: { mcpServers: [] } }))
 
 test('an ACP prompt held open only by a command is a finished reply; the next prompt and the command\'s end each get their turn', { timeout: 60000 }, async t => {
   const c = agy(t)
@@ -244,13 +244,12 @@ test('stopping work an ACP agent cannot stop by itself ends its process', { time
 
 // ─── A one-shot CLI whose process outlives its reply ─────────────────────────
 test('a one-shot CLI that stays for background work ends its reply, takes no message until then, and speaks again after', { timeout: 60000 }, async t => {
-  const c = conversation(t, 'antigravity-cli', `
-    const out = message => console.log(JSON.stringify(message))
-    const step = (step_index, rest) => out({ event: 'step_update', step_update: { conversation_id: 'session', step_index, ...rest } })
-    step(1, { step_type: 'tool', state: 'ACTIVE', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'npm test' } } })
-    step(2, { step_type: 'agent_response', state: 'DONE', text: 'Started the tests.' })
-    console.error('root agent idle; waiting up to 24h0m0s for 1 background task(s)')
-    const timer = setInterval(() => { if (!require('node:fs').existsSync('finish')) return; clearInterval(timer); step(3, { step_type: 'agent_response', state: 'DONE', text: 'They passed.' }); out({ event: 'result', result: { status: 'SUCCESS' } }) }, 20)`,
+  const c = conversation(t, 'cursor-cli', `
+    const out = message => console.log(JSON.stringify({ session_id: 'session', ...message }))
+    const say = text => { out({ type: 'assistant', message: { content: [{ type: 'text', text }] } }); out({ type: 'result', is_error: false }) }
+    out({ type: 'tool_call', subtype: 'started', call_id: 'cmd', tool_call: { shellToolCall: { args: { command: 'npm test' } } } })
+    say('Started the tests.')
+    const timer = setInterval(() => { if (!require('node:fs').existsSync('finish')) return; clearInterval(timer); say('They passed.') }, 20)`,
   () => ({ args: [], stdin: undefined }))
   c.runner.onWake = () => c.send('wake', { wake: true })
   await c.send('first')

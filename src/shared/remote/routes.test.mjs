@@ -40,13 +40,13 @@ test('every route Ambio runs declares its capabilities', () => {
 })
 
 test('routes that cannot hold an agent to a lower level count as full access (plan §4.2)', () => {
-  for (const client of ['copilot-cli', 'cursor-cli', 'grok', 'devin-cli', 'muse']) {
+  for (const client of ['cursor-cli', 'grok', 'devin-cli', 'muse']) {
     assert.equal(effectiveCapability(client), 'full', client)
     assert.equal(effectiveCapability(client, 'confirm'), 'full', client)
   }
-  // Antigravity print takes only Full access; Ask me is its ACP route, which asks for everything.
-  assert.equal(effectiveCapability('antigravity-cli'), 'full')
-  assert.equal(effectiveCapability('antigravity-cli', 'confirm'), 'read-only')
+  // Antigravity edits the project without asking even at Ask me, as installed.
+  assert.deepEqual(['confirm', 'edits', 'auto', 'full', undefined].map(level => effectiveCapability('antigravity-cli', level)), ['edits', 'edits', 'commands', 'full', 'full'])
+  assert.deepEqual(['confirm', 'edits', 'auto', 'full', undefined].map(level => effectiveCapability('copilot-cli', level)), ['read-only', 'edits', 'commands', 'full', 'full'])
   // Codex's Ask me runs commands inside its sandbox; Auto's reviewer may leave it.
   assert.equal(effectiveCapability('codex', 'confirm'), 'commands')
   assert.equal(effectiveCapability('codex', 'auto'), 'full')

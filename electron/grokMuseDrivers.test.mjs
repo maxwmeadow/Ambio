@@ -144,7 +144,7 @@ function museTurn(root, resume) {
   const script = path.join(root, 'muse-peer.cjs'); fs.writeFileSync(script, MUSE_PEER)
   const plan = deliveryPlan('muse', { command: 'archd', args: [] }, 'ws', 'Claim turn', { readOnly: true })
   return { workspaceId: 'ws', messageId: 'turn', hostId: 'muse', rootPath: root, revision: 'initial', threadId: 'thread', readOnly: true, prompt: 'Claim turn', driver: agentDriver('muse'), launcher: { command: process.execPath, args: [script] }, args: plan.args,
-    muse: { resume, model: 'muse-model', mcpServers: [{ name: 'ambio', command: 'archd', args: ['mcp-run', '--ambio-host=muse'], env: [{ name: 'AMBIO_WORKSPACE_ID', value: 'ws' }] }] } }
+    muse: { resume, freshPrompt: 'Earlier messages, then: Claim turn', model: 'muse-model', mcpServers: [{ name: 'ambio', command: 'archd', args: ['mcp-run', '--ambio-host=muse'], env: [{ name: 'AMBIO_WORKSPACE_ID', value: 'ws' }] }] } }
 }
 for (const resume of [undefined, 'known', 'gone']) {
   test(`Muse sessions bind the workspace, request and model, then finish (resume: ${resume})`, async t => {
@@ -159,6 +159,8 @@ for (const resume of [undefined, 'known', 'gone']) {
     assert.equal(events.find(event => event.id === 'muse:t').status, 'completed')
     assert.deepEqual(events.find(event => event.id === 'muse:r').fileTargets, [{ path: path.join(fs.realpathSync(root), 'app.ts'), operation: 'read' }])
     const requests = fs.readFileSync(path.join(root,'requests.jsonl'),'utf8').trim().split('\n').map(JSON.parse)
+    // A session that is gone is replaced by one given the conversation so far.
+    assert.equal(requests.find(request => request.method === 'turn/start').params.input[0].text, resume === 'known' ? 'Claim turn' : 'Earlier messages, then: Claim turn')
     const start = requests.find(request => request.method === 'session/start')
     if (start) assert.equal(start.params.modelId, 'muse-model')
     else assert.ok(requests.some(request => request.method === 'session/setModel'))

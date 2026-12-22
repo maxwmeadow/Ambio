@@ -461,7 +461,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatGPTCount = chat.providers.filter(item => item.auth === 'chatgpt').length
   // The model menu offers what the agent this message goes to can use.
   const conversationRun = threadRuns.find(run => run.hostId === runHost?.id)
-  const conversationTransport = conversationRun ? conversationRun.transport ?? 'print' : undefined
   const codexRun = threadRuns.findLast(run => run.hostId === 'codex')
   // New Codex conversations use the native interactive connection; older exec conversations keep theirs.
   const selectedCodexTransport = codexRun ? codexRun.codexTransport ?? 'exec' : 'app-server'
@@ -474,8 +473,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     currentThinking: (toChat ? chatCurrent?.thinking : conversationRun?.thinking) ?? teamLeader?.thinking,
     context: `${graph.workspaceId}:${currentThreadId ?? 'new'}${chosenTeam ? `:${chosenTeam.id}` : ''}`,
   })
-  const antigravityRoute = runHost?.id === 'antigravity-cli' ? conversationTransport ?? agentModel.options.find(option => option.id === agentModel.value)?.transport ?? 'print' : undefined
-  const commandTransport = antigravityRoute ?? conversationRun?.transport
+  const commandTransport = conversationRun?.transport
   const chatCommandsEnabled = toChat && !chatUnavailable && !chosenTeam && !ledSession && !taskHere && !planNext
   const commandHost = toChat ? AMBIO_CHAT_CLIENT : runHost?.id
   const commandIntent = !!editingQueued || /^\s*\/[\w:.-]*(?:\s|$)/.test(note) || commandHost === 'codex' && /^\s*\$[\w:.-]*(?:\s|$)/.test(note)
@@ -511,8 +509,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     lastCommandRefresh.current = commandRefresh
     return () => { active = false; unsubscribe?.(); unsubscribeCommands() }
   }, [tutorial, isOpen, graph.workspaceId, currentThreadId, commandHost, connection, commandTransport, selectedCodexTransport, commandKey, commandRefresh, commandIntent, hasCommandSession])
-  // Exec Codex and Antigravity's print route run with full access and offer no choice.
-  const agentAccess = useAgentAccess(runHost, (runHost?.id === 'codex' && selectedCodexTransport === 'exec') || antigravityRoute === 'print' ? [] : undefined)
+  // Exec Codex runs with full access and offers no choice.
+  const agentAccess = useAgentAccess(runHost, runHost?.id === 'codex' && selectedCodexTransport === 'exec' ? [] : undefined)
   // A worktree of its own is decided by a conversation's first turn (later
   // turns stay where it started), and only for an agent Ambio starts.
   const worktreeOffered = !!runHost && canWorktree && !currentThreadId && !planNext && !locked
@@ -610,8 +608,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const inProgress = !caseTarget && (toChat ? chatInProgress : !retry.current && runWorking(openRun))
   // An agent that takes no message until its background work ends: the next one waits for it.
   const waitsFor = caseTarget || toChat ? undefined : backgroundTasks.find(({ run }) => run.tasksHold)?.run
-  const selectedModel = agentModel.options.find(option => option.id === agentModel.value)
-  const routeMismatch = conversationTransport === 'acp' && !!selectedModel && selectedModel.transport === 'print'
   const hasDraft = !!(retry.current?.note ?? note).trim()
   const stopButton = tutorial ? tutorialChat.running : inProgress && !hasDraft || stopping
   const sendLabel = tutorial ? 'Send' : caseTarget ? 'Send to investigation' : inProgress || waitsFor ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
@@ -950,7 +946,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       if (changeQueue(items => [...items, item])) { clearDraft(); setError(null); setPickerOpen(false) }
       return
     }
-    if (routeMismatch) { setError('Start a new conversation to use this model. This conversation keeps its Gemini connection.'); return }
     // The agent's guide is open asking for a level; nothing runs at one nobody chose.
     if (!retry.current && !toChat && agentAccess.needsChoice) return
     // Ambio sends a message to an agent it runs; there is no other way for it to be answered.

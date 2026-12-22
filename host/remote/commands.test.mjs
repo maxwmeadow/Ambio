@@ -43,7 +43,7 @@ test('effective capability comes from the route, and unqualified routes count as
   assert.equal(effectiveCapability('claude-code', 'edits'), 'edits')
   assert.equal(effectiveCapability('claude-code', 'auto'), 'commands')
   assert.equal(effectiveCapability('claude-code'), 'full')
-  assert.equal(effectiveCapability('copilot-cli', 'confirm'), 'full')
+  assert.equal(effectiveCapability('grok', 'confirm'), 'full')
   assert.equal(effectiveCapability('cursor-cli', 'edits'), 'full')
 })
 
@@ -73,7 +73,7 @@ test('a phone with the default grants can start an edits turn but not one that r
   const auto = remote.run(phone, 'r2', 'send', sendArgs({ access: 'auto', effective: 'read-only' }))
   assert.equal(auto.ok, false)
   assert.equal(auto.error.code, 'ceiling')
-  assert.equal(remote.run(phone, 'r3', 'send', sendArgs({ client: 'copilot-cli', access: 'confirm' })).error.code, 'ceiling')
+  assert.equal(remote.run(phone, 'r3', 'send', sendArgs({ client: 'grok', access: 'confirm' })).error.code, 'ceiling')
   assert.equal(remote.run(phone, 'r4', 'send', sendArgs({ access: undefined })).error.code, 'ceiling')
 })
 

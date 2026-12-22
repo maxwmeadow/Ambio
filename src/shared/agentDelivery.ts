@@ -110,6 +110,14 @@ export function recommendedAgentAccess(levels: AgentAccess[]): AgentAccess | und
 
 /** Where an agent words a level its own way. */
 export function agentAccessDescriptions(hostId: string): Partial<Record<AgentAccess, string>> | undefined {
+  if (hostId === 'antigravity-cli') return {
+    confirm: 'Follows your Antigravity permission settings and asks here when they say to. As installed, it edits files in the project freely and asks before it runs a command.',
+    edits: 'It edits files in the project freely, and asks here before it runs a command.',
+    auto: 'Antigravity checks each step itself, runs the safe ones and asks here about the rest. Needs its terminal sandbox.',
+  }
+  if (hostId === 'copilot-cli') return {
+    auto: 'Copilot checks each step itself, runs the ones it judges safe and asks here about the rest.',
+  }
   return hostId === 'codex' ? {
     confirm: 'Codex works inside the project sandbox and asks here when an action needs more access. A /plan turn stays read-only.',
     auto: 'Codex keeps the same sandbox; its native safety reviewer decides requests for more access. Routine actions inside the sandbox run without review.',
@@ -139,7 +147,7 @@ export interface DeliveryRun {
   threadId?: string
   /** The host's own session, kept so the conversation's next turn can continue it. */
   sessionId?: string
-  /** Chosen once for an Antigravity conversation; older CLI receipts mean print. */
+  /** How an ACP client ran: Copilot CLI can fall back to its print mode. */
   transport?: 'acp' | 'print'
   model?: string
   thinking?: string
@@ -220,9 +228,8 @@ export interface DeliveryRequest {
 export interface ModelOption {
   id: string
   label: string
-  transport?: 'acp' | 'print'
+  /** Other IDs of the same model, such as one that also names a thinking level. */
   aliases?: string[]
-  printIds?: string[]
   thinkingLevels?: Array<{ id: string; label: string }>
   defaultThinking?: string
 }
@@ -313,7 +320,10 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
   grok: {
     need: ['Grok Build CLI installed and signed in with grok login. Nothing needs to be open.'],
     how: STARTED('Grok Build CLI'),
-    can: ['Full access to files and commands; it works out from your message whether to answer, plan or make the change.', 'A /plan turn uses Grok’s read-only sandbox to draw a plan for you to approve. On Windows, choose another agent for /plan or guided setup mapping.', FULL_ACCESS],
+    can: [
+      'Edits files and runs commands as your message asks, at the access level you choose. What it needs to ask, it asks in the conversation.',
+      'A /plan turn uses Grok’s read-only sandbox to draw a plan for you to approve. On Windows, choose another agent for /plan or guided setup mapping.',
+    ],
   },
   muse: {
     need: ['Muse Code CLI installed and signed in. Nothing needs to be open.'],
@@ -356,18 +366,17 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     need: ['GitHub Copilot CLI installed on this computer and signed in to GitHub. Nothing needs to be open.'],
     how: STARTED('Copilot CLI'),
     can: [
-      'Full access to tools, files and the web without asking, doing what your message asks.',
+      'Edits files and runs commands as your message asks, at the access level you choose. What it needs to ask, it asks in the conversation.',
       '/plan: can use every tool except writing files while it plans.',
-      FULL_ACCESS,
     ],
   },
   'antigravity-cli': {
-    need: ['Install Antigravity 1.5 or newer and sign in with Google.', 'Ambio added to Antigravity once, from Settings \u2192 Agents. That is what lets its CLI use Ambio\u2019s tools.'],
-    how: STARTED('Antigravity CLI'),
+    need: ['Antigravity CLI installed on this computer, up to date and signed in with Google. Nothing needs to be open.'],
+    how: [...STARTED('Antigravity CLI'), 'Send corrections while it works.'],
     can: [
-      'Models offered by the interactive connection use it automatically in a new conversation. It supports thinking controls, approval requests, corrections while working, and tool details. Your Antigravity permission settings still apply.',
-      'Other models and existing CLI conversations keep full access without permission prompts. /plan tells the agent not to change files; that instruction is not a sandbox.',
-      'A conversation keeps its connection. To move from the interactive connection to another model, start a new conversation.',
+      'Edits files and runs commands as your message asks, at the access level you choose. What it needs to ask, it asks in the conversation.',
+      '/plan: works in Antigravity\u2019s plan mode, which does not change files.',
+      'Your Antigravity permission settings still apply.',
     ],
   },
   'cursor-cli': {
@@ -403,12 +412,10 @@ export type AgentToolSetup = 'configured' | 'missing' | 'unavailable'
  * Agents Ambio runs whose CLI has no way to be handed Ambio's MCP server for a
  * run: they read it from their app's own settings, so they only have Ambio's
  * tools once Ambio has been added to that app. Without it the agent starts
- * blind (an Antigravity mapping run, 2026-10-20, then went around Ambio and
- * edited its database directly). Claude Code, Codex and Copilot CLI get the
- * server on their command line and need nothing installed.
+ * blind. Every other client gets the server with its run and needs nothing
+ * installed.
  */
-export const RUN_NEEDS_INSTALL: Record<string, { installer: string; app: string; alsoChanges?: string }> = {
-  'antigravity-cli': { installer: 'antigravity', app: 'Antigravity', alsoChanges: 'and adds an allow rule for Ambio\u2019s tools (mcp(ambio/*)) in Antigravity CLI\u2019s settings' },
+export const RUN_NEEDS_INSTALL: Record<string, { installer: string; app: string }> = {
   'cursor-cli': { installer: 'cursor', app: 'Cursor' },
 }
 

@@ -12,8 +12,7 @@ import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsa
  * Each client's plan limits for /usage, read the way it allows without
  * spending a request (src/shared/agentUsage.ts):
  *  - Claude Code: `claude -p "/usage"` (no turn, $0), checked on 2.1.322.
- *  - Antigravity: `agy usage --json` (no turn), checked on 1.5.22, with
- *    fallback to `agy -p "/usage" --output-format stream-json` for older installs (1.5.6).
+ *  - Antigravity: `agy usage --json` (no turn), checked on 1.5.22.
  *  - Codex: App Server account/rateLimits/read (no turn), checked on 0.162.1.
  *  - Devin and Cursor: their own /usage over ACP, only when the agent lists it
  *    (documented by both; not run on a real install here).
@@ -65,13 +64,9 @@ async function claudeUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostI
 
 async function antigravityUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
   const direct = await runOutput(launcher, ['usage', '--json'], 30_000, ANTIGRAVITY_CLI_ENV)
-  let windows = parseAntigravityUsage(direct.stdout)
-  if (!windows.length && /unexpected argument|unknown command|unrecognized/i.test(direct.stderr)) {
-    const legacy = await runOutput(launcher, ['-p', '/usage', '--output-format', 'stream-json'], 30_000, ANTIGRAVITY_CLI_ENV)
-    windows = parseAntigravityUsage(legacy.stdout)
-  }
+  const windows = parseAntigravityUsage(direct.stdout)
   return windows.length ? { state: 'read', windows, note: 'From Antigravity’s usage.' }
-    : { state: 'error', windows: [], note: 'Antigravity did not report its usage. Is it signed in?' }
+    : { state: 'error', windows: [], note: 'Antigravity did not report its usage. Is it up to date and signed in?' }
 }
 
 function codexUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {

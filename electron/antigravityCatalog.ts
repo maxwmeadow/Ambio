@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import type { AgentCommand } from '../src/shared/agentCommands.ts'
 import type { ModelOption } from '../src/shared/agentDelivery.ts'
-import { ANTIGRAVITY_CLI_ENV, type DriverLauncher } from './agentDrivers.ts'
-import { antigravityModels, readAgentOutput, validModel } from './agentModels.ts'
+import type { DriverLauncher } from './agentDrivers.ts'
+import { validModel } from './agentModels.ts'
 import { antigravityOptions, inspectAntigravity } from './antigravityTransport.ts'
 
 interface Catalog {
@@ -14,9 +14,9 @@ interface Catalog {
   refreshedAt?: number
 }
 
-// Older builds let live sessions overwrite the discovered list while
-// keeping its age. Those files need a new discovery even when they look fresh.
-const CATALOG_VERSION = 1
+// Older files also list the models of agy's print mode, which Ambio no longer
+// uses, or a list a live session overwrote. They need a new discovery.
+const CATALOG_VERSION = 2
 const CATALOG_MAX_AGE_MS = 24 * 60 * 60_000
 
 /** The saved choices belong to one local CLI installation and profile. */
@@ -42,9 +42,8 @@ export class AntigravityCatalog {
   read(launcher: DriverLauncher): Catalog {
     try {
       const saved = JSON.parse(fs.readFileSync(this.file(launcher), 'utf8'))
-      if (Array.isArray(saved?.models) && Array.isArray(saved?.commands)
-        && saved.models.every((model: ModelOption) => validModel(model?.id) && typeof model.label === 'string'
-          && (model.transport === 'acp' || model.transport === 'print'))
+      if (saved?.version === CATALOG_VERSION && Array.isArray(saved.models) && Array.isArray(saved.commands)
+        && saved.models.every((model: ModelOption) => validModel(model?.id) && typeof model.label === 'string')
         && saved.commands.every((command: AgentCommand) => typeof command?.name === 'string' && typeof command.description === 'string')) return saved
     } catch { /* first use or an unreadable catalog */ }
     return { models: [], commands: [] }
@@ -53,7 +52,7 @@ export class AntigravityCatalog {
   /** Only a catalog from a dedicated discovery can be shown during a refresh. */
   async load(launcher: DriverLauncher, now = Date.now()): Promise<Catalog> {
     const saved = this.read(launcher)
-    const verified = saved.version === CATALOG_VERSION && saved.models.length > 0
+    const verified = saved.models.length > 0
     if (verified && typeof saved.refreshedAt === 'number' && now - saved.refreshedAt < CATALOG_MAX_AGE_MS) return saved
 
     const file = this.file(launcher)
@@ -88,21 +87,13 @@ export class AntigravityCatalog {
     const probe = this.consoleLauncher
       ? { ...launcher, command: this.consoleLauncher, args: ['agent-catalog', launcher.command, ...launcher.args] }
       : launcher
-    // Let each Windows console shut down before starting the next probe.
-    // Both processes can start the vendor's per-user helpers.
     const task = (async () => {
-      const output = await readAgentOutput(probe, ['models'], true, ANTIGRAVITY_CLI_ENV)
-      const print = antigravityModels(output)
-      if (!print.length) {
-        throw new Error('Could not read Antigravity’s model list. Check that Antigravity CLI is signed in, then try again.')
-      }
       const session = await inspectAntigravity(probe)
-      const models = antigravityOptions(print, session).filter(option => validModel(option.id) && typeof option.label === 'string')
-      const saved = this.read(launcher)
-      if (!models.some(model => model.transport === 'acp') && saved.models.some(model => model.transport === 'acp')) {
-        throw new Error('Could not read Antigravity’s interactive models. Check that Antigravity CLI is signed in, then try again.')
+      const models = antigravityOptions(session).filter(option => validModel(option.id) && typeof option.label === 'string')
+      if (!models.length) {
+        throw new Error('Could not read Antigravity’s model list. Check that Antigravity CLI is up to date and signed in, then try again.')
       }
-      const catalog = { models, commands: session?.commands ?? saved.commands, version: CATALOG_VERSION, refreshedAt: Date.now() }
+      const catalog = { models, commands: session?.commands ?? this.read(launcher).commands, version: CATALOG_VERSION, refreshedAt: Date.now() }
       this.save(file, catalog)
       this.failures.delete(file)
       return catalog

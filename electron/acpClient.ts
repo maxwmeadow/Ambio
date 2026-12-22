@@ -6,7 +6,9 @@ import { PROSE_MAX, prose, thoughts } from './agentDrivers.ts'
 import { attachedImagesNote, fileUri, inlineImage } from './attachments.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import { commandLine, type AgentCommand, type CommandCall } from '../src/shared/agentCommands.ts'
-import { fileTargets, nativeFileTargets } from './agentFileTargets.ts'
+import { fileTargets, nativeFileTargets, scopedFileTargets } from './agentFileTargets.ts'
+import { elicitationForm, fit, grokForm, type AgentForm } from './acpQuestions.ts'
+import type { AskPermission } from './claudeAgentSdk.ts'
 
 /**
  * One turn of a conversation with an agent that speaks the Agent Client
@@ -39,9 +41,28 @@ export function acpPrompt(text: string, attachments: readonly Attachment[], capa
   ]
 }
 
+/**
+ * How an ACP agent is held to an access level below full access. Whatever the
+ * agent then asks goes to the person; without this, every request is approved.
+ */
+export interface AcpAccess {
+  /** The agent's own mode for the level. */
+  mode?: string
+  /** The agent's own session option for the level. */
+  option?: { id: string; value: string }
+  /** What the session is opened with, for an agent that takes its permissions there. */
+  meta?: Record<string, boolean>
+  /** What its process is started with, where its own settings could otherwise widen the level. */
+  env?: Record<string, string>
+  /** Edits inside the project need no answer from the person, for an agent that has no such mode itself. */
+  allowsEdits?: boolean
+}
+
 export interface AcpTurn {
   cwd: string
   prompt: string
+  /** The same request with the conversation so far, for when the agent's own session cannot be continued. */
+  freshPrompt?: string
   /** The agent may not change the project (DriverTurn.readOnly). */
   readOnly: boolean
   mcpServers: AcpMcpServer[]
@@ -50,8 +71,8 @@ export interface AcpTurn {
   authentication?: 'grok'
   model?: string
   thinking?: string
-  /** Antigravity cannot silently replace a retained session. */
-  strictResume?: boolean
+  /** Only the agent's own plan mode keeps a read-only turn from editing: without it the turn does not start. */
+  planModeRequired?: boolean
   steering?: boolean
   onSteering?(ready: boolean): void
   /** What the person attached from outside the map, sent with the opening prompt. */
@@ -61,8 +82,10 @@ export interface AcpTurn {
   /** The agent's commands, as it advertises them (available_commands_update). */
   onCommands?: (commands: AgentCommand[]) => void
   mapping?: boolean
-  /** Optional human permission desk; without it the host's existing policy applies. */
-  onPermission?: (question: { title: string; detail: string; kind?: string }, signal: AbortSignal) => Promise<boolean>
+  /** The access level the turn runs at; unset is full access. */
+  access?: AcpAccess
+  /** The person's permission desk: requests below full access, and the agent's questions at any level. */
+  ask?: AskPermission
   /** Sends one line to the agent. */
   send: (line: string) => void
   onSession: (sessionId: string) => void
@@ -214,6 +237,17 @@ export function acpPermission(readOnly: boolean, kind: string | undefined, optio
   const allowed = !readOnly || !CHANGES_THE_PROJECT.has(kind ?? 'other')
   const pick = (kinds: string[]) => kinds.map(wanted => options.find(option => option.kind === wanted)).find(Boolean)?.optionId
   return allowed ? pick(['allow_once', 'allow_always']) : pick(['reject_once', 'reject_always'])
+}
+
+/**
+ * Whether a tool call is one of Ambio's own, which never ask. Antigravity
+ * names the server in the call (and adds a suffix to a session's server when
+ * its own settings have one of the same name); Grok puts it before the tool.
+ */
+export function ambioToolCall(call: any): boolean {
+  const input = call?.rawInput ?? call?.args ?? {}
+  if (call?.name === 'call_mcp_tool') return /^ambio(?:_[0-9a-f]{8})?$/.test(String(input.ServerName ?? ''))
+  return typeof input.tool_name === 'string' && input.tool_name.startsWith('ambio__')
 }
 
 /** How long an agent says nothing, with only background work going, before its reply is taken as over. */
@@ -452,21 +486,46 @@ export class AcpClient {
         this.turn.onEvent({ kind: 'tool', text: `Refused · ${title} (this turn does not change the project)`,
           ...(this.turn.mapping ? { status: 'declined', output: 'Mapping reads project files. Continue with read-only inspection and save the draft through Ambio’s edit_systems tool.' } : {}) })
       }
-      if (this.turn.onPermission && !(this.turn.readOnly && CHANGES_THE_PROJECT.has(kind ?? 'other'))) {
-        const controller = new AbortController()
-        this.permissionWaits.add(controller)
+      const refused = this.turn.readOnly && CHANGES_THE_PROJECT.has(kind ?? 'other')
+      if (this.turn.access && !refused && !ambioToolCall(params.toolCall) && !this.allowedEdit(kind, params.toolCall)) {
         let detail = ''
-        try { detail = JSON.stringify(params.toolCall?.rawInput ?? params.toolCall?.content ?? '').slice(0, 8000) } catch { /* title remains available */ }
-        void this.turn.onPermission({ title, detail, kind }, controller.signal).then(
-          allowed => answer(options.find(option => option.kind === (allowed ? 'allow_once' : 'reject_once'))?.optionId),
-          () => answer(undefined),
-        ).finally(() => this.permissionWaits.delete(controller))
+        try { detail = JSON.stringify(params.toolCall?.rawInput ?? params.toolCall?.content ?? '') } catch { /* title remains available */ }
+        this.askPerson({ title: fit(title, 400), detail: fit(detail, 8000), kind: fit(kind ?? 'other', 64) }, allowed =>
+          answer(allowed === undefined ? undefined : options.find(option => option.kind === (allowed ? 'allow_once' : 'reject_once'))?.optionId))
       } else answer(acpPermission(this.turn.readOnly, kind, options))
+      return
+    }
+    const grokQuestion = /^_?x\.ai\/ask_user_question$/.test(message.method)
+    if (message.method === 'elicitation/create' || grokQuestion) {
+      const form = grokQuestion ? grokForm(message.params) : elicitationForm(message.params)
+      const reply = (result: unknown) => { if (!this.closed) this.turn.send(JSON.stringify({ jsonrpc: '2.0', id: message.id, result })) }
+      const declined: AgentForm['declined'] = form?.declined ?? (grokQuestion ? { outcome: 'cancelled' } : { action: 'decline' })
+      if (!form || this.cancelled || message.params?.sessionId && message.params.sessionId !== this.sessionId) { reply(declined); return }
+      const first = form.questions[0]
+      this.askPerson({ title: fit(first.header || first.question, 400), detail: '', kind: 'question', questions: form.questions },
+        answer => reply(typeof answer === 'object' ? form.reply(answer.answers) : declined))
       return
     }
     // Ambio offers the agent no file system or terminal of its own; the agent
     // uses its own tools, which are the ones its permissions govern.
     this.turn.send(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `Ambio does not provide ${message.method}` } }))
+  }
+
+  /** Puts one request to the person; nothing is said when the turn was stopped first or there is nobody to ask. */
+  private askPerson(question: Parameters<AskPermission>[0], answered: (answer: Awaited<ReturnType<AskPermission>> | undefined) => void): void {
+    if (!this.turn.ask) { answered(undefined); return }
+    const controller = new AbortController()
+    this.permissionWaits.add(controller)
+    void this.turn.ask(question, controller.signal).then(answered, () => answered(undefined)).finally(() => this.permissionWaits.delete(controller))
+  }
+
+  /** An edit the level allows: every file it names is in the project, and none is Git's own. */
+  private allowedEdit(kind: string | undefined, call: any): boolean {
+    if (!this.turn.access?.allowsEdits || kind !== 'edit') return false
+    const named = fileTargets('edit', Array.isArray(call?.locations) ? call.locations.map((entry: any) => entry?.path) : [])
+    const files = named.length ? named : nativeFileTargets('edit', call?.rawInput)
+    const inside = scopedFileTargets(this.turn.cwd, files)
+    return files.length > 0 && inside.length === files.length && !inside.some(file => /[\\/]\.git([\\/]|$)/i.test(file.path))
   }
 
   /** What the agent was still writing, written down. */
@@ -598,7 +657,8 @@ export class AcpClient {
     const turn = this.turn
     const initialized = await this.request('initialize', {
       protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      // Its questions come as forms, for a turn with someone there to answer them.
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(turn.ask && !turn.mapping ? { elicitation: { form: {} } } : {}) },
       clientInfo: { name: 'ambio', title: 'Ambio', version: '1' },
     })
     if (turn.authentication === 'grok') {
@@ -613,8 +673,9 @@ export class AcpClient {
     this.promptCapabilities = capabilities.promptCapabilities ?? {}
     let resumed = false
     let session: any
-    const setup = { cwd: turn.cwd, mcpServers: turn.mcpServers }
-    const retainSession = turn.strictResume || !!turn.command
+    const setup = { cwd: turn.cwd, mcpServers: turn.mcpServers, ...(turn.access?.meta ? { _meta: turn.access.meta } : {}) }
+    // A command acts on the conversation the agent has; a new session has none.
+    const retainSession = !!turn.command
     if (turn.resume && retainSession && !(capabilities.sessionCapabilities?.resume || capabilities.loadSession)) throw new Error('This agent cannot reopen the retained conversation. Start a new conversation to continue.')
     if (turn.resume && (capabilities.sessionCapabilities?.resume || capabilities.loadSession)) {
       try {
@@ -691,7 +752,9 @@ export class AcpClient {
       const turn = this.turn
       await this.configure(await this.open())
       // What the person attached, and the command they called, go with the opening prompt only.
-      return this.prompt(turn.prompt, !!turn.resume && this.sessionId === turn.resume, turn.attachments ?? [], turn.command)
+      // An agent that could not continue its session is given the conversation instead.
+      const resumed = !!turn.resume && this.sessionId === turn.resume
+      return this.prompt(resumed ? turn.prompt : turn.freshPrompt ?? turn.prompt, resumed, turn.attachments ?? [], turn.command)
     })()
   }
 
@@ -714,11 +777,31 @@ export class AcpClient {
       if (!option || !values(option).some(item => item.value === turn.thinking)) throw new Error('The selected thinking level is not available for this model.')
       await this.request('session/set_config_option', { sessionId: this.sessionId, configId: option.id, value: turn.thinking })
     }
-    // The mode is set on every turn: a continued session keeps the last one.
+    // The access level and mode are set on every turn: a continued session keeps the last ones.
+    const { access } = turn
+    const unavailable = () => new Error('This access level is not available in this version of the agent. Choose another level, then send again.')
+    if (access?.option) {
+      const { id, value } = access.option
+      const option = (this.configuration.configOptions ?? []).find((option: any) => option.id === id)
+      if (option && !values(option).some(item => item.value === value)) throw unavailable()
+      // An agent too old for the option asks about everything, which only the asking levels may rely on.
+      if (!option && value !== 'off') throw unavailable()
+      if (option && option.currentValue !== value) {
+        const result = await this.request('session/set_config_option', { sessionId: this.sessionId, configId: id, value })
+        if (Array.isArray(result.configOptions)) this.configuration.configOptions = result.configOptions
+        else option.currentValue = value
+      }
+    }
     const modes = session?.modes
-    const modeId = Array.isArray(modes?.availableModes) ? acpModeFor(turn.readOnly, modes.availableModes) : undefined
+    const available: Array<{ id: string; name?: string }> = Array.isArray(modes?.availableModes) ? modes.availableModes : []
+    const levelMode = turn.readOnly ? undefined : access?.mode
+    if (levelMode && !available.some(mode => mode.id === levelMode)) throw unavailable()
+    const modeId = levelMode ?? acpModeFor(turn.readOnly, available)
+    const required = !!access || turn.readOnly && !!turn.planModeRequired
+    if (!modeId && turn.readOnly && turn.planModeRequired) throw new Error('This version of the agent offers no plan mode. Update it, then send again.')
     if (modeId && modeId !== modes.currentModeId) {
-      try { await this.request('session/set_mode', { sessionId: this.sessionId, modeId }); modes.currentModeId = modeId } catch (error) { if (turn.strictResume) throw error }
+      // A level that was not set would leave the agent at the last one, which can be wider.
+      try { await this.request('session/set_mode', { sessionId: this.sessionId, modeId }); modes.currentModeId = modeId } catch (error) { if (required) throw error }
     }
   }
 

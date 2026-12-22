@@ -916,8 +916,8 @@ const MAPPING_EDIT_SYSTEMS = {
 // its calls name their session, and OpenCode shows the tool only to a lead.
 let TEAM_URL = process.env.AMBIO_TEAM_URL ?? ''
 let TEAM_TOKEN = process.env.AMBIO_TEAM_TOKEN ?? ''
-// A server started from the client's own MCP settings (Cursor, Antigravity's
-// print route) has no endpoint of its own: it asks Ambio whether its client's
+// A server started from the client's own MCP settings (Cursor, or
+// Antigravity where Ambio was added to it) has no endpoint of its own: it asks Ambio whether its client's
 // running turn in this folder leads a team. Once, before the tools are listed.
 // A server Ambio started for a turn knows its thread and was given an endpoint if it leads.
 const teamReady = TEAM_URL || mappingAttemptId || process.env.AMBIO_THREAD_ID || agentHostId === 'unknown' ? Promise.resolve() : (async () => {

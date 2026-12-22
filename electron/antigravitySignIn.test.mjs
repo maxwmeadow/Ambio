@@ -203,26 +203,22 @@ test('times out a login process that prints no link', async t => {
   assert.deepEqual(opened, [])
 })
 
-test('a signed-out Antigravity turn offers sign-in through either transport', async t => {
+test('a signed-out Antigravity turn offers sign-in', async t => {
   const { root, launcher } = fixture(t)
   const runner = new DeliveryRunner(path.join(root, 'receipts'))
   t.after(() => runner.stopAll())
-  for (const transport of ['acp', 'print']) {
-    const run = await runner.start({
-      workspaceId: 'ws', messageId: transport, hostId: HOST, rootPath: root, revision: 'initial', prompt: 'Hello',
-      launcher, args: transport === 'acp' ? ['acp'] : ['-p', 'Hello'], transport,
-      driver: agentDriver(HOST, transport),
-      ...(transport === 'acp' ? { acp: { mcpServers: [] } } : {}),
-    })
-    const deadline = Date.now() + 15_000
-    while (runner.list('ws').find(item => item.key === run.key)?.state !== 'failed') {
-      assert.ok(Date.now() < deadline, 'signed-out turn did not fail')
-      await delay(10)
-    }
-    const events = runner.events('ws', run.key)
-    assert.equal(events.length, 1)
-    assert.equal(events[0].signIn, HOST)
-    assert.equal(events[0].kind, 'error')
-    assert.doesNotMatch(fs.readFileSync(run.logPath, 'utf8'), /accounts\.google\.com|fixture-state/)
+  const run = await runner.start({
+    workspaceId: 'ws', messageId: 'turn', hostId: HOST, rootPath: root, revision: 'initial', prompt: 'Hello',
+    launcher, args: ['acp'], transport: 'acp', driver: agentDriver(HOST), acp: { mcpServers: [] },
+  })
+  const deadline = Date.now() + 15_000
+  while (runner.list('ws').find(item => item.key === run.key)?.state !== 'failed') {
+    assert.ok(Date.now() < deadline, 'signed-out turn did not fail')
+    await delay(10)
   }
+  const events = runner.events('ws', run.key)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].signIn, HOST)
+  assert.equal(events[0].kind, 'error')
+  assert.doesNotMatch(fs.readFileSync(run.logPath, 'utf8'), /accounts\.google\.com|fixture-state/)
 })

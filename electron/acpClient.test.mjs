@@ -147,17 +147,19 @@ test('an ACP turn continues the earlier session without repeating it, and starts
   const root = fixture(t)
   const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
   const base = turn(root)
-  const continued = await settled(runner, 'ws', (await runner.start({ ...base, messageId: 'turn-2', sessionId: 'known', resumed: true, acp: { ...base.acp, resume: 'known' } })).key)
+  const continued = await settled(runner, 'ws', (await runner.start({ ...base, messageId: 'turn-2', sessionId: 'known', resumed: true, acp: { ...base.acp, resume: 'known', freshPrompt: 'Earlier messages, then: Claim work order x' } })).key)
   assert.equal(continued.state, 'completed', continued.detail)
   assert.equal(continued.resumed, true)
   assert.equal(continued.sessionId, 'known')
   // What the session said before is its history, not this turn.
-  assert.ok(!runner.events('ws', continued.key).some(event => /LAST TIME/.test(event.text)))
+  assert.ok(!runner.events('ws', continued.key).some(event => /LAST TIME|Earlier messages/.test(event.text)))
 
-  const restarted = await settled(runner, 'ws', (await runner.start({ ...base, messageId: 'turn-3', sessionId: 'gone', resumed: true, acp: { ...base.acp, resume: 'gone' } })).key)
+  const restarted = await settled(runner, 'ws', (await runner.start({ ...base, messageId: 'turn-3', sessionId: 'gone', resumed: true, acp: { ...base.acp, resume: 'gone', freshPrompt: 'Earlier messages, then: Claim work order x' } })).key)
   assert.equal(restarted.state, 'completed', restarted.detail)
   assert.equal(restarted.resumed, false)
   assert.equal(restarted.sessionId, 'fresh-session')
+  // The new session is given the conversation the lost one had.
+  assert.equal(runner.events('ws', restarted.key).at(-1).text, 'Permission yes for: Earlier messages, then: Claim work order x')
   assert.equal(runner.session('ws', 'thread', 'devin-cli'), 'fresh-session')
 })
 
@@ -265,7 +267,7 @@ test('supported ACP agents remain listed independently of editor discovery and r
   assert.equal(agentDriver('gemini-cli'), undefined)
   assert.equal(agentDriver('antigravity-acp'), undefined)
   assert.deepEqual(agentDriver('devin-cli').plan({}).args, ['acp'])
-  assert.deepEqual(agentDriver('antigravity-cli', 'acp').plan({}).args, ['acp'])
+  assert.deepEqual(agentDriver('antigravity-cli').plan({}).args, ['acp'])
 })
 
 // A peer that answers the handshake, then plays `script` while the prompt waits.
@@ -348,12 +350,6 @@ test('a unified diff names a new file and keeps three lines of context', () => {
   assert.equal(unifiedDiff('f', before, after), '--- a/f\n+++ b/f\n@@ -2,7 +2,7 @@\n b\n c\n d\n-e\n+E\n f\n g\n h')
   assert.deepEqual(acpToolDetail(undefined), {})
   assert.equal(acpUsage({ outputTokens: 3 }), undefined)
-})
-
-test('Antigravity\'s ACP connection offers Ask me and Full access, its print route none', () => {
-  assert.deepEqual(agentDriver('antigravity-cli', 'acp').access, ['confirm', 'full'])
-  assert.equal(agentDriver('antigravity-cli').access, undefined)
-  assert.equal(agentDriver('antigravity-cli', 'print').access, undefined)
 })
 
 test('an ACP tool call is labelled once, with its verb and the file from home', async () => {

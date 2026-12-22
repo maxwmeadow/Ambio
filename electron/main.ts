@@ -24,7 +24,7 @@ import { detectTerminalProfiles } from './terminalProfiles'
 import type { TerminalStart } from '../src/shared/terminal'
 import { isLocalUrl, type BrowserBounds } from '../src/shared/browser'
 import { listModels, validModel, codexAvailableAccess, codexAccessPending } from './agentModels'
-import { antigravityRoute } from './antigravityTransport'
+import { antigravityChoice } from './antigravityTransport'
 import { AntigravityCatalog } from './antigravityCatalog'
 import { AntigravitySignIn } from './antigravitySignIn'
 import type { AgentSignInPhase } from '../src/shared/agentSignIn'
@@ -2357,7 +2357,7 @@ function setupIPC(): void {
     const last = runs.filter(run => run.hostId === hostId).sort((a, b) => b.startedAt - a.startedAt)[0]
     const connection = commandConnection(hostId, {
       codexTransport: hostId === 'codex' && threadId ? deliveryRunner.codexTransport(workspaceId, threadId) ?? scope.codexTransport : scope.codexTransport,
-      transport: hostId === 'antigravity-cli' && threadId ? deliveryRunner.conversationTransport(workspaceId, threadId, hostId) ?? scope.transport : last?.transport ?? scope.transport,
+      transport: last?.transport ?? scope.transport,
     })
     if (!connection) return []
     const root = checkoutForThread(project.rootPath, runs)
@@ -2398,8 +2398,7 @@ function setupIPC(): void {
   })
   // Each agent says which access levels it honours and whether it takes messages while it works.
   ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(({ launcher, ...host }) => {
-    // Antigravity CLI offers the levels of its ACP connection; a print conversation narrows them to none.
-    const driver = host.route === 'run' ? agentDriver(host.id, 'acp') : undefined
+    const driver = host.route === 'run' ? agentDriver(host.id) : undefined
     if (host.id === 'codex') return { ...host, access: launcher && host.available ? codexAvailableAccess(launcher) : ['confirm', 'full'], ...(launcher && host.available && codexAccessPending(launcher) ? { accessPending: true } : {}) }
     return { ...host, ...(driver?.access ? { access: driver.access } : {}) }
   }))
@@ -2549,17 +2548,13 @@ function setupIPC(): void {
       const teamAccess = leadSession && teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.tokenFor(leadSession) } : undefined
       const antigravity = request.hostId === 'antigravity-cli'
       const prior = antigravity ? deliveryRunner.list(project.id).filter(run => run.threadId === conversation && run.hostId === request.hostId).sort((a, b) => b.startedAt - a.startedAt)[0] : undefined
-      const models = antigravity ? antigravityCatalog.read(target.launcher!).models : []
-      const pinned = antigravity ? deliveryRunner.conversationTransport(project.id, conversation, request.hostId) : undefined
       const selected = validModel(request.model) ? request.model : prior?.model
-      // A conversation from before the cache existed still has its ACP route.
-      // Its real session validates that model and its thinking level on resume.
-      if (pinned === 'acp' && selected && prior?.model === selected && !models.some(model => model.id === selected || model.aliases?.includes(selected))) {
-        models.push({ id: selected, label: selected, transport: 'acp' })
-      }
-      const chosen = antigravity ? antigravityRoute(models, selected, pinned,
+      const models = antigravity && selected ? [...(await antigravityCatalog.load(target.launcher!).catch(() => antigravityCatalog.read(target.launcher!))).models] : []
+      // A conversation goes on with its model when the catalog cannot be read:
+      // the session it opens validates the model and its thinking level.
+      if (selected && prior?.model === selected && !models.length) models.push({ id: selected, label: selected })
+      const chosen = antigravity ? antigravityChoice(models, selected,
         validModel(request.thinking) ? request.thinking : prior?.model === selected ? prior?.thinking : undefined) : undefined
-      const useAntigravityAcp = chosen?.transport === 'acp'
       // Another agent's effort level is honoured only when its chosen model lists it.
       const effortModels = !antigravity && validModel(request.model) && validModel(request.thinking) ? await listModels(request.hostId, target.launcher, os.homedir()) : []
       const effort = effortModels.find(model => model.id === request.model)?.thinkingLevels?.some(level => level.id === request.thinking) ? request.thinking : undefined
@@ -2574,7 +2569,7 @@ function setupIPC(): void {
       }
       // A turn continues the host session its conversation already has, when
       // the host can; the conversation itself reaches the agent through Ambio.
-      const driver = agentDriver(request.hostId, chosen?.transport)
+      const driver = agentDriver(request.hostId)
       // A /plan turn may not change files; nor may Codex's /review (below).
       const planTurn = body.plan === true
       const threadId = conversation
@@ -2590,8 +2585,7 @@ function setupIPC(): void {
       let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.
-      // Antigravity's print route always runs with full access, so only that level is honoured there.
-      const honoured = driver?.access ?? (antigravity ? ['full'] : undefined)
+      const honoured = driver?.access
       // A team's task runs at its agent's own level, or the most its route offers below it; never above.
       const stepped = origin.team?.taskId && isAgentAccess(request.access) && honoured && !honoured.includes(request.access) ? accessAtMost(request.access, honoured) : undefined
       if (stepped) request = { ...request, access: stepped }
@@ -2612,7 +2606,7 @@ function setupIPC(): void {
       if ((command || request.codexReview) && leadSession && leadSession.lead.member.client !== request.hostId) {
         throw new Error('The team changed leads while this command was waiting. Run it in a conversation with its original agent.')
       }
-      const connection = commandConnection(request.hostId, { codexTransport, transport: chosen?.transport })
+      const connection = commandConnection(request.hostId, { codexTransport })
       const review = request.codexReview || (connection === 'codex' && command?.name === 'review' && !command.path)
       const compact = (connection === 'codex' || connection === 'muse') && command?.name === 'compact' && !command.path
       if (command && (!connection || connection === 'codex' && !review && !compact && !command.path || connection === 'muse' && !compact)) {
@@ -2639,34 +2633,29 @@ function setupIPC(): void {
       // An ACP agent is given Ambio's tools for the session and continues or
       // restarts the session itself.
       const session = driver?.acp || driver?.acpArgs || driver?.muse
+      const level = request.access ?? (antigravity ? 'confirm' : 'full')
+      const acpAccess = mapping ? undefined : driver?.acpAccess?.[level]
       const acp = session ? {
         resume,
-        ...(useAntigravityAcp ? {
-          model: turn.model, thinking: chosen?.thinking,
-          strictResume: true, steering: !mapping,
-          // Full access answers the agent's requests itself (acpPermission); anything else asks in the conversation.
-          // A mapping turn always runs with full access: setup shows no permission cards.
-          ...(request.access === 'full' || mapping ? {} : { onPermission: async (question: { title: string; detail: string; kind?: string }, signal: AbortSignal) => {
-            const response = await archdJson('/api/agent/permission', { method: 'POST', signal,
-              body: JSON.stringify({ workspaceId: project.id, messageId: request.messageId, hostId: request.hostId, ...question }) })
-            return response.status === 200 && response.body?.decision === 'allow'
-          } }),
-        } : {}),
+        freshPrompt,
+        ...(antigravity ? { model: turn.model, thinking: chosen?.thinking, steering: !mapping } : {}),
+        // Below full access the agent's requests go to the person. A mapping turn
+        // always runs with full access: setup shows no permission cards. An
+        // Antigravity turn sent with no level asks.
+        ...(acpAccess ? { access: acpAccess } : {}),
         ...(attachments.length ? { attachments } : {}),
         ...(command ? { command } : {}),
         mcpServers: [
           (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, threadId, mapping, teamAccess)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
-          // ACP agents offer the model only the servers named here (Antigravity
-          // CLI 1.5.6 connects to the ones in its own config but does not list
-          // their tools), so Ambio tools goes in too. Mapping uses only Ambio.
+          // An ACP agent is given each server for its session, whatever its own
+          // settings name, so Ambio tools goes in too. Mapping uses only Ambio.
           ...((tools => tools ? [{ name: TOOLS_SERVER_NAME, command: tools.command, args: tools.args, env: Object.entries(tools.env).map(([name, value]) => ({ name, value })) }] : [])(toolsServer({ ...turn, hostId: request.hostId }))),
         ],
       } : undefined
       // A host with both ways in is tried as a session first; print mode is the
       // same turn started the way it always was.
       const driverTurn = { hostId: request.hostId, mcp: mcpLaunchSpec(), workspaceId: project.id, prompt, ...turn }
-      const plan = useAntigravityAcp ? { args: ['acp'], stdin: undefined, sessionId: undefined }
-        : nativeCodex ? { args: driver!.appServerArgs!(driverTurn), stdin: undefined, sessionId: undefined }
+      const plan = nativeCodex ? { args: driver!.appServerArgs!(driverTurn), stdin: undefined, sessionId: undefined }
         : driver?.acpArgs ? { args: driver.acpArgs(driverTurn), stdin: undefined, sessionId: undefined } : deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, prompt, { ...turn, resume: session ? undefined : resume })
       historyId = mapping ? undefined : await changeHistory.begin({
         workspaceId: project.id, rootPath: workPath, conversationId: threadId, title: held?.request.note || body.note || 'Agent turn',
@@ -2691,10 +2680,11 @@ function setupIPC(): void {
           const contents = mainWindow?.webContents
           if (contents && !contents.isDestroyed()) contents.send('agent:commands-updated', { workspaceId: project.id, threadId, hostId: request.hostId })
         } } : {}),
-        ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : driver?.acp || driver?.acpArgs ? { transport: 'acp' as const, thinking: effort } : effort ? { thinking: effort } : {}),
+        ...(chosen ? { transport: 'acp' as const, model: turn.model, thinking: chosen.thinking } : driver?.acp || driver?.acpArgs ? { transport: 'acp' as const, thinking: effort } : effort ? { thinking: effort } : {}),
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'confirm' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review, compact } } : {}),
         ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
-        ...(command || review || antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
+        // Copilot's print mode cannot ask, so it stands in only at full access.
+        ...(command || review || nativeCodex || driver?.acp || driver?.muse || acpAccess ? {} : { fresh: printPlan }),
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
           const answer = ended.state === 'completed' ? turnAnswer(events) || (command?.standalone ? `/${command.name} finished.` : '') : undefined
           // A team's turn: the engine moves the task on, wakes the lead, or hands the lead to a backup.

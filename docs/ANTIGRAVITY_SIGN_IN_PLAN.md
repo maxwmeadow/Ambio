@@ -17,6 +17,9 @@ keeps a separate profile per account with `--gemini-dir` and installs its own
 copy of the CLI. Ambio does neither: it uses the `agy` the person installed
 and its default data directory.
 
+**Update 2026-12-22:** Antigravity's print mode was removed (DECISIONS). Read
+"both routes" below as ACP only.
+
 ## Ground rules
 
 - **Keep both Antigravity routes as they are.** ACP (`agy acp`) for the models

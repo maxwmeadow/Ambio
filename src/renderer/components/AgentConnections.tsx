@@ -366,7 +366,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
                 </div>}
               </div>
               {target.available && needs && integration && tone !== 'ready' && <p className="ambio-agent-connections__hint">
-                Adds Ambio’s tool server to {needs.app}’s settings{needs.alsoChanges ? ` ${needs.alsoChanges}` : ''}.
+                Adds Ambio’s tool server to {needs.app}’s settings.
               </p>}
               {integration && notes[integration.id] && <p className={`ambio-agent-connections__note${notes[integration.id].ok ? '' : ' ambio-agent-connections__note--failed'}`} role="status">{notes[integration.id].text}</p>}
               {setupSteps(target, target.id, target.label)}

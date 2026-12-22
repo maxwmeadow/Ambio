@@ -7,6 +7,14 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Choose how much GitHub Copilot CLI, Grok Build CLI and Antigravity CLI may do without asking: Ask me, Allow edits, Auto or Full access. Each asks you to choose once.
+
+- When Antigravity, Copilot or Grok asks you a question, it appears as a card you can answer in the conversation, on the desktop or your phone.
+
+- Antigravity uses one connection for every model. You can change model in the middle of a conversation, corrections and approvals always work, and you no longer add Ambio to Antigravity first. Your earlier conversations continue.
+
+- If an agent has lost its own copy of a conversation, Ambio gives it the earlier messages instead of letting it start blank.
+
 - When an agent keeps a to-do list, a button beside the client shows the step it is on and how many are done. Open it for every step. It works on iPhone too.
 
 - In a team conversation, a task you opened stays open when it finishes.

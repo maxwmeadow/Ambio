@@ -115,7 +115,8 @@ test('a CLI reads its Ambio setup from its app when it can only reach Ambio ther
     { id: 'cursor', modality: 'editor' },
   ]
   assert.equal(runIntegrationHost('codex', hosts)?.id, 'codex')
-  assert.equal(runIntegrationHost('antigravity-cli', hosts)?.id, 'antigravity')
+  // Antigravity is given Ambio with each run.
+  assert.equal(runIntegrationHost('antigravity-cli', hosts), undefined)
   assert.equal(runIntegrationHost('cursor-cli', hosts)?.id, 'cursor')
   assert.equal(runIntegrationHost('devin-cli', hosts), undefined)
   // An app host never stands in for a CLI of the same id.

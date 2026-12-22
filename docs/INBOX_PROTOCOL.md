@@ -107,8 +107,8 @@ its host (`electron/agentDrivers.ts`) and passes it on every turn.
 | Codex | `codex exec --json`, Ambio's MCP server set to `default_tools_approval_mode="approve"`, reasoning summaries on (`model_reasoning_summary="auto"`, shown as the turn's thinking) | `codex exec resume <thread>`, sandbox given as `-c sandbox_mode=` (resume has no `--sandbox`) | read-only sandbox; on Windows `danger-full-access`, because the read-only sandbox cannot start a shell there (`codexSandbox`) | `danger-full-access` |
 | Copilot CLI | An ACP session (`copilot --acp`, a public preview); `copilot --prompt` when it cannot hold one | In the ACP session; print mode reports none | `--allow-all-tools --allow-all-paths --allow-all-urls --deny-tool write` | `--yolo` |
 | Cursor CLI (experimental) | `cursor-agent -p --output-format stream-json` | `--resume=<chat>` | `--mode plan` | `--force` |
-| Antigravity CLI (retains `RUN_NEEDS_INSTALL`) | Model-driven: `agy acp` for models its session offers; otherwise `agy -p <prompt> --output-format stream-json --add-dir <project>` | Connection pinned per conversation; ACP resume or print `--conversation` | ACP rejects requested edits; print relies on the no-edit contract | ACP permission requests use the human desk; print retains full access |
-| Devin CLI / explicit Antigravity ACP | ACP (`devin acp` / native `agy acp`) | `session/resume` or `session/load` when offered; Antigravity never substitutes a fresh session on failure | Agent's plan mode; edit/delete/move requests are refused | Devin retains automatic approval; Antigravity uses the human permission desk |
+| Antigravity CLI | ACP (`agy acp`) | `session/resume` or `session/load`; a session that is gone is replaced by one given the conversation | Agent's plan mode, required; edit/delete/move requests are refused | Its modes per access level; requests go to the human permission desk |
+| Devin CLI | ACP (`devin acp`) | `session/resume` or `session/load` when offered | Agent's plan mode; edit/delete/move requests are refused | Every request approved |
 
 The experimental rows are offered only when their editor (Cursor, Windsurf,
 Antigravity) is set up with Ambio and the CLI is found.
@@ -124,11 +124,11 @@ What has been run for real (`mcp/e2e/conversation.live.mjs`, 2026-10-15):
   MCP call) and the sandbox passed as config on resume. One resumed build hit
   a Codex Windows sandbox error ("setup refresh had errors") once and passed
   on the next run.
-- **Antigravity CLI 1.0.16:** answers questions through Ambio, including the
-  follow-up, once the project is named with `--add-dir` and `mcp(ambio/*)` is
-  allowed (rule form from antigravity.google/docs/permissions). A build that
-  needs a shell command fails: print mode refuses the command and ends the
-  run; Ambio says so on the turn.
+- **Antigravity CLI 1.6.1 and Copilot CLI 1.0.129 (2026-12-22):** pass five turns
+  over ACP: a question, a follow-up in the same session, a lost session replaced
+  by one that knew the conversation, the agent's own question answered in Ambio,
+  and at Ask me a shell command asked about and run once allowed. Claude models
+  over ACP were not on the account used.
 - **Gemini CLI:** removed. Google moved it into Antigravity and refuses it for
   personal accounts (seen with 0.39.1).
 
@@ -137,7 +137,7 @@ What has been run for real (`mcp/e2e/conversation.live.mjs`, 2026-10-15):
   once allowed. Its ACP server ignores MCP servers named in `session/new`, so
   Ambio's is passed with `--additional-mcp-config` when it starts.
 
-Cursor CLI, Devin and Google's Antigravity ACP server are not installed. Those were written from
+Cursor CLI, Grok and Devin are not installed. Those were written from
 each vendor's documentation and tested against stand-in agents. Pasted
 destinations (Claude Desktop, Windsurf, Antigravity, JetBrains, Zed) and
 Cursor's deep link have not had a live conversation run; VS Code's link has.
@@ -149,19 +149,17 @@ keyboard, and a refused step ends the turn, so agents Ambio runs are given every
 permission they offer (decision 2026-10-19). Most Build routes run
 unrestricted; Muse preserves its native sandbox/profile. The settings are: Claude
 Code `--permission-mode bypassPermissions`, Codex `--sandbox
-danger-full-access`, Copilot CLI `--yolo`, Antigravity CLI
-`--dangerously-skip-permissions`, Cursor CLI `--force`, Grok `--sandbox off`,
-Muse MSP `allowAll` with its configured sandbox, and ACP agents other than Antigravity have every
-request approved. Antigravity ACP routes its requests to the human permission desk (2026-11-04). A /plan turn may run commands but loses file editing where
+danger-full-access`, Copilot CLI `--yolo`, Cursor CLI `--force`, Grok `--sandbox off`,
+Muse MSP `allowAll` with its configured sandbox, and ACP agents have every
+request approved. A /plan turn may run commands but loses file editing where
 the agent allows it: Claude Code `--disallowedTools Edit,Write,…`, Codex's
 read-only sandbox (except on Windows, where it cannot start a shell; decision
 2026-10-20), Copilot `--deny-tool write`, Cursor's ask/plan modes, ACP
-edit/delete/move refused. Antigravity print mode has nothing narrower, so its
-/plan turns also skip permissions and rely on the plan instruction. Grok uses its
+edit/delete/move refused. Grok uses its
 read-only sandbox plus ACP edit refusals for /plan; Muse relies on the plan
 instruction. Each guide says this.
 
-Claude Code alone offers access levels so far (decision 2026-11-04), sent
+Claude Code, Codex, Antigravity, Copilot and Grok offer access levels (decisions 2026-11-04, 2026-11-05, 2026-12-22), sent
 as `DeliveryRequest.access` and refused for an agent that does not list it
 (`DeliveryHost.access`): `ask` runs Claude's `default` mode, `edits`
 `acceptEdits`, `auto` its `auto` classifier and `full` `bypassPermissions`.
@@ -175,8 +173,8 @@ space every 30 seconds until the decision, and sets `expiresAt` only when the
 asker passed `waitMs`, after which no answer is a deny.
 AskUserQuestion reaches the same callback at every level, so its questions
 still reach the user. Ask and
-Propose keep their `--disallowedTools` at every level. The other agents'
-levels are WORK.md `agent-permission-modes`.
+Propose keep their `--disallowedTools` at every level. The ACP agents'
+levels are in docs/ARCHITECTURE.md; the rest are WORK.md `agent-permission-modes`.
 
 **Questions from the agent.** A desk request may carry `questions`
 (`{question, header?, options: [{label, description?}], multiSelect?}`, at
@@ -198,8 +196,7 @@ abort their own waits; Claude's are held by the MCP server, which cannot tell
 its turn was stopped.
 
 **Messages during a turn.** A run that takes messages while it works
-(`DeliveryRun.canSteer`: Claude Code, native Codex, Antigravity's ACP
-connection) keeps the message box open as "Send a correction while … works":
+(`DeliveryRun.canSteer`: Claude Code, native Codex, Antigravity) keeps the message box open as "Send a correction while … works":
 `agent:delivery-steer` gives the message to the running turn and resolves once
 the agent has accepted it, when it is recorded in the run's activity as a
 `sent` event; until then the draft stays in the box. It is part of that host's
@@ -430,7 +427,7 @@ or protocol and covered by stand-in tests, not yet run against a real install.
 |---|---|---|---|---|
 | Claude Code | stream-json | image blocks (checked) | `.claude` commands and skills, run before the request (checked) | `claude -p "/usage"`, no turn (checked) |
 | Codex | App Server | `localImage` (checked) | `skills/list`, sent as a skill item (checked) | `account/rateLimits/read` (checked) |
-| Antigravity | ACP | `image` blocks, declared (checked) | `available_commands_update` (checked) | `agy usage --json`, with `-p "/usage"` fallback (checked) |
+| Antigravity | ACP | `image` blocks, declared (checked) | `available_commands_update` (checked) | `agy usage --json` (checked) |
 | Copilot | ACP, print fallback | ACP `image` if declared; print `--attachment` (docs) | `available_commands_update` (docs) | none headless: status bar and github.com/settings/billing (checked) |
 | Devin | ACP | ACP `image` if declared (docs: not documented) | `available_commands_update` (docs) | its `/usage` over ACP when listed (docs) |
 | Cursor | print, stream-json | by path (`--image` unconfirmed) | not run in print mode | its `/usage` over ACP when listed (docs) |

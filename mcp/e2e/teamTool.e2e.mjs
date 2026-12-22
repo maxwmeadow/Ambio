@@ -102,7 +102,7 @@ test('only a team lead\'s server offers the team tool, and a delegation reaches 
     assert.equal(refused.isError, true)
   } finally { await lead.close() }
 
-  // A server from the client's own settings (Cursor, Antigravity's print route) has no
+  // A server from the client's own settings (Cursor, for one) has no
   // endpoint: it finds Ambio through the discovery file and is told which lead it serves.
   leadHere = true
   const settings = await connect(home, cwd, {})

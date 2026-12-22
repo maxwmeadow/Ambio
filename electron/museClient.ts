@@ -242,7 +242,7 @@ export class MuseClient {
     // Register before sending: a short run can finish before its ack arrives.
     const completion = this.accept()
     // Attach the rejection handler immediately while turn/start is pending.
-    const acknowledged = this.request('turn/start', { commandId, sessionId: this.sessionId, input: [{ type: 'text', text: this.turn.prompt }], ifBusy: 'queue' }).then(ack => {
+    const acknowledged = this.request('turn/start', { commandId, sessionId: this.sessionId, input: [{ type: 'text', text: this.resumed ? this.turn.prompt : this.turn.freshPrompt ?? this.turn.prompt }], ifBusy: 'queue' }).then(ack => {
       if (typeof ack.turnId !== 'string' || !ack.turnId) throw new Error('Muse did not acknowledge a turn identity.')
       this.turnId = ack.turnId
       this.awaitingTurnAck = false

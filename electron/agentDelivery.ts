@@ -9,7 +9,7 @@ import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
 import { commandOf, ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
-import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
+import { antigravityAcpSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
 import { MuseClient, type MuseTurn } from './museClient.ts'
 import { CodexAppServer, CodexAuthError, type CodexAppServerTurn } from './codexAppServer.ts'
@@ -276,13 +276,13 @@ export interface RunInput {
   /** Started instead when a continued session will not start: the same turn, fresh. */
   fresh?: () => DriverPlan
   /** Run the turn as an Agent Client Protocol session with these MCP servers. */
-  acp?: Pick<AcpTurn, 'mcpServers' | 'resume' | 'model' | 'thinking' | 'strictResume' | 'steering' | 'onPermission' | 'attachments' | 'command'>
+  acp?: Pick<AcpTurn, 'mcpServers' | 'resume' | 'model' | 'thinking' | 'steering' | 'access' | 'freshPrompt' | 'attachments' | 'command'>
   transport?: 'acp' | 'print'
   model?: string
   thinking?: string
   /** The access level the person chose, recorded on the run for what reads it later (the host). */
   access?: AgentAccess
-  muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode' | 'command'>
+  muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode' | 'freshPrompt' | 'command'>
   mapping?: MappingBinding
   /** The team this run belongs to (AGENT_TEAMS_PLAN): the lead's conversation or one of its tasks. */
   team?: DeliveryRun['team']
@@ -433,11 +433,6 @@ export class DeliveryRunner {
   session(workspaceId: string, threadId: string | undefined, hostId: string): string | undefined {
     return threadId ? this.sessions()[this.sessionKey(workspaceId, threadId, hostId)] : undefined
   }
-  /** Old Antigravity CLI receipts retain print, including after a restart. */
-  conversationTransport(workspaceId: string, threadId: string, hostId: string): 'acp' | 'print' | undefined {
-    const run = this.list(workspaceId).filter(run => run.threadId === threadId && run.hostId === hostId).sort((a, b) => a.startedAt - b.startedAt)[0]
-    return run ? run.transport ?? 'print' : undefined
-  }
   /** Legacy Codex conversations keep exec; new ones prefer native App Server. */
   codexTransport(workspaceId: string, threadId: string): DeliveryRun['codexTransport'] {
     const first = this.list(workspaceId).filter(run => run.threadId === threadId && run.hostId === 'codex').sort((a, b) => a.startedAt - b.startedAt)[0]
@@ -536,8 +531,8 @@ export class DeliveryRunner {
   }
   list(workspaceId: string): DeliveryRun[] {
     return this.savedRuns().filter(saved => saved.workspaceId === workspaceId).map(saved => {
-      // The Antigravity ACP agent's runs belong to Antigravity CLI conversations on its ACP connection.
-      let run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId), transport: saved.transport ?? 'acp' as const } : saved
+      // The Antigravity ACP agent was once a client of its own; its runs are Antigravity CLI's.
+      let run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId) } : saved
       // Tasks end with the process that ran them.
       if (run.tasks?.some(taskRunning) && !this.live.has(run.key) && !this.held.has(run.key) && !this.starting.has(run.key) && !this.finished.has(run.key)) run = { ...run, tasksHold: undefined, tasks: run.tasks.map(task => taskRunning(task) ? { ...task, state: 'stopped' as const } : task) }
       if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key) && !this.starting.has(run.key) && !this.finished.has(run.key)) return { ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }
@@ -678,7 +673,7 @@ export class DeliveryRunner {
     // Codex and Claude change their settings between turns; other agents keep what they were started with.
     const fixed = agent.sdk
       ? agent.launched.readOnly && !input.readOnly || attempt.sdk?.options.permissionMode === 'bypassPermissions' && agent.launched.sdk?.options.permissionMode !== 'bypassPermissions'
-      : !(agent.protocol instanceof CodexAppServer) && JSON.stringify(agent.launched.args) !== JSON.stringify(attempt.args)
+      : !(agent.protocol instanceof CodexAppServer) && JSON.stringify([agent.launched.args, agent.input.acp?.access?.meta]) !== JSON.stringify([attempt.args, input.acp?.access?.meta])
     if (fixed) { refuse(`${label} is still running background tasks under its earlier settings, and cannot change its access, model or plan mode until they end. Stop them, or send this again when they have finished.`); return }
     this.launch(input, run, attempt, settle, fail, agent)
   }
@@ -797,6 +792,9 @@ export class DeliveryRunner {
     const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
     // Claude Code gives its newer models no to-do tools unless the app that shows the list asks for them.
     if (input.hostId === 'claude-code' && !input.mapping) env.CLAUDE_CODE_ENABLE_TODO_TOOLS ??= '1'
+    // Antigravity also starts the Ambio server named in its own settings; it belongs to this conversation too.
+    if (input.hostId === 'antigravity-cli' && run.threadId) env.AMBIO_THREAD_ID = run.threadId
+    if (input.acp?.access?.env) Object.assign(env, input.acp.access.env)
     if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token })
     const launchFailed = (error: unknown) => {
       this.starting.delete(key)
@@ -990,21 +988,6 @@ export class DeliveryRunner {
         },
       }
       const museTurn = input.muse ? { ...protocolTurn, ...input.muse } : undefined
-      const acpTurn: AcpTurn | undefined = !(attempt.acp && input.acp) ? undefined : {
-        ...protocolTurn, ...input.acp, authentication: input.driver?.acpAuthentication,
-        mapping: !!input.mapping,
-        onUsage: usage => { run.usage = usage; this.save(run) },
-        onSteering: ready => {
-          if (!input.acp?.steering) return
-          run.canSteer = ready && run.state === 'running' && agent.turn === turn
-          this.save(run)
-        },
-        onQuiet: () => {
-          if (agent.turn !== turn) return
-          acpStopReason = 'end_turn'
-          if (!over()) acpStopReason = undefined
-        },
-      }
       let released = false
       const releaseQuestions = () => { if (!released) { released = true; void this.releaseQuestions(run).catch(() => {}) } }
       // Messages sent into a streaming host's turn, until it takes each in.
@@ -1024,6 +1007,21 @@ export class DeliveryRunner {
           if (!asking) return result.decision === 'allow'
           return result.decision === 'answer' && result.answers && typeof result.answers === 'object' ? { answers: result.answers } : false
         } catch { return false }
+      }
+      const acpTurn: AcpTurn | undefined = !(attempt.acp && input.acp) ? undefined : {
+        ...protocolTurn, ...input.acp, authentication: input.driver?.acpAuthentication, planModeRequired: input.driver?.acpPlanModeRequired,
+        mapping: !!input.mapping, ask: askPermission,
+        onUsage: usage => { run.usage = usage; this.save(run) },
+        onSteering: ready => {
+          if (!input.acp?.steering) return
+          run.canSteer = ready && run.state === 'running' && agent.turn === turn
+          this.save(run)
+        },
+        onQuiet: () => {
+          if (agent.turn !== turn) return
+          acpStopReason = 'end_turn'
+          if (!over()) acpStopReason = undefined
+        },
       }
       const codexTurn: CodexAppServerTurn | undefined = input.codex ? {
         ...protocolTurn, ...input.codex,
@@ -1059,14 +1057,14 @@ export class DeliveryRunner {
       // Steps a one-shot CLI has begun and not ended: what still runs when its reply is over.
       const open = new Map<string, string>()
       let repliedTimer: ReturnType<typeof setTimeout> | undefined
-      const replied = (wait: number) => {
+      const replied = () => {
         if (!holds || !oneShot || repliedTimer) return
         repliedTimer = setTimeout(() => {
           if (agent.turn !== turn || agent.exit) return
           for (const [id, title] of open) agent.tasks.start({ id, kind: 'command', title: commandOf(title), stop: 'session', step: id })
           if (!open.size) agent.tasks.start({ id: 'work', kind: 'other', title: 'Background work', stop: 'session' })
           over()
-        }, wait)
+        }, EXIT_GRACE)
         repliedTimer.unref()
       }
       const readOutput = (output: ReturnType<AgentDriver['read']>) => {
@@ -1074,8 +1072,7 @@ export class DeliveryRunner {
           if (['pending', 'inProgress', 'in_progress', 'running'].includes(event.status ?? '')) open.set(event.id, event.text)
           else open.delete(event.id)
         }
-        // Its last words can still be on their way when it says it waits.
-        if (output.replied) replied(output.replied === 'waiting' ? 1000 : EXIT_GRACE)
+        if (output.replied) replied()
         if (output.failure) { failureHint = mergeFailure(output.failure, failureHint); if (output.failure.class === 'usage_limit') noteFailure(output.failure) }
         // One sign-in action per turn, however many ways the host says so.
         const read = signInRequired ? { ...output, events: output.events.filter(event => !event.signIn) } : output
@@ -1185,46 +1182,11 @@ export class DeliveryRunner {
             return
           }
           for (const event of output.events) report(event)
-          if (output.replied) replied(1000)
         }
-      }
-      let printSignIn = false
-      const print = input.hostId === 'antigravity-cli' && !attempt.acp
-      // agy can emit its own interactive OAuth prompt during a print turn.
-      // Read complete lines before logging so its sign-in URL stays private.
-      const capture = (interpret: (chunk: Buffer) => void) => {
-        const consume = (chunk: Buffer) => { output(chunk); interpret(chunk) }
-        if (!print) return { take: consume, flush: () => {} }
-        const text = new StringDecoder('utf8')
-        let buffered = ''
-        const line = (value: string) => {
-          if (printSignIn) return
-          if (antigravityPrintSignInRequired(value)) {
-            printSignIn = true
-            const event = antigravitySignInError()
-            report(event)
-            output(Buffer.from(event.text + '\n'))
-            if (child.pid && child.exitCode === null && child.signalCode === null) {
-              void terminateAgentProcess(child.pid, true).catch(() => { child.kill() })
-            }
-            return
-          }
-          if (/^\s*https:\/\/accounts\.google\.com\/o\/oauth2\//i.test(value)) return
-          consume(Buffer.from(value))
-        }
-        const take = (chunk: Buffer) => {
-          if (printSignIn) return
-          buffered += text.write(chunk)
-          const lines = buffered.split('\n')
-          buffered = lines.pop() ?? ''
-          for (const complete of lines) line(complete + '\n')
-          if (buffered.length > 1024 * 1024) buffered = ''
-        }
-        return { take, flush: () => { if (buffered) line(buffered + text.end() + '\n') } }
       }
       // The SDK reads a Claude run's stdout itself; Ambio only logs it.
-      const stdout = capture(attempt.sdk ? () => {} : understand)
-      const stderr = capture(understandError)
+      const readStdout = (chunk: Buffer) => { output(chunk); if (!attempt.sdk) understand(chunk) }
+      const readStderr = (chunk: Buffer) => { output(chunk); understandError(chunk) }
       /** The reply is over. With tasks still running, the process is held for them and the turn ends here. */
       const over = (): boolean => {
         const running = agent.tasks.running()
@@ -1244,7 +1206,7 @@ export class DeliveryRunner {
         return true
       }
       const turn: Turn = {
-        stdout: stdout.take, stderr: stderr.take, read: readOutput, message: sdkOutput, event: report, error: sdkError, over, closed: sdkClosed,
+        stdout: readStdout, stderr: readStderr, read: readOutput, message: sdkOutput, event: report, error: sdkError, over, closed: sdkClosed,
         close: (code, signal) => { void end(code, signal) }, ask: askPermission,
       }
       agent.turn = turn
@@ -1360,8 +1322,6 @@ export class DeliveryRunner {
           agent.sdk?.close()
           await agent.sdk?.done
           // A last line with no newline is still something the agent said.
-          stdout.flush()
-          stderr.flush()
           agent.pending += agent.decoder.end()
           if (agent.pending) understand(Buffer.from('\n'))
           if (pendingError) understandError(Buffer.from('\n'))
@@ -1437,9 +1397,6 @@ export class DeliveryRunner {
           fs.appendFileSync(run.logPath, `\n[Ambio] The agent session could not start${acpError ? ` (${acpError})` : ''}; running this turn in print mode.\n`)
           this.launch(input, run, { ...fresh, resumed: false }, settle, fail)
           return
-        } else if (printSignIn) {
-          run.state = 'failed'; run.detail = antigravitySignInError().text
-          endFailure = { class: 'auth', message: run.detail, retryable: false }
         } else if (acp) {
           // An ACP agent is told to leave when its turn is over, so how the
           // process ended says nothing; how the turn ended does.

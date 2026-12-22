@@ -179,6 +179,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await expect(inbox).toBeVisible()
     for (const [host, label] of [['claude-code', 'Claude Code CLI'], ['codex', 'Codex CLI'], ['grok', 'Grok Build CLI'], ['muse', 'Muse Code CLI'], ['copilot-cli', 'GitHub Copilot CLI']]) {
       await destination.choose(host)
+      if (['grok', 'copilot-cli'].includes(host)) await intro.getByRole('radio', { name: /^Full access/ }).check()
       if (['grok', 'muse', 'copilot-cli'].includes(host)) await confirm()
       // Whichever agent and model are chosen, nothing in the message box's row is cut off.
       const setup = agentSetup(inbox)
@@ -227,7 +228,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
       await expect.poll(() => orders.length).toBe(sentBefore + 1)
       const captured = path.join(root, `captured-${host}.json`)
       // Copilot is first tried as an agent session; the stand-in cannot hold one,
-      // so the same turn then runs in print mode. Wait for the run that got the prompt.
+      // so at full access the same turn then runs in print mode. Wait for the run that got the prompt.
       // A prompt is text, or text and images where the agent takes images.
       const promptText = (prompt: unknown) => typeof prompt === 'string' ? prompt : Array.isArray(prompt) ? String(prompt.find((block: any) => block?.type === 'text')?.text ?? '') : String(prompt)
       await expect.poll(() => { try { return promptText(JSON.parse(fs.readFileSync(captured, 'utf8')).prompt) } catch { return '' } }).toContain(`Handle only the ${host} fixture.`)
