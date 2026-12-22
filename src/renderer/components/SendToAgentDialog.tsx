@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent }
 import { useReactFlow, useStoreApi } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
-import { useSheetStore, refreshInbox, cancelInboxMessage, deleteInboxConversation, type CanvasMessage } from '../store/sheetStore'
+import { ConversationFind, type ConversationMatch } from './ConversationFind'
+import { useSheetStore, loadInboxThread, refreshInbox, cancelInboxMessage, deleteInboxConversation, type CanvasMessage } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, turnLabel, conversations, requestText, turnRequest, forkedNote, forkTranscript } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
@@ -135,10 +136,15 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // Fork from here: the new conversation's first message carries the old one, up to that reply.
   const [fork, setFork] = useState<{ title: string; transcript: string } | null>(null)
   const [fileStep, setFileStep] = useState<AgentFileStep | null>(null)
+  // The match a search opened the conversation at.
+  const [find, setFind] = useState<ConversationMatch & { threadId: string } | null>(null)
   useEffect(() => {
     if (isOpen && requestedConversation?.workspaceId === graph.workspaceId) {
       setCaseTarget(null); setThreadId(requestedConversation.threadId); setFileStep(requestedConversation.step ? { ...requestedConversation.step } : null)
-      if (requestedConversation.step) nearBottom.current = false
+      const { match, threadId: opened } = requestedConversation
+      setFind(match ? { ...match, threadId: opened } : null)
+      if (match) void loadInboxThread(graph.workspaceId, opened)
+      if (requestedConversation.step || match) nearBottom.current = false
       const { file, ticket } = requestedConversation
       if (file) useSourcePreviewStore.getState().open({
         workspaceId: graph.workspaceId, fileId: file.fileId, name: file.relPath,
@@ -525,7 +531,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     else setUnseen(true)
   }, [isOpen, messageVersion, chatVersion, workVersion, queue.length, caseTarget?.id, caseFile?.messages.length, caseFile?.messages.map(message => message.deliveredAt).join()])
   // Opening another conversation starts at its latest turn.
-  useLayoutEffect(() => { if (fileStep?.threadId !== currentThreadId) latest() }, [currentThreadId])
+  useLayoutEffect(() => { if (fileStep?.threadId !== currentThreadId && find?.threadId !== currentThreadId) latest() }, [currentThreadId])
   useLayoutEffect(() => {
     const el = textarea.current
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 180)}px` }
@@ -1025,6 +1031,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     </header>
     {!tutorial && (error || sheet.error || chat.error) && <div role="alert" className="ambio-inbox__error"><span>{error || sheet.error || chat.error}</span><button type="button" onClick={() => { setError(null); chat.setError(''); void refreshInbox(graph.workspaceId) }}>Refresh</button></div>}
     <FileStepFocusContext.Provider value={fileStep?.threadId === currentThreadId ? fileStep : null}>
+    {find && find.threadId === currentThreadId && <ConversationFind history={history} match={find} onClose={() => setFind(null)} />}
     <div className="ambio-inbox__thread">
       <div ref={history} className={`ambio-inbox__history${shown.length || transcript.snapshot?.messages.length ? ' ambio-inbox__history--messages' : ''}`} aria-label="Messages" data-tutorial-target="agent-conversation" onScroll={() => { const el = history.current!; nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; if (nearBottom.current) { setUnseen(false); if (document.hasFocus()) readReply() } }}>
         {!tutorial && !chatCurrent && sheet.next && <button className="ambio-inbox__earlier" type="button" disabled={loadingEarlier} onClick={() => {
@@ -1042,7 +1049,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           const run = latestRun(message.id)
           const opening = launching?.message.id === message.id ? launching : undefined
           const events = run ? delivery.events[run.key] : undefined
-          return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
+          return <article key={`${graph.workspaceId}:${message.id}`} data-turn={message.id} className="ambio-inbox__message">
           {/* Results going back to the lead show in their task rows, not again as the lead's prompt. */}
           {shownRows[index]?.before}
           {/* A turn the agent began itself when a background task ended. */}

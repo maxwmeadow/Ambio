@@ -212,7 +212,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       const lastAt = lastReply?.completedAt ?? lastReply?.createdAt
       const items = chatWorkItems(turn.replies.flatMap(reply => reply.parts))
       const details = order?.reply && agentTurnDetails({ message: order, workspaceId, currentSheet: useSheetStore.getState().sheets.find(item => item.id === order.sheetId) })
-      return <article key={turn.user?.id ?? `turn-${index}`} className="ambio-inbox__message">
+      return <article key={turn.user?.id ?? `turn-${index}`} data-turn={turn.user?.id} className="ambio-inbox__message">
         {/* Results going back to a team's lead show in their task rows. */}
         {places?.[index]?.before}
         {said && !isTeamWake(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}

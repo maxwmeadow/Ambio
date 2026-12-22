@@ -6,8 +6,11 @@ import { openFileCode } from '../canvas/openFileCode'
 import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
 import { searchSymbols } from '../canvas/symbolSearch'
+import { markedText, type ConversationHit } from '../../shared/conversationSearch'
+import { requestOpenRecent } from '../app/commands'
+import { TurnLogo } from './AgentTurn'
 import {
-  buildSearchResults, SEARCH_GROUP_LABELS, searchResultBadge,
+  buildSearchResults, conversationHitResults, SEARCH_GROUP_LABELS, searchResultAside,
   type SearchInvestigation, type SearchNote, type SearchPlanned, type SearchResult, type SymbolMatch,
 } from '../canvas/searchResults'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
@@ -17,38 +20,37 @@ import { conversations as threadsOf, turnRequest } from './inboxModel'
 import { apiGetInvestigation, apiListInvestigations } from '../canvas/arcdApi'
 import type { InvestigationDoc } from '../store/graphStore'
 import { PROJECT_SEARCH_LABEL } from '../../shared/appMenu'
+import { CHAT_DELIVERY } from '../../shared/agentDelivery'
+import { AMBIO_CHAT_CLIENT } from '../../shared/agentTeams'
 import { TOUR_STOPS, TUTORIAL_PROJECT_ID, TUTORIAL_SEARCH } from '../../shared/tutorial'
 import { useTutorialStore } from '../store/tutorialStore'
+
+const NO_HITS: ConversationHit[] = []
 
 interface SearchBarProps {
   onClose: () => void
 }
 
-function HighlightedMatch({ query, text }: { query: string; text: string }) {
-  const index = text.toLowerCase().indexOf(query.trim().toLowerCase())
-  if (index < 0 || !query.trim()) return <>{text}</>
-
-  return (
-    <>
-      {text.slice(0, index)}
-      <mark>{text.slice(index, index + query.trim().length)}</mark>
-      {text.slice(index + query.trim().length)}
-    </>
-  )
-}
+const HighlightedMatch = ({ query, text }: { query: string; text: string }) =>
+  <>{markedText(text, query).map((piece, index) => piece.hit ? <mark key={index}>{piece.text}</mark> : piece.text)}</>
 
 /**
  * ⌘K: find anything Ambio keeps - systems, infrastructure, files, functions
  * and classes from archd's index, sheets, what is drawn on them, sticky notes,
  * agent conversations and saved investigations - and go to it. A symbol frames
  * its file and opens the source at its lines; a sheet opens; a drawn item or
- * note opens its sheet and is shown; a conversation opens in the agent panel;
- * an investigation starts its replay.
+ * note opens its sheet and is shown; a conversation opens in the agent panel
+ * at the words that matched; an investigation starts its replay. It can also
+ * look through the conversations of every project.
  */
 export function SearchBar({ onClose }: SearchBarProps) {
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
   const [symbols, setSymbols] = useState<SymbolMatch[]>([])
+  // Every project's conversations instead of this project; and their names.
+  const [everywhere, setEverywhere] = useState(false)
+  const [projects, setProjects] = useState<Map<string, string>>(new Map())
+  const [found, setFound] = useState<{ query: string; everywhere: boolean; hits: ConversationHit[] } | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const activeResultRef = useRef<HTMLButtonElement>(null)
   const showOnMap = useShowOnMap(false)
@@ -113,15 +115,38 @@ export function SearchBar({ onClose }: SearchBarProps) {
     return () => { clearTimeout(timer); controller.abort() }
   }, [query, workspaceId])
 
+  // What was said in conversations is in the host's index, which holds far more than this window has loaded.
+  const indexed = !!window.ambio?.searchConversations && !guided
+  useEffect(() => {
+    if (indexed) void window.ambio.listRecentProjects().then(list => setProjects(new Map(list.map(project => [project.id, project.name]))), () => {})
+  }, [indexed])
+  useEffect(() => {
+    const q = query.trim()
+    if (!q || !indexed || !workspaceId) { setFound(null); return }
+    let active = true
+    const timer = setTimeout(() => {
+      const ids = everywhere ? [...projects.keys()].filter(id => id !== TUTORIAL_PROJECT_ID) : [workspaceId]
+      window.ambio.searchConversations(ids, q, everywhere ? 40 : 8)
+        .catch(() => [])
+        .then(hits => { if (active) setFound({ query: q, everywhere, hits }) })
+    }, 80)
+    return () => { active = false; clearTimeout(timer) }
+  }, [query, indexed, workspaceId, everywhere, projects])
+
+  const hits = found?.everywhere === everywhere ? found.hits : NO_HITS
   const results = useMemo(
-    () => buildSearchResults({
+    () => everywhere ? conversationHitResults(query.trim() ? hits : NO_HITS) : buildSearchResults({
       query, systems, infraNodes, files, symbols,
       sheets, planned: onSheets.planned, notes, conversations: conversationIndex, investigations,
+      ...(indexed ? { hits } : {}),
     }),
-    [query, systems, infraNodes, files, symbols, sheets, onSheets.planned, notes, conversationIndex, investigations],
+    [everywhere, indexed, hits, query, systems, infraNodes, files, symbols, sheets, onSheets.planned, notes, conversationIndex, investigations],
   )
 
   const browsing = !query.trim()
+  // Nothing is "no matches" until the index has answered for these words.
+  const searching = indexed && !browsing && (found?.query !== query.trim() || found.everywhere !== everywhere)
+  const showEverywhere = (on: boolean) => { setEverywhere(on); setActiveIdx(0); inputRef.current?.focus() }
   const taskMatches = query.trim().toLowerCase() === TUTORIAL_SEARCH.query.toLowerCase()
   const canOpen = useCallback((result: SearchResult) => !guided || (result.kind === 'symbol'
     && result.symbol.name === TUTORIAL_SEARCH.query
@@ -162,7 +187,11 @@ export function SearchBar({ onClose }: SearchBarProps) {
         showOnMap(result.nodeId)
         return
       case 'conversation':
-        useConversationPreferences.setState({ requested: { workspaceId, threadId: result.threadId } })
+        useConversationPreferences.setState({ requested: {
+          workspaceId: result.hit?.workspaceId ?? workspaceId, threadId: result.threadId,
+          ...(result.hit?.turnId ? { match: { query: query.trim(), turnId: result.hit.turnId, part: result.hit.part } } : {}),
+        } })
+        if (result.hit && result.hit.workspaceId !== workspaceId) requestOpenRecent(result.hit.workspaceId)
         return
       case 'investigation':
         void apiGetInvestigation(workspaceId, result.investigationId).then(doc => {
@@ -188,7 +217,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
       const { fileId, name, kind, lineStart, lineEnd } = result.symbol
       editor.open({ fileId, workspaceId, name, kind, lineStart, lineEnd })
     }
-  }, [showOnMap, isFileOnMap, onClose, workspaceId, startReplay, canOpen])
+  }, [showOnMap, isFileOnMap, onClose, workspaceId, startReplay, canOpen, query])
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
@@ -205,6 +234,10 @@ export function SearchBar({ onClose }: SearchBarProps) {
     }
   }
 
+  const scopeLink = <button type="button" className="ambio-search-scope" onClick={() => showEverywhere(!everywhere)}>
+    {everywhere ? 'Search this project only' : 'Search all projects'}
+  </button>
+
   return createPortal(
     <div
       className="ambio-search-backdrop nodrag nopan nowheel"
@@ -217,9 +250,9 @@ export function SearchBar({ onClose }: SearchBarProps) {
       onWheel={event => event.stopPropagation()}
     >
       <section className="ambio-search-window" role="dialog" aria-modal={!guided || undefined}
-        aria-label={PROJECT_SEARCH_LABEL} data-tutorial-target="search-window">
+        aria-label={everywhere ? 'Search all projects' : PROJECT_SEARCH_LABEL} data-tutorial-target="search-window">
         <header className="ambio-search-header">
-          <h2>{PROJECT_SEARCH_LABEL}</h2>
+          <h2>{everywhere ? 'Search all projects' : PROJECT_SEARCH_LABEL}</h2>
           <button type="button" className="ambio-search-close" onClick={onClose} aria-label="Close search">×</button>
         </header>
 
@@ -232,14 +265,13 @@ export function SearchBar({ onClose }: SearchBarProps) {
             ref={inputRef}
             aria-activedescendant={results[selectedIdx] ? `ambio-search-result-${results[selectedIdx].id}` : undefined}
             aria-controls="ambio-search-results"
-            aria-label={PROJECT_SEARCH_LABEL}
+            aria-label={everywhere ? 'Search all projects' : PROJECT_SEARCH_LABEL}
             autoComplete="off"
             value={query}
             onChange={event => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder={guided ? `Type ${TUTORIAL_SEARCH.query}` : 'Search systems, files, functions, sheets, notes, conversations…'}
+            placeholder={guided ? `Type ${TUTORIAL_SEARCH.query}` : everywhere ? 'Search conversations…' : 'Search systems, files, functions, sheets, notes, conversations…'}
           />
-          <kbd>Esc</kbd>
         </div>
 
         {guided && !browsing && !taskMatches && selectedIdx < 0 && <p className="ambio-search-tour-hint" role="status">Search for {TUTORIAL_SEARCH.query} to continue this exercise.</p>}
@@ -250,7 +282,8 @@ export function SearchBar({ onClose }: SearchBarProps) {
                 {results.map((result, index) => {
                   const active = index === selectedIdx
                   const systemName = result.kind === 'file' && result.file.systemId ? systemNames.get(result.file.systemId) : null
-                  const badge = searchResultBadge(result)
+                  const aside = searchResultAside(result)
+                  const project = everywhere && result.kind === 'conversation' && result.hit ? projects.get(result.hit.workspaceId) : null
                   return (
                     <React.Fragment key={result.id}>
                       {(index === 0 || results[index - 1].kind !== result.kind) && (
@@ -268,41 +301,32 @@ export function SearchBar({ onClose }: SearchBarProps) {
                         onClick={() => navigate(result)}
                         onMouseEnter={() => setActiveIdx(index)}
                       >
-                        <span className="ambio-search-result__icon" aria-hidden="true" />
+                        {result.kind === 'conversation' && result.hit
+                          ? <TurnLogo clientId={result.hit.client === CHAT_DELIVERY ? AMBIO_CHAT_CLIENT : result.hit.client} className="ambio-search-result__logo" />
+                          : <span className="ambio-search-result__icon" aria-hidden="true" />}
                         <span className="ambio-search-result__copy">
                           <strong><HighlightedMatch query={query} text={result.title} /></strong>
-                          <span><HighlightedMatch query={query} text={result.detail} /></span>
+                          {result.detail && <span><HighlightedMatch query={query} text={result.detail} /></span>}
                         </span>
-                        {systemName && <span className="ambio-search-result__system">{systemName}</span>}
-                        <span className="ambio-search-result__language">{badge}</span>
+                        {(systemName || project || aside) && <span className="ambio-search-result__aside">
+                          {(systemName || project) && <b>{systemName || project}</b>}{aside}
+                        </span>}
                       </button>
                     </React.Fragment>
                   )
                 })}
+                {indexed && !browsing && scopeLink}
               </div>
             </>
           )}
 
-          {!browsing && results.length === 0 && (
+          {!browsing && !searching && results.length === 0 && (
             <div className="ambio-search-empty">
               <strong>No matches</strong>
-              <span>Nothing in this project matches “{query}”.</span>
-            </div>
-          )}
-
-          {browsing && results.length === 0 && (
-            <div className="ambio-search-empty ambio-search-empty--idle">
-              <strong>Search the project index</strong>
-              <span>Start with a system, a filename or path fragment, or a function or class name.</span>
+              {indexed && scopeLink}
             </div>
           )}
         </div>
-
-        <footer className="ambio-search-footer" aria-label="Search keyboard shortcuts">
-          <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
-          <span><kbd>Enter</kbd> open</span>
-          <span><kbd>Esc</kbd> close</span>
-        </footer>
       </section>
     </div>,
     document.body,
