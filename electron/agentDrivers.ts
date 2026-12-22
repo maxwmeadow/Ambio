@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
+import { isTodoTool } from '../src/shared/agentTodos.ts'
 import type { AgentAccess, MappingBinding } from '../src/shared/agentDelivery.ts'
 import { followCodexTranscript } from './codexTranscript.ts'
 import { attachedImagesNote } from './attachments.ts'
@@ -105,6 +106,8 @@ export interface DriverOutput {
   partialThinking?: string
   /** What this turn used, as the host reports it at the end. */
   usage?: DeliveryUsage
+  /** The agent's to-do list: all of it, or with `merge` only the steps that changed. */
+  todos?: { items: unknown; merge?: boolean }
   /** The host said why it is stopping (a rate-limit event with its reset), ahead of the error itself. */
   failure?: import('../src/shared/agentFailure.ts').AgentFailure
   /** A launch requirement failed even if the agent process is still running. */
@@ -300,7 +303,7 @@ function claudeIntendedDiff(name: string, input: any): string | undefined {
 }
 
 /** Tools whose row already says everything they were asked: no input to open. */
-const SELF_EXPLAINING_TOOLS = new Set([...COMMAND_TOOLS, ...EDIT_TOOLS, 'Read', 'Glob', 'LS', 'TodoWrite'])
+const SELF_EXPLAINING_TOOLS = new Set([...COMMAND_TOOLS, ...EDIT_TOOLS, 'Read', 'Glob', 'LS'])
 
 /** Arguments as readable text, for tools whose row cannot say them all. */
 function claudeInput(name: string, input: unknown): string | undefined {
@@ -411,7 +414,7 @@ export function readClaudeMessage(message: any): DriverOutput {
     }
     const block = event?.type === 'content_block_start' ? event.content_block : undefined
     if (block?.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string') {
-      return { sessionId, events: [claudeToolStart(block, !!message.parent_tool_use_id)] }
+      return { sessionId, events: isTodoTool(block.name) ? [] : [claudeToolStart(block, !!message.parent_tool_use_id)] }
     }
     return { sessionId, events: [] }
   }
@@ -425,7 +428,7 @@ export function readClaudeMessage(message: any): DriverOutput {
     if (message.parent_tool_use_id) {
       return {
         sessionId,
-        events: message.message.content.filter((block: any) => block?.type === 'tool_use').map((block: any) => claudeToolUse(block, true)),
+        events: message.message.content.filter((block: any) => block?.type === 'tool_use' && !isTodoTool(block.name)).map((block: any) => claudeToolUse(block, true)),
       }
     }
     return {
@@ -434,7 +437,7 @@ export function readClaudeMessage(message: any): DriverOutput {
         if (block?.type === 'text' && block.text?.trim()) return [{ kind: 'text' as const, text: prose(block.text) }]
         // A thinking block carries its text when the model shows it; some leave it empty.
         if (block?.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) return thinkingEvents(block.thinking)
-        if (block?.type === 'tool_use') return [claudeToolUse(block, false)]
+        if (block?.type === 'tool_use') return isTodoTool(block.name) ? [] : [claudeToolUse(block, false)]
         return []
       }),
     }
@@ -700,6 +703,13 @@ const cursorCli: AgentDriver = {
       const name = Object.keys(call)[0] ?? 'tool'
       const text = [name.replace(/ToolCall$/, ''), toolTarget(call[name]?.args)].filter(Boolean).join(' · ')
       const id = typeof message.call_id === 'string' ? `cursor:${message.call_id}` : undefined
+      if (isTodoTool(name)) {
+        const result = call[name]?.result
+        if (message.subtype === 'started' || result?.error) return { sessionId, events: [] }
+        // Its answer can carry the whole list; the request can be only the steps that changed.
+        const whole = result?.success?.todos
+        return { sessionId, events: [], todos: Array.isArray(whole) ? { items: whole } : { items: call[name]?.args?.todos, merge: call[name]?.args?.merge === true } }
+      }
       const files = nativeFileTargets(name, call[name]?.args)
       if (message.subtype === 'started') return { sessionId, events: [{ kind: 'tool', text, ...(id ? { id, status: 'inProgress', ...(files.length ? { fileTargets: files } : {}) } : {}) }] }
       const result = call[name]?.result
@@ -786,6 +796,7 @@ const antigravityCli: AgentDriver = {
       }
       let name = String(payload.tool_name ?? payload.tool_info?.name ?? payload.tool?.name ?? payload.name ?? 'tool')
       const parameters = payload.tool_info?.parameters ?? payload.tool?.args ?? payload.args ?? payload.input
+      if (name === 'update_steps') return { sessionId, events: [], ...(Array.isArray(parameters?.steps) ? { todos: { items: parameters.steps } } : {}) }
       let target = ''
       if ((name === 'call_mcp_tool' || name === 'mcp') && parameters && typeof parameters === 'object') {
         // agy 1.5 names them ServerName, ToolName and Arguments.

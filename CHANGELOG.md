@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- When an agent keeps a to-do list, a button beside the client shows the step it is on and how many are done. Open it for every step. It works on iPhone too.
+
 - In a team conversation, a task you opened stays open when it finishes.
 
 - Agents can leave commands and subagents running in the background. The reply ends and you can keep chatting; the turn that started them keeps shimmering and says how many still run. A Background tasks button beside the client, there only while something runs, lists each task with its output and its own Stop. When a task ends, a one-line note says so, and agents that report back do so as a new reply. Your phone shows the same, with the button beside the agent.

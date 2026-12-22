@@ -1,4 +1,5 @@
 import { endedState, type TaskTracker } from './backgroundTasks.ts'
+import type { TodoTracker } from './agentTodos.ts'
 import os from 'node:os'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
 import { PROSE_MAX, prose, thoughts } from './agentDrivers.ts'
@@ -68,6 +69,7 @@ export interface AcpTurn {
   onEvent: (event: Omit<DeliveryEvent, 'at'>) => void
   /** What the agent leaves running, across the turns of this process. */
   tasks?: TaskTracker
+  todos?: TodoTracker
   /** The agent has said its piece and only background work keeps its prompt open. */
   onQuiet?: () => void
   /** Token use the agent reports for the turn's prompts, summed across corrections. */
@@ -228,6 +230,7 @@ export class AcpClient {
   /** Loading a session replays its history; that is not this turn speaking. */
   private replaying = false
   private toolKinds = new Map<string, string>()
+  private todoCalls = new Set<string>()
   private toolTitles = new Map<string, string>()
   /** Each tool call is one activity item; an update replaces it and keeps what it did not repeat. */
   private tools = new Map<string, Omit<DeliveryEvent, 'at'>>()
@@ -546,6 +549,8 @@ export class AcpClient {
       return
     }
     if (!update || this.replaying) return
+    // The agent's to-do list, whole each time. ACP calls it a plan.
+    if (update.sessionUpdate === 'plan') { this.turn.todos?.replace(update.entries); return }
     if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'agent_message_chunk') {
       if (update.content?.type === 'text' && typeof update.content.text === 'string') {
         const kind = update.sessionUpdate === 'agent_thought_chunk' ? 'thinking' : 'text'
@@ -563,6 +568,14 @@ export class AcpClient {
     if (update.sessionUpdate === 'tool_call') {
       // What it said before reaching for a tool is one thing it said.
       this.flushStream()
+      // Antigravity keeps its list with a tool of its own, not a plan update.
+      if (update.name === 'update_steps' && typeof update.toolCallId === 'string') {
+        this.todoCalls.add(update.toolCallId)
+        const steps = (update.rawInput ?? update.args)?.steps
+        if (Array.isArray(steps)) this.turn.todos?.replace(steps)
+        this.settle()
+        return
+      }
       if (typeof update.toolCallId === 'string') {
         this.toolKinds.set(update.toolCallId, String(update.kind ?? 'other'))
         this.toolTitles.set(update.toolCallId, String(update.title ?? update.name ?? ''))
@@ -572,6 +585,7 @@ export class AcpClient {
       return
     }
     if (update.sessionUpdate === 'tool_call_update') {
+      if (this.todoCalls.has(update.toolCallId)) { this.settle(); return }
       const task = this.turn.tasks?.get(update.toolCallId)
       this.reportTool(update)
       // Output from something in the background is not the agent at work.

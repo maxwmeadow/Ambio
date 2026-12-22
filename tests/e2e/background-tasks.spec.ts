@@ -93,6 +93,7 @@ test('background tasks outlive the reply, let the conversation go on, and report
 
     // Nothing runs yet: no button beside the client.
     await expect(inbox.getByRole('button', { name: /^Background tasks/ })).toHaveCount(0)
+    await expect(inbox.getByRole('button', { name: /^To-do/ })).toHaveCount(0)
     await send('Start the tests and the server.')
     await expect(inbox.getByText('Both are running.').first()).toBeVisible({ timeout: 30_000 })
     // The reply is over: the box sends, it does not queue, and nothing is pinned below the conversation.
@@ -105,6 +106,42 @@ test('background tasks outlive the reply, let the conversation go on, and report
     await started.locator('summary').click()
     await expect(started.locator('.ambio-turn__steps-toggle[data-running="true"]')).toBeVisible()
     await started.locator('summary').click()
+
+    // The agent's own to-do list, beside the client: how far it came, opening to the steps alone.
+    const todo = inbox.getByRole('button', { name: 'To-do, 1 of 3 done: Move every caller over to the new session store' })
+    await expect(todo).toHaveText(/1\/3/)
+    await todo.click()
+    const steps = inbox.getByRole('dialog', { name: 'To-do' })
+    await expect(steps.getByRole('listitem')).toHaveText(['Read how sessions are saved', 'Move every caller over to the new session store', 'Run the checks'])
+    await expect(steps.locator('[aria-current="step"]')).toHaveText('Move every caller over to the new session store')
+    await expect.poll(() => steps.evaluate(el => el.getAnimations().length)).toBe(0)
+    await page.screenshot({ path: 'test-results/agent-todos.png' })
+    // An open list stays inside the panel and the buttons clear of each other, also when the panel is at its narrowest.
+    const fits = (list: string) => inbox.evaluate((el, list) => {
+      const box = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
+      const panel = el.getBoundingClientRect(), open = box(list), row = ['.ambio-todos__toggle', '.ambio-tasks__toggle', '.ambio-inbox__dictate'].map(box)
+      return open.left >= panel.left && open.right <= panel.right && open.bottom <= row[0].top && row.every((item, index) => item.right <= (row[index + 1]?.left ?? panel.right))
+    }, list)
+    await expect.poll(() => fits('.ambio-todos__panel')).toBe(true)
+    const resize = inbox.getByRole('separator', { name: 'Resize the agent panel' })
+    const width = await inbox.evaluate(el => el.getBoundingClientRect().width)
+    await resize.focus()
+    for (let step = 0; step < 12; step++) await page.keyboard.press('ArrowRight')
+    await expect.poll(() => inbox.evaluate(el => el.getBoundingClientRect().width)).toBeLessThan(width)
+    await expect.poll(() => fits('.ambio-todos__panel')).toBe(true)
+    await expect(todo).toHaveText(/1\/3/)
+    await page.screenshot({ path: 'test-results/agent-todos-narrow.png' })
+    await inbox.getByRole('button', { name: /^Background tasks/ }).click()
+    await expect.poll(() => fits('.ambio-tasks__panel')).toBe(true)
+    await page.keyboard.press('Escape')
+    await resize.dblclick()
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await todo.click()
+    await expect.poll(() => steps.evaluate(el => el.getAnimations().length)).toBe(0)
+    await page.screenshot({ path: 'test-results/agent-todos-dark.png' })
+    await page.emulateMedia({ colorScheme: null })
+    await page.keyboard.press('Escape')
+    await expect(steps).toHaveCount(0)
 
     // Beside the client, a button lists them, each with its output and its own Stop.
     const button = inbox.getByRole('button', { name: 'Background tasks, 2 running' })
@@ -125,6 +162,8 @@ test('background tasks outlive the reply, let the conversation go on, and report
 
     await send('What else is there?')
     await expect(inbox.getByText('Heard you while they run.').first()).toBeVisible({ timeout: 30_000 })
+    // A reply that ended without touching the list takes it away.
+    await expect(inbox.getByRole('button', { name: /^To-do/ })).toHaveCount(0)
     // Still on the turn that started them, not the one after.
     await expect(still).toHaveText('2 background tasks running')
     await expect(inbox.locator('.ambio-turn').nth(1).locator('.ambio-turn__working-summary')).toHaveCount(0)

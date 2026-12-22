@@ -482,6 +482,14 @@ test('a phone makes a team: read from its draft, checked and saved by the comput
   assert.equal((await remote.run(phone, 'r4', 'team.save', { team: draft })).error.code, 'forbidden')
 })
 
+test('a phone reads the to-do list a conversation shows, only in its own projects', async t => {
+  const list = { items: [{ id: '1', text: 'Find it', state: 'active' }] }
+  const { remote } = setup(t, undefined, { todos: (_workspaceId, conversationId) => (conversationId === 'thread' ? list : undefined) })
+  assert.deepEqual((await remote.run(phone, 'd1', 'todo.list', { workspaceId: 'ws1', conversationId: 'thread' })).result, list)
+  assert.equal((await remote.run(phone, 'd2', 'todo.list', { workspaceId: 'ws1', conversationId: 'other' })).result, null)
+  assert.equal((await remote.run(phone, 'd3', 'todo.list', { workspaceId: 'ws2', conversationId: 'thread' })).ok, false)
+})
+
 test('a phone sees what an agent runs in the background and stops one task', async t => {
   const task = { id: 'b1', title: 'npm run dev', kind: 'command', state: 'running', stop: 'task', startedAt: 1 }
   const stopped = []

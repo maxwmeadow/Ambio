@@ -33,6 +33,7 @@ import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, type AgentTeam, type TeamMem
 import { teamFromDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
 import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
 import type { BackgroundTask } from '../../src/shared/backgroundTasks.ts'
+import type { AgentTodoList } from '../../src/shared/agentTodos.ts'
 import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
 import { STEER_MAX } from '../../src/shared/remote/changes.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
@@ -83,6 +84,8 @@ export interface ComputerReads {
     /** What a task has printed so far, or what a subagent is doing. */
     output?(workspaceId: string, conversationId: string, taskId: string): Promise<string>
   }
+  /** The agent's own to-do list, when the conversation shows one now. */
+  todos?(workspaceId: string, conversationId: string): AgentTodoList | undefined
   teams?: {
     list(): TeamOffer[]
     /** The team a conversation (by its desktop id) leads. */
@@ -371,6 +374,11 @@ export class RemoteCommands {
           const workspaceId = text(input.workspaceId, 'workspaceId')
           const conversationId = text(input.conversationId, 'conversationId')
           return this.read(principal, operation, workspaceId, () => this.computer.tasks?.list(workspaceId, conversationId, input.all === true) ?? [])
+        }
+        case 'todo.list': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const conversationId = text(input.conversationId, 'conversationId')
+          return this.read(principal, operation, workspaceId, () => this.computer.todos?.(workspaceId, conversationId) ?? null)
         }
         case 'task.output': {
           const workspaceId = text(input.workspaceId, 'workspaceId')

@@ -1,4 +1,5 @@
 import { endedState, type TaskTracker } from './backgroundTasks.ts'
+import type { TodoTracker } from './agentTodos.ts'
 import { normalizeThinkingText } from '../src/shared/agentChat.ts'
 import { effortLabel, type DeliveryEvent, type DeliveryUsage, type ModelOption } from '../src/shared/agentDelivery.ts'
 import type { AgentAccess } from '../src/shared/agentDelivery.ts'
@@ -98,6 +99,7 @@ export interface CodexAppServerTurn {
   onThreadName?: (name: string) => void
   /** Commands Codex leaves running, across the turns of this process. */
   tasks?: TaskTracker
+  todos?: TodoTracker
   approve?: (question: { title: string; detail: string; kind: string; questions?: Question[] }, signal: AbortSignal) => Promise<boolean | { answers: Record<string, string> }>
 }
 
@@ -404,6 +406,8 @@ export class CodexAppServer {
       // `last` is the last inference, not the whole turn (which can make many calls).
       const usage = params.tokenUsage?.total ?? params.tokenUsage?.last
       if (usage) this.turn.onUsage?.({ ...(params.tokenUsage?.total ? { scope: 'thread' as const } : {}), inputTokens: usage.inputTokens, cachedInputTokens: usage.cachedInputTokens, outputTokens: usage.outputTokens, reasoningOutputTokens: usage.reasoningOutputTokens, totalTokens: usage.totalTokens })
+    } else if (message.method === 'turn/plan/updated') {
+      this.turn.todos?.replace(params.plan, params.explanation)
     } else if (message.method === 'turn/diff/updated') {
       this.update(`diff:${this.turnId}`, { kind: 'tool', text: 'Changes in this turn', diff: String(params.diff ?? '').slice(0, 64000) })
     } else if (message.method === 'item/autoApprovalReview/started' || message.method === 'item/autoApprovalReview/completed') {

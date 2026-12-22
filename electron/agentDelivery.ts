@@ -31,6 +31,8 @@ export interface ConversationTitle {
   source: ConversationTitleSource
 }
 import { TaskTracker, readClaudeTasks } from './backgroundTasks.ts'
+import { TodoTracker } from './agentTodos.ts'
+import { currentTodos } from '../src/shared/agentTodos.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import type { CommandCall } from '../src/shared/agentCommands.ts'
 
@@ -322,6 +324,7 @@ interface AgentSession {
   /** What it was started with, which a later turn cannot change. */
   launched: { args: string[]; readOnly: boolean; sdk?: ClaudeSdkPlan }
   tasks: TaskTracker
+  todos: TodoTracker
   /** The runs whose steps started the tasks, by step. */
   steps: Map<string, DeliveryRun>
   turn?: Turn
@@ -779,12 +782,21 @@ export class DeliveryRunner {
     finally { clearTimeout(timer) }
   }
 
+  /** The to-do list the conversation's earlier turns left, when it still stands. */
+  private todosBefore(run: DeliveryRun) {
+    if (!run.threadId) return undefined
+    return currentTodos(this.list(run.workspaceId).filter(item => item.threadId === run.threadId && item.key !== run.key && item.state !== 'launch-failed')
+      .sort((a, b) => a.startedAt - b.startedAt).map(item => ({ todos: item.todos, working: false })))
+  }
+
   /** One attempt at a turn. A continued session that will not start is tried once more, fresh. */
   private launch(input: RunInput, run: DeliveryRun, attempt: Attempt, settle: () => void, fail: (error: Error) => void, adopted?: AgentSession): void {
     const key = run.key
     const rootPath = run.rootPath
     const readOnly = !!input.readOnly
     const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
+    // Claude Code gives its newer models no to-do tools unless the app that shows the list asks for them.
+    if (input.hostId === 'claude-code' && !input.mapping) env.CLAUDE_CODE_ENABLE_TODO_TOOLS ??= '1'
     if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token })
     const launchFailed = (error: unknown) => {
       this.starting.delete(key)
@@ -804,7 +816,7 @@ export class DeliveryRunner {
       this.starting.delete(key)
       let resolveExited!: () => void
       const agent: AgentSession = adopted ?? {
-        child, env: childEnv, run, input, launched: { args: attempt.args, readOnly, sdk: attempt.sdk }, tasks: new TaskTracker(), steps: new Map(),
+        child, env: childEnv, run, input, launched: { args: attempt.args, readOnly, sdk: attempt.sdk }, tasks: new TaskTracker(), todos: new TodoTracker(this.todosBefore(run)), steps: new Map(),
         decoder: new StringDecoder('utf8'), pending: '', early: [], waking: false, closing: false, exited: new Promise(resolve => { resolveExited = resolve }),
       }
       if (adopted) {
@@ -817,6 +829,7 @@ export class DeliveryRunner {
         delete previous.tasksHold
         this.save(previous)
         agent.tasks.forgetEnded()
+        agent.todos.nextTurn()
         agent.run = run; agent.input = input
         if (agent.tasks.running().length) run.tasks = agent.tasks.all()
       } else agent.tasks.changed = () => {
@@ -825,6 +838,12 @@ export class DeliveryRunner {
         this.save(agent.run)
         if (agent.input.codex) this.onRunUpdate?.(agent.run.workspaceId, agent.run.key)
         if (!agent.turn) this.watch(agent)
+      }
+      if (!adopted) agent.todos.changed = list => {
+        if (JSON.stringify(agent.run.todos) === JSON.stringify(list)) return
+        agent.run.todos = list
+        this.save(agent.run)
+        if (agent.input.codex) this.onRunUpdate?.(agent.run.workspaceId, agent.run.key)
       }
       this.live.set(key, { child, run, agent })
       let resolveFinished!: () => void
@@ -962,7 +981,7 @@ export class DeliveryRunner {
           if (startupError) return
           try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ }
         },
-        onSession: session, onCommands: input.onCommands, tasks: agent.tasks,
+        onSession: session, onCommands: input.onCommands, tasks: agent.tasks, todos: agent.todos,
         onEvent: (event: Omit<DeliveryEvent, 'at'>) => {
           if (agent.turn === turn) { report(event); return }
           const owner = event.id ? agent.steps.get(event.id) : undefined
@@ -1063,6 +1082,7 @@ export class DeliveryRunner {
         if (read.events.some(event => event.signIn)) signInRequired = true
         if (read.sessionId) session(read.sessionId)
         if (read.usage) { run.usage = read.usage; this.save(run) }
+        if (read.todos) { if (read.todos.merge) agent.todos.merge(read.todos.items); else agent.todos.replace(read.todos.items) }
         if (read.partialThinking && !superseded) {
           thinkingId ||= `live-think:${++thinkings}`
           thinking = `${thinking}${read.partialThinking}`.slice(0, PROSE_MAX)
@@ -1512,6 +1532,7 @@ export class DeliveryRunner {
   }
   private claudeSaid(agent: AgentSession, message: SDKMessage): { ended?: boolean; failed?: boolean } {
     readClaudeTasks(agent.tasks, message)
+    agent.todos.readClaude(message)
     if (agent.turn) return agent.turn.message(message)
     // Between turns, background agents' own steps pass by; the main agent speaking is a turn of its own.
     if (!agent.waking && !((message.type === 'assistant' || message.type === 'stream_event') && !message.parent_tool_use_id)) return {}

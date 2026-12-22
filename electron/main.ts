@@ -7,7 +7,8 @@ import { TeamEngine, TeamEndpoint } from './agentTeams'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { taskRunning, taskWakeNote } from '../src/shared/backgroundTasks'
-import { remoteTasks } from '../src/shared/remote/changes'
+import { deskConversationId, isChatConversation, remoteTasks } from '../src/shared/remote/changes'
+import { chatTodoTurns, currentTodos } from '../src/shared/agentTodos'
 import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
@@ -2991,6 +2992,17 @@ function setupIPC(): void {
         conversationId: session.lead.threadId,
         tasks: session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId).filter(Boolean)),
       })),
+    },
+    todos: (workspaceId, conversationId) => {
+      const working = (run: DeliveryRun) => ['starting', 'running', 'stopping'].includes(run.state)
+      if (isChatConversation(conversationId)) {
+        const id = deskConversationId(conversationId)
+        if (!agentChat?.list(workspaceId).some(item => item.id === id)) return undefined
+        const { conversation, messages } = agentChat.cached(id)
+        return currentTodos(chatTodoTurns(messages, ['working', 'waiting'].includes(conversation.state)))
+      }
+      return currentTodos(deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId && run.state !== 'launch-failed')
+        .sort((a, b) => a.startedAt - b.startedAt).map(run => ({ todos: run.todos, working: working(run) })))
     },
     tasks: {
       list: (workspaceId, conversationId, all) => remoteTasks(deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId), key => deliveryRunner.events(workspaceId, key, 0), all),

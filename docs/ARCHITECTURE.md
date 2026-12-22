@@ -1841,6 +1841,19 @@ uses `task.list` (with `all` for ended ones), `task.output` and `task.stop`;
 turn item id. Edits made by background agents between turns are not in Review
 Changes.
 
+**The agent's to-do list** (`electron/agentTodos.ts`, `src/shared/agentTodos.ts`):
+each client's own list, read into one shape and saved on the run (`run.todos`).
+Most clients send the whole list each time: Codex `turn/plan/updated` (with its
+reason as the note), ACP `plan` updates, Muse `session/todoListChanged`,
+Antigravity's `update_steps` tool, Ambio chat's `todowrite`. Claude's task tools
+and Cursor's merges change single steps, so `TodoTracker` keeps the list between
+them and goes on with an unfinished one in the next turn. Claude Code gives its
+newer models these tools only when `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, which
+`DeliveryRunner` sets outside mapping. `currentTodos` decides what shows: a
+finished list leaves with the next message, an unfinished one when a reply ends
+without touching it. `isTodoTool` keeps these calls out of the transcript. A
+phone polls `todo.list`.
+
 **Client discovery and executable selection** (`src/shared/agentDelivery.ts`,
 `electron/agentClientDiscovery.ts`, `agentExecutableOverrides.ts`): a stable
 catalog lists every supported terminal and app route, independently of local

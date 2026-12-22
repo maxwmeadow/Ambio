@@ -7,6 +7,7 @@ import { randomBytes, createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { chatContextWindow, chatMessageAnswer, chatModels, chatThinking, normalizeThinkingText, type ChatConversation, type ChatProvider, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
+import { todoList } from '../src/shared/agentTodos.ts'
 import { TOOLS_SERVER_NAME, isAmbioToolsPermission } from '../src/shared/toolServers.ts'
 import { IMAGE_INSTRUCTION } from '../src/shared/agentMessageFormat.ts'
 import type { ChatProviders } from './chatProviders.ts'
@@ -196,6 +197,7 @@ export function normalizeChatMessages(messages: Json[], root?: string): ChatMess
         const target = [input?.command, input?.query, input?.pattern, part.state?.title].find(value => typeof value === 'string' && value.trim())
         return [{ id: part.id, kind: 'tool', tool: part.tool, state: part.state?.status, text: String(part.state?.output ?? part.state?.error ?? '').slice(0, 60000),
           ...(target ? { toolTarget: target.slice(0, 2000) } : {}), ...(input && Object.keys(input).length ? { input: JSON.stringify(input, null, 2).slice(0, 8000) } : {}),
+          ...(part.tool === 'todowrite' && part.state?.status === 'completed' ? { todos: todoList(input?.todos) } : {}),
           ...(files.length ? { fileTargets: files } : {}) }]
       }
       return []

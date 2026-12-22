@@ -11,6 +11,7 @@
  *
  * Nothing here imports Electron; main passes AgentChat in.
  */
+import { isTodoTool } from '../../src/shared/agentTodos.ts'
 import { chatMessageAnswer, chatRouteModel, type ChatConversation, type ChatMessage, type ChatPart, type ChatSnapshot } from '../../src/shared/agentChat.ts'
 import { CHAT_DELIVERY, type AgentAccess } from '../../src/shared/agentDelivery.ts'
 import { CHAT_CONVERSATION_PREFIX, isChatConversation, type Attention, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
@@ -68,6 +69,7 @@ const chatIdOf = (conversationId: string) => conversationId.slice(CHAT_CONVERSAT
 export function chatItem(part: ChatPart, settled: boolean): TurnItem | undefined {
   if (part.kind === 'text') return settled && part.text.trim() ? { id: part.id, kind: 'text', text: part.text } : undefined
   if (part.kind === 'reasoning') return part.live || !part.text.trim() ? undefined : { id: part.id, kind: 'thinking', text: part.text }
+  if (isTodoTool(part.tool)) return undefined
   const name = part.tool ?? ''
   return {
     id: part.id, kind: 'tool', text: name,

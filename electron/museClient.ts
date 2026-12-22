@@ -102,6 +102,7 @@ export class MuseClient {
     }
     const item = params?.item
     const tasks = this.turn.tasks
+    if (message.method === 'session/todoListChanged') { this.turn.todos?.replace(params.items); return }
     if (message.method === 'item/updated' && item?.background && typeof item.itemId === 'string') this.task(item)
     // A task outlives the turn that started it; its step is settled when it ends.
     if (message.method === 'item/completed' && tasks?.get(item?.itemId)) tasks.end(item.itemId, endedState(item.status))

@@ -153,6 +153,8 @@ export interface DeliveryRun {
   tasks?: import('./backgroundTasks').BackgroundTask[]
   /** This agent takes no message until its background work ends (a one-shot CLI run). */
   tasksHold?: boolean
+  /** The agent's own to-do list as this turn left it; unset when the turn never touched it. */
+  todos?: import('./agentTodos').AgentTodoList
   /** Finite setup mapping; never resumed as ordinary work. */
   mappingAttemptId?: string
   /** The agent finished a prompt early and is waiting in the same mapping session. */

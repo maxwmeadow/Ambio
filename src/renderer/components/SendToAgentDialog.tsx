@@ -26,7 +26,9 @@ import { useCheckoutStore } from '../store/checkoutStore'
 import { focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { isTaskWake, taskEndNote, taskRunning } from '../../shared/backgroundTasks'
+import { AgentTodosButton } from './AgentTodos'
 import { BackgroundTasksButton } from './BackgroundTasks'
+import { chatTodoTurns, currentTodos } from '../../shared/agentTodos'
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, teamClientIds, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
 import { TeamTaskCard } from './TeamView'
@@ -414,6 +416,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const backgroundTasks = chatCurrent || !currentThreadId ? [] : delivery.runs.filter(run => run.threadId === currentThreadId)
     .flatMap(run => (run.tasks ?? []).filter(taskRunning).map(task => ({ run, task })))
   const threadRuns = delivery.runs.filter(run => (run.threadId ?? run.messageId) === currentThreadId).sort((a, b) => b.startedAt - a.startedAt)
+  const todosWorking = chatCurrent ? chat.running : runWorking(threadRuns[0])
+  const todos = currentTodos(chatCurrent
+    ? chatTodoTurns(chat.snapshot?.conversation.id === chatCurrent.id ? chat.snapshot.messages : [], todosWorking)
+    : currentThreadId ? threadRuns.filter(run => run.state !== 'launch-failed').map(run => ({ todos: run.todos, working: runWorking(run) })).reverse() : [])
   // Reopening a CLI thread uses its last client even when Ambio chat is
   // selected for new conversations.
   let hostId = delivery.hostId
@@ -1237,7 +1243,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           fixed={tutorial ? { label: 'Tutorial', guideId: 'tutorial', disabled: true } : ledSession ? { label: ledSession.team.name, guideId: chatCurrent ? CHAT_DELIVERY : (hostId || ledSession.lead.member.client), teamId: ledSession.team.id, clientIds: teamClientIds(ledSession.team) }
             : chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined}
           access={tutorial ? undefined : agentAccess} model={tutorial ? undefined : agentModel} modelDisabled={locked || inProgress}
-          beside={current && !chatCurrent && !tutorial && <BackgroundTasksButton tasks={backgroundTasks} working={runWorking} />} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
+          beside={!tutorial && (current || chatCurrent) && <>
+            <AgentTodosButton key={currentThreadId} list={todos} working={todosWorking} />
+            {!chatCurrent && <BackgroundTasksButton tasks={backgroundTasks} working={runWorking} />}
+          </>} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
           worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}
           <button className="ambio-inbox__dictate" type="button"
             data-transcribing={waitingForTranscript || undefined}

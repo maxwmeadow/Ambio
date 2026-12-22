@@ -8,8 +8,10 @@ import { type, usePalette } from './theme'
 export interface PickerOption<T extends string> { value: T; label: string; detail?: string; badge?: string; icon?: IconName }
 
 /** A sheet from the bottom of the screen; tapping outside closes it. */
-export function Sheet({ title, subtitle, note, open, onClose, onDismiss, controls, fixedHeight, footer, listKey, listRef, children }: {
+export function Sheet({ title, bare, subtitle, note, open, onClose, onDismiss, controls, fixedHeight, footer, listKey, listRef, children }: {
   title: string; subtitle?: string; note?: string; open: boolean; onClose: () => void
+  /** Only the content: the title is read out, not shown, and the grip closes the sheet. */
+  bare?: boolean
   /** The sheet has gone (iOS): only then can another screen, such as a system picker, be shown. */
   onDismiss?: () => void
   controls?: ReactNode; children: ReactNode
@@ -21,9 +23,10 @@ export function Sheet({ title, subtitle, note, open, onClose, onDismiss, control
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable accessible={false} style={styles.scrim} onPress={onClose} />
-        <View accessibilityViewIsModal style={[styles.sheet, fixedHeight ? { height: fixedHeight } : undefined, { backgroundColor: palette.raised, paddingBottom: Math.max(insets.bottom, 16) }]}>
-          <View style={[styles.grip, { backgroundColor: palette.line }]} />
-          <View style={styles.header}>
+        <View accessibilityViewIsModal onAccessibilityEscape={onClose} accessibilityLabel={bare ? title : undefined} style={[styles.sheet, fixedHeight ? { height: fixedHeight } : undefined, { backgroundColor: palette.raised, paddingBottom: Math.max(insets.bottom, 16) }]}>
+          {bare ? <Pressable accessibilityRole="button" accessibilityLabel={`Close ${title}`} onPress={onClose} hitSlop={16}><View style={[styles.grip, { backgroundColor: palette.line }]} /></Pressable>
+            : <View style={[styles.grip, { backgroundColor: palette.line }]} />}
+          {!bare && <View style={styles.header}>
             <View style={styles.text}>
               <Text accessibilityRole="header" style={[styles.title, { color: palette.ink }]}>{title}</Text>
               {!!subtitle && <Text style={[type.small, { color: palette.muted }]}>{subtitle}</Text>}
@@ -32,7 +35,7 @@ export function Sheet({ title, subtitle, note, open, onClose, onDismiss, control
               style={({ pressed }) => [styles.close, { backgroundColor: pressed ? palette.accentSoft : palette.surface }]}>
               <Icon name="close" color={palette.ink} size={16} />
             </Pressable>
-          </View>
+          </View>}
           {!!note && <Text style={[type.small, styles.note, { color: palette.muted, backgroundColor: palette.surface }]}>{note}</Text>}
           {controls}
           <ScrollView ref={listRef} key={listKey} style={fixedHeight ? { flex: 1 } : styles.scroll} contentContainerStyle={styles.options}
