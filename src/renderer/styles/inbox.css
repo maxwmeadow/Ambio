@@ -37,7 +37,7 @@
 .ambio-inbox__find > span { margin-right: auto; color: var(--inbox-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .ambio-inbox .ambio-inbox__find button { width: 24px; height: 24px; display: grid; place-items: center; font-size: 16px; line-height: 1; color: light-dark(#2f5d50, var(--dark-ink-muted)); }
 .ambio-inbox .ambio-inbox__find button:hover { background: light-dark(#d2ded2, var(--dark-surface-hover)); }
-::highlight(ambio-find) { background: light-dark(#efdca4, var(--dark-surface-gold)); }
+::highlight(ambio-find) { background: light-dark(#efdca4, #5f4d22); }
 ::highlight(ambio-find-current) { background: light-dark(#e3b94f, var(--dark-gold)); color: light-dark(#27332f, #171b19); }
 .ambio-inbox__thread { position: relative; flex: 1; min-height: 0; }
 .ambio-inbox__history { height: 100%; min-height: 0; box-sizing: border-box; padding: 18px 18px 22px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: light-dark(#aeb8ae, var(--dark-stroke)) transparent; background: light-dark(#efeee6, var(--dark-surface-inset)); }

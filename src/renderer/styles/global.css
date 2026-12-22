@@ -911,7 +911,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-search-result mark {
   padding: 0;
-  background: light-dark(#ead49c, var(--dark-surface-gold));
+  background: light-dark(#ead49c, #5f4d22);
   color: light-dark(#27342f, var(--dark-ink));
 }
 

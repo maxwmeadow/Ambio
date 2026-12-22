@@ -63,18 +63,15 @@ test('Ctrl+K finds what was said months ago and opens the conversation at the wo
     const row = search.getByRole('option', { name: /Resume after the limit/ })
     await expect(row.locator('mark').first()).toHaveText(/usage/)
     await expect(search.getByRole('option')).toHaveCount(1)
-    await page.screenshot({ path: 'test-results/conversation-search-results.png' })
 
     await search.getByRole('button', { name: 'Search all projects' }).click()
     const all = page.getByRole('dialog', { name: 'Search all projects' })
     await expect(all.getByRole('option')).toHaveCount(2)
     await expect(all.getByRole('option').first()).toContainText('Other project')
-    await page.screenshot({ path: 'test-results/conversation-search-everywhere.png' })
     await all.getByRole('button', { name: 'Search this project only' }).click()
 
     await search.getByRole('textbox').fill('nothing says this')
     await expect(search.getByText('No matches')).toBeVisible()
-    await page.screenshot({ path: 'test-results/conversation-search-none.png' })
 
     // Words split by markup, deep in a long answer.
     await search.getByRole('textbox').fill('end the turn when the usage')
@@ -92,7 +89,6 @@ test('Ctrl+K finds what was said months ago and opens the conversation at the wo
     // The newest match is the one the result showed.
     await expect(find.getByRole('status')).toHaveText('2 of 2')
     await expect(inbox.getByText('The same usage reset applies.')).toBeInViewport()
-    await page.screenshot({ path: 'test-results/conversation-search-landing.png' })
     await find.getByRole('button', { name: 'Next match' }).click()
     await expect(find.getByRole('status')).toHaveText('1 of 2')
     await expect(inbox.getByText('End the turn when the')).toBeInViewport()
