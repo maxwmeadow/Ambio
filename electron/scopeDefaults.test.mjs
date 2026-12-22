@@ -36,6 +36,25 @@ function project() {
   return { root, api }
 }
 
+test('independent clones count separately even with identical commits', () => {
+  const { root, api } = project()
+  try {
+    const clone = path.join(root, 'other')
+    git(root, 'clone', '-q', api, clone)
+    const earlier = path.join(root, 'aaa')
+    git(api, 'worktree', 'add', '-q', '-b', 'second', earlier)
+    fs.writeFileSync(path.join(clone, 'only_here.py'), 'pass')
+    const reasons = skipReasons(root, root)
+    assert.equal(reasons[clone], undefined)
+    assert.equal(reasons[api], undefined)
+    assert.equal(reasons[earlier], 'Worktree of api (second)')
+    assert.equal(estimateScope(root, [], {}, [api, clone, path.join(root, 'web')]).sourceFiles, 22)
+    assert.equal(skipReasons(root, path.join(root, 'scenario'))[path.join(root, 'scenario', 'api')], 'Worktree of api (feature/x)')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('setup names why it leaves things out: .gitignore, another checkout, a copy, generated code', () => {
   const { root, api } = project()
   clearProjectContexts()

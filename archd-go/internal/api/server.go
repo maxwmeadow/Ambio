@@ -515,6 +515,13 @@ func (s *Server) startWatcher(sqlDB *sql.DB, root db.Root) {
 	s.watchers[root.ID] = w
 	s.roots[root.ID] = root
 	s.mu.Unlock()
+	w.BeforeBurst = func(root db.Root) bool {
+		if verifyBindings(sqlDB, root) != nil {
+			s.resyncWorktrees(root.WorkspaceID)
+			return false
+		}
+		return true
+	}
 	w.OnSettled(func(settled db.Root) { s.detectInfra(sqlDB, settled) })
 	go w.Run()
 	log.Printf("api: watcher attached to %s", root.Path)
@@ -585,6 +592,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/history/map", s.handleHistoryMap)
 	mux.HandleFunc("/api/collisions", s.handleCollisions)
 	mux.HandleFunc("/api/checkouts", s.handleCheckouts)
+	mux.HandleFunc("/api/checkouts/reconnect", s.handleReconnectRepository)
 	mux.HandleFunc("/api/checkouts/init", s.handleInitGit)
 	mux.HandleFunc("/api/checkouts/remotes", s.handleManageRemotes)
 	mux.HandleFunc("/api/checkouts/focus", s.handleCheckoutFocus)

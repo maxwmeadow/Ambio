@@ -103,6 +103,10 @@ export function apiDeleteBranch(workspaceId: string, branch: string, repository?
   return postCheckout<{ branch: string }>('/api/checkouts/branches/delete', { workspaceId, branch, repository }, 'Unable to delete that branch')
 }
 
+export function apiReconnectRepository(workspaceId: string, revision: string) {
+  return postCheckout<{ reconnected: boolean }>('/api/checkouts/reconnect', { workspaceId, revision }, 'Unable to reconnect that repository')
+}
+
 export type CheckoutSyncAction = 'fetch' | 'pull' | 'push' | 'publish'
 
 /** Initialize the open project folder as a Git repository. */

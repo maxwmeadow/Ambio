@@ -8,8 +8,9 @@ import (
 )
 
 type nestedIdentity struct {
-	Branch string `json:"branch"`
-	Origin string `json:"origin,omitempty"`
+	Lifetime string `json:"lifetime,omitempty"`
+	Branch   string `json:"branch"`
+	Origin   string `json:"origin,omitempty"`
 }
 
 func readNestedMap(r Reader, rootID string) (*nestedMap, error) {
@@ -52,7 +53,8 @@ func (b *meaningBatch) recordNestedBranches() error {
 				owned = true
 			}
 			if owned {
-				refs[folder] = nestedIdentity{repo.Active, repo.Branches[repo.Active].Origin}
+				row := repo.Branches[repo.Active]
+				refs[folder] = nestedIdentity{Branch: repo.Active, Origin: row.Origin, Lifetime: row.Lifetime}
 			}
 		}
 		data, err := json.Marshal(refs)
@@ -85,7 +87,7 @@ func (b *meaningBatch) validateNestedUndo(events []undoEvent) error {
 			repo := state.Repos[folder]
 			active := repo.Branches[repo.Active]
 			sameName := repo.Active == ref.Branch || (ref.Origin != "" && slices.Contains(active.PreviousNames, ref.Branch))
-			if !sameName || (ref.Origin != "" && active.Origin != ref.Origin) {
+			if !sameName || ref.Lifetime != active.Lifetime || (ref.Lifetime == "" && ref.Origin != "" && active.Origin != ref.Origin) {
 				return conflictErr("this edit belongs to %s on %s. Return to that branch to undo it", folder, ref.Branch)
 			}
 		}

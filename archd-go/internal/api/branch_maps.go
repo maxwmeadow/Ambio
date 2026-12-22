@@ -243,6 +243,9 @@ func (s *Server) captureLiveBranchLocked(sqlDB *sql.DB, workspaceID string) (boo
 	if err != nil {
 		return false, nil
 	}
+	if err := verifyBindings(sqlDB, floor); err != nil {
+		return false, err
+	}
 	state, err := db.GetBranchMapState(sqlDB, workspaceID)
 	if err != nil || state == nil || state.LiveBranch != branchKey(floor) {
 		return false, err
@@ -287,6 +290,9 @@ func (s *Server) ensureBranchMaps(sqlDB *sql.DB, workspaceID string) (bool, erro
 	floor, roots, err := s.focusedRoot(sqlDB, workspaceID)
 	if err != nil {
 		return false, nil
+	}
+	if err := verifyBindings(sqlDB, floor); err != nil {
+		return false, err
 	}
 	key := branchKey(floor)
 	if key == "" {
@@ -559,6 +565,11 @@ func (s *Server) branchTargetFor(sqlDB *sql.DB, workspaceID, cwd string, write b
 	floor, _, err := s.focusedRoot(sqlDB, workspaceID)
 	if err != nil {
 		return nil, err
+	}
+	if write {
+		if err := verifyBindings(sqlDB, root); err != nil {
+			return nil, err
+		}
 	}
 	if root.ID == floor.ID && (!write || branchKey(root) == "") {
 		return nil, nil

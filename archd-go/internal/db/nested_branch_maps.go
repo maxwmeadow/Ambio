@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // RepositoryBranch is a stable observation of one checkout inside a plain
@@ -19,6 +21,7 @@ type RepositoryBranch struct {
 
 type nestedLayer struct {
 	Parent, Origin string
+	Lifetime       string
 	ForkCommit     string
 	Dismissed      bool
 	PreviousNames  []string
@@ -45,19 +48,57 @@ func (repo *repositoryMap) resolve(key string) MapModel {
 	return readBranchLayers(layers, key)
 }
 
+func (repo *repositoryMap) archive(key string) string {
+	row := repo.Branches[key]
+	archive := "@old:" + key + ":" + uuid.NewString()
+	repo.Branches[archive] = row
+	delete(repo.Branches, key)
+	for child, layer := range repo.Branches {
+		if layer.Parent == key {
+			layer.Parent = archive
+			repo.Branches[child] = layer
+		}
+	}
+	return archive
+}
+
+// A successful ref listing can prove deletion even when reflogs are off.
+// Archive while the absence is still observable. A reused name must start
+// a new lifetime even if Git records an identical first update.
+func ArchiveNestedBranch(database *sql.DB, rootID, folder, key string) (string, error) {
+	tx, err := database.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	state, err := readNestedMap(tx, rootID)
+	if err != nil {
+		return "", err
+	}
+	if state == nil || state.Repos[folder] == nil {
+		return "", errors.New("missing repository map")
+	}
+	repo := state.Repos[folder]
+	if _, ok := repo.Branches[key]; !ok || repo.Active == key {
+		return "", errors.New("the repository changed branches")
+	}
+	archive := repo.archive(key)
+	data, err := json.Marshal(state)
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec("UPDATE nested_branch_maps SET state_json=? WHERE root_id=?", string(data), rootID); err != nil {
+		return "", err
+	}
+	return archive, tx.Commit()
+}
+
 func (repo *repositoryMap) selectBranch(head RepositoryBranch) {
 	key := head.Branch
 	row, known := repo.Branches[key]
 	if known && row.Origin != "" && head.Origin != "" && row.Origin != head.Origin {
 		// Keep a replaced lifetime available to its children.
-		archive := "@old:" + key + ":" + row.Origin
-		repo.Branches[archive] = row
-		for child, layer := range repo.Branches {
-			if layer.Parent == key {
-				layer.Parent = archive
-				repo.Branches[child] = layer
-			}
-		}
+		repo.archive(key)
 		known = false
 	}
 	if !known {
@@ -68,7 +109,7 @@ func (repo *repositoryMap) selectBranch(head RepositoryBranch) {
 		if parent == key || key == head.Base {
 			parent = ""
 		}
-		row = nestedLayer{Parent: parent, ForkCommit: head.ForkCommit}
+		row = nestedLayer{Parent: parent, ForkCommit: head.ForkCommit, Lifetime: uuid.NewString()}
 	}
 	if head.Origin != "" {
 		row.Origin = head.Origin

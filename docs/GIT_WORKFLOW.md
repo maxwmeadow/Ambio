@@ -133,14 +133,21 @@ replaces the panel until it is closed by the same button, Escape, or a choice.
   Git refuses a branch whose commits are on no other branch and Ambio says so
   rather than forcing.
 
-In a folder of repositories, the Repositories list opens this same panel
-for the chosen folder. The panel keeps the repository name visible above
-the branch. Changes, staging, commits, sync and branch actions apply to
-that repository. Commit drafts follow the selected repository. The
-Repositories button returns to the list without changing the Floor.
+In a folder of repositories, expand a repository to work on its branch.
+Changes, staging, commits, sync and branch actions apply to that repository.
+The commit draft follows the selected repository and branch. Collapse
+the row or open another repository to switch without changing the Floor.
 Open a linked worktree's branch review from its row to compare it with
 the repository's current checkout. Submodule rows show the checkout and
 local changes with Git edits disabled.
+
+If a repository moves within the project, Ambio follows the existing
+checkout when the local Git directories still identify it. A missing or
+replaced checkout shows **Review checkout** in Source Control. Restore
+the original folder or review a destination and confirm **Reconnect map**
+only if it belongs to the same repository. The saved map stays in place
+while Ambio waits. Reconnecting changes Ambio's local records and leaves
+Git files and commits alone.
 
 ## Stages
 

@@ -35,6 +35,9 @@ const (
 
 // Watcher wraps fsnotify and debounces rapid file saves.
 type Watcher struct {
+	// BeforeBurst can defer indexing to a root sync after a checkout moves.
+	// Set before starting Run.
+	BeforeBurst  func(db.Root) bool
 	fw           *fsnotify.Watcher
 	sqlDB        *sql.DB
 	h            *hub.Hub
@@ -228,6 +231,9 @@ func (w *Watcher) flush() {
 		}
 	}
 	for id, list := range byRoot {
+		if w.BeforeBurst != nil && !w.BeforeBurst(roots[id]) {
+			continue
+		}
 		sort.Strings(list)
 		w.handleBurst(roots[id], list)
 	}

@@ -43,8 +43,6 @@ interface Repository {
   branch: string
   /** Git's shared folder (`git rev-parse --git-common-dir`), by key: one per repository, whatever its worktrees. */
   commonDir: string
-  /** The first commit: two clones of one history share it. */
-  rootCommit: string
   /** What Git ignores here, untracked: folders (collapsed) and files, by key. */
   ignored: Set<string>
   /** Top-level names, for spotting a copy. */
@@ -86,28 +84,28 @@ function readRepository(path: string): Repository {
     path, name: basename(path), ignored, children, sample,
     branch: head === 'HEAD' ? '' : head,
     commonDir: commonDir ? keyOf(commonDir) : '',
-    rootCommit: (git(path, ['rev-list', '--max-parents=0', 'HEAD']) ?? '').split('\n')[0].trim(),
   }
 }
 
-/** Depth from the project root, then path: the checkout that stays on the Floor. */
+/** Prefer the main checkout over a linked worktree whose name sorts first. */
 const primaryFirst = (left: Repository, right: Repository) =>
+  Number(right.commonDir === keyOf(join(right.path, '.git'))) - Number(left.commonDir === keyOf(join(left.path, '.git'))) ||
   left.path.split(/[\\/]/).length - right.path.split(/[\\/]/).length || left.path.localeCompare(right.path)
 
 /**
- * Another checkout of a repository the project already has: a linked
- * worktree, or a second clone of the same history. The Floor shows one
+ * Only a shared Git directory proves two checkouts are linked. A fork
+ * or independent clone can have the same entire history. The Floor shows one
  * checkout per repository; others are overlays (GIT_AND_PROJECT_SHAPES.md,
  * "One map, many checkouts").
  */
 function otherCheckoutReason(context: ProjectContext, dir: string): string | null {
   const own = context.repositories.find(repo => keyOf(repo.path) === keyOf(dir))
   if (!own) return null
-  const same = (repo: Repository) => (own.commonDir && repo.commonDir === own.commonDir) || (own.rootCommit && repo.rootCommit === own.rootCommit)
+  const same = (repo: Repository) => own.commonDir && repo.commonDir === own.commonDir
   const primary = context.repositories.filter(same).sort(primaryFirst)[0]
   if (!primary || primary === own) return null
   const branch = own.branch ? ` (${own.branch})` : ''
-  return primary.commonDir === own.commonDir ? `Worktree of ${primary.name}${branch}` : `Clone of ${primary.name}${branch}`
+  return `Worktree of ${primary.name}${branch}`
 }
 
 /** The repositories in a project, and the one around it when it is a folder of one. */

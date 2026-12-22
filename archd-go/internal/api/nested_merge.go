@@ -26,6 +26,9 @@ type nestedReview struct {
 }
 
 func (s *Server) nestedReviews(database *sql.DB, root db.Root) ([]nestedReview, error) {
+	if err := verifyBindings(database, root); err != nil {
+		return nil, err
+	}
 	sources, err := db.NestedMergeSources(database, root.ID)
 	if err != nil || len(sources) == 0 {
 		return nil, err
@@ -57,6 +60,15 @@ func (s *Server) nestedReviews(database *sql.DB, root db.Root) ([]nestedReview, 
 		}
 		archived := strings.HasPrefix(from.Branch, "@old:")
 		gone := archived || tip == "" || replacedBranch(from, checkout.ReadBranchOrigin(from.Branch))
+		if gone && !archived {
+			key, err := db.ArchiveNestedBranch(database, root.ID, folder, from.Branch)
+			if err != nil {
+				return nil, err
+			}
+			source.From.Branch, from.Branch = key, key
+			archived = true
+			tip = ""
+		}
 		if !gone && (from.ForkCommit == "" || tip == from.ForkCommit || !gitworktree.IsAncestor(path, tip, head.Commit)) {
 			continue
 		}

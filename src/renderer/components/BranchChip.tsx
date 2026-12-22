@@ -7,7 +7,7 @@ import { GitIcon } from './GitIcon'
 import { SectionLabel, ToolButton } from './SourceControlParts'
 import { SourceControlChanges } from './SourceControlChanges'
 import { Chevron } from './ui/Chevron'
-import { apiDeleteBranch, apiFinishRunWorktree, apiFocusCheckout, apiGetBranchReview, apiInitGit, apiListBranches, apiManageRemote, apiSwitchBranch, apiSyncCheckout, type BranchListing, type CheckoutSyncAction } from '../canvas/arcdApi'
+import { apiDeleteBranch, apiFinishRunWorktree, apiFocusCheckout, apiGetBranchReview, apiInitGit, apiListBranches, apiManageRemote, apiReconnectRepository, apiSwitchBranch, apiSyncCheckout, type BranchListing, type CheckoutSyncAction } from '../canvas/arcdApi'
 import { useGraphStore } from '../store/graphStore'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import type { BranchReview } from '../../shared/types'
@@ -70,6 +70,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const chip = useMemo(() => buildBranchChip(snapshot), [snapshot])
   const repositories = useMemo(() => buildRepositoryRows(snapshot), [snapshot])
   const [repository, setRepository] = useState<string>()
+  const [confirmBinding, setConfirmBinding] = useState<string>()
+  const issue = snapshot?.repositoryIssues?.[0]
   const selectedRepository = snapshot?.repositories?.find(entry => entry.folder === repository)
   const systems = useGraphStore(state => state.systems)
   const frameIds = useMemo(() => new Set(systems.filter(system => system.kind === 'repository').map(system => system.id)), [systems])
@@ -136,6 +138,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     return () => request.abort()
   }, [reviewing, workspaceId])
   const [open, setOpen] = useState(false)
+  useEffect(() => { setConfirmBinding(undefined) }, [open, workspaceId, issue?.folder])
   const [notice, setNotice] = useState<string | null>(null)
   // A notice is an error unless an action reports what it did.
   const [noticeDone, setNoticeDone] = useState(false)
@@ -154,7 +157,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   // changes only remote-tracking refs (docs/GIT_WORKFLOW.md principle 3).
   const checkRemote = useCallback(async (signal: AbortSignal) => {
     const fresh = useCheckoutStore.getState().snapshot
-    if (signal.aborted || fresh?.workspaceId !== workspaceId) return
+    if (signal.aborted || fresh?.workspaceId !== workspaceId || fresh.repositoryIssues?.length) return
     const floor = repository ? fresh.repositories?.find(entry => entry.folder === repository) : focusedCheckout(fresh)
     if (!floor || ('submodule' in floor && floor.submodule) || (floor.headState !== 'commit' && floor.headState !== 'unborn') || !(floor.upstream || floor.publishRemote || floor.remotes?.length)) return
     if (floor.fetchedAt && Date.now() - floor.fetchedAt < FETCH_FRESH_MS) return
@@ -488,7 +491,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               <path d="M6 7.2v9.6M18 10.2c0 4-6 3.4-11 7" />
             </svg>
           )}
-          <strong>{chip.label}</strong>
+          <strong>{issue ? 'Review checkout' : chip.label}</strong>
           {chip.dirty && <span className="ambio-branch-chip__dirty" aria-label="uncommitted changes" />}
           {chip.ahead > 0 && <span className="ambio-branch-chip__count">↑{chip.ahead}</span>}
           {chip.behind > 0 && <span className="ambio-branch-chip__count">↓{chip.behind}</span>}
@@ -507,6 +510,30 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
             aria-label="Branches and worktrees"
             style={{ '--ambio-checkouts-left': `${position.left}px`, '--ambio-checkouts-top': `${position.top}px` } as React.CSSProperties}
           >
+            {issue ? <>
+              <header className="ambio-scm__titlebar">Source control</header>
+              <div className="ambio-checkouts__body ambio-reconnect">
+                <h2>{issue.replaced ? 'Different checkout' : 'Checkout missing'}</h2>
+                <p>Ambio can’t verify <strong>{issue.folder || 'the project repository'}</strong>. Indexing and Git writes are paused to protect your map.</p>
+                <p>Restore the original folder{issue.choices.length > 0 ? ' or choose where its map belongs' : ' and reopen the project'}.</p>
+                {issue.choices.map(choice => (
+                  <div key={choice.revision}>
+                    {confirmBinding === choice.revision ? <>
+                      <p>Use the saved map and file assignments for <strong>{choice.folder || 'this project folder'} / {choice.branch}</strong>? Only continue if this is the same repository.</p>
+                      <button className="ambio-sync__action" disabled={busy !== null} onClick={() => void act('reconnect', async () => {
+                        await apiReconnectRepository(workspaceId, choice.revision)
+                        setConfirmBinding(undefined)
+                        selectRepository(undefined)
+                        return 'Repository reconnected.'
+                      })}>Reconnect map</button>
+                      <button className="ambio-sync__action" data-secondary disabled={busy !== null} onClick={() => setConfirmBinding(undefined)}>Cancel</button>
+                    </> : <button className="ambio-sync__action" data-secondary disabled={busy !== null}
+                      onClick={() => setConfirmBinding(choice.revision)}>Review {choice.folder || 'this project folder'}…</button>}
+                  </div>
+                ))}
+                {notice && <p className="ambio-checkouts__notice" role="status">{notice}</p>}
+              </div>
+            </> : <>
             <header className="ambio-checkouts__header">
               <div className="ambio-scm__titlebar">
                 <span>Source control</span>
@@ -910,6 +937,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               {notice && <p className="ambio-checkouts__notice" data-done={noticeDone || undefined} role="status">{notice}</p>}
             </div>
             </>)}
+            </>}
           </section>
         </>,
         document.body,

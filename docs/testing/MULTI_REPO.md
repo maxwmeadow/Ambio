@@ -43,8 +43,9 @@ covers independent repositories under a plain parent folder. The
 exercise Git history, rollback, undo, recovery and stale conflict choices.
 An inactive branch must be checked out to undo its own edits. For edits
 from before repository attribution, review and edit the map directly.
-Linked worktree focus, moved folders, submodule writes, same-history
-setup exclusions, hosted remotes and other operating systems need separate
+Phase 5 covers folder moves and shared-history setup in the
+[identity checks](GIT_MAP_READINESS.md#phase-5-local-checkout-identity).
+Linked worktree focus, submodule writes, hosted remotes and other operating systems need separate
 coverage. Revalidation is a local guard. Other programs can write during
 a Git operation. Automatic sync remains on hold.
 

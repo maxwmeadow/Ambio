@@ -7,6 +7,7 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio follows a repository renamed inside a project when it can verify the checkout. If a different checkout takes its place, Source Control asks before reconnecting the map. Setup includes independent clones and forks even when they share Git history.
 - A folder of Git repositories now shares one map. Switching branches in one repository brings back its systems and file placements while the others stay in place. Shared systems keep their names across branches. Empty automatic repository frames stay hidden.
 - Source Control groups changes by repository. Expand a row to switch branches, review files or commit to the named destination. The draft and commit button stay visible while you scroll through files. If the checkout changed since your review, Ambio pauses the commit and keeps your draft.
 - When you merge code into a checked-out parent branch, Ambio brings over matching map edits for that repository. Conflicts wait for your choice. Undo checks which branch an edit belongs to, and deleted branches with saved edits can be reviewed on their parent.

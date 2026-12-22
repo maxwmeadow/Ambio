@@ -303,7 +303,6 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
-- ⬜ `git-same-history-setup` Surface auto-skipped nested repositories in setup. A shared first commit can hide independent forks with different working files. (2026-12-20, Phase 4)
 
 - ⬜ `background-tasks-live` Try background tasks with the real Codex CLI (a command open at the end of a turn, Stop, a follow-up), then Grok, Muse, Copilot, Cursor and Devin where installed. (2026-12-19)
 - ⬜ `team-row-collapses` `agent-teams.spec.ts` fails intermittently on main (4 of 6 runs): a finished team task's opened row closes when it moves to its place in the conversation, because it is remounted. (2026-12-19)
@@ -633,11 +632,12 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `git-map-deferred-review` Let people review waiting map edits against a later version of a file when it changed again before commit or the original Git file ID was unavailable. (2026-12-20, Phase 3 Git audit)
 - ⬜ `git-map-ambiguous-origins` Before automatic sync, support reviewing an uncertain map parent or lifetime when Git creation records are missing or indistinguishable and Ambio did not see the deletion. (2026-12-19, Phase 2 Git audit)
 
-- ⬜ `git-nested-folder-identity` Handle moved and replaced repository folders without guessing from shared Git history. Verify active agent sessions spanning a checkout change.
+- ⬜ `git-checkout-identity-platforms` Exercise live moves, volume changes and restores on macOS and Linux, including filesystems that reuse inode numbers without birth times. Verify long-running agents that reuse a path after an explicit reconnect. (2026-12-21, Phase 5)
 - ⬜ `git-external-write-race` Check protection against a concurrent external Git or file write after revision validation and before stage, commit or discard. Large Windows selections now use literal paths over stdin.
 
 ## Done log
 
+- 2026-12-21 `git-nested-folder-identity`, `git-same-history-setup` Track local checkout identity, follow verified folder moves and ask before reconnecting replacements. Independent clones stay included. Preserve observed deleted nested branches for recovery and protect undo when Git reuses a name. [Phase 5 checks](docs/testing/GIT_MAP_READINESS.md#phase-5-local-checkout-identity). (`codex/git-multi-repo-audit`)
 - 2026-12-21 `git-nested-map-history` Nested merge, conflict review, recovery and branch-aware undo. Source Control keeps the draft and commit action above the scrolling file list. [Tests and scope](docs/testing/MULTI_REPO.md). (`codex/git-multi-repo-audit`)
 - 2026-12-20 `git-multi-repo-navigation`, `git-repository-frame-visibility`, `git-map-nested-isolation`, `git-reviewed-write` One Floor, independent nested branches, shared systems, grouped Source Control and stale write refusal. [Tests and remaining limits](docs/testing/MULTI_REPO.md). (`codex/git-multi-repo-audit`)
 

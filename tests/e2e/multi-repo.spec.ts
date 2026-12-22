@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
@@ -33,7 +33,11 @@ test('Commit all refuses a changed file list even when the count stays the same'
   await exerciseProject(true)
 })
 
-async function exerciseProject(replaceBeforeCommit: boolean) {
+test('Source Control requires a decision before reconnecting a replacement clone', async () => {
+  await exerciseProject(false, true)
+})
+
+async function exerciseProject(replaceBeforeCommit: boolean, replaceCheckout = false) {
   test.setTimeout(100_000)
   const fixture = mkdtempSync(join(tmpdir(), 'ambio-repos-'))
   const home = join(fixture, 'profile')
@@ -81,6 +85,29 @@ async function exerciseProject(replaceBeforeCommit: boolean) {
     const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
     const pick = (name: string) => panel.getByRole('button', { name, exact: true }).click({ timeout: 8_000 })
     await expect(panel.getByRole('button', { name: 'web', exact: true })).toBeVisible()
+    if (replaceCheckout) {
+      await app.close()
+      const saved = join(fixture, 'original')
+      renameSync(web, saved)
+      git(root, 'clone', '-q', saved, web)
+      app = await launch(join(web, 'shared.ts'))
+      page = await appWindow(app)
+      await page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: 'Map' }).click()
+      const warning = page.locator('.ambio-branch-chip')
+      await expect(warning).toContainText('Review checkout', { timeout: 20_000 })
+      await warning.click()
+      const review = page.getByRole('dialog', { name: 'Branches and worktrees' })
+      await expect(review.getByText('Different checkout')).toBeVisible()
+      await expect(review.getByLabel('Commit message')).toHaveCount(0)
+      await review.getByRole('button', { name: 'Review web…' }).click()
+      await review.getByRole('button', { name: 'Cancel' }).click()
+      await review.getByRole('button', { name: 'Review web…' }).click()
+      await review.getByRole('button', { name: 'Reconnect map' }).click()
+      await expect(warning).toContainText('2 repos')
+      await expect(review.getByRole('button', { name: 'web', exact: true })).toBeVisible()
+      expect(git(web, 'status', '--short')).toBe('')
+      return
+    }
     await capture('repositories')
     await pick('web')
     const file = panel.getByLabel('shared.ts, Modified', { exact: true })

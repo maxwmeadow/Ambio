@@ -76,7 +76,8 @@ type checkoutsSnapshot struct {
 	Collisions []collision.BoundaryCollision `json:"collisions"`
 	// Repositories nested in the Floor's folder: one of several under a
 	// parent folder, or a submodule (docs/GIT_AND_PROJECT_SHAPES.md stage 6).
-	Repositories []repositoryStatus `json:"repositories"`
+	Repositories     []repositoryStatus `json:"repositories"`
+	RepositoryIssues []repositoryIssue  `json:"repositoryIssues,omitempty"`
 }
 
 type repositoryStatus struct {
@@ -151,6 +152,9 @@ func remoteNames(remotes []gitworktree.Remote) []string {
 // indexing. Git commands use the selected repository's own path and HEAD.
 func (s *Server) sourceControlCheckout(sqlDB *sql.DB, workspaceID, repository string, write bool) (db.Root, []db.Root, error) {
 	root, roots, err := s.focusedRoot(sqlDB, workspaceID)
+	if err == nil && write {
+		err = verifyBindings(sqlDB, root)
+	}
 	if err != nil || repository == "" {
 		return root, roots, err
 	}
@@ -348,6 +352,13 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 		}
 	}
 	if focused != nil {
+		if err := verifyBindings(sqlDB, *focused); err != nil {
+			saved, err := db.RepositoryBindings(sqlDB, focused.ID)
+			if err != nil {
+				return checkoutsSnapshot{}, err
+			}
+			snapshot.RepositoryIssues = reviewBindings(*focused, saved, observeBindings(*focused, s.nestedRepositories(*focused)))
+		}
 		var floorFiles []db.File
 		for _, folder := range s.cachedNestedRepositories(*focused) {
 			repository := repositoryState(filepath.Join(focused.Path, filepath.FromSlash(folder)))

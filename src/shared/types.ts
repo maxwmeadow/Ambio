@@ -851,4 +851,9 @@ export interface CheckoutsSnapshot {
   /** Systems more than one checkout is changing. */
   collisions: BranchCollision[]
   repositories?: RepositoryStatus[]
+  repositoryIssues?: Array<{
+    folder: string
+    replaced: boolean
+    choices: Array<{ folder: string; branch: string; revision: string }>
+  }>
 }

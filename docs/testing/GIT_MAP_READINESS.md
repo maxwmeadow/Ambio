@@ -12,6 +12,30 @@ The [Phase 4 desktop audit](MULTI_REPO.md) covers setup, the project
 switcher, Files, the Floor and Source Control. It also reproduces a
 wrong-file commit outside the original 13 map scenarios.
 
+## Phase 5 local checkout identity
+
+The [daemon tests](../../archd-go/internal/api/repository_identity_test.go)
+use independent repositories, linked Git history and real folder changes.
+The [setup tests](../../electron/scopeDefaults.test.mjs) count an independent
+clone while skipping extra linked worktrees. The [desktop tests](../../tests/e2e/multi-repo.spec.ts)
+exercise cancellation and explicit reconnect in an isolated Electron profile.
+
+| Scenario | Required result |
+|---|---|
+| Rename a checkout while Ambio is closed | File IDs, both branch maps and undo follow the move. The sibling stays in place. |
+| Move a checkout during agent work | The old working folder is rejected. The agent can resume in the new location. |
+| Replace a root or nested checkout with a fresh clone | Pause writes. Show a review even with identical commits. Preserve the reviewed map after confirmation. |
+| Change the checkout or switch branches after opening review | Reject the previous approval. |
+| Recreate an observed deleted branch without a reflog | Keep the previous edits recoverable and refuse their undo on the new branch. |
+| Interrupt a database move | Roll back all paths and branch state. [Retry](../../archd-go/internal/db/repository_bindings_test.go) updates inactive layers and pending assignments together. |
+
+The first binding is a baseline. It cannot identify a replacement that
+predates the upgrade. File IDs may change across volumes or after a restore.
+On filesystems without birth times, a reused device and inode pair offers
+weaker evidence. If Git retained no distinct creation record and Ambio
+missed a branch deletion, its old and new lifetimes can be indistinguishable.
+Keep automatic sync on hold.
+
 ## Phase 4 results on Windows
 
 The 2026-12-21 run passed the original 13 scenarios and the additional

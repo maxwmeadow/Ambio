@@ -14,6 +14,9 @@ import (
 // index has settled, compose its Floor from each independently observed HEAD.
 // The caller holds the workspace branch lock.
 func (s *Server) nestedMapsLocked(database *sql.DB, root db.Root, indexed map[string]gitworktree.Head) (bool, error) {
+	if err := verifyBindings(database, root); err != nil {
+		return false, err
+	}
 	if !root.IsPrimary || branchKey(root) != "" {
 		return false, nil
 	}
