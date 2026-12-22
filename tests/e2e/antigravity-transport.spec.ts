@@ -280,8 +280,9 @@ test('Antigravity uses its reported models, asks permission and finishes steered
     await expect(finished.getByText('Corrected fixture reply.')).toHaveCount(1)
     await expect(panel).not.toContainText('output tokens')
     const server = captured().find(item => item.mcpServers)?.mcpServers[0]
-    // The project and the conversation whose cursor its calls move; no team or mapping credentials.
-    expect(server.env).toEqual([{ name: 'AMBIO_WORKSPACE_ID', value: 'demo' }, { name: 'AMBIO_THREAD_ID', value: expect.any(String) }])
+    // The project and the conversation whose cursor its calls move; its own way to the person's other sessions; no team or mapping credentials.
+    expect(server.env).toEqual([{ name: 'AMBIO_WORKSPACE_ID', value: 'demo' }, { name: 'AMBIO_THREAD_ID', value: expect.any(String) },
+      { name: 'AMBIO_SESSIONS_URL', value: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/) }, { name: 'AMBIO_SESSIONS_TOKEN', value: expect.any(String) }])
     expect(server.args).toContain('--ambio-host=antigravity-cli')
     await setup.openModels()
     await expect(setup.models.getByRole('menuitemradio')).toHaveText([
