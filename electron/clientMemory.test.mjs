@@ -253,7 +253,7 @@ test('memory a client keeps in its own service is a link that names the service'
 test('every client is listed beside the instruction files it reads', async t => {
   const at = place(t)
   for (const file of ['AGENTS.md', 'CLAUDE.md', '.cursor/rules/style.mdc', '.cursor/rules/ambio-draw-first.mdc', '.windsurf/rules/a.md']) write(path.join(at.root, file), 'x')
-  write(path.join(at.home, '.gemini', 'config', 'rules', 'mine.md'), 'x'); write(path.join(at.home, '.grok', 'rules', 'mine.md'), 'x')
+  write(path.join(at.home, '.gemini', 'config', 'rules', 'mine.md'), 'x'); write(path.join(at.home, '.gemini', 'config', 'AGENTS.md'), 'x'); write(path.join(at.home, '.grok', 'rules', 'mine.md'), 'x')
   const all = ['claude-code', 'copilot-cli', 'codex', 'grok', 'muse', 'cursor-cli', 'devin-cli', 'antigravity-cli', '@chat']
   const readers = async () => Object.fromEntries((await instructionFiles(at, at.root, all)).map(file => [file.id, file.readers]))
   let files = await readers()
@@ -263,6 +263,8 @@ test('every client is listed beside the instruction files it reads', async t => 
   assert.equal(files['.cursor/rules/ambio-draw-first.mdc'], undefined)
   assert.deepEqual(files['.windsurf/rules/a.md'], ['devin-cli'])
   assert.deepEqual([files['~/.gemini/config/rules/mine.md'], files['~/.grok/rules/mine.md']], [['antigravity-cli'], ['grok']])
+  // Where Antigravity's /learn saves what holds in every project.
+  assert.deepEqual(files['~/.gemini/config/AGENTS.md'], ['antigravity-cli'])
   // Muse Code and Ambio chat read CLAUDE.md only where there is no AGENTS.md.
   fs.rmSync(path.join(at.root, 'AGENTS.md')); files = await readers()
   assert.ok(files['CLAUDE.md'].includes('muse') && files['CLAUDE.md'].includes('@chat'))

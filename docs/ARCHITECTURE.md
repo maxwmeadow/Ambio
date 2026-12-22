@@ -1856,7 +1856,8 @@ heading). Its project folder is `<name>-<8 hex of BLAKE3>` of the origin's
 repository's `.agents/memory`, with an index Ambio keeps in step; where it keeps
 private notes is not documented. Copilot and Devin keep theirs in their own
 service, so their rows are links. Cursor has no memory apart from its rules, and
-Antigravity's is not available yet, so they appear only beside the instruction
+Antigravity's is not released yet (its `/learn` writes `AGENTS.md`, in the
+project or in `~/.gemini/config`), so they appear only beside the instruction
 files they read. Every save names the version it was based on, and a file changed since is
 a conflict, never overwritten. `settings.codexMemory` is `auto` (on unless
 Codex's config says no), `on` or `off`, passed to each launch as
