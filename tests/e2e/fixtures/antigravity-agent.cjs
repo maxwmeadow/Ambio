@@ -1,4 +1,4 @@
-// Native ACP and print peer. No vendor service or credentials are used.
+// Native ACP peer. No vendor service or credentials are used.
 const fs = require('node:fs')
 const path = require('node:path')
 const lines = require('node:readline')
@@ -6,15 +6,7 @@ const lines = require('node:readline')
 const capture = value => { if (process.env.AMBIO_AGY_CAPTURE) fs.appendFileSync(process.env.AMBIO_AGY_CAPTURE, JSON.stringify(value) + '\n') }
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('Antigravity CLI 1.5.0'); process.exit(0) }
-if (args.includes('models')) {
-  capture({ catalog: 'print' })
-  if (process.env.AMBIO_AGY_FIXTURE_PRINT_FAILURE === '1') process.exit(1)
-  const modelList = process.env.AMBIO_AGY_FIXTURE_MODEL_LIST
-  console.log(modelList ? fs.readFileSync(modelList, 'utf8') : 'gemini-fixture-high\tGemini Fixture High\ngemini-fixture-low\tGemini Fixture Low\nclaude-fixture\tClaude Fixture')
-  process.exit(0)
-}
-// agy's usage: its weekly and 5-hour buckets, no turn. 1.5.22 answers
-// `agy usage --json`; 1.5.6 answered /usage in print mode.
+// agy's usage: its weekly and 5-hour buckets, no turn (`agy usage --json`, 1.5.22).
 const usageCommand = { name: 'usage', data: { groups: [
   { name: 'Gemini Models', buckets: [
     { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.12, reset_time: '2026-11-17T17:47:55Z' },
@@ -25,18 +17,18 @@ if (args[0] === 'usage') {
   console.log(JSON.stringify({ command: usageCommand }))
   process.exit(0)
 }
-if (args.includes('-p') && args[args.indexOf('-p') + 1] === '/usage') {
-  console.log(JSON.stringify({ event: 'command_result', command: usageCommand }))
-  process.exit(0)
-}
-if (args.includes('-p')) { capture({ transport: 'print', args }); console.log(JSON.stringify({ event: 'init', init: { conversation_id: 'print-session' } })); process.exit(0) }
 if (!args.includes('acp')) throw new Error('Expected native acp command')
 const sessionId = 'acp-session'
 // Like agy 1.5.5: the thinking level is an option of the current model only,
 // so it disappears when the session switches to a model without one.
 let currentModel = 'gemini-fixture'
+// A test can put its own models in a file, one `id<tab>name` a line.
+const offeredModels = () => process.env.AMBIO_AGY_FIXTURE_NO_MODELS === '1' ? []
+  : process.env.AMBIO_AGY_FIXTURE_MODEL_LIST ? fs.readFileSync(process.env.AMBIO_AGY_FIXTURE_MODEL_LIST, 'utf8').split('\n').filter(Boolean).map(line => { const [value, name] = line.split('\t'); return { value, name } })
+    : [{ value: 'gemini-fixture', name: 'Gemini Fixture' }, { value: 'plain-fixture', name: 'Plain Fixture' }, { value: 'claude-fixture', name: 'Claude Fixture' }]
+const listed = !process.env.AMBIO_AGY_FIXTURE_NO_MODELS && !process.env.AMBIO_AGY_FIXTURE_MODEL_LIST
 const optionsFor = value => [
-  { id: 'model', category: 'model', options: [{ value: 'gemini-fixture', name: 'Gemini Fixture' }, { value: 'plain-fixture', name: 'Plain Fixture' }], currentValue: value },
+  { id: 'model', category: 'model', options: offeredModels(), currentValue: value },
   ...(value === 'gemini-fixture' ? [{ id: 'thought_level', category: 'thought_level', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }], currentValue: 'high' }] : []),
 ]
 const send = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }))
@@ -60,12 +52,12 @@ reader.on('line', async line => {
     else capture({ catalog: 'acp' })
     currentModel = 'gemini-fixture'
     const configOptions = optionsFor(currentModel)
-    // A conversation can report only its current model. A discovery session
+    // A new conversation can report only its current model. A discovery session
     // still reports the account's full selection.
-    if (params.mcpServers.length && process.env.AMBIO_AGY_FIXTURE_SCOPED_MODELS === '1') {
+    if (method === 'session/new' && params.mcpServers.length && process.env.AMBIO_AGY_FIXTURE_SCOPED_MODELS === '1') {
       configOptions[0].options = configOptions[0].options.filter(option => option.value === currentModel)
     }
-    send({ id, result: { sessionId, configOptions, models: { availableModels: [{ modelId: 'gemini-fixture-high', name: 'Gemini Fixture High' }, { modelId: 'gemini-fixture-low', name: 'Gemini Fixture Low' }] }, modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] } } })
+    send({ id, result: { sessionId, configOptions, models: { availableModels: listed ? [{ modelId: 'gemini-fixture-high', name: 'Gemini Fixture High' }, { modelId: 'gemini-fixture-low', name: 'Gemini Fixture Low' }] : [] }, modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'accept-edits', name: 'Accept Edits' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }] } } })
     // agy sends its commands as soon as a session opens.
     update({ sessionUpdate: 'available_commands_update', availableCommands: [
       { name: 'plan', description: 'Plan carefully before executing a task.' },
@@ -80,7 +72,7 @@ reader.on('line', async line => {
     if (params.configId === 'model') currentModel = params.value
     return send({ id, result: { configOptions: optionsFor(currentModel) } })
   }
-  if (method === 'session/set_mode') return send({ id, result: {} })
+  if (method === 'session/set_mode') { capture({ mode: params.modeId }); return send({ id, result: {} }) }
   if (method === 'session/prompt') {
     // A command the person called arrives first, on its own; it just finishes.
     if (params.prompt[0].text.startsWith('/')) {

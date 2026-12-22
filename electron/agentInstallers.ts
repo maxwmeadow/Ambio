@@ -136,11 +136,10 @@ export function writeJson(path: string, value: unknown): void {
 }
 
 /**
- * Antigravity CLI's print mode cannot ask before an MCP call, so it refuses
- * every one that is not allowed in its settings, and a turn Ambio starts
- * there can never reply. Installing Ambio into Antigravity allows Ambio's own
- * server, and only that (rule form from antigravity.google/docs/permissions; seen with agy 1.0.16: "Add an allow-rule under
- * permissions.allow in settings.json (e.g. mcp(<target>))").
+ * Antigravity CLI asks before each MCP call its settings do not allow. Installing
+ * Ambio into Antigravity allows Ambio's own server there, and only that, so the
+ * person's own sessions are not asked about it (rule form from
+ * antigravity.google/docs/permissions). The turns Ambio starts do not need it.
  */
 export const ANTIGRAVITY_CLI_ALLOW_RULE = 'mcp(ambio/*)'
 

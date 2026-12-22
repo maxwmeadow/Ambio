@@ -37,7 +37,8 @@ function save(directory: string, values: Record<string, string>): void {
 
 const VERSION: Record<string, RegExp> = {
   'claude-code': /claude\s*code/i, codex: /codex/i, 'copilot-cli': /github\s+copilot|copilot-cli/i,
-  'cursor-cli': /cursor/i, 'devin-cli': /devin/i,
+  // Cursor's own version is only its date and commit.
+  'cursor-cli': /cursor|^\d{4}\.\d{2}\.\d{2}-[0-9a-f]+/im, grok: /^\s*grok\b/im, muse: /muse/i, 'devin-cli': /devin/i,
   'antigravity-cli': /antigravity|\bagy\b/i,
 }
 

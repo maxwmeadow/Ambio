@@ -3,7 +3,9 @@
  * Each client is read the way it allows without spending a request
  * (electron/agentUsage.ts); these parsers turn what it prints into windows.
  * Their inputs are the shapes captured from real installs on 2026-11-12
- * (Claude Code 2.1.322, Codex 0.162.1, agy 1.5.6) and 2026-12-02 (agy 1.5.22).
+ * (Claude Code 2.1.322, Codex 0.162.1, agy 1.5.6) 2026-12-02 (agy 1.5.22) and
+ * 2026-12-22 (Copilot 1.0.129). Grok's are from its published source and
+ * other apps' use of it, not from a signed-in install.
  */
 
 export interface UsageWindow {
@@ -84,11 +86,59 @@ export function parseCodexUsage(result: any): { windows: UsageWindow[]; plan?: s
   return { windows: [...windowsOf(limits.primary), ...windowsOf(limits.secondary)], ...(plan ? { plan } : {}) }
 }
 
+/**
+ * Copilot's `account.getQuota`: what agent requests draw on, and chat where a
+ * plan limits it. Editor completions are not something Ambio uses.
+ */
+export function parseCopilotUsage(result: any): UsageWindow[] {
+  return [['premium_interactions', 'Monthly allowance'], ['chat', 'Chat, monthly']].flatMap(([key, label]) => {
+    const quota = result?.quotaSnapshots?.[key]
+    if (!quota || quota.isUnlimitedEntitlement || !(quota.entitlementRequests > 0) || typeof quota.remainingPercentage !== 'number') return []
+    return [{ label, usedPercent: clamp(100 - quota.remainingPercentage), ...(typeof quota.resetDate === 'string' ? { resetsAt: quota.resetDate } : {}) }]
+  })
+}
+
+const GROK_PERIODS: Record<string, string> = { weekly: 'Weekly', monthly: 'Monthly' }
+const grokPeriod = (period: unknown) => GROK_PERIODS[String(period ?? '').trim().toLowerCase().replace(/^usage_period_type_/, '')] ?? 'Plan limit'
+/** A plan in words. xAI's own codes for one are not shown. */
+const grokPlan = (plan: unknown) => typeof plan === 'string' && plan.trim() && !/^[A-Z0-9_]+$/.test(plan.trim()) ? { plan: plan.trim() } : {}
+
+/** `grok usage --json` (Grok Build 2.x): one figure for the plan's current period. */
+export function parseGrokUsage(output: string): { windows: UsageWindow[]; plan?: string } {
+  let usage: any
+  try { usage = JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1)) } catch { return { windows: [] } }
+  if (usage?.status !== 'ok' || typeof usage.usedPercent !== 'number') return { windows: [] }
+  return { windows: [{ label: grokPeriod(usage.period), usedPercent: clamp(usage.usedPercent), ...(typeof usage.resetsAt === 'string' ? { resetsAt: usage.resetsAt } : {}) }], ...grokPlan(usage.plan) }
+}
+
+/** Grok Build 1.x's `x.ai/billing`. Its zeros are left out, so a known plan with a period and no figure has used nothing. */
+export function parseGrokBilling(result: any): { windows: UsageWindow[]; plan?: string } {
+  const config = result?.config
+  if (!config) return { windows: [] }
+  const tier = result.subscription_tier ?? result.subscriptionTier
+  const period = config.currentPeriod, limit = Number(config.monthlyLimit?.val)
+  const resetsAt = period?.end ?? config.billingPeriodEnd
+  const used = typeof config.creditUsagePercent === 'number' ? config.creditUsagePercent
+    : limit > 0 ? Number(config.used?.val ?? 0) / limit * 100
+    : period && typeof tier === 'string' && tier.trim() && !/free/i.test(tier) ? 0 : undefined
+  if (used === undefined || !Number.isFinite(used)) return { windows: [] }
+  return { windows: [{ label: period ? grokPeriod(period.type) : 'Monthly', usedPercent: clamp(used), ...(typeof resetsAt === 'string' ? { resetsAt } : {}) }], ...grokPlan(tier) }
+}
+
+/** Muse's `usage/read`: its rolling window and its week. */
+export function parseMuseUsage(usage: any): { windows: UsageWindow[]; plan?: string } {
+  const windows = [usage?.window, usage?.weekly].flatMap((entry: any, index): UsageWindow[] => {
+    if (typeof entry?.usedPercent !== 'number') return []
+    const minutes = Number(entry.windowDurationMins)
+    return [{ label: index ? 'Weekly' : minutes ? `${Math.round(minutes / 60)}-hour` : 'Limit', usedPercent: clamp(entry.usedPercent), ...(entry.resetsAtMs > 0 ? { resetsAt: new Date(entry.resetsAtMs).toISOString() } : {}) }]
+  })
+  return { windows, ...(windows.length && typeof usage.tier === 'string' && usage.tier ? { plan: usage.tier } : {}) }
+}
+
 /** Where a client keeps its limits when it gives Ambio no numbers. */
 export const USAGE_ELSEWHERE: Record<string, string> = {
-  'copilot-cli': 'Copilot shows your plan allowance only in its own interactive status bar, and at github.com/settings/billing. In print mode its /usage covers a single session.',
-  grok: 'Grok Build has no usage command; your weekly pool is in your xAI account’s usage and billing view.',
-  muse: 'Muse Code has no usage command; your plan’s prompts per 5 hours are shown in your Meta account.',
+  grok: 'Grok Build gave no usage for this account. Your limits are in your xAI account’s usage and billing view.',
+  muse: 'Muse Code gave no usage here. Run muse usage in a terminal, or see your Meta account.',
   'cursor-cli': 'Cursor shows your plan meters with /usage in its own interactive session.',
   'devin-cli': 'Devin shows your ACU quota with /usage in its own session, and at app.devin.ai/settings/usage.',
 }

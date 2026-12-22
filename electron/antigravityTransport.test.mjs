@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AcpClient, acpModeFor, acpToolDetail } from './acpClient.ts'
-import { antigravityOptions, antigravityRoute, inspectAntigravity } from './antigravityTransport.ts'
+import { antigravityChoice, antigravityOptions, inspectAntigravity } from './antigravityTransport.ts'
 import { DeliveryRunner, deliveryLauncherEnvironment } from './agentDelivery.ts'
 import { AntigravityCatalog } from './antigravityCatalog.ts'
 
@@ -19,7 +19,6 @@ const catalog = {
   ],
   modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] },
 }
-const print = [{ id: 'offered-high', label: 'Offered High' }, { id: 'offered-low', label: 'Offered Low' }, { id: 'other-model', label: 'Other' }]
 
 test('Antigravity replaces old partial catalogs on selection and retains verified choices during refresh', { timeout: 10_000 }, async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-catalog-test-'))
@@ -38,6 +37,7 @@ test('Antigravity replaces old partial catalogs on selection and retains verifie
   // An older build could write only a conversation's current model and keep
   // a recent timestamp from the last successful lookup.
   fs.writeFileSync(file, JSON.stringify({ models: saved.models.slice(0, 1), commands: saved.commands, refreshedAt: Date.now() }))
+  assert.deepEqual(new AntigravityCatalog(directory).read(launcher).models, [])
   const recovered = await new AntigravityCatalog(directory).load(launcher)
   assert.deepEqual(recovered.models, saved.models)
   assert.equal(recovered.version, saved.version)
@@ -48,9 +48,7 @@ test('Antigravity replaces old partial catalogs on selection and retains verifie
   const day = 24 * 60 * 60_000
   assert.deepEqual(await reopened.load(launcher, recovered.refreshedAt + day - 1), recovered)
   assert.equal(changes, 0)
-  assert.deepEqual(saved.models.map(model => [model.id, model.transport]), [
-    ['gemini-fixture', 'acp'], ['plain-fixture', 'acp'], ['claude-fixture', 'print'],
-  ])
+  assert.deepEqual(saved.models.map(model => model.id), ['gemini-fixture', 'plain-fixture', 'claude-fixture'])
   assert.ok(saved.commands.some(command => command.name === 'plan'))
   assert.deepEqual(reopened.read({ ...launcher, args: [] }), { models: [], commands: [] })
   assert.deepEqual(await reopened.load(launcher, recovered.refreshedAt + day), recovered)
@@ -59,11 +57,11 @@ test('Antigravity replaces old partial catalogs on selection and retains verifie
   assert.equal(changes, 1)
   const failing = new AntigravityCatalog(directory)
   const previous = failing.read(launcher)
-  process.env.AMBIO_AGY_FIXTURE_PRINT_FAILURE = '1'
+  process.env.AMBIO_AGY_FIXTURE_NO_MODELS = '1'
   try {
     await assert.rejects(failing.refresh(launcher), /Could not read Antigravity’s model list/)
     assert.deepEqual(failing.read(launcher), previous)
-  } finally { delete process.env.AMBIO_AGY_FIXTURE_PRINT_FAILURE }
+  } finally { delete process.env.AMBIO_AGY_FIXTURE_NO_MODELS }
 })
 
 test('native catalog discovery opens and closes an empty session without prompting or tools', async () => {
@@ -72,8 +70,8 @@ test('native catalog discovery opens and closes an empty session without prompti
   assert.equal(session.models.availableModels.length, 2)
   assert.equal(session.configOptions[0].id, 'model')
   // Each model's own options, read by switching the empty session to it.
-  assert.deepEqual(Object.keys(session.optionsByModel), ['gemini-fixture', 'plain-fixture'])
-  const options = antigravityOptions([], session)
+  assert.deepEqual(Object.keys(session.optionsByModel), ['gemini-fixture', 'plain-fixture', 'claude-fixture'])
+  const options = antigravityOptions(session)
   assert.deepEqual(options.find(item => item.id === 'gemini-fixture').thinkingLevels.map(level => level.id), ['low', 'high'])
   assert.equal(options.find(item => item.id === 'plain-fixture').thinkingLevels, undefined, 'a model without a thinking level offers none')
 })
@@ -82,11 +80,11 @@ test('a thinking level belongs to the model it was reported for, never to every 
   const twoModels = structuredClone(catalog)
   twoModels.configOptions[0].options.push({ value: 'plain', name: 'Plain' })
   // Only the session's current model is known to have levels without a per-model read.
-  const unread = antigravityOptions(print, twoModels)
+  const unread = antigravityOptions(twoModels)
   assert.deepEqual(unread.find(item => item.id === 'offered').thinkingLevels.map(level => level.id), ['low', 'high'])
   assert.equal(unread.find(item => item.id === 'plain').thinkingLevels, undefined)
   // With it, each model has exactly the levels it reported (agy: Gemini Flash only).
-  const read = antigravityOptions(print, { ...twoModels, optionsByModel: {
+  const read = antigravityOptions({ ...twoModels, optionsByModel: {
     offered: [twoModels.configOptions[0]],
     plain: [twoModels.configOptions[0], { id: 'thought_level', category: 'thought_level', options: [{ value: 'max', name: 'Max' }], currentValue: 'max' }],
   } })
@@ -94,30 +92,20 @@ test('a thinking level belongs to the model it was reported for, never to every 
   assert.deepEqual(read.find(item => item.id === 'plain').thinkingLevels, [{ id: 'max', label: 'Max' }])
 })
 
-test('catalog discovery unifies model variants with thinking controls and retains print-only models', () => {
-  const options = antigravityOptions(print, catalog)
-  assert.deepEqual(options.map(item => [item.id, item.transport]), [['offered', 'acp'], ['other-model', 'print']])
+test('a model and its thinking variants are one choice, and an ID can name both', () => {
+  const options = antigravityOptions(catalog)
+  assert.deepEqual(options.map(item => item.id), ['offered'])
   assert.deepEqual(options[0].aliases, ['offered-high', 'offered-low'])
   assert.equal(options[0].defaultThinking, 'high')
   assert.deepEqual(options[0].thinkingLevels.map(item => item.id), ['low', 'high'])
-  assert.deepEqual(antigravityRoute(options, 'offered'), { transport: 'acp', model: 'offered' })
-  assert.deepEqual(antigravityRoute(options, 'other-model'), { transport: 'print', model: 'other-model' })
-  assert.deepEqual(antigravityRoute(options, undefined), { transport: 'print' })
-})
-
-test('legacy selections and print conversations retain their transport, and ACP cannot silently change it', () => {
-  const options = antigravityOptions(print, catalog)
-  assert.deepEqual(antigravityRoute(options, 'offered-low', 'print'), { transport: 'print', model: 'offered-low' })
-  assert.deepEqual(antigravityRoute(options, 'offered', 'print', 'low'), { transport: 'print', model: 'offered-low' })
-  assert.deepEqual(antigravityRoute(options, 'offered-high'), { transport: 'acp', model: 'offered', thinking: 'high' })
-  assert.throws(() => antigravityRoute(options, 'other-model', 'acp'), /new conversation/)
-  assert.throws(() => antigravityRoute([], 'offered', 'acp'), /Refresh models/)
-  // If the account/vendor later exposes another model, the same data-driven
-  // routing works without maintaining a Gemini-prefix list.
-  const future = antigravityOptions(print, { models: { availableModels: [{ modelId: 'other-model', name: 'Other' }] } })
-  assert.equal(antigravityRoute(future, 'other-model').transport, 'acp')
-  assert.throws(() => antigravityRoute(future, 'other-model', 'print', 'low'), /new conversation/)
-  assert.ok(antigravityOptions(print, undefined).every(item => item.transport === 'print'))
+  assert.deepEqual(antigravityChoice(options, 'offered'), { model: 'offered' })
+  assert.deepEqual(antigravityChoice(options, 'offered', 'low'), { model: 'offered', thinking: 'low' })
+  // What a conversation from before Ambio used agy's ACP server kept.
+  assert.deepEqual(antigravityChoice(options, 'offered-low'), { model: 'offered', thinking: 'low' })
+  // Default leaves both to Antigravity.
+  assert.deepEqual(antigravityChoice(options, undefined, 'low'), {})
+  assert.throws(() => antigravityChoice(options, 'other-model'), /Refresh models/)
+  assert.deepEqual(antigravityOptions(undefined), [])
 })
 
 function simulated(t, turn = {}, handler) {
@@ -144,7 +132,7 @@ function simulated(t, turn = {}, handler) {
 }
 
 test('model, thinking and mode are configured before a prompt and unavailable models do no work', async t => {
-  const { client, sent } = simulated(t, { model: 'offered', thinking: 'low', readOnly: true, strictResume: true })
+  const { client, sent } = simulated(t, { model: 'offered', thinking: 'low', readOnly: true })
   await client.run()
   assert.deepEqual(sent.filter(item => item.method.startsWith('session/')).map(item => [item.method, item.params.configId ?? item.params.modeId]), [
     ['session/new', undefined], ['session/set_config_option', 'model'], ['session/set_config_option', 'thought_level'], ['session/set_mode', 'plan'], ['session/prompt', undefined],
@@ -154,18 +142,23 @@ test('model, thinking and mode are configured before a prompt and unavailable mo
   assert.ok(!unavailable.sent.some(item => item.method === 'session/prompt'))
 })
 
-test('a strict retained session failure never creates a new session or prompt', async t => {
-  const { client, sent } = simulated(t, { resume: 'lost', strictResume: true }, (message, { error }) => {
-    if (message.method === 'session/load') { error(message.id, 'Session missing'); return true }
-  })
-  await assert.rejects(client.run(), /Session missing/)
-  assert.ok(!sent.some(item => ['session/new', 'session/prompt'].includes(item.method)))
+test('a lost session is replaced and told the conversation so far; a command never runs in an empty one', async t => {
+  const missing = (message, { error }) => { if (message.method === 'session/load') { error(message.id, 'Session missing'); return true } }
+  const lost = simulated(t, { resume: 'lost', freshPrompt: 'Earlier messages, then: original' }, missing)
+  assert.equal((await lost.client.run()).resumed, false)
+  assert.equal(lost.sent.find(item => item.method === 'session/prompt').params.prompt[0].text, 'Earlier messages, then: original')
+  const kept = simulated(t, { resume: 'kept', freshPrompt: 'Earlier messages, then: original' })
+  assert.equal((await kept.client.run()).resumed, true)
+  assert.equal(kept.sent.find(item => item.method === 'session/prompt').params.prompt[0].text, 'original')
+  const command = simulated(t, { resume: 'lost', command: { name: 'context', args: '', standalone: true } }, missing)
+  await assert.rejects(command.client.run(), /Session missing/)
+  assert.ok(!command.sent.some(item => ['session/new', 'session/prompt'].includes(item.method)))
 })
 
 test('permission cards can allow or deny once; cancellation defeats a late approval', async t => {
   for (const allow of [true, false]) {
     const calls = []
-    const run = simulated(t, { onPermission: async question => { calls.push(question); return allow } })
+    const run = simulated(t, { access: {}, ask: async question => { calls.push(question); return allow } })
     await run.client.open()
     run.emit('session/request_permission', { sessionId: 'retained', toolCall: { kind: 'execute', title: 'Run checks' }, options: [{ optionId: 'yes', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }] }, 90)
     await new Promise(resolve => setImmediate(resolve))
@@ -173,7 +166,7 @@ test('permission cards can allow or deny once; cancellation defeats a late appro
     assert.equal(run.sent.find(item => item.id === 90).result.outcome.optionId, allow ? 'yes' : 'no')
   }
   let answer, signal
-  const late = simulated(t, { onPermission: (_, abort) => { signal = abort; return new Promise(resolve => { answer = resolve }) } })
+  const late = simulated(t, { access: {}, ask: (_, abort) => { signal = abort; return new Promise(resolve => { answer = resolve }) } })
   await late.client.open()
   late.emit('session/request_permission', { sessionId: 'retained', toolCall: { kind: 'edit' }, options: [{ optionId: 'yes', kind: 'allow_once' }] }, 91)
   late.client.cancel(); answer(true)
@@ -186,7 +179,7 @@ test('a read-only turn refuses file edits before asking a human and ignores fore
   assert.equal(acpModeFor(true, catalog.modes.availableModes), 'plan')
   assert.equal(acpModeFor(false, catalog.modes.availableModes), 'default')
   let asks = 0
-  const run = simulated(t, { readOnly: true, onPermission: async () => { asks++; return true } })
+  const run = simulated(t, { readOnly: true, access: {}, ask: async () => { asks++; return true } })
   await run.client.open()
   run.emit('session/request_permission', { sessionId: 'retained', toolCall: { kind: 'edit', title: 'Edit' }, options: [{ optionId: 'no', kind: 'reject_once' }] }, 90)
   run.emit('session/update', { sessionId: 'foreign', update: { sessionUpdate: 'tool_call', title: 'Wrong session' } })
@@ -235,27 +228,13 @@ test('tool content becomes bounded output and a unified diff, and unrenderable o
   assert.equal(result.exitCode, 0)
 })
 
-test('transport receipts survive restart and pre-upgrade CLI conversations mean print', t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-agy-pin-'))
-  t.after(() => fs.rmSync(root, { force: true, recursive: true }))
-  const receipt = { workspaceId: 'ws', hostId: 'antigravity-cli', threadId: 'old', state: 'completed', startedAt: 1 }
-  fs.writeFileSync(path.join(root, `${'a'.repeat(64)}.json`), JSON.stringify(receipt))
-  fs.writeFileSync(path.join(root, `${'b'.repeat(64)}.json`), JSON.stringify({ ...receipt, threadId: 'new', transport: 'acp' }))
-  const runner = new DeliveryRunner(root)
-  assert.equal(runner.conversationTransport('ws', 'old', 'antigravity-cli'), 'print')
-  assert.equal(runner.conversationTransport('ws', 'new', 'antigravity-cli'), 'acp')
-  assert.equal(runner.conversationTransport('other', 'new', 'antigravity-cli'), undefined)
-})
-
-test('the retired Antigravity ACP agent\'s conversations continue as Antigravity CLI over ACP', t => {
+test('the retired Antigravity ACP agent\'s conversations continue as Antigravity CLI', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-agy-retired-'))
   t.after(() => fs.rmSync(root, { force: true, recursive: true }))
-  // Receipts from before transports were recorded carry none; the ACP agent always meant ACP.
   fs.writeFileSync(path.join(root, `${'c'.repeat(64)}.json`), JSON.stringify({ workspaceId: 'ws', hostId: 'antigravity-acp', threadId: 'acp', state: 'completed', startedAt: 1 }))
   fs.writeFileSync(path.join(root, 'sessions.json'), JSON.stringify({ [JSON.stringify(['ws', 'acp', 'antigravity-acp'])]: 'agy-session' }))
   const runner = new DeliveryRunner(root)
-  assert.deepEqual(runner.list('ws').map(run => [run.hostId, run.transport]), [['antigravity-cli', 'acp']])
-  assert.equal(runner.conversationTransport('ws', 'acp', 'antigravity-cli'), 'acp')
+  assert.deepEqual(runner.list('ws').map(run => run.hostId), ['antigravity-cli'])
   assert.equal(runner.session('ws', 'acp', 'antigravity-cli'), 'agy-session')
 })
 

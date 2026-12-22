@@ -206,7 +206,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   update({ sessionUpdate: 'tool_call', toolCallId: 'cmd', kind: 'execute', title: 'npm test', status: 'in_progress' })
   say('Started the tests.')
 })`
-const agy = t => conversation(t, 'antigravity-cli', AGY, () => ({ args: [], driver: agentDriver('antigravity-cli', 'acp'), transport: 'acp', acp: { mcpServers: [] } }))
+const agy = t => conversation(t, 'antigravity-cli', AGY, () => ({ args: [], driver: agentDriver('antigravity-cli'), transport: 'acp', acp: { mcpServers: [] } }))
 
 test('an ACP prompt held open only by a command is a finished reply; the next prompt and the command\'s end each get their turn', { timeout: 60000 }, async t => {
   const c = agy(t)
@@ -242,15 +242,162 @@ test('stopping work an ACP agent cannot stop by itself ends its process', { time
   assert.equal((await c.settled('second')).state, 'completed')
 })
 
+// ─── Copilot: a step that started background work reads "completed", and events say the rest (1.0.129) ───
+const COPILOT = `
+const fs = require('node:fs')
+const send = message => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n')
+const meta = agentId => agentId ? { _meta: { 'github.com/copilot': { agentId } } } : {}
+const update = (update, agentId) => send({ method: 'session/update', params: { sessionId: 'session', update: { ...update, ...meta(agentId) } } })
+const say = (text, agentId) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }, agentId)
+const event = (type, data = {}, agentId) => send({ method: 'github.com/copilot/sessionEvent', params: { sessionId: 'session', type, data, ...(agentId ? { agentId } : {}) } })
+const call = (toolCallId, kind, title, rawInput, agentId) => update({ sessionUpdate: 'tool_call', toolCallId, kind, title, status: 'pending', rawInput }, agentId)
+const done = (toolCallId, content, shell, agentId) => update({ sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: content } }], rawOutput: { content, ...shell } }, agentId)
+const shell = (id, detached) => { call(id, 'execute', 'npm test', { command: 'npm test' }); done(id, '<command started in ' + (detached ? 'detached ' : '') + 'background with shellId: 0>', { structuredContent: { shellId: '0' } }) }
+let held
+const answer = stopReason => { if (held !== undefined) send({ id: held, result: { stopReason } }); held = undefined }
+const when = (file, then) => { const timer = setInterval(() => { if (fs.existsSync(file)) { clearInterval(timer); then() } }, 20) }
+const idle = () => { event('session.idle'); answer('end_turn') }
+process.stdin.on('end', () => process.exit(0))
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line)
+  if (method === 'initialize') { fs.writeFileSync('events', String(params.clientCapabilities._meta['github.com/copilot'].events)); return send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } }) }
+  if (method === 'session/new' || method === 'session/load') return send({ id, result: { sessionId: 'session' } })
+  if (method !== 'session/prompt') return
+  answer('cancelled')
+  held = id
+  const text = params.prompt[0].text
+  event('assistant.turn_start')
+  if (text === 'agent') {
+    call('task', 'other', 'Look around', { mode: 'background' })
+    event('subagent.started', { toolCallId: 'task', agentDescription: 'Look around' }, 'a1')
+    done('task', 'Agent started in background')
+    call('early', 'read', 'Viewing a.txt', { path: 'a.txt' }, 'a1')
+    update({ sessionUpdate: 'usage_update', used: 9000, size: 100000 }); update({ sessionUpdate: 'usage_update', used: 50, size: 100000 }, 'a1')
+    say('LAUN'); say('PEAR', 'a1'); say('CHED')
+    event('assistant.idle')
+    when('more', () => {
+      done('early', 'one', {}, 'a1')
+      call('late', 'execute', 'echo KIWI', { command: 'echo KIWI' }, 'a1')
+      done('late', 'KIWI', { structuredContent: { shellId: '0' }, contents: [{ type: 'shell_exit', shellId: '0', exitCode: 0 }] }, 'a1')
+      say('PLUM', 'a1')
+    })
+    when('finish', () => {
+      event('subagent.completed', { toolCallId: 'task' }, 'a1')
+      event('assistant.turn_start'); call('write', 'edit', 'write_agent', { agent_id: 'a1', message: 'Look again' }); done('write', 'Message delivered')
+      event('assistant.turn_start', {}, 'a1'); say('It looks again.'); event('assistant.idle')
+    })
+    when('again', () => { event('system.notification', { kind: { type: 'agent_idle', agentId: 'a1' } }); say('It looked.'); event('assistant.idle'); idle() })
+    return
+  }
+  if (text === 'first') {
+    shell('cmd')
+    say('Started the tests.'); event('assistant.idle')
+    when('finish', () => {
+      event('system.notification', { kind: { type: 'shell_completed', shellId: '0', exitCode: 1 } })
+      call('read', 'read', 'Reading shell output', { shellId: '0' }); done('read', 'red', { contents: [{ type: 'shell_exit', shellId: '0', exitCode: 1 }] , structuredContent: { shellId: '0' } })
+      event('assistant.turn_start'); say('They failed.'); event('assistant.idle'); idle()
+    })
+    return
+  }
+  if (text === 'stopped') { shell('cmd'); call('stop', 'execute', 'Stopping shell session', { shellId: '0' }); done('stop', '<command with id: 0 stopped>', { structuredContent: { shellId: '0' } }) }
+  if (text === 'detached') shell('cmd', true)
+  say('heard ' + text); event('assistant.idle')
+  // A prompt sent while the command runs is held open for it too.
+  if (fs.existsSync('hold')) return
+  idle()
+})`
+const copilot = t => conversation(t, 'copilot-cli', COPILOT, () => ({ args: [], driver: { ...agentDriver('copilot-cli'), acp: true }, transport: 'acp', acp: { mcpServers: [] } }))
+
+test('a Copilot reply ends at its own idle event while its command runs, and so does the next one', { timeout: 60000 }, async t => {
+  const c = copilot(t)
+  c.runner.onWake = () => c.send('wake', { wake: true })
+  fs.writeFileSync(path.join(c.root, 'hold'), '')
+  await c.send('first')
+  const first = await c.settled('first')
+  assert.match(fs.readFileSync(path.join(c.root, 'events'), 'utf8'), /assistant\.idle/)
+  assert.equal(first.state, 'completed')
+  assert.deepEqual(c.said('first'), ['Started the tests.'])
+  assert.deepEqual(first.tasks.map(({ id, kind, title, state, stop, step }) => [id, kind, title, state, stop, step]), [['cmd', 'command', 'npm test', 'running', 'session', 'cmd']])
+  await c.send('second')
+  assert.equal((await c.settled('second')).pid, first.pid)
+  assert.deepEqual(c.said('second'), ['heard second'])
+  fs.writeFileSync(path.join(c.root, 'finish'), '')
+  assert.equal((await c.settled('wake')).state, 'completed')
+  assert.deepEqual(c.said('wake'), ['They failed.'])
+  assert.deepEqual(c.states('second'), ['cmd:failed'])
+})
+
+test('what a Copilot subagent says stays out of the reply, and its steps after the reply are its task\'s progress', { timeout: 60000 }, async t => {
+  const c = copilot(t)
+  let wakes = 0
+  c.runner.onWake = () => c.send(`wake${++wakes}`, { wake: true })
+  await c.send('agent')
+  const first = await c.settled('agent')
+  assert.deepEqual(c.said('agent'), ['LAUNCHED'])
+  assert.equal(first.context.used, 9000)
+  assert.deepEqual(first.tasks.map(({ id, kind, title, state }) => [id, kind, title, state]), [['task', 'agent', 'Look around', 'running']])
+  fs.writeFileSync(path.join(c.root, 'more'), '')
+  await until(() => c.run('agent').tasks[0].detail === 'echo KIWI', 'the subagent\'s progress')
+  await pause(300)
+  assert.equal(wakes, 0)
+  const steps = c.runner.events('ws', first.key).filter(event => event.kind === 'tool').map(event => [event.id, event.status])
+  assert.deepEqual(steps, [['task', 'completed'], ['early', 'completed']])
+  fs.writeFileSync(path.join(c.root, 'finish'), '')
+  // Asked again, the same subagent is a task again, though Copilot does not announce it.
+  await c.settled('wake1')
+  assert.deepEqual(c.said('wake1'), ['It looks again.'])
+  assert.deepEqual(c.states('agent'), ['task:completed'])
+  assert.deepEqual(c.run('wake1').tasks.map(({ id, title, state }) => [id, title, state]), [['write', 'Look around', 'running']])
+  fs.writeFileSync(path.join(c.root, 'again'), '')
+  await c.settled('wake2')
+  assert.deepEqual(c.said('wake2'), ['It looked.'])
+  assert.deepEqual(c.states('wake1'), ['write:completed'])
+})
+
+test('a Copilot command that was stopped, or runs apart from Copilot, leaves nothing to wait for', { timeout: 60000 }, async t => {
+  for (const prompt of ['stopped', 'detached']) {
+    const c = copilot(t)
+    await c.send(prompt)
+    const run = await c.settled(prompt)
+    assert.equal(run.state, 'completed')
+    assert.equal((run.tasks ?? []).some(task => task.state === 'running'), false)
+    await until(() => !alive(run.pid), 'Copilot to leave')
+  }
+})
+
+test('a Copilot that is idle and never answers is taken at its word after a while, not before', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const lines = []
+  const client = new AcpClient({ cwd: process.cwd(), prompt: 'hello', readOnly: false, mcpServers: [], copilot: true, tasks: new TaskTracker(), send: line => lines.push(JSON.parse(line)), onSession() {}, onEvent() {} })
+  const turn = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
+  const reply = async result => { client.receive(JSON.stringify({ jsonrpc: '2.0', id: lines.at(-1).id, result })); await turn() }
+  const event = type => client.receive(JSON.stringify({ jsonrpc: '2.0', method: 'github.com/copilot/sessionEvent', params: { sessionId: 'session', type, data: {} } }))
+  let outcome
+  client.run().then(value => { outcome = value })
+  await reply({ protocolVersion: 1, agentCapabilities: {} })
+  await reply({ sessionId: 'session' })
+  assert.equal(lines.at(-1).method, 'session/prompt')
+  event('assistant.idle')
+  t.mock.timers.tick(14000); await turn()
+  assert.equal(outcome, undefined)
+  // Thinking again, it is not idle.
+  event('assistant.turn_start')
+  t.mock.timers.tick(60000); await turn()
+  assert.equal(outcome, undefined)
+  event('assistant.idle')
+  t.mock.timers.tick(15000); await turn()
+  assert.equal(outcome.stopReason, 'end_turn')
+  client.close()
+})
+
 // ─── A one-shot CLI whose process outlives its reply ─────────────────────────
 test('a one-shot CLI that stays for background work ends its reply, takes no message until then, and speaks again after', { timeout: 60000 }, async t => {
-  const c = conversation(t, 'antigravity-cli', `
-    const out = message => console.log(JSON.stringify(message))
-    const step = (step_index, rest) => out({ event: 'step_update', step_update: { conversation_id: 'session', step_index, ...rest } })
-    step(1, { step_type: 'tool', state: 'ACTIVE', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'npm test' } } })
-    step(2, { step_type: 'agent_response', state: 'DONE', text: 'Started the tests.' })
-    console.error('root agent idle; waiting up to 24h0m0s for 1 background task(s)')
-    const timer = setInterval(() => { if (!require('node:fs').existsSync('finish')) return; clearInterval(timer); step(3, { step_type: 'agent_response', state: 'DONE', text: 'They passed.' }); out({ event: 'result', result: { status: 'SUCCESS' } }) }, 20)`,
+  const c = conversation(t, 'cursor-cli', `
+    const out = message => console.log(JSON.stringify({ session_id: 'session', ...message }))
+    const say = text => { out({ type: 'assistant', message: { content: [{ type: 'text', text }] } }); out({ type: 'result', is_error: false }) }
+    out({ type: 'tool_call', subtype: 'started', call_id: 'cmd', tool_call: { shellToolCall: { args: { command: 'npm test' } } } })
+    say('Started the tests.')
+    const timer = setInterval(() => { if (!require('node:fs').existsSync('finish')) return; clearInterval(timer); say('They passed.') }, 20)`,
   () => ({ args: [], stdin: undefined }))
   c.runner.onWake = () => c.send('wake', { wake: true })
   await c.send('first')

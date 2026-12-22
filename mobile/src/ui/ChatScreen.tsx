@@ -42,6 +42,7 @@ import { RenameSheet } from './RenameSheet'
 import { Button } from './Button'
 import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
+import { AgentTodosButton, useAgentTodos } from './AgentTodos'
 import { type SavedNoteActions, useMayEdit, useReloadOnReturn, useSavedNotes } from './Memory'
 import { BackgroundTasksButton, taskEndWords, useBackgroundTasks } from './BackgroundTasks'
 import { ContextGauge } from './ContextGauge'
@@ -198,6 +199,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   useReloadOnReturn(reloadSaved)
   const mayEdit = useMayEdit()
   const tasks = useBackgroundTasks(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended, working)
+  const todos = useAgentTodos(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, turns.length, ended, working)
   // Each running task shows on the turn that started it; an ended one is a note after the turn it ended in.
   const taskViews = useMemo(() => {
     const running = new Map<string, { count: number; steps: Set<string> }>()
@@ -492,9 +494,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                   placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
                   accessNote={agent ? accessNote(agent, preferences) : undefined}
                   attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply || attachedFile ? undefined : commands.data}
-                  beside={!isNew && !!workspaceId && !!conversationId && <BackgroundTasksButton workspaceId={workspaceId} conversationId={conversationId}
+                  beside={!isNew && !!workspaceId && !!conversationId && <><AgentTodosButton list={todos} working={working} /><BackgroundTasksButton workspaceId={workspaceId} conversationId={conversationId}
                     tasks={tasks.filter(taskRunning)} working={working} busy={busy} canStop={!!paired?.grants.converse && online}
-                    onStop={task => { tap(); void run('task.stop', { workspaceId, conversationId, taskId: task.id }) }} />} />
+                    onStop={task => { tap(); void run('task.stop', { workspaceId, conversationId, taskId: task.id }) }} /></>} />
               )}
         </>}
       </Animated.View>

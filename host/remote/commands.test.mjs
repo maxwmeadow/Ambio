@@ -43,7 +43,7 @@ test('effective capability comes from the route, and unqualified routes count as
   assert.equal(effectiveCapability('claude-code', 'edits'), 'edits')
   assert.equal(effectiveCapability('claude-code', 'auto'), 'commands')
   assert.equal(effectiveCapability('claude-code'), 'full')
-  assert.equal(effectiveCapability('copilot-cli', 'confirm'), 'full')
+  assert.equal(effectiveCapability('grok', 'confirm'), 'full')
   assert.equal(effectiveCapability('cursor-cli', 'edits'), 'full')
 })
 
@@ -73,8 +73,18 @@ test('a phone with the default grants can start an edits turn but not one that r
   const auto = remote.run(phone, 'r2', 'send', sendArgs({ access: 'auto', effective: 'read-only' }))
   assert.equal(auto.ok, false)
   assert.equal(auto.error.code, 'ceiling')
-  assert.equal(remote.run(phone, 'r3', 'send', sendArgs({ client: 'copilot-cli', access: 'confirm' })).error.code, 'ceiling')
+  assert.equal(remote.run(phone, 'r3', 'send', sendArgs({ client: 'grok', access: 'confirm' })).error.code, 'ceiling')
   assert.equal(remote.run(phone, 'r4', 'send', sendArgs({ access: undefined })).error.code, 'ceiling')
+})
+
+test('Grok and Muse offer their levels to a device allowed full access, and none to one held below it', async t => {
+  const levels = async ceiling => {
+    const { remote } = setup(t, { ...DEFAULT_GRANTS, projects: ['ws1'], ...(ceiling ? { ceiling } : {}) })
+    return (await remote.run(phone, 'r1', 'routes.list', {})).result.filter(route => ['grok', 'muse'].includes(route.client)).map(route => [route.client, route.access.map(level => level.id)])
+  }
+  const all = ['confirm', 'edits', 'auto', 'full']
+  assert.deepEqual(await levels('full'), [['grok', all], ['muse', all]])
+  assert.deepEqual(await levels(undefined), [])
 })
 
 test('projects outside the allowlist, missing grants and unknown devices are refused', t => {
@@ -343,9 +353,18 @@ test('a phone steers a running turn of an agent that takes messages, and only th
   assert.equal(remote.run(phone, 's1', 'steer', { conversationId, text: 'Also the tests' }).ok, true)
   const effect = store.effects().find(item => item.kind === 'steer')
   assert.deepEqual([effect.input.turnId, effect.input.text], [turnId, 'Also the tests'])
-  // Codex takes no message while it works.
-  const codex = running(remote, service, { client: 'codex', access: 'confirm' })
-  assert.equal(remote.run(phone, 's2', 'steer', { conversationId: codex.conversationId, text: 'x' }).error.code, 'invalid')
+  // Every agent that takes messages on the computer takes them from the phone.
+  for (const client of ['codex', 'antigravity-cli', 'copilot-cli']) {
+    const other = running(remote, service, { client, access: 'confirm' })
+    assert.equal(remote.run(phone, `s-${client}`, 'steer', { conversationId: other.conversationId, text: 'x' }).ok, true, client)
+  }
+  for (const client of ['grok', 'muse']) {
+    const other = running(remote, service, { client, access: 'full' })
+    assert.equal(remote.run(phone, `s-${client}`, 'steer', { conversationId: other.conversationId, text: 'x' }).ok, true, client)
+  }
+  // Cursor takes no message while it works.
+  const cursor = running(remote, service, { client: 'cursor-cli', access: undefined })
+  assert.equal(remote.run(phone, 's2', 'steer', { conversationId: cursor.conversationId, text: 'x' }).error.code, 'invalid')
   service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
   assert.equal(remote.run(phone, 's3', 'steer', { conversationId, text: 'late' }).error.code, 'conflict')
 })
@@ -504,6 +523,14 @@ test('a phone makes a team: read from its draft, checked and saved by the comput
   // Making teams needs the converse grant.
   current.grants = { ...current.grants, converse: false }
   assert.equal((await remote.run(phone, 'r4', 'team.save', { team: draft })).error.code, 'forbidden')
+})
+
+test('a phone reads the to-do list a conversation shows, only in its own projects', async t => {
+  const list = { items: [{ id: '1', text: 'Find it', state: 'active' }] }
+  const { remote } = setup(t, undefined, { todos: (_workspaceId, conversationId) => (conversationId === 'thread' ? list : undefined) })
+  assert.deepEqual((await remote.run(phone, 'd1', 'todo.list', { workspaceId: 'ws1', conversationId: 'thread' })).result, list)
+  assert.equal((await remote.run(phone, 'd2', 'todo.list', { workspaceId: 'ws1', conversationId: 'other' })).result, null)
+  assert.equal((await remote.run(phone, 'd3', 'todo.list', { workspaceId: 'ws2', conversationId: 'thread' })).ok, false)
 })
 
 test('a phone sees what an agent runs in the background and stops one task', async t => {

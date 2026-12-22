@@ -194,7 +194,7 @@ export function ChooseAgent({
         <strong>Ambio adds itself to {needs.app} first</strong>
         <InfoPopover className="ambio-choose__info" label={`About connecting through ${needs.app}`} title={`About ${needs.app} connection`}>
           <p>{run.label} reaches Ambio&rsquo;s tools through {needs.app}&rsquo;s settings.</p>
-          <p>Mapping adds Ambio&rsquo;s server to <code>{required.configPath}</code>{needs.alsoChanges ? ` ${needs.alsoChanges}` : ''}, so your own {needs.app} sessions get Ambio too.</p>
+          <p>Mapping adds Ambio&rsquo;s server to <code>{required.configPath}</code>, so your own {needs.app} sessions get Ambio too.</p>
           <p>Nothing else changes; remove it any time in Settings &rarr; Agents.</p>
         </InfoPopover>
       </div>

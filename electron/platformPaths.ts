@@ -19,7 +19,7 @@ export async function processStartIdentity(pid: number): Promise<string | null> 
     }
     const command = process.platform === 'win32' ? 'powershell.exe' : '/bin/ps'
     const args = process.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().Ticks`] : ['-p', String(pid), '-o', 'lstart=']
-    return await new Promise<string | null>(resolve => execFile(command, args, { encoding: 'utf8', windowsHide: true, timeout: 3000 }, (error, output) => resolve(error ? null : output.trim() || null)))
+    return await new Promise<string | null>(resolve => execFile(command, args, { encoding: 'utf8', windowsHide: true, timeout: 10000 }, (error, output) => resolve(error ? null : output.trim() || null)))
   } catch {
     try { process.kill(pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return '' }
     return null

@@ -4,6 +4,7 @@
  * functions, so one turn never says different things in two places. Pure: no
  * DOM, no React, no Node (the phone bundles it).
  */
+import { isTodoTool } from './agentTodos.ts'
 import { activityBeforeAnswer, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity.ts'
 import type { ChatPart } from './agentChat.ts'
 import type { DeliveryEvent } from './agentDelivery.ts'
@@ -54,8 +55,8 @@ export const deliveryWorkItems = (events: DeliveryEvent[], offset = 0, runId?: s
     }
   })
 
-/** Ambio chat's message parts as work items. */
-export const chatWorkItems = (parts: ChatPart[]): WorkItem[] => parts.map(part => {
+/** Ambio chat's message parts as work items. Its to-do list has its own place, beside the client. */
+export const chatWorkItems = (parts: ChatPart[]): WorkItem[] => parts.filter(part => !isTodoTool(part.tool)).map(part => {
   if (part.kind !== 'tool') return { key: part.id, kind: part.kind === 'reasoning' ? 'thinking' : 'text', text: part.text, live: part.live }
   // The driver label's own form (`Ambio · tool · target`), which toolRow reads.
   const name = part.tool?.startsWith('ambio_') ? `Ambio · ${part.tool.slice('ambio_'.length)}` : part.tool ?? 'Tool'

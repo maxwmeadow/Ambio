@@ -56,6 +56,7 @@ export const OPERATIONS = {
   'team.stop': { grant: 'converse' },
   'task.list': { grant: 'read' },
   'task.output': { grant: 'read' },
+  'todo.list': { grant: 'read' },
   'task.stop': { grant: 'converse' },
   'memory.list': { grant: 'read' },
   'memory.saved': { grant: 'read' },

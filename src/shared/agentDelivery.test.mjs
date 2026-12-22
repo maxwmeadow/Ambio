@@ -38,20 +38,21 @@ test('with nothing set up, the first agent Ambio can run is chosen, else none', 
 test('an agent that only reaches Ambio through its app is blocked until Ambio is added there', async () => {
   const { deliveryReadiness, RUN_NEEDS_INSTALL } = await import('./agentDelivery.ts')
   const hosts = [
-    { id: 'antigravity-cli', label: 'Antigravity CLI', route: 'run', available: true },
+    { id: 'cursor-cli', label: 'Cursor CLI', route: 'run', available: true },
     { id: 'claude-code', label: 'Claude Code CLI', route: 'run', available: true },
   ]
-  const readiness = toolSetup => deliveryReadiness({ hostId: 'antigravity-cli', hosts, toolSetup })
-  assert.equal(RUN_NEEDS_INSTALL['antigravity-cli'].installer, 'antigravity')
+  const readiness = toolSetup => deliveryReadiness({ hostId: 'cursor-cli', hosts, toolSetup })
+  assert.equal(RUN_NEEDS_INSTALL['cursor-cli'].installer, 'cursor')
   assert.equal(readiness(undefined).tone, 'neutral')
   assert.equal(readiness('unavailable').fixLabel, 'Check setup')
   assert.equal(readiness('missing').tone, 'blocked')
-  assert.match(readiness('missing').text, /Add Ambio to Antigravity/)
-  assert.equal(readiness('missing').fixLabel, 'Set up Antigravity')
-  // Ambio in Antigravity's settings is enough, before this project has its
+  assert.match(readiness('missing').text, /Add Ambio to Cursor/)
+  assert.equal(readiness('missing').fixLabel, 'Set up Cursor')
+  // Ambio in Cursor's settings is enough, before this project has its
   // rule file or the app its skills (a new project, 2026-11-10).
   assert.equal(readiness('configured').tone, 'ready')
-  // Claude Code is handed Ambio's server on its command line: nothing to install.
+  // The others are handed Ambio's server for each run: nothing to install.
+  assert.equal(RUN_NEEDS_INSTALL['antigravity-cli'], undefined)
   assert.equal(deliveryReadiness({ hostId: 'claude-code', hosts }).tone, 'ready')
   // No agent chosen: nothing can be sent until one is.
   assert.equal(deliveryReadiness({ hostId: '', hosts }).tone, 'blocked')
@@ -66,9 +67,8 @@ test('setup and Settings classify launch support without depending on successful
 })
 
 test('a team task steps down to the most its agent offers, never above the lead', () => {
-  // Antigravity's Gemini connection offers Ask me and Full access; under an Auto lead it asks.
-  assert.equal(accessAtMost('auto', agentDriver('antigravity-cli', 'acp').access), 'confirm')
-  assert.equal(accessAtMost('full', agentDriver('antigravity-cli', 'acp').access), 'full')
+  assert.equal(accessAtMost('auto', ['confirm', 'full']), 'confirm')
+  assert.equal(accessAtMost('full', ['confirm', 'full']), 'full')
   assert.equal(accessAtMost('auto', ['full']), undefined)
   assert.equal(accessAtMost('edits', ['confirm', 'auto', 'full']), 'confirm')
 })

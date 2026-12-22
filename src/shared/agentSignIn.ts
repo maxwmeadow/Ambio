@@ -1,4 +1,4 @@
-export const SIGN_IN_HOSTS = ['claude-code', 'codex', 'antigravity-cli'] as const
+export const SIGN_IN_HOSTS = ['claude-code', 'codex', 'antigravity-cli', 'copilot-cli', 'grok'] as const
 
 export type AgentSignInHost = (typeof SIGN_IN_HOSTS)[number]
 

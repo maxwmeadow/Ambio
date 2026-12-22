@@ -71,6 +71,8 @@ export interface ChatPart {
   toolTarget?: string
   input?: string
   state?: string
+  /** The to-do list this step wrote, whole. */
+  todos?: import('./agentTodos').AgentTodoList
   /** The harness is still streaming this reasoning part. */
   live?: boolean
 }

@@ -143,7 +143,7 @@ test('a duplicate request id returns the first result; the ceiling refuses what 
   assert.deepEqual(again, first)
   assert.equal(host.store.listConversations('ws1').length, 1)
   await assert.rejects(client.request('send', { ...args, access: 'full' }), error => error.code === 'ceiling')
-  await assert.rejects(client.request('send', { ...args, client: 'copilot-cli', access: 'confirm' }), error => error.code === 'ceiling')
+  await assert.rejects(client.request('send', { ...args, client: 'grok', access: 'confirm' }), error => error.code === 'ceiling')
   await assert.rejects(client.request('send', { ...args, workspaceId: 'ws2' }), error => error.code === 'forbidden')
 })
 

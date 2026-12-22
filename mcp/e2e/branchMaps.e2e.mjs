@@ -91,6 +91,6 @@ test('an agent in a worktree edits its own branch\'s map, and merging the code b
     assert.ok(JSON.stringify(history).includes('Persistence'), 'the merged rename is in the history agents read')
   } finally {
     await harness.stop()
-    for (const dir of [projectDir, worktreeParent]) rmSync(dir, { recursive: true, force: true })
+    for (const dir of [projectDir, worktreeParent]) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 })

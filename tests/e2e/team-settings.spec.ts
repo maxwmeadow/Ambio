@@ -208,10 +208,6 @@ test('refreshing Antigravity models in Message Agent or Teams updates both picke
   fs.writeFileSync(modelFile, '')
   fs.writeFileSync(path.join(config, 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Model fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
   fs.writeFileSync(path.join(config, 'agent-executable-overrides.json'), JSON.stringify({ 'antigravity-cli': path.resolve(__dirname, 'fixtures', 'antigravity-agent.cjs') }))
-  // Make the same CLI ready in Message Agent without a first-use setup detour.
-  const geminiConfig = path.join(home, '.gemini', 'config')
-  fs.mkdirSync(geminiConfig, { recursive: true })
-  fs.writeFileSync(path.join(geminiConfig, 'mcp_config.json'), JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ELECTRON_RUN_AS_NODE|PATH)$/i.test(name)))
   const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })

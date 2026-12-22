@@ -28,7 +28,9 @@ import { useMemoryStore } from '../store/memoryStore'
 import { focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, agentName, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { isTaskWake, taskEndNote, taskRunning } from '../../shared/backgroundTasks'
+import { AgentTodosButton } from './AgentTodos'
 import { BackgroundTasksButton } from './BackgroundTasks'
+import { chatTodoTurns, currentTodos } from '../../shared/agentTodos'
 import { ContextGauge } from './ContextGauge'
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, teamClientIds, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
@@ -470,6 +472,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const backgroundTasks = chatCurrent || !currentThreadId ? [] : delivery.runs.filter(run => run.threadId === currentThreadId)
     .flatMap(run => (run.tasks ?? []).filter(taskRunning).map(task => ({ run, task })))
   const threadRuns = delivery.runs.filter(run => (run.threadId ?? run.messageId) === currentThreadId).sort((a, b) => b.startedAt - a.startedAt)
+  const todosWorking = chatCurrent ? chat.running : runWorking(threadRuns[0])
+  const todos = currentTodos(chatCurrent
+    ? chatTodoTurns(chat.snapshot?.conversation.id === chatCurrent.id ? chat.snapshot.messages : [], todosWorking)
+    : currentThreadId ? threadRuns.filter(run => run.state !== 'launch-failed').map(run => ({ todos: run.todos, working: runWorking(run) })).reverse() : [])
   // The latest reading, from whichever turn gave one; only a turn under way can be compacting.
   const contextRun = threadRuns.find(run => run.context)
   const context = chatCurrent ? chatCurrent.context : contextRun?.context && { ...contextRun.context, compacting: runWorking(contextRun) && contextRun.context.compacting }
@@ -514,7 +520,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatGPTCount = chat.providers.filter(item => item.auth === 'chatgpt').length
   // The model menu offers what the agent this message goes to can use.
   const conversationRun = threadRuns.find(run => run.hostId === runHost?.id)
-  const conversationTransport = conversationRun ? conversationRun.transport ?? 'print' : undefined
   const codexRun = threadRuns.findLast(run => run.hostId === 'codex')
   // New Codex conversations use the native interactive connection; older exec conversations keep theirs.
   const selectedCodexTransport = codexRun ? codexRun.codexTransport ?? 'exec' : 'app-server'
@@ -527,8 +532,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     currentThinking: (toChat ? chatCurrent?.thinking : conversationRun?.thinking) ?? teamLeader?.thinking,
     context: `${graph.workspaceId}:${currentThreadId ?? 'new'}${chosenTeam ? `:${chosenTeam.id}` : ''}`,
   })
-  const antigravityRoute = runHost?.id === 'antigravity-cli' ? conversationTransport ?? agentModel.options.find(option => option.id === agentModel.value)?.transport ?? 'print' : undefined
-  const commandTransport = antigravityRoute ?? conversationRun?.transport
+  const commandTransport = conversationRun?.transport
   const chatCommandsEnabled = toChat && !chatUnavailable && !chosenTeam && !ledSession && !taskHere && !planNext
   const commandHost = toChat ? AMBIO_CHAT_CLIENT : runHost?.id
   const commandIntent = !!editingQueued || /^\s*\/[\w:.-]*(?:\s|$)/.test(note) || commandHost === 'codex' && /^\s*\$[\w:.-]*(?:\s|$)/.test(note)
@@ -564,8 +568,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     lastCommandRefresh.current = commandRefresh
     return () => { active = false; unsubscribe?.(); unsubscribeCommands() }
   }, [tutorial, isOpen, graph.workspaceId, currentThreadId, commandHost, connection, commandTransport, selectedCodexTransport, commandKey, commandRefresh, commandIntent, hasCommandSession])
-  // Exec Codex and Antigravity's print route run with full access and offer no choice.
-  const agentAccess = useAgentAccess(runHost, (runHost?.id === 'codex' && selectedCodexTransport === 'exec') || antigravityRoute === 'print' ? [] : undefined)
+  // Exec Codex runs with full access and offers no choice.
+  const agentAccess = useAgentAccess(runHost, runHost?.id === 'codex' && selectedCodexTransport === 'exec' ? [] : undefined)
   // A worktree of its own is decided by a conversation's first turn (later
   // turns stay where it started), and only for an agent Ambio starts.
   const worktreeOffered = !!runHost && canWorktree && !currentThreadId && !planNext && !locked
@@ -663,8 +667,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const inProgress = !caseTarget && (toChat ? chatInProgress : !retry.current && runWorking(openRun))
   // An agent that takes no message until its background work ends: the next one waits for it.
   const waitsFor = caseTarget || toChat ? undefined : backgroundTasks.find(({ run }) => run.tasksHold)?.run
-  const selectedModel = agentModel.options.find(option => option.id === agentModel.value)
-  const routeMismatch = conversationTransport === 'acp' && !!selectedModel && selectedModel.transport === 'print'
   const hasDraft = !!(retry.current?.note ?? note).trim()
   const stopButton = tutorial ? tutorialChat.running : inProgress && !hasDraft || stopping
   const sendLabel = tutorial ? 'Send' : caseTarget ? 'Send to investigation' : inProgress || waitsFor ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
@@ -954,7 +956,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       if (outgoing.length || attachedSheetId || codeFitFileIds.length) return 'Remove attachments before sending this command.'
       return /[!@]/.test(parsed.args + parsed.remainder) ? 'This command takes plain text arguments. Remove file and shell references.' : null
     }
-    const maintenance = (hostId === 'codex' || hostId === 'muse') && !command.path && ['review', 'compact'].includes(command.name)
+    const maintenance = !command.path && (hostId === 'codex' ? ['review', 'compact'] : hostId === 'muse' ? ['compact'] : []).includes(command.name)
     if (maintenance && (command.args || parsed.remainder)) return 'Send this command on its own. Send any instructions in a separate message.'
     if (command.standalone && !command.path && (outgoing.length || attachedSheetId || codeFitFileIds.length)) {
       return maintenance ? 'Remove attachments before sending this command.' : 'Add instructions on a new line to send attachments after this command.'
@@ -1003,7 +1005,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       if (changeQueue(items => [...items, item])) { clearDraft(); setError(null); setPickerOpen(false) }
       return
     }
-    if (routeMismatch) { setError('Start a new conversation to use this model. This conversation keeps its Gemini connection.'); return }
     // The agent's guide is open asking for a level; nothing runs at one nobody chose.
     if (!retry.current && !toChat && agentAccess.needsChoice) return
     // Ambio sends a message to an agent it runs; there is no other way for it to be answered.
@@ -1265,7 +1266,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           fixed={tutorial ? { label: 'Tutorial', guideId: 'tutorial', disabled: true } : ledSession ? { label: ledSession.team.name, guideId: chatCurrent ? CHAT_DELIVERY : (hostId || ledSession.lead.member.client), teamId: ledSession.team.id, clientIds: teamClientIds(ledSession.team) }
             : chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined}
           access={tutorial ? undefined : agentAccess} model={tutorial ? undefined : agentModel} modelDisabled={locked || inProgress}
-          beside={current && !chatCurrent && !tutorial && <BackgroundTasksButton tasks={backgroundTasks} working={runWorking} />} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
+          beside={!tutorial && (current || chatCurrent) && <>
+            <AgentTodosButton key={currentThreadId} list={todos} working={todosWorking} />
+            {!chatCurrent && <BackgroundTasksButton tasks={backgroundTasks} working={runWorking} />}
+          </>} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
           worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}
           <button className="ambio-inbox__dictate" type="button"
             data-transcribing={waitingForTranscript || undefined}

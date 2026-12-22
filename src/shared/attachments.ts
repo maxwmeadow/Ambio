@@ -77,13 +77,13 @@ export function pastedTextLabel(text: string): string {
 
 /**
  * Whether the agent Ambio starts for a turn sees attached images directly
- * (electron/agentDrivers.ts, codexAppServer.ts, acpClient.ts): Claude Code
- * and Codex always; an ACP agent (Antigravity, Copilot, Grok, Devin) when it
+ * (electron/agentDrivers.ts, codexAppServer.ts, acpClient.ts): Claude Code,
+ * Codex and Muse always; an ACP agent (Antigravity, Copilot, Grok, Devin) when it
  * says it takes images, and Copilot's print mode through --attachment; Cursor
- * and Muse document no way to send one headlessly, so they open the file.
+ * documents no way to send one headlessly, so it opens the file.
  */
 export function imageDelivery(hostId: string): 'direct' | 'if-supported' | 'path' {
-  if (hostId === 'claude-code' || hostId === 'codex') return 'direct'
+  if (hostId === 'claude-code' || hostId === 'codex' || hostId === 'muse') return 'direct'
   if (hostId === 'antigravity-cli' || hostId === 'copilot-cli' || hostId === 'grok' || hostId === 'devin-cli') return 'if-supported'
   return 'path'
 }

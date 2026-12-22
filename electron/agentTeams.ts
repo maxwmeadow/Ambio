@@ -597,8 +597,8 @@ export class TeamEngine {
 export interface TeamEndpointOptions {
   /**
    * Where a lead's Ambio server, started from its client's own MCP settings
-   * rather than by Ambio, finds the endpoint (Cursor, Antigravity's print
-   * route). Readable only by this user, like the daemon's token.
+   * rather than by Ambio, finds the endpoint (Cursor, or Antigravity where
+   * Ambio was added to it). Readable only by this user, like the daemon's token.
    */
   discoveryFile?: string
   /** The lead session a client's running turn in this folder belongs to, when exactly one does. */

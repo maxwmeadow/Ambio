@@ -85,12 +85,13 @@
 .ambio-inbox .ambio-team__icon:disabled { opacity: .5; cursor: default; }
 
 /* The Background tasks button beside the client, and the list it opens. */
-.ambio-tasks { position: relative; flex: none; }
+.ambio-tasks { flex: none; }
 .ambio-inbox .ambio-inbox__icon.ambio-tasks__toggle { width: auto; height: 28px; grid-auto-flow: column; align-items: center; min-width: 25px; padding: 0 5px; display: inline-flex; gap: 4px; }
 .ambio-inbox .ambio-inbox__icon.ambio-tasks__toggle { color: var(--inbox-accent); }
 .ambio-inbox .ambio-inbox__icon.ambio-tasks__toggle[aria-expanded='true'] { background: light-dark(#d2ded2, var(--dark-surface)); color: var(--inbox-accent); }
 .ambio-tasks__count { font: 700 10px var(--font-mono, monospace); }
-.ambio-tasks__panel { position: absolute; z-index: 20; bottom: calc(100% + 8px); left: 0; box-sizing: border-box; width: min(340px, calc(100vw - 40px)); max-height: 360px; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px 10px 10px; border: 1px solid light-dark(#cfd7cc, var(--dark-stroke)); border-radius: 6px; background: light-dark(#f6f5ef, var(--dark-surface-raised)); box-shadow: 0 10px 28px -14px light-dark(#2f4c4066, rgb(0 0 0 / 0.6)); }
+/* Placed in the message box, over the client, so a narrow panel holds it whole. */
+.ambio-tasks__panel { position: absolute; z-index: 20; bottom: 44px; left: 44px; box-sizing: border-box; width: min(340px, calc(100% - 52px)); max-height: 360px; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 8px 10px 10px; border: 1px solid light-dark(#cfd7cc, var(--dark-stroke)); border-radius: 6px; background: light-dark(#f6f5ef, var(--dark-surface-raised)); box-shadow: 0 10px 28px -14px light-dark(#2f4c4066, rgb(0 0 0 / 0.6)); }
 .ambio-tasks__panel h3 { margin: 0 0 4px; color: light-dark(#53635a, var(--dark-ink-muted)); font: 700 9px var(--font-mono, monospace); letter-spacing: .06em; text-transform: uppercase; }
 .ambio-tasks__panel .ambio-team__task { margin: 0; }
 /* It arrives when something starts running, and its list rises from it, the

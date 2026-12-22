@@ -10,6 +10,45 @@ in the app as "What's New" after updating, so write it for users.
 - Drawings, Sessions and Infrastructure now share one drawer on the left, with a button for each at the top. Click a button to open its list, and click it again to close the drawer. Code has the same drawer for Systems, Files and Sessions. **Sessions** lists every conversation in the project by name and shows which are working, asking you something or have a new reply. Right-click one to rename, pin or delete it. It replaces the Agents strip beside the map.
 - Start a conversation with the + above the Sessions list, or with **New Conversation** in the Agent menu (Ctrl+Shift+N, ⇧⌘N on a Mac).
 
+- Muse Code CLI can use Ambio's tools. Current versions could leave them out of the conversations Ambio starts.
+
+- When Muse Code CLI asks you a question or needs your approval, it appears as a card you can answer in the conversation, on the desktop or your phone. Before, it ended the reply.
+
+- Send Muse Code CLI a correction while it works, from the desktop or your phone. You can also choose a thinking level, attach images it sees directly, run your Muse skills by typing `/`, and see your plan's limits in `/usage`.
+
+- Muse Code CLI replies appear as they are written and are no longer cut short, and its steps show what they ran and what came back. If Muse is signed out, the reply says how to sign in.
+
+- Sign in to Grok Build CLI from Ambio, in Settings → Agents, the agent's guide or a reply that failed because you were signed out. It uses Grok's own sign-in, shared with your terminal. Sending a message while signed out no longer opens a browser page by itself.
+
+- Send Grok Build CLI a correction while it works, from the desktop or your phone.
+
+- Choose a thinking level for Grok Build CLI models that have them, and see your Grok plan's usage in `/usage` and on your phone's Usage page.
+
+- Ambio finds Grok Build 2 when it is installed under its new name, finds Cursor CLI on Windows, and no longer lists Cursor CLI when its command starts Grok Build.
+
+- Sign in to GitHub Copilot CLI from Ambio, in Settings → Agents, the agent's guide or a reply that failed because you were signed out. It uses Copilot's own GitHub sign-in, shared with your terminal, and you can sign out there too.
+
+- The GitHub Copilot CLI model menu lists only the models your account can use, instead of every model Copilot knows.
+
+- `/usage` shows how much of your monthly GitHub Copilot allowance is used and when it resets. Your phone's Usage page shows it too.
+
+- From your phone, send Codex and Antigravity a correction while they work, as you can on the desktop.
+
+- Send GitHub Copilot CLI a correction while it works, from the desktop or your phone, and it adjusts in the same reply. Needs Copilot CLI 1.0.125 or later.
+
+- GitHub Copilot CLI replies end when Copilot finishes speaking. Commands and subagents it leaves running show as background tasks, and you can send another message meanwhile. What its subagents say no longer mixes into the reply.
+
+- Choose how much GitHub Copilot CLI, Grok Build CLI, Antigravity CLI and Muse Code CLI may do without asking: Ask me, Allow edits, Auto or Full access. Each asks you to choose once. A phone allowed full access can choose the level for each of them too.
+
+- When Antigravity, Copilot or Grok asks you a question, it appears as a card you can answer in the conversation, on the desktop or your phone.
+
+- Antigravity uses one connection for every model. You can change model in the middle of a conversation, corrections and approvals always work, and you no longer add Ambio to Antigravity first. Your earlier conversations continue.
+
+- If an agent has lost its own copy of a conversation, Ambio gives it the earlier messages instead of letting it start blank.
+
+- When an agent keeps a to-do list, a button beside the client shows the step it is on and how many are done. Open it for every step. It works on iPhone too.
+
+
 - **Memory** shows what your agents remember about your project, and the instruction files each one reads, such as `AGENTS.md`, `CLAUDE.md` and Cursor's rules. Add, edit and delete the notes of Claude Code, Codex and Grok Build, and the ones Muse Code keeps in the project. GitHub Copilot and Devin keep theirs online, so Memory links to them. When an agent saves a note, it appears under the reply: click it to open it in Memory, or undo it. It is all on iPhone too, from the conversation menu.
 
 - Codex now remembers across conversations in the sessions Ambio starts. It writes its notes in the background, which uses some of your Codex plan, and uses them in all your projects. Turn it off in Memory, under Codex.
