@@ -3,7 +3,7 @@ import { useGraphStore } from '../store/graphStore'
 import { useMemoryStore, type NoteDraft } from '../store/memoryStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { clientLabel, type DeliveryRun } from '../../shared/agentDelivery'
-import { MAX_NOTE_TITLE, changedWords, clientMemoryState, memoryClientName, memoryFileScope, noteAge, savedNoteLabel, type ClientMemory, type InstructionFile, type MemoryNoteText } from '../../shared/memory'
+import { MAX_NOTE_TITLE, changedWords, clientMemoryState, memoryClientName, memoryFileScope, memorySwitchLabel, noteAge, noteDetail, savedNoteLabel, type ClientMemory, type InstructionFile, type MemoryNoteText } from '../../shared/memory'
 import { AgentMessageContent } from './AgentMessageContent'
 import { ConnectorLogo } from './ConnectorLogo'
 import { InboxIcon } from './InboxIcon'
@@ -37,7 +37,7 @@ function Section({ title, open, onToggle, children }: { title: string; open: boo
 }
 
 function ClientRow({ memory, open, onToggle, inCode }: { memory: ClientMemory; open: boolean; onToggle: () => void; inCode: boolean }) {
-  const { showNote, edit, workspaceId, setCodexMemory } = useMemoryStore()
+  const { showNote, edit, workspaceId, setMemory } = useMemoryStore()
   const name = nameOf(memory.clientId)
   const logo = <ConnectorLogo clientId={memory.clientId} onDark={inCode} className="memory__logo" />
   if (memory.state === 'elsewhere') return <a className="memory__client" href={memory.url} target="_blank" rel="noreferrer">
@@ -49,12 +49,12 @@ function ClientRow({ memory, open, onToggle, inCode }: { memory: ClientMemory; o
     </button>
     {open && <>
       {memory.canSwitch && <label className="memory__switch">
-        <span>Remember across all your projects</span>
-        <input type="checkbox" role="switch" checked={memory.state === 'on'} onChange={event => { void setCodexMemory(event.target.checked) }} />
+        <span>{memorySwitchLabel(memory)}</span>
+        <input type="checkbox" role="switch" checked={memory.state === 'on'} onChange={event => { void setMemory(memory.clientId, event.target.checked) }} />
       </label>}
       {memory.state === 'on' && <button type="button" className="memory__new" onClick={() => edit(memory.clientId)}><InboxIcon name="plus" size={12} />New note</button>}
       {memory.notes.map(note => <button key={note.id} type="button" className="memory__item" onClick={() => showNote(workspaceId!, memory.clientId, note.id)}>
-        <span>{note.title}</span><small>{noteAge(note.updatedAt)}</small>
+        <span>{note.title}</span><small>{noteDetail(note)}</small>
       </button>)}
     </>}
   </div>
@@ -86,8 +86,7 @@ function EditPage({ id, draft }: { id: string; draft: NoteDraft }) {
   const first = useRef<HTMLInputElement | null>(null)
   useEffect(() => { if (!draft.id) first.current?.focus() }, [draft.id])
   const { theirs } = draft
-  // Claude Code's index has no title of its own.
-  const titled = draft.id !== 'MEMORY.md'
+  const titled = !draft.base?.fixedTitle
   return <form className="memory__page" onSubmit={event => { event.preventDefault(); void save(id) }}
     onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void save(id) } }}>
     {theirs !== undefined && <section className="memory__theirs" role="alert">

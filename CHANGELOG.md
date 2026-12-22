@@ -7,9 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- **Memory** shows what Claude Code and Codex remember about your project, and the instruction files each client reads, such as `AGENTS.md` and `CLAUDE.md`. Add, edit and delete notes there. When an agent saves a note, it appears under the reply: click it to open it in Memory, or undo it. It is all on iPhone too, from the conversation menu.
+- **Memory** shows what your agents remember about your project, and the instruction files each one reads, such as `AGENTS.md`, `CLAUDE.md` and Cursor's rules. Add, edit and delete the notes of Claude Code, Codex and Grok Build, and the ones Muse Code keeps in the project. GitHub Copilot and Devin keep theirs online, so Memory links to them. When an agent saves a note, it appears under the reply: click it to open it in Memory, or undo it. It is all on iPhone too, from the conversation menu.
 
 - Codex now remembers across conversations in the sessions Ambio starts. It writes its notes in the background, which uses some of your Codex plan, and uses them in all your projects. Turn it off in Memory, under Codex.
+
+- Grok Build now remembers between conversations in the sessions Ambio starts, unless you turned its memory off in Grok. Turn it off in Memory, under Grok Build.
 
 - In a team conversation, a task you opened stays open when it finishes.
 

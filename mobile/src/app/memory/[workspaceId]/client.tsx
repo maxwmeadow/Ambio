@@ -1,7 +1,7 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { RefreshControl, ScrollView, StyleSheet } from 'react-native'
 import { clientLabel } from '@shared/agentDelivery.ts'
-import { memoryClientName, noteAge } from '@shared/memory.ts'
+import { memoryClientName, noteDetail } from '@shared/memory.ts'
 import { ComputerScope, useHostParam } from '../../../remote/connection'
 import { Button } from '../../../ui/Button'
 import { Group } from '../../../ui/List'
@@ -24,7 +24,7 @@ function ClientNotes() {
         {memory?.state === 'off' && <MemoryMessage text="Off. Turn it on in Memory on your computer." />}
         {memory?.state === 'on' && !memory.notes.length && <MemoryMessage text="No notes" />}
         {!!memory?.notes.length && <Group>
-          {memory.notes.map((note, index) => <MemoryRow key={note.id} label={note.title} value={noteAge(note.updatedAt)} last={index === memory.notes.length - 1} onPress={() => open(note.id)} />)}
+          {memory.notes.map((note, index) => <MemoryRow key={note.id} label={note.title} value={noteDetail(note)} last={index === memory.notes.length - 1} onPress={() => open(note.id)} />)}
         </Group>}
         {memory?.state === 'on' && mayEdit && <Button kind="secondary" label="New note" onPress={() => open()} />}
       </>}

@@ -32,7 +32,13 @@ test('what a client remembers can be read, edited and undone from Memory', async
   }
   install('claude', ['@anthropic-ai', 'claude-code', 'cli.js'], 'claude-memory-agent.cjs')
   install('codex', ['@openai', 'codex', 'bin', 'codex.js'], 'codex-app-server.cjs')
-  const { ELECTRON_RUN_AS_NODE: _node, CLAUDE_CONFIG_DIR: _claude, CODEX_HOME: _codex, ...env } = process.env
+  // The rest only have to be found: nothing here starts them.
+  for (const name of ['copilot', 'grok', 'muse', 'cursor-agent', 'devin', 'agy']) fs.writeFileSync(path.join(bin, process.platform === 'win32' ? `${name}.exe` : name), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  const grok = path.join(home, '.grok', 'memory-v2')
+  fs.mkdirSync(path.join(grok, 'global', 'topics'), { recursive: true }); fs.writeFileSync(path.join(grok, 'global', 'topics', 'style.md'), '# Tabs, never spaces\n\nIn every language.\n')
+  fs.mkdirSync(path.join(root, '.agents', 'memory'), { recursive: true }); fs.writeFileSync(path.join(root, '.agents', 'memory', 'testing.md'), '# How to test\n\nRun make check.\n')
+  fs.writeFileSync(path.join(root, '.agents', 'memory', 'MEMORY.md'), '- [How to test](testing.md)\n')
+  const { ELECTRON_RUN_AS_NODE: _node, CLAUDE_CONFIG_DIR: _claude, CODEX_HOME: _codex, GROK_HOME: _grok, GROK_MEMORY: _grokMemory, ...env } = process.env
   const launchPath = process.platform === 'win32' ? [bin, path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32')].join(path.delimiter) : bin
   const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
@@ -110,6 +116,34 @@ test('what a client remembers can be read, edited and undone from Memory', async
     await remember.click()
     await expect(codex).toContainText('No notes')
     await codex.click()
+
+    // Every other client has its place: its own notes, or a link to where it keeps them.
+    await expect(panel.getByRole('link', { name: /^GitHub Copilot/ })).toContainText('Kept by GitHub')
+    await expect(panel.getByRole('link', { name: /^Devin/ })).toContainText('Kept by Devin')
+    await expect(panel.getByRole('button', { name: /^Muse Code/ })).toContainText('1 note in the project')
+    for (const name of ['Codex', 'Grok Build', 'Muse Code', 'Cursor', 'Devin', 'Antigravity']) await expect(panel.getByRole('button', { name: /^AGENTS\.md/ }).getByRole('img', { name, exact: true })).toBeVisible()
+    const grokRow = panel.getByRole('button', { name: /^Grok Build/ })
+    await expect(grokRow).toContainText('1 note')
+    await grokRow.click()
+    const between = panel.getByRole('switch', { name: 'Remember between conversations' })
+    await expect(between).toBeChecked()
+    await expect(panel.getByRole('button', { name: /^Tabs, never spaces/ })).toContainText('All projects, just now')
+    await panel.getByRole('button', { name: 'New note' }).click()
+    await panel.getByLabel('Title').fill('Ports are fixed')
+    await panel.getByLabel('Note').fill('7743 and 7744.')
+    await panel.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(panel.getByRole('heading', { name: 'Ports are fixed' })).toBeVisible()
+    const [workspace] = fs.readdirSync(path.join(grok, 'workspaces'))
+    expect(workspace).toMatch(/^project-[0-9a-f]{8}$/)
+    expect(fs.readFileSync(path.join(grok, 'workspaces', workspace, 'topics', 'ports-are-fixed.md'), 'utf8')).toBe('# Ports are fixed\n\n7743 and 7744.\n')
+    await panel.getByRole('button', { name: 'Back to Memory' }).click()
+    await expect(grokRow).toContainText('2 notes')
+    await shot('clients')
+    await between.click()
+    await expect(grokRow).toContainText('Off')
+    await between.click()
+    await expect(grokRow).toContainText('2 notes')
+    await grokRow.click()
 
     // Edit a note: only its text changes in Claude Code's file.
     await claude.click()

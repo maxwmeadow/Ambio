@@ -8,11 +8,15 @@ export interface MemoryNote {
   updatedAt: number
   /** The client writes this file itself and would overwrite an edit. */
   readOnly?: boolean
+  /** The client uses it in every project, where its other notes are for this one. */
+  everyProject?: boolean
 }
 
 export interface MemoryNoteText extends MemoryNote {
   clientId: string
   text: string
+  /** The client's own index or summary file, which has no title to change. */
+  fixedTitle?: boolean
   /** The file as it was read; a save against another version is refused. */
   hash: string
 }
@@ -22,6 +26,10 @@ export interface ClientMemory {
   /** 'elsewhere' is kept by the client's own service, at `url`. */
   state: 'on' | 'off' | 'elsewhere'
   url?: string
+  /** Whose service that is. */
+  keeper?: string
+  /** These notes are files in the project, shared with everyone who works on it. */
+  inProject?: boolean
   /** Ambio turns this client's memory on or off for the sessions it starts. */
   canSwitch?: boolean
   /** The client uses these notes in every project. */
@@ -92,11 +100,20 @@ export function memoryFileScope(file: InstructionFile): string {
 }
 
 export function clientMemoryState(memory: ClientMemory): string {
-  if (memory.state === 'elsewhere') return 'Kept by GitHub'
+  if (memory.state === 'elsewhere') return `Kept by ${memory.keeper}`
   if (memory.state === 'off') return 'Off'
   const count = memory.notes.length
-  return count ? `${count} ${count === 1 ? 'note' : 'notes'}` : 'No notes'
+  return `${count || 'No'} ${count === 1 ? 'note' : 'notes'}${memory.inProject ? ' in the project' : ''}`
 }
+
+/** What a note's row says after its title. */
+export function noteDetail(note: MemoryNote, now = Date.now()): string {
+  const age = noteAge(note.updatedAt, now)
+  return note.everyProject ? `All projects, ${age.replace('Just', 'just')}` : age
+}
+
+/** What a client's switch does. */
+export const memorySwitchLabel = (memory: ClientMemory) => memory.everyProject ? 'Remember across all your projects' : 'Remember between conversations'
 
 /** When a note last changed. */
 export function noteAge(at: number, now = Date.now()): string {

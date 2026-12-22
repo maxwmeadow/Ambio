@@ -260,6 +260,8 @@ export interface RunInput {
   codexTransport?: DeliveryRun['codexTransport']
   command?: CommandCall
   onCommands?: AcpTurn['onCommands']
+  /** Whether Grok Build remembers across conversations; unset leaves it to Grok's own settings. */
+  grokMemory?: boolean
   workspaceId: string; messageId: string; hostId: string; rootPath: string; revision: string; launcher: DeliveryLauncher; args: string[]; prompt: string
   /** The conversation, when the request carries one. */
   threadId?: string
@@ -806,7 +808,8 @@ export class DeliveryRunner {
     const key = run.key
     const rootPath = run.rootPath
     const readOnly = !!input.readOnly
-    const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
+    const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId,
+      ...(input.grokMemory === undefined ? {} : { GROK_MEMORY: input.grokMemory ? '1' : '0' }) })
     if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token })
     const launchFailed = (error: unknown) => {
       this.starting.delete(key)

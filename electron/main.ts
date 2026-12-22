@@ -6,7 +6,7 @@ import { ResumeScheduler } from './resumeScheduler'
 import { TeamEngine, TeamEndpoint } from './agentTeams'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
-import { clientMemories, codexMemoryRefused, createNote, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
+import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
 import { memoryClientName, type MemoryView } from '../src/shared/memory'
 import { taskRunning, taskWakeNote } from '../src/shared/backgroundTasks'
 import { remoteTasks } from '../src/shared/remote/changes'
@@ -1417,6 +1417,11 @@ function setupIPC(): void {
     const chosen = readAppSettings().codexMemory
     return chosen === 'auto' ? !codexMemoryRefused({ home: os.homedir(), env: process.env }) : chosen === 'on'
   }
+  /** Grok Build's, by the same rule. */
+  const grokMemoryOn = () => {
+    const chosen = readAppSettings().grokMemory
+    return chosen === 'auto' ? !grokMemoryRefused({ home: os.homedir(), env: process.env }) : chosen === 'on'
+  }
   /** What each client remembers and which files instruct it, for the Memory panel and phones. */
   const memory = (() => {
     const place = async (workspaceId: string) => ({ root: await focusedCheckout(workspaceId), home: os.homedir(), env: process.env })
@@ -1424,7 +1429,7 @@ function setupIPC(): void {
       const found = new Set(availableTargets().filter(target => target.route === 'run' && target.available).map(target => target.id))
       return CLI_CLIENTS.map(client => client.id as string).filter(id => found.has(id))
     }
-    const files = async (workspaceId: string, conversationId?: string) => instructionFiles(await place(workspaceId), chatProject(workspaceId).rootPath, installed(),
+    const files = async (workspaceId: string, conversationId?: string) => instructionFiles(await place(workspaceId), chatProject(workspaceId).rootPath, [...installed(), ...(chatProviders.list().some(chatProviderUsable) ? [CHAT_DELIVERY] : [])],
       conversationId ? deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId).flatMap(run => run.instructionFiles ?? []) : [])
     const file = async (workspaceId: string, id: string) => {
       const found = (await files(workspaceId)).find(item => item.id === id)
@@ -1433,7 +1438,7 @@ function setupIPC(): void {
     }
     return {
       list: async (workspaceId: string, conversationId?: string): Promise<MemoryView> =>
-        ({ clients: clientMemories(await place(workspaceId), installed(), codexMemoryOn()), files: await files(workspaceId, conversationId) }),
+        ({ clients: clientMemories(await place(workspaceId), installed(), { codex: codexMemoryOn(), grok: grokMemoryOn() }), files: await files(workspaceId, conversationId) }),
       saved: (workspaceId: string, conversationId: string) => deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId && run.memory?.length)
         .map(run => ({ turnId: run.messageId, run: run.key, clientId: run.hostId, client: memoryClientName(clientLabel(run.hostId)), notes: run.memory! })),
       note: async (workspaceId: string, clientId: string, id: string) => readNote(await place(workspaceId), clientId, id),
@@ -2731,7 +2736,7 @@ function setupIPC(): void {
       const run = await deliveryRunner.start({
         ...request, ...(origin.wake ? { wake: true } : {}), rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
-        team: teamLink,
+        team: teamLink, ...(request.hostId === 'grok' && !mapping ? { grokMemory: grokMemoryOn() } : {}),
         codexTransport, command: command ?? (review ? { name: 'review', args: '', standalone: true, hostId: request.hostId } : undefined),
         ...(!mapping && (connection === 'acp' || connection === 'claude') ? { onCommands: (commands: AgentCommand[]) => {
           const key = commandsKey(project.id, threadId, request.hostId)

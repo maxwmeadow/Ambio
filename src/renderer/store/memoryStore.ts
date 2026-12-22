@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { InstructionFile, MemoryNoteText, MemoryView } from '../../shared/memory.ts'
+import { clientLabel } from '../../shared/agentDelivery.ts'
+import { memoryClientName, type InstructionFile, type MemoryNoteText, type MemoryView } from '../../shared/memory.ts'
 import { openEditorFile } from '../canvas/openFileCode.ts'
 import { useHistoryStore } from './historyStore.ts'
 import { raiseFailure, raiseNotice, resolveInterruption } from './interruptionStore.ts'
@@ -49,7 +50,7 @@ interface MemoryStore {
   remove: (note: MemoryNoteText) => Promise<void>
   undoTurn: (workspaceId: string, run: string, id: string) => Promise<void>
   openFile: (file: InstructionFile) => Promise<void>
-  setCodexMemory: (on: boolean) => Promise<void>
+  setMemory: (clientId: string, on: boolean) => Promise<void>
 }
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
@@ -148,8 +149,8 @@ export const useMemoryStore = create<MemoryStore>((set, get) => ({
     if (!workspaceId) return
     try { openEditorFile(workspaceId, await window.ambio.memory.openFile(workspaceId, file.id)) } catch (error) { raiseFailure('memory', `Couldn't open ${file.id}`, said(error)) }
   },
-  setCodexMemory: async on => {
-    try { await window.ambio.setSettings({ codexMemory: on ? 'on' : 'off' }) } catch (error) { raiseFailure('memory', "Couldn't change Codex's memory", said(error)) }
+  setMemory: async (clientId, on) => {
+    try { await window.ambio.setSettings({ [clientId === 'grok' ? 'grokMemory' : 'codexMemory']: on ? 'on' : 'off' }) } catch (error) { raiseFailure('memory', `Couldn't change ${memoryClientName(clientLabel(clientId))}'s memory`, said(error)) }
     await get().load()
   },
 }))

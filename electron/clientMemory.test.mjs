@@ -5,10 +5,10 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {
-  TurnMemory, claudeMemoryFolder, clientMemories, codexMemoryFolder, codexMemoryRefused, createNote, deleteNote, instructionFiles, readInstructionFile,
+  TurnMemory, claudeMemoryFolder, clientMemories, codexMemoryFolder, codexMemoryRefused, createNote, deleteNote, grokMemoryRefused, grokWorkspace, instructionFiles, readInstructionFile,
   readNote, restoreNote, saveInstructionFile, saveNote, undoTurnNote,
 } from './clientMemory.ts'
-import { ambioBlocks, clientMemoryState, indexHasProse, keepsAmbioBlocks, savedNoteLabel, withIndexLine } from '../src/shared/memory.ts'
+import { ambioBlocks, clientMemoryState, noteDetail, indexHasProse, keepsAmbioBlocks, savedNoteLabel, withIndexLine } from '../src/shared/memory.ts'
 
 function place(t, name = 'project') {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-memory-')))
@@ -38,7 +38,7 @@ test('every worktree of a repository opens the memory of its main checkout', t =
 test('an edit keeps what Claude Code wrote around a note and its line in the index', t => {
   const at = place(t)
   write(claude(at, 'stash.md'), NOTE); write(claude(at, 'MEMORY.md'), INDEX)
-  assert.deepEqual(clientMemories(at, ['claude-code'], true)[0].notes.map(note => note.title), ['Git stash is shared'])
+  assert.deepEqual(clientMemories(at, ['claude-code'], { codex: true, grok: true })[0].notes.map(note => note.title), ['Git stash is shared'])
   const note = readNote(at, 'claude-code', 'stash.md')
   assert.deepEqual([note.title, note.text], ['Git stash is shared', 'Make a commit instead.'])
   const saved = saveNote(at, 'claude-code', 'stash.md', 'Never [stash]', 'Commit.', note.hash)
@@ -86,7 +86,7 @@ test('Codex’s own summaries are read only; notes added for it can be edited', 
   const made = createNote(at, 'codex', 'Use pnpm', 'Not npm.')
   assert.match(made.id, /^extensions\/ad_hoc\/notes\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-use-pnpm\.md$/)
   write(path.join(codexMemoryFolder(at), 'memory_summary.md'), 'Learned.')
-  const memory = clientMemories(at, ['codex', 'copilot-cli'], true)
+  const memory = clientMemories(at, ['codex', 'copilot-cli'], { codex: true, grok: true })
   assert.deepEqual(memory[0].notes.map(note => [note.title, !!note.readOnly]), [['Summary of past conversations', true], ['Use pnpm', false]])
   assert.deepEqual(memory.map(clientMemoryState), ['2 notes', 'Kept by GitHub'])
   assert.throws(() => saveNote(at, 'codex', 'memory_summary.md', 'a', 'b', readNote(at, 'codex', 'memory_summary.md').hash))
@@ -169,4 +169,101 @@ test('what Ambio wrote in an instruction file stays as it is', async t => {
   assert.equal(saved.file.text, text.replace('Mine.', 'Yours.'))
   assert.equal(saveInstructionFile(file, text, hash).status, 'conflict')
   assert.equal(keepsAmbioBlocks('a', 'b'), true)
+})
+
+const remote = (at, url) => write(path.join(at.root, '.git', 'config'), `[core]\n\tbare = false\n[remote "upstream"]\n\turl = https://x.test/other/one.git\n[remote "origin"]\n\turl = ${url}\n`)
+
+test('Grok Build’s folder for a project is the same for every clone and worktree', t => {
+  const at = place(t, 'My Project')
+  assert.match(grokWorkspace(at.root), /^my-project-[0-9a-f]{8}$/)
+  const names = ['git@github.com:acme/widgets.git', 'https://github.com/acme/widgets', 'ssh://git@github.com/acme/widgets.git/'].map(url => { remote(at, url); return grokWorkspace(at.root) })
+  assert.deepEqual(new Set(names.slice(0, 2)).size, 1)
+  assert.match(names[0], /^widgets-[0-9a-f]{8}$/)
+  const worktree = path.join(at.home, 'elsewhere')
+  remote(at, 'git@github.com:acme/widgets.git')
+  write(path.join(worktree, '.git'), `gitdir: ${path.join(at.root, '.git', 'worktrees', 'w')}\n`)
+  assert.equal(grokWorkspace(worktree), names[0])
+})
+
+test('Grok Build’s topics are edited in place, and what it rewrites or keeps for other projects is not', t => {
+  const at = place(t)
+  remote(at, 'git@github.com:acme/widgets.git')
+  const folder = path.join(at.home, '.grok', 'memory-v2'), own = `workspaces/${grokWorkspace(at.root)}`
+  write(path.join(folder, own, 'MEMORY.md'), '# Workspace memory index\n'); write(path.join(folder, own, 'topics', 'testing.md'), '# Testing\n\nRun make check.\n')
+  write(path.join(folder, own, 'observations', '_inbox', 'a.md'), '---\ntype: project\n---\n\n# Ports are fixed\n')
+  write(path.join(folder, 'global', 'topics', 'style.md'), 'Tabs.\n'); write(path.join(folder, 'workspaces', 'other-00000000', 'topics', 'secret.md'), '# Other\n')
+  const [memory] = clientMemories(at, ['grok'], { codex: true, grok: true })
+  assert.equal(clientMemoryState(memory), '3 notes')
+  assert.deepEqual(memory.notes.map(note => [note.title, !!note.readOnly, !!note.everyProject]).sort(), [['Ports are fixed', true, false], ['Style', false, true], ['Testing', false, false]])
+  assert.match(noteDetail(memory.notes.find(note => note.everyProject)), /^All projects, just now$/)
+  const note = readNote(at, 'grok', `${own}/topics/testing.md`)
+  assert.equal(saveNote(at, 'grok', note.id, 'Tests', 'Run make test.', note.hash).status, 'saved')
+  assert.equal(fs.readFileSync(path.join(folder, note.id), 'utf8'), '# Tests\n\nRun make test.\n')
+  assert.throws(() => readNote(at, 'grok', 'workspaces/other-00000000/topics/secret.md'), /not a note/)
+  assert.throws(() => readNote(at, 'grok', `${own}/MEMORY.md`), /not a note/)
+  assert.throws(() => deleteNote(at, 'grok', `${own}/observations/_inbox/a.md`), /writes this note itself/)
+  assert.equal(createNote(at, 'grok', 'Ship on Friday', 'Not before.').id, `${own}/topics/ship-on-friday.md`)
+})
+
+test('Grok Build’s earlier memory is one file for the project and one for all of them', t => {
+  const at = place(t)
+  const folder = path.join(at.home, '.grok', 'memory'), own = grokWorkspace(at.root)
+  write(path.join(folder, 'MEMORY.md'), '## Preferences\n\n- Tabs\n'); write(path.join(folder, own, 'sessions', '2026-12-01-fix-login-abcd1234.md'), 'Log.\n')
+  write(path.join(folder, 'other-00000000', 'MEMORY.md'), 'Not this project’s.\n')
+  assert.deepEqual(clientMemories(at, ['grok'], { codex: true, grok: true })[0].notes.map(note => note.title).sort(), ['Fix login', 'For all your projects'])
+  const made = createNote(at, 'grok', 'Testing', 'Run make check.')
+  createNote(at, 'grok', 'Ports', '7743')
+  assert.equal(made.id, `${own}/MEMORY.md`); assert.equal(made.fixedTitle, true)
+  assert.equal(fs.readFileSync(path.join(folder, own, 'MEMORY.md'), 'utf8'), '## Testing\n\nRun make check.\n\n## Ports\n\n7743\n')
+  assert.throws(() => readNote(at, 'grok', 'other-00000000/MEMORY.md'), /not a note/)
+})
+
+test('memory turned off in Grok Build’s own config or environment is respected', t => {
+  const at = place(t), config = path.join(at.home, '.grok', 'config.toml')
+  assert.equal(grokMemoryRefused(at), false)
+  for (const [text, refused] of [['[memory]\nenabled = false\n', true], ['[memory]\nenabled = true\n', false], ['memory = { enabled = false }\n', true], ['[memory.dream]\nenabled = false\n', false],
+    ['[memory]\nenabled = false\n[memory_v2]\nenabled = true\n', false]]) { write(config, text); assert.equal(grokMemoryRefused(at), refused, text) }
+  assert.equal(grokMemoryRefused({ ...at, env: { GROK_MEMORY: '0' } }), true)
+})
+
+test('Muse Code’s project notes keep their index in step, and a turn’s note can be undone', t => {
+  const at = place(t)
+  const folder = path.join(at.root, '.agents', 'memory')
+  write(path.join(folder, 'testing.md'), 'Run make check.\n'); write(path.join(folder, 'MEMORY.md'), '- [How to test](testing.md)\n')
+  const [memory] = clientMemories(at, ['muse'], { codex: true, grok: true })
+  assert.equal(clientMemoryState(memory), '1 note in the project')
+  assert.equal(memory.notes[0].title, 'How to test')
+  const turn = new TurnMemory(at, 'muse')
+  write(path.join(folder, 'ports.md'), '# Ports\n\n7743\n'); write(path.join(folder, 'theirs.md'), '# Theirs\n'); write(path.join(folder, 'MEMORY.md'), '- [How to test](testing.md)\n- [Ports](ports.md)\n')
+  const { notes, kept } = turn.finish(name => name === 'ports.md')
+  assert.deepEqual(notes, [{ id: 'ports.md', title: 'Ports', change: 'added' }])
+  undoTurnNote('muse', 'ports.md', kept)
+  assert.equal(fs.readFileSync(path.join(folder, 'MEMORY.md'), 'utf8'), '- [How to test](testing.md)\n')
+  const note = readNote(at, 'muse', 'testing.md')
+  assert.equal(saveNote(at, 'muse', 'testing.md', 'How to test', 'Run make test.', note.hash).status, 'saved')
+  assert.equal(fs.readFileSync(path.join(folder, 'testing.md'), 'utf8'), 'Run make test.\n')
+})
+
+test('memory a client keeps in its own service is a link that names the service', t => {
+  const rows = clientMemories(place(t), ['copilot-cli', 'devin-cli', 'cursor-cli', 'antigravity-cli'], { codex: true, grok: true })
+  assert.deepEqual(rows.map(row => [row.clientId, clientMemoryState(row)]), [['copilot-cli', 'Kept by GitHub'], ['devin-cli', 'Kept by Devin']])
+  assert.ok(rows.every(row => row.url.startsWith('https://')))
+})
+
+test('every client is listed beside the instruction files it reads', async t => {
+  const at = place(t)
+  for (const file of ['AGENTS.md', 'CLAUDE.md', '.cursor/rules/style.mdc', '.cursor/rules/ambio-draw-first.mdc', '.windsurf/rules/a.md']) write(path.join(at.root, file), 'x')
+  write(path.join(at.home, '.gemini', 'config', 'rules', 'mine.md'), 'x'); write(path.join(at.home, '.grok', 'rules', 'mine.md'), 'x')
+  const all = ['claude-code', 'copilot-cli', 'codex', 'grok', 'muse', 'cursor-cli', 'devin-cli', 'antigravity-cli', '@chat']
+  const readers = async () => Object.fromEntries((await instructionFiles(at, at.root, all)).map(file => [file.id, file.readers]))
+  let files = await readers()
+  assert.deepEqual(files['AGENTS.md'], all.filter(id => id !== 'claude-code'))
+  assert.deepEqual(files['CLAUDE.md'], ['claude-code', 'copilot-cli', 'grok', 'cursor-cli', 'devin-cli'])
+  assert.deepEqual(files['.cursor/rules/style.mdc'], ['grok', 'cursor-cli', 'devin-cli'])
+  assert.equal(files['.cursor/rules/ambio-draw-first.mdc'], undefined)
+  assert.deepEqual(files['.windsurf/rules/a.md'], ['devin-cli'])
+  assert.deepEqual([files['~/.gemini/config/rules/mine.md'], files['~/.grok/rules/mine.md']], [['antigravity-cli'], ['grok']])
+  // Muse Code and Ambio chat read CLAUDE.md only where there is no AGENTS.md.
+  fs.rmSync(path.join(at.root, 'AGENTS.md')); files = await readers()
+  assert.ok(files['CLAUDE.md'].includes('muse') && files['CLAUDE.md'].includes('@chat'))
 })

@@ -36,5 +36,7 @@ test('theme preferences normalize and survive other settings updates', () => {
 test('Codex remembers unless the person or its own config says otherwise', () => {
   assert.equal(DEFAULT_SETTINGS.codexMemory, 'auto')
   assert.equal(normalizeSettings({ codexMemory: 'off' }).codexMemory, 'off')
+  assert.equal(normalizeSettings({ grokMemory: 'off' }).grokMemory, 'off')
+  assert.equal(normalizeSettings({ grokMemory: 1 }).grokMemory, 'auto')
   assert.equal(normalizeSettings({ codexMemory: true }).codexMemory, 'auto')
 })

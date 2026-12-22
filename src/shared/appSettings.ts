@@ -28,6 +28,8 @@ export interface AppSettings {
   agentBrowser: 'own' | 'shared' | 'off'
   /** Codex's own memory in the sessions Ambio starts: 'auto' is on unless Codex's config turns it off. */
   codexMemory: 'auto' | 'on' | 'off'
+  /** The same for Grok Build, whose memory is off until asked for. */
+  grokMemory: 'auto' | 'on' | 'off'
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -41,6 +43,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   workOrderNotifications: true,
   agentBrowser: 'own',
   codexMemory: 'auto',
+  grokMemory: 'auto',
 }
 
 export const UI_ZOOM_MIN = 0.8
@@ -68,6 +71,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     workOrderNotifications: bool('workOrderNotifications'),
     agentBrowser: source.agentBrowser === 'shared' || source.agentBrowser === 'off' ? source.agentBrowser : 'own',
     codexMemory: source.codexMemory === 'on' || source.codexMemory === 'off' ? source.codexMemory : 'auto',
+    grokMemory: source.grokMemory === 'on' || source.grokMemory === 'off' ? source.grokMemory : 'auto',
   }
 }
 

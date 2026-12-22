@@ -1847,15 +1847,26 @@ copy. Claude Code's notes are `projects/<main checkout>/memory/*.md` in its
 config folder, shared by every worktree, with titles from the `MEMORY.md` index,
 which Ambio keeps in step. Codex's are in `memories` (else `memories_v2`) and
 cover every project: the files it generates are read only, and a new note goes
-in `extensions/ad_hoc/notes`. Copilot keeps its own on GitHub, so its row is a
-link. Every save names the version it was based on, and a file changed since is
+in `extensions/ad_hoc/notes`. Grok Build's are in `~/.grok/memory-v2` when its
+config or that folder says so (`topics/*.md` can be edited, `observations` are
+read only, the generated `MEMORY.md` is hidden), else `~/.grok/memory` (one
+`MEMORY.md` for the project and one for all, where a new note is a new
+heading). Its project folder is `<name>-<8 hex of BLAKE3>` of the origin's
+`owner/name`, or of the path without one (`grokWorkspace`). Muse Code's are the
+repository's `.agents/memory`, with an index Ambio keeps in step; where it keeps
+private notes is not documented. Copilot and Devin keep theirs in their own
+service, so their rows are links. Cursor has no memory apart from its rules, and
+Antigravity's is not available yet, so they appear only beside the instruction
+files they read. Every save names the version it was based on, and a file changed since is
 a conflict, never overwritten. `settings.codexMemory` is `auto` (on unless
 Codex's config says no), `on` or `off`, passed to each launch as
-`features.memories`; mapping turns do not set it.
+`features.memories`; mapping turns do not set it. `settings.grokMemory` is the
+same for Grok Build, passed as `GROK_MEMORY`.
 
 `TurnMemory` records what a turn saved. Claude's `PreToolUse` hook names a memory
 file before it is written; for Codex a new note counts when the turn's events
-name it. The result is on the run (`run.memory`), and what Undo needs is beside
+name it, and for Grok Build and Muse Code a note that differs from the start of
+the turn counts by the same rule. The result is on the run (`run.memory`), and what Undo needs is beside
 the receipt (`<key>.memory.json`). Undo is refused once the note has changed
 again. `run.instructionFiles` holds the files the client itself reported
 loading (Claude's `InstructionsLoaded` hook, Codex's `instructionSources`),

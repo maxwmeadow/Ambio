@@ -55,7 +55,7 @@ function Note() {
         {editing.theirs !== undefined && <Theirs base={editing.base?.text ?? ''} theirs={editing.theirs?.text ?? null}
           title={editing.theirs && editing.theirs.title !== editing.base?.title ? editing.theirs.title : undefined}
           onUse={() => { const theirs = editing.theirs!; setDraft({ title: theirs.title, text: theirs.text, base: theirs }) }} />}
-        {editing.base?.id !== 'MEMORY.md' && <Field label="Title" value={editing.title} maxLength={MAX_NOTE_TITLE} autoFocus={!editing.base} onChange={title => setDraft({ ...editing, title })} />}
+        {!editing.base?.fixedTitle && <Field label="Title" value={editing.title} maxLength={MAX_NOTE_TITLE} autoFocus={!editing.base} onChange={title => setDraft({ ...editing, title })} />}
         <Field label={editing.theirs !== undefined ? 'Your version' : 'Note'} multiline value={editing.text} onChange={text => setDraft({ ...editing, text })} />
         {problem}
         <Button label={editing.theirs !== undefined ? 'Save mine' : 'Save'} disabled={busy || !online || !editing.title.trim() || !editing.text.trim()} onPress={() => { void save() }} />
