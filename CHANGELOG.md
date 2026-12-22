@@ -7,6 +7,12 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The GitHub Copilot CLI model menu lists only the models your account can use, instead of every model Copilot knows.
+
+- `/usage` shows how much of your monthly GitHub Copilot allowance is used and when it resets. Your phone's Usage page shows it too.
+
+- From your phone, send Codex and Antigravity a correction while they work, as you can on the desktop.
+
 - Send GitHub Copilot CLI a correction while it works, from the desktop or your phone, and it adjusts in the same reply. Needs Copilot CLI 1.0.125 or later.
 
 - GitHub Copilot CLI replies end when Copilot finishes speaking. Commands and subagents it leaves running show as background tasks, and you can send another message meanwhile. What its subagents say no longer mixes into the reply.

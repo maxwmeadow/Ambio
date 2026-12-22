@@ -428,7 +428,7 @@ or protocol and covered by stand-in tests, not yet run against a real install.
 | Claude Code | stream-json | image blocks (checked) | `.claude` commands and skills, run before the request (checked) | `claude -p "/usage"`, no turn (checked) |
 | Codex | App Server | `localImage` (checked) | `skills/list`, sent as a skill item (checked) | `account/rateLimits/read` (checked) |
 | Antigravity | ACP | `image` blocks, declared (checked) | `available_commands_update` (checked) | `agy usage --json` (checked) |
-| Copilot | ACP, print fallback | ACP `image` if declared; print `--attachment` (docs) | `available_commands_update` (docs) | none headless: status bar and github.com/settings/billing (checked) |
+| Copilot | ACP, print fallback | ACP `image` if declared; print `--attachment` (docs) | `available_commands_update` (docs) | `account.getQuota` over `copilot --headless --stdio` (checked on 1.0.129) |
 | Devin | ACP | ACP `image` if declared (docs: not documented) | `available_commands_update` (docs) | its `/usage` over ACP when listed (docs) |
 | Cursor | print, stream-json | by path (`--image` unconfirmed) | not run in print mode | its `/usage` over ACP when listed (docs) |
 | Grok | ACP (`grok agent stdio`) | ACP `image` if declared (docs: not documented) | asked over ACP; not documented | none: xAI account usage view (docs) |

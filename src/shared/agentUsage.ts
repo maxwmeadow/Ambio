@@ -3,7 +3,8 @@
  * Each client is read the way it allows without spending a request
  * (electron/agentUsage.ts); these parsers turn what it prints into windows.
  * Their inputs are the shapes captured from real installs on 2026-11-12
- * (Claude Code 2.1.322, Codex 0.162.1, agy 1.5.6) and 2026-12-02 (agy 1.5.22).
+ * (Claude Code 2.1.322, Codex 0.162.1, agy 1.5.6) 2026-12-02 (agy 1.5.22) and
+ * 2026-12-22 (Copilot 1.0.129).
  */
 
 export interface UsageWindow {
@@ -84,9 +85,20 @@ export function parseCodexUsage(result: any): { windows: UsageWindow[]; plan?: s
   return { windows: [...windowsOf(limits.primary), ...windowsOf(limits.secondary)], ...(plan ? { plan } : {}) }
 }
 
+/**
+ * Copilot's `account.getQuota`: what agent requests draw on, and chat where a
+ * plan limits it. Editor completions are not something Ambio uses.
+ */
+export function parseCopilotUsage(result: any): UsageWindow[] {
+  return [['premium_interactions', 'Monthly allowance'], ['chat', 'Chat, monthly']].flatMap(([key, label]) => {
+    const quota = result?.quotaSnapshots?.[key]
+    if (!quota || quota.isUnlimitedEntitlement || !(quota.entitlementRequests > 0) || typeof quota.remainingPercentage !== 'number') return []
+    return [{ label, usedPercent: clamp(100 - quota.remainingPercentage), ...(typeof quota.resetDate === 'string' ? { resetsAt: quota.resetDate } : {}) }]
+  })
+}
+
 /** Where a client keeps its limits when it gives Ambio no numbers. */
 export const USAGE_ELSEWHERE: Record<string, string> = {
-  'copilot-cli': 'Copilot shows your plan allowance only in its own interactive status bar, and at github.com/settings/billing. In print mode its /usage covers a single session.',
   grok: 'Grok Build has no usage command; your weekly pool is in your xAI account’s usage and billing view.',
   muse: 'Muse Code has no usage command; your plan’s prompts per 5 hours are shown in your Meta account.',
   'cursor-cli': 'Cursor shows your plan meters with /usage in its own interactive session.',

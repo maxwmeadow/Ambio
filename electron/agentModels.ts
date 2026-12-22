@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import type { ModelOption } from '../src/shared/agentDelivery.ts'
 import type { DriverLauncher } from './agentDrivers.ts'
+import { askCopilot } from './copilotHeadless.ts'
 import { MuseClient } from './museClient.ts'
 import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer.ts'
 
@@ -15,7 +16,9 @@ import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer
  *
  * Claude Code: its documented aliases (the latest of each family).
  * Codex: the model list it caches for its own picker (~/.codex/models_cache.json).
- * Copilot CLI: the choices `copilot help config` lists for its model setting.
+ * Copilot CLI: what the signed-in account is offered (`models.list` over its
+ * headless connection). A Copilot too old for that gives the choices `copilot
+ * help config` lists, which are every model there is.
  * Antigravity CLI: the saved catalog in antigravityCatalog.ts.
  */
 
@@ -43,6 +46,18 @@ export function codexModels(cache: string): ModelOption[] {
       .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
       .map(model => ({ id: model.slug!, label: model.display_name || model.slug! }))
   } catch { return [] }
+}
+
+/** Copilot's `models.list`: the models this account may use, without those its organisation turned off. */
+export function copilotAccountModels(result: any): ModelOption[] {
+  const models: any[] = Array.isArray(result?.models) ? result.models : []
+  const offered = models.filter(model => validModel(model?.id) && model.policy?.state !== 'disabled')
+  return [...new Map(offered.map(model => [model.id as string, { id: model.id as string, label: typeof model.name === 'string' && model.name ? model.name : model.id as string }])).values()]
+}
+
+async function copilotOffered(launcher: DriverLauncher): Promise<ModelOption[]> {
+  const { connected, result } = await askCopilot(launcher, 'models.list')
+  return connected ? copilotAccountModels(result) : copilotModels(await readAgentOutput(launcher, ['help', 'config']))
 }
 
 /** The quoted choices listed under `model` in `copilot help config`. */
@@ -187,7 +202,7 @@ export function listModels(hostId: string, launcher: DriverLauncher | undefined,
     if (!launcher) return []
     if (hostId === 'grok') return grokModels(await readAgentOutput(launcher, ['models']))
     if (hostId === 'muse') return museModels(launcher)
-    if (hostId === 'copilot-cli') return copilotModels(await readAgentOutput(launcher, ['help', 'config']))
+    if (hostId === 'copilot-cli') return copilotOffered(launcher)
     return []
   })()
   const entry = { lookup, expires: Date.now() + 300000, refreshing: fresh }

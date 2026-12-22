@@ -319,9 +319,14 @@ test('a phone steers a running turn of an agent that takes messages, and only th
   assert.equal(remote.run(phone, 's1', 'steer', { conversationId, text: 'Also the tests' }).ok, true)
   const effect = store.effects().find(item => item.kind === 'steer')
   assert.deepEqual([effect.input.turnId, effect.input.text], [turnId, 'Also the tests'])
-  // Codex takes no message while it works.
-  const codex = running(remote, service, { client: 'codex', access: 'confirm' })
-  assert.equal(remote.run(phone, 's2', 'steer', { conversationId: codex.conversationId, text: 'x' }).error.code, 'invalid')
+  // Every agent that takes messages on the computer takes them from the phone.
+  for (const client of ['codex', 'antigravity-cli', 'copilot-cli']) {
+    const other = running(remote, service, { client, access: 'confirm' })
+    assert.equal(remote.run(phone, `s-${client}`, 'steer', { conversationId: other.conversationId, text: 'x' }).ok, true, client)
+  }
+  // Cursor takes no message while it works.
+  const cursor = running(remote, service, { client: 'cursor-cli', access: undefined })
+  assert.equal(remote.run(phone, 's2', 'steer', { conversationId: cursor.conversationId, text: 'x' }).error.code, 'invalid')
   service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
   assert.equal(remote.run(phone, 's3', 'steer', { conversationId, text: 'late' }).error.code, 'conflict')
 })

@@ -431,7 +431,8 @@ clients visible.
 
 Models: `electron/agentModels.ts` lists what each agent Ambio runs can use, read
 the way that agent publishes it (Claude Code's aliases, Codex's
-`~/.codex/models_cache.json`, `copilot help config`, an empty `agy acp` session, `grok models`, and Muse MSP
+`~/.codex/models_cache.json`, Copilot's `models.list` over its headless connection
+(`electron/copilotHeadless.ts`: what the signed-in account is offered; a Copilot too old for it falls back to `copilot help config`), an empty `agy acp` session, `grok models`, and Muse MSP
 `model/list`), cached per
 session (`agent:models`). A delivery request may carry a model, which each
 driver passes with its own flag. Ambio chat services keep the models found when

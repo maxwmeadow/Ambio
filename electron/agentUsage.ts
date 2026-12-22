@@ -6,7 +6,8 @@ import { StringDecoder } from 'node:string_decoder'
 import { ANTIGRAVITY_CLI_ENV, type DriverLauncher } from './agentDrivers.ts'
 import { AcpClient } from './acpClient.ts'
 import { CodexAppServer } from './codexAppServer.ts'
-import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
+import { askCopilot } from './copilotHeadless.ts'
+import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, parseCopilotUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
 
 /**
  * Each client's plan limits for /usage, read the way it allows without
@@ -14,9 +15,10 @@ import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsa
  *  - Claude Code: `claude -p "/usage"` (no turn, $0), checked on 2.1.322.
  *  - Antigravity: `agy usage --json` (no turn), checked on 1.5.22.
  *  - Codex: App Server account/rateLimits/read (no turn), checked on 0.162.1.
+ *  - Copilot: account.getQuota over its headless connection (no turn), checked on 1.0.129.
  *  - Devin and Cursor: their own /usage over ACP, only when the agent lists it
  *    (documented by both; not run on a real install here).
- *  - Copilot, Grok and Muse give no plan numbers headlessly; the panel says where to look.
+ *  - Grok and Muse give no plan numbers headlessly; the panel says where to look.
  */
 
 type Launcher = DriverLauncher & { bundledNode?: boolean }
@@ -94,6 +96,14 @@ function codexUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'l
   })
 }
 
+async function copilotUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
+  const { result } = await askCopilot(launcher, 'account.getQuota')
+  if (!result) return { state: 'error', windows: [], note: 'Copilot did not report its allowance. Is it up to date and signed in?' }
+  const windows = parseCopilotUsage(result)
+  return windows.length ? { state: 'read', windows, note: 'From Copilot’s account allowance.' }
+    : { state: 'none', windows: [], note: 'Copilot reported no limits for this account.' }
+}
+
 /** An ACP agent's own /usage, only when it lists the command: otherwise it would reach the model. */
 function acpUsage(launcher: Launcher, args: string[], name: string): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
   return new Promise(resolve => {
@@ -134,6 +144,7 @@ export async function clientUsage(hostId: string, label: string, launcher: Launc
       : hostId === 'claude-code' ? await claudeUsage(launcher)
       : hostId === 'antigravity-cli' ? await antigravityUsage(launcher)
       : hostId === 'codex' ? await codexUsage(launcher)
+      : hostId === 'copilot-cli' ? await copilotUsage(launcher)
       : hostId === 'devin-cli' ? await acpUsage(launcher, ['acp'], hostId)
       : hostId === 'cursor-cli' ? await acpUsage(launcher, ['acp'], hostId)
       : elsewhere
