@@ -5,6 +5,8 @@ import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import type { SheetAnnotation, SheetLayerData } from '../store/sheetStore'
 import { useHistoryStore } from '../store/historyStore'
 import { ErrorBoundary } from './ErrorBoundary'
+import { MemoryPanel } from './MemoryPanel'
+import { useMemoryStore } from '../store/memoryStore'
 import { NotePreview } from './NotePreview'
 import { ReviewChangesPanel } from './ReviewChangesPanel'
 import { SourceExplorer } from './SourceExplorer'
@@ -24,6 +26,7 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
   const activeId = useSourcePreviewStore(state => state.active)
   const visible = useSourcePreviewStore(state => state.visible)
   const historyOpen = useHistoryStore(state => state.open)
+  const memoryOpen = useMemoryStore(state => state.open && state.workspaceId === workspaceId)
   const active = tabs.find(tab => tab.id === activeId)
   const store = useSourcePreviewStore.getState()
   const [host, setHost] = React.useState<HTMLElement | null>(null)
@@ -63,8 +66,8 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
         onKeyDown={event => {
           if (event.key === 'Delete' || event.key === 'Backspace') event.stopPropagation()
         }}>
-        {/* Review Changes takes the sidebar while it is open; the explorer comes back when it closes. */}
-        {!standalone && (historyOpen ? <ReviewChangesPanel placement="code" />
+        {/* Review Changes or Memory takes the sidebar while it is open; the explorer comes back when it closes. */}
+        {!standalone && (historyOpen ? <ReviewChangesPanel placement="code" /> : memoryOpen ? <MemoryPanel placement="code" />
           : <SourceExplorer key={workspaceId} workspaceId={workspaceId} activeId={activeEntryId}
             activeFile={active?.kind === 'file' ? active.request.diskFile : undefined}
             layers={layers} onOpenNote={onOpenNote} canShowFileOnMap={canShowFileOnMap} />)}

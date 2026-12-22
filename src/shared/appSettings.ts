@@ -26,6 +26,10 @@ export interface AppSettings {
    * 'off' turns the browser tool off.
    */
   agentBrowser: 'own' | 'shared' | 'off'
+  /** Codex's own memory in the sessions Ambio starts: 'auto' is on unless Codex's config turns it off. */
+  codexMemory: 'auto' | 'on' | 'off'
+  /** The same for Grok Build, whose memory is off until asked for. */
+  grokMemory: 'auto' | 'on' | 'off'
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -38,6 +42,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   editor: 'auto',
   workOrderNotifications: true,
   agentBrowser: 'own',
+  codexMemory: 'auto',
+  grokMemory: 'auto',
 }
 
 export const UI_ZOOM_MIN = 0.8
@@ -64,6 +70,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
     editor: typeof source.editor === 'string' && /^[a-z0-9-]{1,32}$/.test(source.editor) ? source.editor : 'auto',
     workOrderNotifications: bool('workOrderNotifications'),
     agentBrowser: source.agentBrowser === 'shared' || source.agentBrowser === 'off' ? source.agentBrowser : 'own',
+    codexMemory: source.codexMemory === 'on' || source.codexMemory === 'off' ? source.codexMemory : 'auto',
+    grokMemory: source.grokMemory === 'on' || source.grokMemory === 'off' ? source.grokMemory : 'auto',
   }
 }
 

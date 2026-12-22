@@ -12,7 +12,7 @@ import { useSourcePreviewStore, type SourcePreviewRequest } from '../store/sourc
 import { ago, baselineText, chunkAt, revertSpec, setBaseline } from './sourceChanges'
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu'
 import { codeReference } from './inboxModel'
-import { detectIndent, languageFor, languageName, nameAt, pointedAt, replaceWithin, revealLine, sourceEditorState } from './sourceEditor'
+import { lockAmbioText, detectIndent, languageFor, languageName, nameAt, pointedAt, replaceWithin, revealLine, sourceEditorState } from './sourceEditor'
 import { definitionInFile, enclosingSymbols, outlineField, outlineFromSymbols, setOutline, type OutlineSymbol } from './sourceOutline'
 import { resolveSymbol } from './symbolLookup'
 import { useSheetStore } from '../store/sheetStore'
@@ -367,6 +367,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, diskFile, symbol, tab
           slots.language.of([]),
           slots.readOnly.of([EditorState.readOnly.of(!editable)]),
           slots.diff.of([]),
+          ...(/\.(md|mdc|rules)$/i.test(source.relPath) ? [lockAmbioText] : []),
           // The outline arrives after the editor; the breadcrumb follows it.
           EditorView.updateListener.of(update => { if (update.transactions.some(tr => tr.effects.some(effect => effect.is(setOutline)))) report(update.state) }),
         ],

@@ -8,11 +8,16 @@ import Motion, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import { StyleSheet, Text, View } from 'react-native'
 import { TurnActivity } from './TurnActivity'
 import { clientLabel } from '@shared/agentDelivery.ts'
+import type { TurnSavedNotes } from '@shared/memory.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
-import { remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
+import { compactionNotes, remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
 import { AgentMark, agentName } from './Artwork'
 import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
+import { SavedNotes, type SavedNoteActions } from './Memory'
+import { MarkedText, MatchPlace } from './Marks'
+import type { Marks } from '@shared/remote/turnMatches.ts'
+import type { TurnMarks } from './useMatches'
 import { Markdown, type FileLinks, type ReplyImages } from './Markdown'
 import type { ResumeEntry } from '@shared/agentResume.ts'
 import type { ReplyFiles } from '@shared/remote/client/replyFiles.ts'
@@ -35,7 +40,8 @@ function useReplyFiles(lookup: ReplyFiles | undefined, turnId: string, answer: s
 }
 
 /** A first send already has everything we need to draw its bubble before the host assigns an id. */
-function PromptBubble({ request, origin, source, menu, children }: {
+function PromptBubble({ request, origin, source, menu, marks, children }: {
+  marks?: Marks
   request: TurnState['request']
   origin: TurnState['by']['kind']
   source?: string
@@ -58,7 +64,7 @@ function PromptBubble({ request, origin, source, menu, children }: {
       </View>}
       <Text accessibilityLabel={source ? `${body}. ${source}` : undefined}
         accessibilityActions={menu ? [{ name: 'actions', label: 'Message actions' }] : undefined} onAccessibilityAction={menu}
-        style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{body}</Text>
+        style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}><MarkedText text={body} marks={marks} /></Text>
       {children}
       {(request.plan || forked) && <Text style={{ color: palette.onAccent, opacity: 0.84, fontSize: 12 }}>{[forked ? 'Forked' : '', request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
     </View>
@@ -96,7 +102,11 @@ function NewMarker() {
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes }: {
+export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, saved, savedActions, marks, compacting }: {
+  /** The words a search lights up in this turn. */
+  marks?: TurnMarks
+  /** The agent is summarizing the conversation to free its context. */
+  compacting?: boolean
   actions: MessageActions
   record: (id: string, y: number) => void
   turn: TurnState
@@ -113,6 +123,9 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
   background?: { count: number; steps: ReadonlySet<string> }
   /** Tasks that ended after this turn, where the agent did not come back to them. */
   notes?: string[]
+  /** What this turn saved to its client's memory. */
+  saved?: TurnSavedNotes
+  savedActions?: SavedNoteActions
 }) {
   const palette = usePalette()
   const [prompt, response] = messagesOf(turn, agentName(turn.route.client))
@@ -121,6 +134,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
   const wasWorking = useRef(working)
   useEffect(() => { wasWorking.current = working }, [working])
   const finishing = wasWorking.current && !working
+  const marksIn = (part: 'request' | 'reply'): Marks | undefined => marks && { query: marks.query, ...(marks.current?.part === part ? { at: marks.current.nth } : {}) }
   const items = remoteWorkItems(turn.items)
   const answer = turn.ended?.answer?.trim() || undefined
   const files = useReplyFiles(lookup, turn.id, answer, links)
@@ -140,11 +154,11 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
       <MessageBody message={prompt} actions={actions}>
         {/* A turn the agent began itself when a background task ended is not something the person said. */}
         {isTaskWake(turn.request.text) ? <Text style={[type.caption, { color: palette.muted }]}>{turn.request.text}</Text>
-          : <PromptBubble request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
+          : <MatchPlace at={marksIn('request')?.at}><PromptBubble marks={marksIn('request')} request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
           {!!turn.request.attachments?.length && (
             <MessageAttachments conversationId={conversationId ?? ''} turnId={turn.id} items={turn.request.attachments} />
           )}
-        </PromptBubble>}
+        </PromptBubble></MatchPlace>}
       </MessageBody>
       {marker === 'answer' && <NewMarker />}
       {receipts?.filter(entry => entry.turnId === turn.id && entry.conversationId === conversationId).map(entry => (
@@ -161,11 +175,13 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
         </View>
       ))}
       <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} rootPath={turn.rootPath} images={images}
-        work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} />
+        work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} marks={marks} />
+      {compactionNotes(items).map((note, index) => <Text key={index} style={[type.small, { color: palette.muted }]}>{note}</Text>)}
+      {compacting && <Text style={[type.small, { color: palette.muted }]}>Compacting the conversation…</Text>}
       {!working && (answer
         ? <Motion.View entering={finishing ? reveal : undefined} onLayout={event => record(messageKey(response), event.nativeEvent.layout.y)}>
             <MessageBody message={response} actions={actions}>
-              <Markdown selectable={false} text={answer} rootPath={turn.rootPath} files={files} images={images} />
+              <Markdown selectable={false} text={answer} rootPath={turn.rootPath} files={files} images={images} marks={marksIn('reply')} />
             </MessageBody>
           </Motion.View>
         : <>
@@ -179,6 +195,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
               </View>
             )}
           </>)}
+      {saved && savedActions && <SavedNotes turn={saved} actions={savedActions} />}
       {notes?.map((note, index) => <Text key={index} style={[type.caption, { color: palette.muted }]}>{note}</Text>)}
     </Motion.View>
   )

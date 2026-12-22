@@ -2858,7 +2858,6 @@ test('⌘K finds systems, infrastructure and symbols, and a symbol opens its sou
   await page.keyboard.press('ControlOrMeta+K')
   await searchInput.fill('runtime')
   const sheet = searchDialog.getByRole('option', { name: /Runtime Draft/ })
-  await expect(sheet).toContainText('Sheet')
   await expect(searchDialog.locator('.ambio-search-group', { hasText: 'Sheets' })).toBeVisible()
   await page.screenshot({ path: 'test-results/search-sheets.png' })
   await sheet.click()

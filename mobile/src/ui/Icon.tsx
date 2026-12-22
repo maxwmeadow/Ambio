@@ -29,6 +29,7 @@ const icons = {
   share: { ios: 'square.and.arrow.up', android: 'share', web: 'share' },
   computer: { ios: 'laptopcomputer', android: 'laptop', web: 'laptop' },
   document: { ios: 'doc', android: 'description', web: 'description' },
+  up: { ios: 'chevron.up', android: 'keyboard_arrow_up', web: 'keyboard_arrow_up' },
   down: { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' },
   folder: { ios: 'folder', android: 'folder', web: 'folder' },
   folders: { ios: 'square.stack', android: 'folder_copy', web: 'folder_copy' },

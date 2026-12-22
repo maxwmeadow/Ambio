@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
-import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
+import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, agentName, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
 import { commandOf, ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { copilotSignInRequired } from './copilotHeadless.ts'
@@ -23,6 +23,8 @@ import { classifyFailure, failureFrom, mergeFailure, resetWords, type AgentFailu
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { scopedFileTargets } from './agentFileTargets.ts'
 import { taskRunning } from '../src/shared/backgroundTasks.ts'
+import { TurnMemory, undoTurnNote, type TurnNotes } from './clientMemory.ts'
+import { compactionNote, type Compaction, type ContextReading } from '../src/shared/agentContext.ts'
 import { cleanTitle, hideTitle, type ConversationTitleSource } from '../src/shared/conversationTitle.ts'
 
 /** A name for a conversation, from its agent's reply or its agent's own app. */
@@ -272,12 +274,12 @@ export function selectedDeliveryCli(hostId: string, file: string, platform = pro
 }
 
 /** How one turn is started in a host: its arguments, stdin and session. */
-export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; tools?: DeliveryLauncher; team?: { url: string; token: string } } = {}): DriverPlan {
+export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; codexMemory?: boolean; tools?: DeliveryLauncher; team?: { url: string; token: string } } = {}): DriverPlan {
   const driver = agentDriver(hostId)
   if (!driver) throw new Error('This host has no direct delivery route.')
   return driver.plan({ hostId, mcp, workspaceId, prompt, readOnly: !!turn.readOnly, resume: turn.resume, messageId: turn.messageId, cwd: turn.cwd, model: turn.model, effort: turn.effort, mapping: turn.mapping, access: turn.access, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}), ...(turn.command ? { command: turn.command } : {}), ...(turn.tools ? { tools: turn.tools } : {}),
     // A team's lead: its Ambio server offers the team tool (AGENT_TEAMS_PLAN §7.2).
-    ...(turn.team ? { team: turn.team } : {}) })
+    ...(turn.team ? { team: turn.team } : {}), ...(turn.codexMemory === undefined ? {} : { codexMemory: turn.codexMemory }) })
 }
 
 export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess } = {}): string[] {
@@ -289,6 +291,8 @@ export interface RunInput {
   codexTransport?: DeliveryRun['codexTransport']
   command?: CommandCall
   onCommands?: AcpTurn['onCommands']
+  /** Whether Grok Build remembers across conversations; unset leaves it to Grok's own settings. */
+  grokMemory?: boolean
   workspaceId: string; messageId: string; hostId: string; rootPath: string; revision: string; launcher: DeliveryLauncher; args: string[]; prompt: string
   /** The conversation, when the request carries one. */
   threadId?: string
@@ -329,9 +333,14 @@ interface Turn {
   message(message: SDKMessage): { ended?: boolean; failed?: boolean }
   event(event: Omit<DeliveryEvent, 'at'>): void
   error(error: unknown): void
+  context(reading: ContextReading): void
   /** The reply is over; true when the process stays for its background tasks. */
   over(): boolean
   closed(): void
+  /** A tool of this turn is about to write a file. */
+  editing(path: string): void
+  /** The client loaded instruction files for it. */
+  instructed(paths: string[]): void
   close(code: number | null, signal: NodeJS.Signals | null): void
   ask: AskPermission
 }
@@ -443,6 +452,7 @@ export class DeliveryRunner {
 
   private file(key: string): string { return join(this.directory, `${key}.json`) }
   private eventsFile(key: string): string { return join(this.directory, `${key}.events.jsonl`) }
+  private memoryFile(key: string): string { return join(this.directory, `${key}.memory.json`) }
   private sessionsFile(): string { return join(this.directory, 'sessions.json') }
   private sessions(): Record<string, string> {
     let value: unknown
@@ -636,7 +646,12 @@ export class DeliveryRunner {
       try { process.kill(previous.pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') continue }
       throw new Error('An earlier agent process may still be running after Ambio restarted. Stop that agent before launching another in this project.')
     }
+    // What the conversation's last turn left in the window, until this one says.
+    const earlier = input.resumed && input.threadId
+      ? this.list(input.workspaceId).filter(item => item.threadId === input.threadId && item.hostId === input.hostId && item.context).sort((a, b) => b.startedAt - a.startedAt)[0]?.context : undefined
+    const { compacting: _compacting, ...context } = earlier ?? {} as Partial<ContextReading>
     const run: DeliveryRun = {
+      ...(earlier ? { context: context as ContextReading } : {}),
       ...(input.codexTransport ? { codexTransport: input.codexTransport } : {}),
       ...(input.command ? { command: input.command } : {}),
       ...(input.codex ? { codexApproval: input.codex.approval ?? 'never', canSteer: false } : {}),
@@ -795,6 +810,22 @@ export class DeliveryRunner {
     return output || (owner && this.events(workspaceId, owner.key).findLast(event => event.id === task.step)?.output) || ''
   }
 
+  /** Puts a note a turn saved to its client's memory back as it was before. */
+  undoNote(workspaceId: string, key: string, noteId: string): void {
+    const run = this.list(workspaceId).find(item => item.key === key)
+    const note = run?.memory?.find(item => item.id === noteId)
+    if (!run || !note || ['starting', 'running', 'stopping'].includes(run.state)) throw new Error('This note can no longer be undone.')
+    if (note.undone) return
+    let kept: TurnNotes
+    try { kept = JSON.parse(fs.readFileSync(this.memoryFile(key), 'utf8')) as TurnNotes } catch { throw new Error('This note can no longer be undone.') }
+    undoTurnNote(run.hostId, noteId, kept)
+    note.undone = true
+    // A process still held for its background tasks saves its own copy of the receipt.
+    const held = this.held.get(key)?.run
+    if (held?.key === key) held.memory = run.memory
+    this.save(run)
+  }
+
   private async stopHeld(agent: AgentSession): Promise<void> {
     agent.closing = true
     agent.tasks.endAll('stopped')
@@ -817,7 +848,8 @@ export class DeliveryRunner {
     const key = run.key
     const rootPath = run.rootPath
     const readOnly = !!input.readOnly
-    const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
+    const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId,
+      ...(input.grokMemory === undefined ? {} : { GROK_MEMORY: input.grokMemory ? '1' : '0' }) })
     // Claude Code gives its newer models no to-do tools unless the app that shows the list asks for them.
     if (input.hostId === 'claude-code' && !input.mapping) env.CLAUDE_CODE_ENABLE_TODO_TOOLS ??= '1'
     // Antigravity also starts the Ambio server named in its own settings; it belongs to this conversation too.
@@ -900,6 +932,12 @@ export class DeliveryRunner {
       // that belongs to no turn.
       let superseded = false
       const reportedFileSteps = new Map<string, string>()
+      const memory = input.mapping ? undefined : new TurnMemory({ root: rootPath, home: os.homedir(), env: childEnv }, input.hostId)
+      const instructed = (paths: string[]) => {
+        const all = [...new Set([...run.instructionFiles ?? [], ...paths.filter(path => isAbsolute(path))])].slice(0, 200)
+        if (all.length === (run.instructionFiles?.length ?? 0)) return
+        run.instructionFiles = all; this.save(run); this.onRunUpdate?.(run.workspaceId, key)
+      }
       // Why this turn is stopping short, when it does: a driver's own signal
       // (failureHint) wins over what an error's text says (AGENT_TEAMS_PLAN §6.1).
       let failureHint: AgentFailure | undefined
@@ -980,6 +1018,17 @@ export class DeliveryRunner {
         }
         if (input.codex) this.onRunUpdate?.(run.workspaceId, key)
       }
+      const inContext = (reading: ContextReading) => { run.context = reading; this.save(run) }
+      const compacting = (on: boolean) => {
+        if (!run.context || !!run.context.compacting === on) return
+        const { compacting: _, ...reading } = run.context
+        inContext(on ? { ...reading, compacting: true } : reading)
+      }
+      const compacted = ({ id, ...change }: Compaction & { id?: string }) => {
+        // The gauge falls at once; the agent's next reading replaces this one, breakdown and all.
+        if (change.after && run.context && run.context.used > change.after) inContext({ used: change.after, window: run.context.window, ...(run.context.compactsAt ? { compactsAt: run.context.compactsAt } : {}) })
+        report({ ...(id ? { id } : {}), kind: 'compacted', text: compactionNote(agentName(run.hostId), change) })
+      }
       // What the host records outside its output, followed once the session is known.
       const since = Date.now()
       let unfollow: (() => void) | undefined
@@ -1037,7 +1086,7 @@ export class DeliveryRunner {
       }
       const conversing = {
         ...protocolTurn, mapping: !!input.mapping, ask: askPermission,
-        onUsage: (usage: DeliveryUsage) => { run.usage = usage; this.save(run) },
+        onUsage: (usage: DeliveryUsage) => { run.usage = usage; this.save(run) }, onContext: inContext,
         onSteering: (ready: boolean) => {
           if (!(input.acp ?? input.muse)?.steering) return
           run.canSteer = ready && run.state === 'running' && agent.turn === turn
@@ -1058,7 +1107,8 @@ export class DeliveryRunner {
         onReady: ready => { run.canSteer = ready && run.state === 'running'; this.save(run) },
         onServer: version => { run.serverVersion = version; this.save(run) },
         onThreadName: name => titled(cleanTitle(name), 'native'),
-        onUsage: usage => { run.usage = usage; this.save(run) },
+        onInstructions: instructed,
+        onUsage: usage => { run.usage = usage; this.save(run) }, onContext: inContext, inContext: run.context?.used, onCompacting: compacting, onCompacted: compacted,
         approve: askPermission,
       } : undefined
       const protocol = agent.protocol ??= codexTurn ? new CodexAppServer(codexTurn) : museTurn ? new MuseClient(museTurn) : acpTurn ? new AcpClient(acpTurn) : undefined
@@ -1110,6 +1160,8 @@ export class DeliveryRunner {
         if (read.sessionId) session(read.sessionId)
         if (read.usage) { run.usage = read.usage; this.save(run) }
         if (read.todos) { if (read.todos.merge) agent.todos.merge(read.todos.items); else agent.todos.replace(read.todos.items) }
+        if (read.compacting !== undefined) compacting(read.compacting)
+        if (read.compacted) compacted(read.compacted)
         if (read.partialThinking && !superseded) {
           thinkingId ||= `live-think:${++thinkings}`
           thinking = `${thinking}${read.partialThinking}`.slice(0, PROSE_MAX)
@@ -1237,7 +1289,8 @@ export class DeliveryRunner {
         return true
       }
       const turn: Turn = {
-        stdout: readStdout, stderr: readStderr, read: readOutput, message: sdkOutput, event: report, error: sdkError, over, closed: sdkClosed,
+        stdout: readStdout, stderr: readStderr, read: readOutput, message: sdkOutput, event: report, error: sdkError, context: inContext, over, closed: sdkClosed,
+        editing: path => memory?.editing(path), instructed,
         close: (code, signal) => { void end(code, signal) }, ask: askPermission,
       }
       agent.turn = turn
@@ -1417,7 +1470,7 @@ export class DeliveryRunner {
           this.forgetSession(run)
           const fresh = input.fresh()
           superseded = true
-          run.resumed = false; run.sessionId = fresh.sessionId; run.state = 'starting'; run.detail = 'The earlier session could not be continued. Starting fresh…'
+          run.resumed = false; delete run.context; run.sessionId = fresh.sessionId; run.state = 'starting'; run.detail = 'The earlier session could not be continued. Starting fresh…'
           this.save(run); this.rememberSession(run)
           fs.writeFileSync(this.eventsFile(key), '', { mode: 0o600 })
           fs.appendFileSync(run.logPath, '\n[Ambio] The earlier session could not be continued; starting this turn fresh.\n')
@@ -1428,7 +1481,7 @@ export class DeliveryRunner {
           // a preview turned off). Its print mode still can run the turn.
           const fresh = input.fresh()
           superseded = true
-          run.resumed = false; run.sessionId = fresh.sessionId; run.transport = 'print'; run.state = 'starting'; run.detail = 'Starting the agent in print mode…'
+          run.resumed = false; delete run.context; run.sessionId = fresh.sessionId; run.transport = 'print'; run.state = 'starting'; run.detail = 'Starting the agent in print mode…'
           this.save(run)
           fs.writeFileSync(this.eventsFile(key), '', { mode: 0o600 })
           fs.appendFileSync(run.logPath, `\n[Ambio] The agent session could not start${acpError ? ` (${acpError})` : ''}; running this turn in print mode.\n`)
@@ -1471,12 +1524,19 @@ export class DeliveryRunner {
           const when = resetWords(lastFailure.resetAt)
           run.detail = `The agent is out of usage${when ? `. It resets at ${when}` : ''}.`
         } else delete run.failure
+        try {
+          const saved = memory?.finish(name => { try { return fs.readFileSync(this.eventsFile(key), 'utf8').includes(name) } catch { return false } })
+          if (saved?.notes.length) {
+            fs.writeFileSync(this.memoryFile(key), JSON.stringify(saved.kept), { mode: 0o600 })
+            run.memory = saved.notes
+          }
+        } catch (error) { try { fs.appendFileSync(run.logPath, `\n[Ambio] Could not read what this turn saved to memory: ${error instanceof Error ? error.message : String(error)}\n`) } catch { /* the log is best effort */ } }
         if (input.ended) {
           try { await input.ended({ ...run }, this.events(run.workspaceId, key)) }
           catch (error) { try { fs.appendFileSync(run.logPath, `\n[Ambio] Could not record this turn's answer: ${error instanceof Error ? error.message : String(error)}\n`) } catch { /* the log is best effort */ } }
         }
         this.save(run)
-        if (input.codex) this.onRunUpdate?.(run.workspaceId, key)
+        if (input.codex || run.memory) this.onRunUpdate?.(run.workspaceId, key)
         } finally {
           resolveFinished()
           if (this.finished.get(key) === finished) this.finished.delete(key)
@@ -1511,6 +1571,7 @@ export class DeliveryRunner {
         },
         onMessage: message => agent ? this.claudeSaid(agent, message) : {},
         onCommands: commands => (agent?.input ?? input).onCommands?.(commands),
+        onContext: reading => agent?.turn?.context(reading),
         onEnded: () => {
           asked = agent?.turn ?? asked
           return agent?.turn?.over() ?? false
@@ -1518,6 +1579,8 @@ export class DeliveryRunner {
         holds: () => holds && !!agent?.tasks.running().length,
         // A background agent keeps the rules it was started under.
         readOnly: agentId => !!agent?.input.readOnly && !(agentId && agent.tasks.get(agentId)),
+        onEditing: path => agent?.turn?.editing(path),
+        onInstructions: path => agent?.turn?.instructed([path]),
         onError: error => { if (!agent) launchFailed(error); else agent.turn?.error(error) },
         onClosed: () => agent?.turn?.closed(),
         onStream: value => { stream = value; if (agent) agent.sdk = value },

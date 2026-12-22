@@ -6,6 +6,7 @@ import os from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
 import { isTodoTool } from '../src/shared/agentTodos.ts'
+import type { Compaction } from '../src/shared/agentContext.ts'
 import type { AgentAccess, MappingBinding } from '../src/shared/agentDelivery.ts'
 import { followCodexTranscript } from './codexTranscript.ts'
 import { attachedImagesNote } from './attachments.ts'
@@ -76,6 +77,8 @@ export interface DriverTurn {
   attachments?: Attachment[]
   /** One of the agent's own commands, run before Ambio's request. */
   command?: CommandCall
+  /** Whether Codex remembers across conversations; it is off in Codex itself until asked for. */
+  codexMemory?: boolean
 }
 
 /** The usual flag for choosing a model, for hosts that take one. */
@@ -108,6 +111,10 @@ export interface DriverOutput {
   usage?: DeliveryUsage
   /** The agent's to-do list: all of it, or with `merge` only the steps that changed. */
   todos?: { items: unknown; merge?: boolean }
+  /** The host began compacting the conversation, or is done. */
+  compacting?: boolean
+  /** The host compacted the conversation. */
+  compacted?: Compaction & { id?: string }
   /** The host said why it is stopping (a rate-limit event with its reset), ahead of the error itself. */
   failure?: import('../src/shared/agentFailure.ts').AgentFailure
   /** A launch requirement failed even if the agent process is still running. */
@@ -450,6 +457,11 @@ export function readClaudeMessage(message: any): DriverOutput {
       }),
     }
   }
+  if (message.type === 'system' && message.subtype === 'status') return { sessionId, compacting: message.status === 'compacting', events: [] }
+  if (message.type === 'system' && message.subtype === 'compact_boundary') {
+    const { pre_tokens: before, post_tokens: after } = message.compact_metadata ?? {}
+    return { sessionId, compacting: false, compacted: { id: `claude:compact:${message.uuid}`, before, after }, events: [] }
+  }
   // Claude's own word that the plan is spent, with when it resets; the
   // result that follows only says the turn failed (AGENT_TEAMS_PLAN §6.1).
   if (message.type === 'rate_limit_event' && message.rate_limit_info?.status === 'rejected') {
@@ -564,6 +576,7 @@ const codex: AgentDriver = {
         // approval, including Ambio's own (codex-cli 0.162). Ambio's server, and
         // only it, is approved; shell and edits stay under the sandbox.
         ...mcpConfig,
+        ...(turn.codexMemory === undefined || turn.mapping ? [] : ['-c', `features.memories=${turn.codexMemory}`]),
         // Factory app/browser/plugin endpoints and the runtime's default Node
         // server must not reintroduce tools into a scoped mapping session.
         ...(turn.mapping ? ['-c', 'features.apps=false', '-c', 'features.plugins=false', '-c', 'features.computer_use=false', '-c', 'features.browser_use=false', '-c', 'features.in_app_browser=false'] : []),

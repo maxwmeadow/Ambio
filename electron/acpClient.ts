@@ -3,6 +3,7 @@ import type { TodoTracker } from './agentTodos.ts'
 import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
+import { contextReading, type ContextReading } from '../src/shared/agentContext.ts'
 import { PROSE_MAX, prose, thoughts } from './agentDrivers.ts'
 import { attachedImagesNote, fileUri, inlineImage } from './attachments.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
@@ -101,6 +102,7 @@ export interface AcpTurn {
   onQuiet?: () => void
   /** Token use the agent reports for the turn's prompts, summed across corrections. */
   onUsage?: (usage: DeliveryUsage) => void
+  onContext?: (reading: ContextReading) => void
 }
 
 export interface AcpOutcome {
@@ -838,6 +840,13 @@ export class AcpClient {
       this.commandInventory = commands
       this.turn.onCommands?.(commands)
       this.commandsReceived?.()
+      return
+    }
+    if (update?.sessionUpdate === 'usage_update') {
+      // A subagent fills its own window, not this conversation's.
+      if (this.turn.copilot && update._meta?.[COPILOT]?.agentId) return
+      const context = contextReading(update.used, update.size)
+      if (context) this.turn.onContext?.(context)
       return
     }
     if (!update || this.replaying) return

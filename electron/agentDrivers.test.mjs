@@ -661,3 +661,10 @@ test("a team's lead gets the team endpoint on the Ambio server Ambio configures 
   const mapping = deliveryPlan('claude-code', mcp, 'ws', 'Map it', { team, mapping: { attempt: { id: 'a' }, token: 't' } })
   assert.ok(!JSON.stringify(mapping).includes('AMBIO_TEAM'), 'a mapping turn never leads a team')
 })
+
+test('Codex’s memory follows the person’s choice, except while it maps the project', () => {
+  const args = turn => deliveryPlan('codex', mcp, 'ws', 'p', { readOnly: false, ...turn }).args.join(' ')
+  assert.match(args({ codexMemory: true }), /-c features\.memories=true/)
+  assert.match(args({ codexMemory: false, resume: 'thread-1' }), /-c features\.memories=false/)
+  assert.doesNotMatch(args({}), /features\.memories/)
+})

@@ -13,6 +13,9 @@ import { AgentMark, agentName, Lookout } from '../ui/Artwork'
 import { AttentionCard } from '../ui/AttentionCard'
 import { ConnectionBanner, useSettledStatus } from '../ui/ConnectionBanner'
 import { ConversationRow } from '../ui/ConversationRow'
+import { SearchResultRow } from '../ui/SearchResultRow'
+import { useMessageSearch } from '../remote/sessionSearch'
+import { searchSessions, type SessionResult } from '@shared/remote/sessionSearch.ts'
 import { Icon } from '../ui/Icon'
 import { useAmbioAccount } from '../remote/ambioAccount'
 import { ProjectPicker } from '../ui/ProjectPicker'
@@ -25,6 +28,13 @@ const keyOf = (hostId: string, id: string) => `${hostId}/${id}`
 function openConversation(item: Session, answerId?: string) {
   router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: {
     host: item.hostId, workspaceId: item.workspaceId, conversationId: item.id, ...(answerId ? { answerId } : {}),
+  } })
+}
+
+/** A result opens where its words are; one found by its name opens as usual. */
+function openResult({ hostId, workspaceId, conversationId, turnId, part }: SessionResult, query: string) {
+  router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: {
+    host: hostId, workspaceId, conversationId, ...(turnId ? { find: query, turn: turnId, part } : {}),
   } })
 }
 
@@ -148,11 +158,14 @@ export default function Home() {
     setMenu(undefined)
     setUndo({ item, pinned: placement(item) === 'pinned' })
   }
-  const search = query.trim().toLowerCase()
-  const matches = searching ? all.filter(item => [item.title, nameOf(item), agentName(item.client)]
-    .some(value => value?.toLowerCase().includes(search))) : []
-  const archivedSet = new Set(archived)
-  const matchingArchive = matches.filter(item => archivedSet.has(item))
+  const search = query.trim()
+  const namesOf = (item: Session) => [nameOf(item), agentName(item.client)]
+  const messages = useMessageSearch(searching && !archiveOnly ? query : '')
+  const found = searching && !archiveOnly && search ? searchSessions(all, messages.hits.filter(hit => {
+    const id = keyOf(hit.hostId, hit.workspaceId)
+    return project ? project.id === id : names.has(id)
+  }), search, namesOf) : []
+  const matchingArchive = archiveOnly ? archived.filter(item => [item.title, ...namesOf(item)].some(value => value?.toLowerCase().includes(search.toLowerCase()))) : []
   const unreachable = !!useSettledStatus(machine?.state.status ?? { kind: 'offline' })
 
   if (loading) return <View style={[styles.center, { backgroundColor: palette.background }]}><ActivityIndicator color={palette.accent} /></View>
@@ -274,10 +287,11 @@ export default function Home() {
       <ProjectPicker open={picking} value={project?.id ?? ''} options={options} includeAll waitingElsewhere={waitingElsewhere}
         onChoose={setProjectId} onClose={() => setPicking(false)} />
       <Sheet title={archiveOnly ? 'Archived' : 'Search sessions'} open={searching} onClose={closeSearch}
-        controls={<SheetSearch label="Search by title, project or agent" value={query} onChange={setQuery} />}>
-        {!archiveOnly && matches.filter(item => !archivedSet.has(item)).map((item, index, rows) => <ConversationRow key={sessionKey(item)} summary={item} now={now} first={!index} last={index === rows.length - 1}
+        controls={<SheetSearch label={archiveOnly ? 'Search by title, project or agent' : 'Search sessions'} value={query} onChange={setQuery} />}>
+        {!archiveOnly && search && found.map(result => <SearchResultRow key={result.key} result={result} query={search} now={now}
+          project={project ? undefined : names.get(keyOf(result.hostId, result.workspaceId))} onPress={() => { closeSearch(); openResult(result, search) }} />)}
+        {!archiveOnly && !search && all.map((item, index, rows) => <ConversationRow key={sessionKey(item)} summary={item} now={now} first={!index} last={index === rows.length - 1}
           project={nameOf(item)} onPress={() => { closeSearch(); openConversation(item) }} />)}
-        {!archiveOnly && matchingArchive.length > 0 && <Text style={[styles.heading, { color: palette.ink }]}>Archived</Text>}
         {matchingArchive.map(item => (
           <View key={sessionKey(item)} style={styles.byline}>
             <Pressable accessibilityRole="button" style={styles.name} onPress={() => { closeSearch(); openConversation(item) }}>
@@ -289,7 +303,7 @@ export default function Home() {
             </Pressable>
           </View>
         ))}
-        {!(archiveOnly ? matchingArchive : matches).length && <Text style={[styles.none, { color: palette.muted }]}>No matching sessions</Text>}
+        {!messages.searching && !(archiveOnly ? matchingArchive : search ? found : all).length && <Text style={[styles.none, { color: palette.muted }]}>No matching sessions</Text>}
       </Sheet>
     </View>
   )

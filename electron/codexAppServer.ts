@@ -2,6 +2,7 @@ import { endedState, type TaskTracker } from './backgroundTasks.ts'
 import type { TodoTracker } from './agentTodos.ts'
 import { normalizeThinkingText } from '../src/shared/agentChat.ts'
 import { effortLabel, type DeliveryEvent, type DeliveryUsage, type ModelOption } from '../src/shared/agentDelivery.ts'
+import { contextReading, type Compaction, type ContextReading } from '../src/shared/agentContext.ts'
 import type { AgentAccess } from '../src/shared/agentDelivery.ts'
 import { codexSandbox, type DriverTurn } from './agentDrivers.ts'
 import { attachedImagesNote } from './attachments.ts'
@@ -93,10 +94,17 @@ export interface CodexAppServerTurn {
   onSession: (id: string) => void
   onEvent: (event: Activity) => void
   onUsage?: (usage: DeliveryUsage) => void
+  onContext?: (reading: ContextReading) => void
+  /** Tokens in the window when the turn began, where an earlier turn said. */
+  inContext?: number
+  onCompacting?: (compacting: boolean) => void
+  onCompacted?: (compaction: Compaction & { id: string }) => void
   onReady?: (ready: boolean) => void
   onServer?: (userAgent: string) => void
   /** Codex named the thread (thread/name/updated). */
   onThreadName?: (name: string) => void
+  /** The instruction files Codex loaded for the thread. */
+  onInstructions?: (paths: string[]) => void
   /** Commands Codex leaves running, across the turns of this process. */
   tasks?: TaskTracker
   todos?: TodoTracker
@@ -129,6 +137,10 @@ export class CodexAppServer {
   private dirty = new Set<string>()
   private completedItems = new Set<string>()
   private reasoningSummaries = new Map<string, string[]>()
+  /** Tokens in the window at the latest reading. */
+  private inContext?: number
+  /** A compaction whose new size is still to come. */
+  private compaction?: Compaction & { id: string }
   private thinkingGroup?: { eventId: string; parts: Map<string, string> }
   private flushTimer?: ReturnType<typeof setTimeout>
   private userAgent = ''
@@ -211,6 +223,7 @@ export class CodexAppServer {
       throw new Error('Codex did not confirm the requested sandbox and approval reviewer. No prompt was sent and access was not widened.')
     }
     this.threadId = result.thread.id
+    if (Array.isArray(result.instructionSources)) this.turn.onInstructions?.(result.instructionSources.filter((path: unknown): path is string => typeof path === 'string'))
     return this.current = this.take({})
   }
 
@@ -406,6 +419,15 @@ export class CodexAppServer {
       // `last` is the last inference, not the whole turn (which can make many calls).
       const usage = params.tokenUsage?.total ?? params.tokenUsage?.last
       if (usage) this.turn.onUsage?.({ ...(params.tokenUsage?.total ? { scope: 'thread' as const } : {}), inputTokens: usage.inputTokens, cachedInputTokens: usage.cachedInputTokens, outputTokens: usage.outputTokens, reasoningOutputTokens: usage.reasoningOutputTokens, totalTokens: usage.totalTokens })
+      // The last call read the whole conversation, so its size is what the window holds.
+      const last = params.tokenUsage?.last
+      const context = contextReading(last?.totalTokens, params.tokenUsage?.modelContextWindow, { last: { input: last?.inputTokens ?? 0, cached: last?.cachedInputTokens ?? 0, output: last?.outputTokens ?? 0 } })
+      if (context) this.turn.onContext?.(context)
+      if (typeof last?.totalTokens !== 'number') return
+      // Codex says how large the conversation is now only in the reading after a compaction.
+      if (this.compaction && last.totalTokens < (this.compaction.before ?? 0)) this.turn.onCompacted?.({ ...this.compaction, after: last.totalTokens })
+      this.compaction = undefined
+      this.inContext = last.totalTokens
     } else if (message.method === 'turn/plan/updated') {
       this.turn.todos?.replace(params.plan, params.explanation)
     } else if (message.method === 'turn/diff/updated') {
@@ -512,6 +534,14 @@ export class CodexAppServer {
       this.updateReasoning(item.id, text, false)
     }
     if (!actor) this.noteCommands(item, done)
+    if (item.type === 'contextCompaction' && !actor) {
+      this.turn.onCompacting?.(!done)
+      // Codex's own /compact answers for itself.
+      if (done && !this.turn.compact) {
+        this.compaction = { id: `codex:${item.id}`, before: this.inContext ?? this.turn.inContext }
+        this.turn.onCompacted?.(this.compaction)
+      }
+    }
     if (item.type === 'commandExecution') {
       const files = commandReadTargets(item.commandActions)
       const status = done && item.exitCode != null && item.exitCode !== 0 ? 'failed' : item.status ?? (done ? undefined : 'inProgress')

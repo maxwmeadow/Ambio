@@ -37,6 +37,9 @@ export function clientLabel(id: string): string {
   return CLI_CLIENTS.find(client => client.id === current)?.label ?? current
 }
 
+/** A client named in a sentence: "Claude Code", not "Claude Code CLI". */
+export const agentName = (id: string) => clientLabel(id).replace(/ CLI$/, '')
+
 /** External clients sharing an existing installer's connection files. */
 export const SHARED_APP_CLIENTS = [
   { id: 'claude-code-vscode', installer: 'claude-code', label: 'Claude Code in VS Code', modality: 'vscode' },
@@ -137,6 +140,8 @@ export interface DeliveryRun {
   codexApproval?: 'never' | 'on-request'
   serverVersion?: string
   usage?: DeliveryUsage
+  /** How full the agent's context window is, for a client that says. */
+  context?: import('./agentContext').ContextReading
   key: string
   workspaceId: string
   messageId: string
@@ -165,6 +170,10 @@ export interface DeliveryRun {
   resumed?: boolean
   /** What the agent runs in the background: still going with the conversation's latest turn, finished with the turn it finished in. */
   tasks?: import('./backgroundTasks').BackgroundTask[]
+  /** What the turn saved to its client's own memory; the text for Undo is kept beside the receipt. */
+  memory?: import('./memory').SavedNote[]
+  /** The instruction files the client said it loaded. */
+  instructionFiles?: string[]
   /** This agent takes no message until its background work ends (a one-shot CLI run). */
   tasksHold?: boolean
   /** The agent's own to-do list as this turn left it; unset when the turn never touched it. */
@@ -194,8 +203,9 @@ export interface DeliveryEvent {
   exitCode?: number | null
   at: number
   /** thinking: the agent's own summary of its reasoning, where the host reports one.
-   *  sent: a message the user sent into the running turn, once the agent took it in. */
-  kind: 'text' | 'tool' | 'error' | 'thinking' | 'sent'
+   *  sent: a message the user sent into the running turn, once the agent took it in.
+   *  compacted: the agent summarized the conversation to free its context. */
+  kind: 'text' | 'tool' | 'error' | 'thinking' | 'sent' | 'compacted'
   text: string
   /** Text the agent is still writing; replaced as it grows and dropped when the message is complete. */
   live?: boolean

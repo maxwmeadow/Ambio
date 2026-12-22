@@ -14,6 +14,7 @@ import { Decoration, type DecorationSet, drawSelection, dropCursor, EditorView, 
 import { tags as t } from '@lezer/highlight'
 import { sourceChanges, targetLinesFacet } from './sourceChanges.ts'
 import { outlineField } from './sourceOutline.ts'
+import { ambioBlocks } from '../../shared/memory.ts'
 import { liveSourceHighlighting } from './liveSourceHighlighting.ts'
 import { sourceGrammarFor } from './sourceHighlighting.ts'
 
@@ -174,6 +175,31 @@ export interface SourceEditorOptions {
   /** Ctrl+click or F12 on a name: open its definition. */
   onDefinition?: (name: string, position: number) => void
 }
+
+const ambioLine = Decoration.line({ class: 'cm-ambio-written', attributes: { title: 'Ambio keeps this part up to date' } })
+const ambioWritten = StateField.define<{ ranges: number[]; marks: DecorationSet }>({
+  create: state => ambioRanges(state),
+  update: (value, transaction) => transaction.docChanged ? ambioRanges(transaction.state) : value,
+  provide: field => EditorView.decorations.from(field, value => value.marks),
+})
+function ambioRanges(state: EditorState) {
+  const blocks = ambioBlocks(state.doc.toString())
+  const starts = blocks.flatMap(({ from, to }) => {
+    const lines: number[] = []
+    for (let at = from; at <= to;) { const line = state.doc.lineAt(at); lines.push(line.from); at = line.to + 1 }
+    return lines
+  })
+  return { ranges: blocks.flatMap(({ from, to }) => [from, to]), marks: Decoration.set(starts.map(at => ambioLine.range(at))) }
+}
+/**
+ * The text Ambio's setup wrote in an instruction file: tinted, and left out of
+ * any edit, since a changed block is one Ambio can no longer update. The file
+ * as it is on disk still replaces it.
+ */
+export const lockAmbioText: Extension = [
+  ambioWritten,
+  EditorState.changeFilter.of(transaction => transaction.isUserEvent('disk') || transaction.startState.field(ambioWritten).ranges),
+]
 
 /** The identifier at a position, if any. */
 export function nameAt(state: EditorState, position: number): string | null {

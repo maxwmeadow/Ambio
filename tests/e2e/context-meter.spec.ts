@@ -1,0 +1,138 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { agentMenu, skipAgentGuides } from './agentGuides'
+import { appWindow } from './appWindow'
+
+/**
+ * How full the agent's context is: the gauge in the conversation's top bar,
+ * what it opens to, and the note a compaction leaves. Stand-in Claude Code
+ * (fixtures/claude-context-agent.cjs); archd is stood in for in main.
+ */
+test('the top bar shows how full the context is, and a compaction leaves a note', async () => {
+  test.setTimeout(120_000)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-context-ui-'))
+  const root = path.join(home, 'project')
+  const bin = path.join(home, 'bin')
+  fs.mkdirSync(root); fs.mkdirSync(bin); fs.mkdirSync(path.join(home, '.ambio'))
+  fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Context fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
+  const agent = fs.readFileSync(path.join(__dirname, 'fixtures', 'claude-context-agent.cjs'), 'utf8')
+  const script = path.join(bin, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js')
+  fs.mkdirSync(path.dirname(script), { recursive: true }); fs.writeFileSync(script, agent)
+  if (process.platform !== 'win32') fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\n${agent}`, { mode: 0o755 })
+  const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
+  const launchPath = process.platform === 'win32' ? [bin, path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32')].join(path.delimiter) : bin
+  const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
+  for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
+  const app = await electron.launch({
+    args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
+    env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, PATH: launchPath, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_API_TOKEN: 'ambio-isolated-ui-context-test-token-12345' },
+  })
+  try {
+    // archd in main: every request a turn makes.
+    await app.evaluate(() => {
+      const runtime = globalThis as any
+      runtime.deliveryOrders = {}; runtime.deliveryReplies = {}
+      runtime.fetch = async (input: string, init?: RequestInit) => {
+        const url = new URL(String(input))
+        const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
+        const sent = init?.body ? JSON.parse(String(init.body)) : {}
+        if (url.pathname === '/api/canvas/send') {
+          // As archd: a turn continues a thread only if that thread already has one.
+          const thread = sent.threadId || sent.id
+          if (thread !== sent.id && !Object.values(runtime.deliveryOrders).some((order: any) => (order.threadId || order.id) === thread)) {
+            return json({ error: 'message changed, claim expired, or another agent owns it; check the inbox again' }, 409)
+          }
+          runtime.deliveryOrders[sent.id] = { ...sent, status: 'queued', createdAt: Date.now() }
+          return json(runtime.deliveryOrders[sent.id], 201)
+        }
+        if (url.pathname === '/api/canvas/claim') {
+          const held = runtime.deliveryOrders[sent.messageId]
+          return held ? json({ messages: [{ ...held, leaseToken: `held:${held.id}` }] }) : json({ error: 'not found' }, 409)
+        }
+        if (url.pathname === '/api/canvas/context') return json({ text: '', nextOffset: -1 })
+        if (url.pathname === '/api/canvas/reply') { runtime.deliveryReplies[sent.msgId] = { body: sent.body, createdAt: Date.now() }; return json({ message: {} }) }
+        if (url.pathname === '/api/canvas/release') return json({})
+        const found = runtime.deliveryOrders[url.searchParams.get('messageId') ?? '']
+        return json(found ?? { error: 'not found' }, found ? 200 : 404)
+      }
+    })
+    const page = await appWindow(app)
+    await skipAgentGuides(page)
+    await page.setViewportSize({ width: 1280, height: 1000 })
+    // The renderer's archd: the person's turns go to main's stand-in; history shows every turn main knows.
+    await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
+      const url = new URL(route.request().url())
+      let body: any = []
+      if (url.pathname === '/api/canvas/send') {
+        const sent = route.request().postDataJSON()
+        body = await app.evaluate((_, order) => {
+          const runtime = globalThis as any
+          runtime.deliveryOrders[order.id] = { ...order, status: 'queued', createdAt: Date.now() }
+          return runtime.deliveryOrders[order.id]
+        }, sent)
+      }
+      if (url.pathname === '/api/canvas/history') {
+        const { orders, replies } = await app.evaluate(() => ({ orders: Object.values((globalThis as any).deliveryOrders) as any[], replies: (globalThis as any).deliveryReplies as Record<string, { body: string; createdAt: number }> }))
+        const messages = orders.map(order => replies[order.id] ? { ...order, status: 'answered', reply: { agent: 'claude-code', ...replies[order.id] } } : order)
+        body = { messages: messages.sort((a, b) => b.createdAt - a.createdAt), nextCursor: '', availableCount: messages.length }
+      }
+      if (url.pathname === '/api/agent/presence') body = { connected: false, connections: [] }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+    const destination = agentMenu(inbox)
+    await destination.choose('claude-code')
+    await destination.close()
+    const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+    const send = async (text: string) => { await box.fill(text); await box.press('Enter') }
+
+    const gauge = inbox.getByRole('button', { name: /^Context/ })
+    await expect(gauge).toHaveCount(0)
+    await send('Port the retry to the download path.')
+    await expect(inbox.getByText('Ported.').first()).toBeVisible({ timeout: 30_000 })
+    await expect(gauge).toHaveAccessibleName('Context 78% full')
+    await expect(inbox.locator('.ambio-context')).toHaveAttribute('data-level', 'high')
+
+    // Hover opens it; a click keeps it; Escape closes it and nothing else.
+    await gauge.hover()
+    const panel = inbox.getByRole('dialog', { name: 'Context' })
+    await expect(panel).toContainText('156K of 200K tokens')
+    await expect(panel).toContainText('Compacts by itself at 167K.')
+    await expect(panel.locator('dl > div')).toHaveText(['System prompt6.1K', 'Tools16.4K', 'Messages134K', 'Free44K'])
+    // From the gauge down to its panel without losing it.
+    await panel.hover()
+    await expect(panel).toBeVisible()
+    const [bar, box2] = [await inbox.boundingBox(), await panel.boundingBox()]
+    expect(box2!.x).toBeGreaterThanOrEqual(bar!.x); expect(box2!.x + box2!.width).toBeLessThanOrEqual(bar!.x + bar!.width)
+    await page.screenshot({ path: 'test-results/context-meter.png' })
+    await gauge.click()
+    await box.hover()
+    await expect(panel).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    await expect(inbox).toBeVisible()
+
+    // The next turn starts from what the last one left, compacts, and says so.
+    await send('Keep going.')
+    await expect(inbox.getByText('Compacting the conversation…')).toBeVisible({ timeout: 30_000 })
+    await expect(gauge).toHaveAccessibleName('Context 78% full')
+    fs.writeFileSync(path.join(root, 'compact'), '')
+    await expect(inbox.getByText('Claude Code compacted the conversation: 171K to 22K tokens')).toBeVisible({ timeout: 30_000 })
+    await expect(gauge).toHaveAccessibleName('Context 11% full')
+    await expect(inbox.getByText('Compacting the conversation…')).toHaveCount(0)
+    await expect(inbox.getByText('Shared the backoff helper.').first()).toBeVisible()
+    await expect(inbox.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    await page.screenshot({ path: 'test-results/context-meter-compacted.png' })
+
+    // A new conversation has nothing in it.
+    await inbox.getByRole('button', { name: 'New conversation' }).click()
+    await expect(gauge).toHaveCount(0)
+  } finally {
+    await app.close()
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  }
+})

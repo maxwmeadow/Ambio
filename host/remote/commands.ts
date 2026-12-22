@@ -6,6 +6,7 @@
  * never taken from the client.
  */
 import { deskConversationId, type CommittedChange, type ConversationSummary, type Principal } from '../../src/shared/remote/changes.ts'
+import type { InstructionFileText, InstructionSaveResult, MemoryNoteText, MemorySaveResult, MemoryView, TurnSavedNotes } from '../../src/shared/memory.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
@@ -38,6 +39,7 @@ import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
 import { STEER_MAX } from '../../src/shared/remote/changes.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
 import type { ResumeEntry } from '../../src/shared/agentResume.ts'
+import { SEARCH_QUERY_MAX, type ConversationHit } from '../../src/shared/conversationSearch.ts'
 import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
 
 export type RemoteResult =
@@ -75,6 +77,10 @@ export interface ComputerReads {
   resume?: { list: () => ResumeEntry[]; now: (id: string) => Promise<void>; cancel: (id: string) => void }
   /** Ambio chat, which sends through AgentChat rather than the decider (host/engines/chatEngine.ts). */
   chat?: Pick<ChatEngine, 'send'>
+  /** Conversations in these projects that say something, best first (host/search). */
+  search?: (workspaceIds: string[], query: string, limit: number) => Promise<ConversationHit[]>
+  /** Reads back a conversation from before the host kept them; undefined when there is none. */
+  recall?: (conversationId: string) => { workspaceId: string; read: () => Promise<void> } | undefined
   /** Agent teams (docs/AGENT_TEAMS_PLAN.md): the saved ones, a conversation's team, and stopping a task. */
   /** What a conversation's agent runs in the background now, and stopping one of them. */
   tasks?: {
@@ -86,6 +92,18 @@ export interface ComputerReads {
   }
   /** The agent's own to-do list, when the conversation shows one now. */
   todos?(workspaceId: string, conversationId: string): AgentTodoList | undefined
+  /** What each client remembers and which files instruct it (electron/clientMemory.ts), in the checkout the conversation works in. */
+  memory?: {
+    list(workspaceId: string, conversationId?: string): Promise<MemoryView>
+    saved(workspaceId: string, conversationId: string): TurnSavedNotes[]
+    note(workspaceId: string, clientId: string, noteId: string, conversationId?: string): Promise<MemoryNoteText | null>
+    file(workspaceId: string, fileId: string, conversationId?: string): Promise<InstructionFileText>
+    save(workspaceId: string, clientId: string, noteId: string, title: string, text: string, hash: string, conversationId?: string): Promise<MemorySaveResult>
+    create(workspaceId: string, clientId: string, title: string, text: string, conversationId?: string): Promise<MemoryNoteText>
+    remove(workspaceId: string, clientId: string, noteId: string, conversationId?: string): Promise<unknown>
+    undo(workspaceId: string, run: string, noteId: string): Promise<void>
+    saveFile(workspaceId: string, fileId: string, text: string, hash: string, conversationId?: string): Promise<InstructionSaveResult>
+  }
   teams?: {
     list(): TeamOffer[]
     /** The team a conversation (by its desktop id) leads. */
@@ -201,6 +219,14 @@ export class RemoteCommands {
             this.service.store.markSeen(ownerOf(principal), conversationId, at)
             return {}
           })
+        }
+        case 'conversation.search': {
+          const query = text(input.query, 'query', SEARCH_QUERY_MAX)
+          const grants = this.grantsFor(principal)
+          const allowed = authorize(principal, grants, operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          if (!this.computer.search) return refused('unavailable', 'This computer cannot search conversations')
+          return this.computer.search(grants?.projects ?? [], query, 40).then(hits => ({ ok: true as const, result: { hits } }))
         }
         case 'conversation.open':
           return this.open(principal, text(input.conversationId, 'conversationId'), input.afterRev === undefined ? undefined : Number(input.afterRev))
@@ -405,6 +431,47 @@ export class RemoteCommands {
           this.record(principal, operation, workspaceId, conversationId, undefined, 'accepted')
           return tasks.stop(workspaceId, conversationId, taskId).then(() => ({ ok: true as const, result: {} }), error => refused('conflict', error instanceof Error ? error.message : 'The task could not be stopped'))
         }
+        case 'memory.list':
+        case 'memory.saved':
+        case 'memory.note':
+        case 'memory.file': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const memory = this.computer.memory
+          if (!memory) return refused('unavailable', 'This computer does not share its agents’ memory')
+          const conversationId = input.conversationId === undefined ? undefined : text(input.conversationId, 'conversationId')
+          const reading: Promise<unknown> = operation === 'memory.list' ? memory.list(workspaceId, conversationId)
+            : operation === 'memory.saved' ? Promise.resolve(memory.saved(workspaceId, text(input.conversationId, 'conversationId')))
+              : operation === 'memory.note' ? memory.note(workspaceId, text(input.clientId, 'clientId'), text(input.noteId, 'noteId', 1024), conversationId)
+                : memory.file(workspaceId, text(input.fileId, 'fileId', 4096), conversationId)
+          return reading.then(result => result === null ? refused('not-found', 'That note is gone') : { ok: true as const, result },
+            error => refused('unavailable', error instanceof Error ? error.message : 'The memory could not be read'))
+        }
+        case 'memory.save':
+        case 'memory.create':
+        case 'memory.delete':
+        case 'memory.undo':
+        case 'memory.saveFile': {
+          const memory = this.computer.memory
+          if (!memory) return refused('unavailable', 'This computer does not share its agents’ memory')
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId, 'edits')
+          if (!allowed.ok) {
+            this.record(principal, operation, workspaceId, undefined, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          const body = () => { if (typeof input.text !== 'string') throw new InvalidInput('text must be a string'); return input.text }
+          const note = () => [text(input.clientId, 'clientId'), text(input.noteId, 'noteId', 1024)] as const
+          const conversationId = input.conversationId === undefined ? undefined : text(input.conversationId, 'conversationId')
+          const writing: Promise<unknown> = operation === 'memory.save' ? memory.save(workspaceId, ...note(), text(input.title, 'title'), body(), text(input.hash, 'hash'), conversationId)
+            : operation === 'memory.create' ? memory.create(workspaceId, text(input.clientId, 'clientId'), text(input.title, 'title'), body(), conversationId)
+              : operation === 'memory.delete' ? memory.remove(workspaceId, ...note(), conversationId).then(() => ({}))
+                : operation === 'memory.undo' ? memory.undo(workspaceId, text(input.run, 'run'), text(input.noteId, 'noteId', 1024)).then(() => ({}))
+                  : memory.saveFile(workspaceId, text(input.fileId, 'fileId', 4096), body(), text(input.hash, 'hash'), conversationId)
+          this.record(principal, operation, workspaceId, undefined, undefined, 'accepted')
+          return writing.then(result => ({ ok: true as const, result }), error => refused('conflict', error instanceof Error ? error.message : 'The memory could not be changed'))
+        }
         case 'team.save': {
           const teams = this.computer.teams
           if (!teams?.save) return refused('unavailable', 'This computer cannot make teams from another device. Update Ambio on it.')
@@ -593,6 +660,13 @@ export class RemoteCommands {
       if (error instanceof InvalidInput || error instanceof UploadProblem) return refused('invalid', error.message)
       throw error
     }
+  }
+
+  /** Reads back an old conversation a search found, so it can be opened. Undefined when there is nothing to read. */
+  recall(principal: Principal, conversationId: string): Promise<void> | undefined {
+    if (this.service.store.summary(conversationId)) return undefined
+    const found = this.computer.recall?.(conversationId)
+    return found && authorize(principal, this.grantsFor(principal), 'conversation.open', found.workspaceId).ok ? found.read() : undefined
   }
 
   /** A conversation's snapshot, or its changes after a cursor: read from the store, so it answers at once. */

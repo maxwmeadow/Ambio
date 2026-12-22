@@ -1,4 +1,6 @@
 import type { DbFile, DbInfraNode, DbSystem } from '../../shared/types'
+import type { ConversationHit } from '../../shared/conversationSearch.ts'
+import { deskConversationId } from '../../shared/remote/changes.ts'
 import { infraLabel } from '../../shared/infraLabel.ts'
 
 /**
@@ -27,7 +29,7 @@ export interface SearchSheet { id: string; name: string; purpose?: string | null
 export interface SearchPlanned { id: string; sheetId: string; sheetName: string; name: string; kind: string }
 /** A sticky note, on the Floor (sheetId null) or a sheet. */
 export interface SearchNote { id: string; sheetId: string | null; sheetName: string | null; body: string }
-/** An agent conversation: its title and everything said in it. */
+/** An agent conversation the window has loaded: its title and everything said in it. */
 export interface SearchConversation { id: string; title: string; said: string[]; turns: number }
 /** A saved investigation. */
 export interface SearchInvestigation { id: string; name: string; createdAt: number }
@@ -40,7 +42,7 @@ export type SearchResult =
   | { kind: 'sheet'; id: string; nodeId: string; title: string; detail: string; sheetId: string }
   | { kind: 'planned'; id: string; nodeId: string; title: string; detail: string; sheetId: string; plannedKind: string }
   | { kind: 'note'; id: string; nodeId: string; title: string; detail: string; sheetId: string | null }
-  | { kind: 'conversation'; id: string; nodeId: string; title: string; detail: string; threadId: string }
+  | { kind: 'conversation'; id: string; nodeId: string; title: string; detail: string; threadId: string; hit?: ConversationHit }
   | { kind: 'investigation'; id: string; nodeId: string; title: string; detail: string; investigationId: string }
 
 export const SEARCH_GROUP_LABELS: Record<SearchResult['kind'], string> = {
@@ -55,19 +57,13 @@ export const SEARCH_GROUP_LABELS: Record<SearchResult['kind'], string> = {
   investigation: 'Investigations',
 }
 
-/** What a row is, in a word, at its right. */
-export function searchResultBadge(result: SearchResult): string {
-  switch (result.kind) {
-    case 'system': return 'System'
-    case 'infra': return 'Infra'
-    case 'file': return result.file.language || 'File'
-    case 'symbol': return result.symbol.kind || 'Symbol'
-    case 'sheet': return 'Sheet'
-    case 'planned': return `Planned ${result.plannedKind}`.trim()
-    case 'note': return 'Note'
-    case 'conversation': return 'Agent'
-    case 'investigation': return 'Recording'
-  }
+/** A day as a row names it; the year only when it is not this one. */
+const day = (at: number) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })
+
+/** What a row says at its right that its group does not: a function or a class, or when it was said. */
+export function searchResultAside(result: SearchResult): string {
+  if (result.kind === 'symbol') return result.symbol.kind
+  return result.kind === 'conversation' && result.hit ? day(result.hit.at) : ''
 }
 
 const LIMITS: Record<SearchResult['kind'], number> = {
@@ -154,12 +150,21 @@ function browseResults(
 }
 
 const sheetResult = (sheet: SearchSheet): SearchResult => ({
-  kind: 'sheet', id: `sheet:${sheet.id}`, nodeId: '', title: sheet.name, detail: sheet.purpose?.trim() || 'Overlay sheet', sheetId: sheet.id,
+  kind: 'sheet', id: `sheet:${sheet.id}`, nodeId: '', title: sheet.name, detail: sheet.purpose?.trim() || '', sheetId: sheet.id,
 })
 const conversationResult = (conversation: SearchConversation, detail?: string): SearchResult => ({
   kind: 'conversation', id: `conversation:${conversation.id}`, nodeId: '', title: conversation.title || 'Untitled conversation',
   detail: detail || `${conversation.turns} ${conversation.turns === 1 ? 'message' : 'messages'}`, threadId: conversation.id,
 })
+
+/** Conversations the host's index found, in its order. */
+export function conversationHitResults(hits: readonly ConversationHit[]): SearchResult[] {
+  return hits.map(hit => ({
+    kind: 'conversation', id: `conversation:${hit.workspaceId}:${hit.conversationId}`, nodeId: '', title: hit.title || 'Untitled conversation',
+    // A conversation named by the message that matched says it once.
+    detail: hit.snippet === hit.title ? '' : hit.snippet, threadId: deskConversationId(hit.conversationId), hit,
+  }))
+}
 
 export function buildSearchResults(input: {
   query: string
@@ -171,6 +176,8 @@ export function buildSearchResults(input: {
   planned?: SearchPlanned[]
   notes?: SearchNote[]
   conversations?: SearchConversation[]
+  /** What the host's index found, in place of looking in `conversations`. */
+  hits?: ConversationHit[]
   investigations?: SearchInvestigation[]
 }): SearchResult[] {
   const needle = input.query.trim().toLowerCase()
@@ -211,7 +218,7 @@ export function buildSearchResults(input: {
     .slice(0, LIMITS.symbol)
     .map((symbol): SearchResult => ({
       kind: 'symbol', id: `symbol:${symbol.id}`, nodeId: symbol.fileId, title: symbol.name,
-      detail: `${symbol.kind}, ${symbol.relPath}:${symbol.lineStart}`, symbol,
+      detail: symbol.relPath, symbol,
     }))
   const sheetMatches = ranked(sheets, sheet => {
     const byName = matchRank(sheet.name, needle)
@@ -236,7 +243,7 @@ export function buildSearchResults(input: {
       }
     })
   // A conversation is found by its title or anything said in it.
-  const conversationMatches = ranked(conversations, conversation => {
+  const conversationMatches = input.hits ? conversationHitResults(input.hits) : ranked(conversations, conversation => {
     const byTitle = matchRank(conversation.title, needle)
     if (byTitle >= 0) return byTitle
     return conversation.said.some(text => text.toLowerCase().includes(needle)) ? 3 : -1

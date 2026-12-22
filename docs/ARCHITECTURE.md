@@ -1053,6 +1053,16 @@ conversation. It freezes one New divider per visit. Only a foreground chat
 following the latest turn advances that cursor. `conversation.read` accepts
 the completion time displayed so a newer reply in flight stays unread.
 
+`conversation.search` looks through the messages of the device's granted
+projects (see *Conversation search*). A hit can be a conversation the host
+store never held. Subscribing to it first reads it back from its saved run
+or Ambio chat (`RemoteCommands.recall`), under the same project grant. The
+phone joins the hits with the sessions it already lists
+(`src/shared/remote/sessionSearch.ts`). An older host refuses the operation,
+and those sessions are then found by title only. A session opened from a hit
+lists its matches with `src/shared/remote/turnMatches.ts`, starts at the one
+found and steps between them (`mobile/src/ui/useMatches.ts`).
+
 `explorer.list`, `explorer.search` and `explorer.read` require the device's
 project read grant. `host/remote/explorer.ts` caches one archd snapshot and
 read-only checkout status for 15 seconds. The phone requests one branch of
@@ -1872,6 +1882,55 @@ newer models these tools only when `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, which
 finished list leaves with the next message, an unfinished one when a reply ends
 without touching it. `isTodoTool` keeps these calls out of the transcript. A
 phone polls `todo.list`.
+
+**Clients' own memory** (`electron/clientMemory.ts`, `src/shared/memory.ts`):
+the Memory panel reads and writes the files the clients keep; Ambio stores no
+copy. Claude Code's notes are `projects/<main checkout>/memory/*.md` in its
+config folder, shared by every worktree, with titles from the `MEMORY.md` index,
+which Ambio keeps in step. Codex's are in `memories` (else `memories_v2`) and
+cover every project: the files it generates are read only, and a new note goes
+in `extensions/ad_hoc/notes`. Grok Build's are in `~/.grok/memory-v2` when its
+config or that folder says so (`topics/*.md` can be edited, `observations` are
+read only, the generated `MEMORY.md` is hidden), else `~/.grok/memory` (one
+`MEMORY.md` for the project and one for all, where a new note is a new
+heading). Its project folder is `<name>-<8 hex of BLAKE3>` of the origin's
+`owner/name`, or of the path without one (`grokWorkspace`). Muse Code's are the
+repository's `.agents/memory`, with an index Ambio keeps in step; where it keeps
+private notes is not documented. Copilot and Devin keep theirs in their own
+service, so their rows are links. Cursor has no memory apart from its rules, and
+Antigravity's is not released yet (its `/learn` writes `AGENTS.md`, in the
+project or in `~/.gemini/config`), so they appear only beside the instruction
+files they read. Every save names the version it was based on, and a file changed since is
+a conflict, never overwritten. `settings.codexMemory` is `auto` (on unless
+Codex's config says no), `on` or `off`, passed to each launch as
+`features.memories`; mapping turns do not set it. `settings.grokMemory` is the
+same for Grok Build, passed as `GROK_MEMORY`.
+
+`TurnMemory` records what a turn saved. Claude's `PreToolUse` hook names a memory
+file before it is written; for Codex a new note counts when the turn's events
+name it, and for Grok Build and Muse Code a note that differs from the start of
+the turn counts by the same rule. The result is on the run (`run.memory`), and what Undo needs is beside
+the receipt (`<key>.memory.json`). Undo is refused once the note has changed
+again. `run.instructionFiles` holds the files the client itself reported
+loading (Claude's `InstructionsLoaded` hook, Codex's `instructionSources`),
+which the panel shows as read in this conversation. The parts of an instruction
+file between Ambio's markers cannot be edited: the code editor locks them
+(`lockAmbioText`) and `saveInstructionFile` refuses a changed one. A phone uses
+`memory.list`, `memory.saved`, `memory.note` and `memory.file` to read;
+`memory.save`, `create`, `delete`, `undo` and `saveFile` need the converse grant
+and a ceiling of at least edits. The desktop's panel describes the checkout on the
+map; a phone sends its conversation and gets the checkout that one works in.
+
+**Context meter** (`src/shared/agentContext.ts`): a `ContextReading` (tokens used,
+window size and, where known, its parts and compaction point) is kept on the run
+(`DeliveryRun.context`) or the Ambio chat conversation, apart from `usage`, which
+counts spending. Claude Code is asked (`getContextUsage`) while it works, after a
+compaction and before its process closes; Codex reports its last call against its
+window; ACP agents send `usage_update`; Ambio chat uses its last model call. A
+resumed turn starts from the earlier turn's reading. A client that says nothing
+has no gauge. Compactions by Claude and Codex are `compacted` events, shown as notes
+outside the turn's folded work. The host copies the reading to
+`ConversationSummary.context` (`engine.context`) for the phone.
 
 **Client discovery and executable selection** (`src/shared/agentDelivery.ts`,
 `electron/agentClientDiscovery.ts`, `agentExecutableOverrides.ts`): a stable
@@ -2898,10 +2957,31 @@ for symbols - the same endpoint behind the Model Explorer's search.
 The same window also finds what Ambio keeps besides code: sheets (store),
 what is drawn on them and their sticky notes (each open sheet's layer, read
 once when the window opens, plus the Floor's notes), agent conversations
-(the loaded inbox, matched on what was asked and answered) and saved
+(the host's index, below) and saved
 investigations (`/api/investigation/list`). A sheet opens; a drawn item or
 note opens its surface and is shown; a conversation opens in the agent panel;
 an investigation starts its replay.
+
+**Conversation search.** The host keeps an index of what was said in every
+conversation, `~/.ambio/host/search.sqlite` (`host/search/`): titles,
+requests, replies and the steps' own words and commands. Reasoning, tool
+output and setup mapping stay out. `ConversationIndexer` follows the host
+store's commits and catches up at a start by `rev`. It reads older saved runs
+and Ambio chats once, and asks archd for messages changed since the last read
+(`GET /api/canvas/said`), which covers agents Ambio does not run and projects
+that are not open. The index holds nothing that cannot be read again, so a
+damaged file or another version is rebuilt.
+
+`SearchIndex` narrows with an FTS5 trigram table that stores no positions,
+newest first, then checks each candidate's text with `findMatches`
+(`src/shared/conversationSearch.ts`), which ignores case, accents and spacing.
+The results, the desktop conversation and the phone use the same function, so
+they agree on what matches. A search stops after 150 ms with what it has.
+
+A result opens its conversation with `ConversationFind`, which lights the
+matches with the CSS Custom Highlight API and leaves React's nodes alone. A
+conversation outside the loaded history is read by itself
+(`/api/canvas/history?thread=`).
 
 Work-order updates arrive as `canvas:message` patches; while the window is
 not focused, a pickup or a reply becomes a system notification

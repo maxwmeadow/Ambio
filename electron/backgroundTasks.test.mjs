@@ -65,7 +65,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const message = JSON.parse(line)
   if (message.type === 'control_request') {
     const { subtype, task_id } = message.request
-    seen.push(subtype)
+    if (subtype !== 'get_context_usage') seen.push(subtype)
     const response = subtype === 'initialize' ? { commands: [], agents: [], models: [], account: {}, output_style: 'default', available_output_styles: [] } : subtype === 'get_task_output' ? { output: 'printed so far' } : {}
     out({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response } })
     if (subtype === 'stop_task') { end(task_id, 'stopped'); leave() }
@@ -272,6 +272,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     event('subagent.started', { toolCallId: 'task', agentDescription: 'Look around' }, 'a1')
     done('task', 'Agent started in background')
     call('early', 'read', 'Viewing a.txt', { path: 'a.txt' }, 'a1')
+    update({ sessionUpdate: 'usage_update', used: 9000, size: 100000 }); update({ sessionUpdate: 'usage_update', used: 50, size: 100000 }, 'a1')
     say('LAUN'); say('PEAR', 'a1'); say('CHED')
     event('assistant.idle')
     when('more', () => {
@@ -333,6 +334,7 @@ test('what a Copilot subagent says stays out of the reply, and its steps after t
   await c.send('agent')
   const first = await c.settled('agent')
   assert.deepEqual(c.said('agent'), ['LAUNCHED'])
+  assert.equal(first.context.used, 9000)
   assert.deepEqual(first.tasks.map(({ id, kind, title, state }) => [id, kind, title, state]), [['task', 'agent', 'Look around', 'running']])
   fs.writeFileSync(path.join(c.root, 'more'), '')
   await until(() => c.run('agent').tasks[0].detail === 'echo KIWI', 'the subagent\'s progress')

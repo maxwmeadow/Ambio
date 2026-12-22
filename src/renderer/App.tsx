@@ -18,6 +18,8 @@ import { ModelExplorer } from './components/ModelExplorer'
 import { InjectConfirmBanner } from './components/InjectConfirmBanner'
 import { PaperTextureDefs } from './canvas/nodes/PaperTexture'
 import { ReviewChangesPanel } from './components/ReviewChangesPanel'
+import { MemoryPanel } from './components/MemoryPanel'
+import { useMemoryStore } from './store/memoryStore'
 import { useHistoryStore } from './store/historyStore'
 import { HISTORY_REFRESH } from '../shared/changeHistory'
 import { ArchitectureProposalPanel } from './components/ArchitectureProposalPanel'
@@ -889,6 +891,10 @@ export default function App() {
       const workspaceId = useGraphStore.getState().currentProject?.id
       if (workspaceId) useHistoryStore.getState().toggle(workspaceId)
     },
+    'view.memory': () => {
+      const workspaceId = useGraphStore.getState().currentProject?.id
+      if (workspaceId) useMemoryStore.getState().toggle(workspaceId)
+    },
     'agent.message': () => { window.dispatchEvent(new Event('ambio:open-agent-dispatch')) },
     'agent.guidedSetup': () => { if (currentProject) setAgentSetupOpen(true) },
     // Resume where it was left, unless it was finished: then start over.
@@ -1227,6 +1233,8 @@ export default function App() {
 
           {/* Review Changes: what each turn and commit changed, on the map and in the code */}
           <ReviewChangesPanel placement="map" />
+          {/* Memory: what each client remembers and the files that instruct it */}
+          <MemoryPanel placement="map" />
 
           {/* The architecture an agent proposed, for you to confirm */}
           <ArchitectureProposalPanel />

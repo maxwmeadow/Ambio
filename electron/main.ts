@@ -6,6 +6,8 @@ import { ResumeScheduler } from './resumeScheduler'
 import { TeamEngine, TeamEndpoint } from './agentTeams'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
+import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
+import { memoryClientName, type MemoryView } from '../src/shared/memory'
 import { taskRunning, taskWakeNote } from '../src/shared/backgroundTasks'
 import { deskConversationId, isChatConversation, remoteTasks } from '../src/shared/remote/changes'
 import { chatTodoTurns, currentTodos } from '../src/shared/agentTodos'
@@ -1413,6 +1415,54 @@ function setupIPC(): void {
     } catch { /* the project's own folder */ }
     return project.rootPath
   }
+  /** Codex's memory in the sessions Ambio starts: on, unless the person said otherwise here or in Codex's own config. */
+  const codexMemoryOn = () => {
+    const chosen = readAppSettings().codexMemory
+    return chosen === 'auto' ? !codexMemoryRefused({ home: os.homedir(), env: process.env }) : chosen === 'on'
+  }
+  /** Grok Build's, by the same rule. */
+  const grokMemoryOn = () => {
+    const chosen = readAppSettings().grokMemory
+    return chosen === 'auto' ? !grokMemoryRefused({ home: os.homedir(), env: process.env }) : chosen === 'on'
+  }
+  /** What each client remembers and which files instruct it, for the Memory panel and phones. */
+  const memory = (() => {
+    // The panel describes the checkout on the map. A phone has no map: it asks for the one its conversation works in.
+    const place = async (workspaceId: string, working?: string) => ({
+      root: working ? checkoutForThread(chatProject(workspaceId).rootPath, deliveryRunner.list(workspaceId).filter(run => run.threadId === working)) : await focusedCheckout(workspaceId),
+      home: os.homedir(), env: process.env,
+    })
+    const installed = () => {
+      const found = new Set(availableTargets().filter(target => target.route === 'run' && target.available).map(target => target.id))
+      return CLI_CLIENTS.map(client => client.id as string).filter(id => found.has(id))
+    }
+    const files = async (workspaceId: string, conversationId?: string, working?: string) => instructionFiles(await place(workspaceId, working), chatProject(workspaceId).rootPath, [...installed(), ...(chatProviders.list().some(chatProviderUsable) ? [CHAT_DELIVERY] : [])],
+      conversationId ? deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId).flatMap(run => run.instructionFiles ?? []) : [])
+    const file = async (workspaceId: string, id: string, working?: string) => {
+      const found = (await files(workspaceId, undefined, working)).find(item => item.id === id)
+      if (!found) throw new Error('That file is no longer there.')
+      return found
+    }
+    return {
+      list: async (workspaceId: string, conversationId?: string, working?: string): Promise<MemoryView> =>
+        ({ clients: clientMemories(await place(workspaceId, working), installed(), { codex: codexMemoryOn(), grok: grokMemoryOn() }), files: await files(workspaceId, conversationId, working) }),
+      saved: (workspaceId: string, conversationId: string) => deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId && run.memory?.length)
+        .map(run => ({ turnId: run.messageId, run: run.key, clientId: run.hostId, client: memoryClientName(clientLabel(run.hostId)), notes: run.memory! })),
+      note: async (workspaceId: string, clientId: string, id: string, working?: string) => readNote(await place(workspaceId, working), clientId, id),
+      create: async (workspaceId: string, clientId: string, title: string, text: string, working?: string) => createNote(await place(workspaceId, working), clientId, title, text),
+      save: async (workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string, working?: string) => saveNote(await place(workspaceId, working), clientId, id, title, text, hash),
+      remove: async (workspaceId: string, clientId: string, id: string, working?: string) => deleteNote(await place(workspaceId, working), clientId, id),
+      undo: async (workspaceId: string, run: string, id: string) => deliveryRunner.undoNote(workspaceId, run, id),
+      file: async (workspaceId: string, id: string, working?: string) => readInstructionFile(await file(workspaceId, id, working)),
+      saveFile: async (workspaceId: string, id: string, text: string, hash: string, working?: string) => saveInstructionFile(await file(workspaceId, id, working), text, hash),
+      /** The file as Ambio's editor opens it: a project's own, or one of the person's outside it. */
+      open: async (workspaceId: string, id: string): Promise<EditorFile> => {
+        const found = await file(workspaceId, id)
+        const root = editorRoot(workspaceId)
+        return found.inProject && root ? { kind: 'project', path: found.path, relPath: relative(fs.realpathSync(root), found.path) } : editorFiles.select(fs.realpathSync(found.path))
+      },
+    }
+  })()
   const historySource = (source: unknown): HistorySource => {
     const value = source as HistorySource | undefined
     if (value?.kind === 'working') return { kind: 'working' }
@@ -1834,6 +1884,15 @@ function setupIPC(): void {
     checkEditorSender(event)
     return editorFiles.save(file, editorRoot(workspaceId), content, hash)
   })
+
+  ipcMain.handle('memory:list', (event, workspaceId: string, conversationId?: string) => { checkEditorSender(event); return memory.list(workspaceId, conversationId) })
+  ipcMain.handle('memory:note', (event, workspaceId: string, clientId: string, id: string) => { checkEditorSender(event); return memory.note(workspaceId, clientId, id) })
+  ipcMain.handle('memory:create', (event, workspaceId: string, clientId: string, title: string, text: string) => { checkEditorSender(event); return memory.create(workspaceId, clientId, title, text) })
+  ipcMain.handle('memory:save', (event, workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string) => { checkEditorSender(event); return memory.save(workspaceId, clientId, id, title, text, hash) })
+  ipcMain.handle('memory:delete', (event, workspaceId: string, clientId: string, id: string) => { checkEditorSender(event); return memory.remove(workspaceId, clientId, id) })
+  ipcMain.handle('memory:restore', (event, token: string) => { checkEditorSender(event); restoreNote(token) })
+  ipcMain.handle('memory:undo', (event, workspaceId: string, run: string, id: string) => { checkEditorSender(event); return memory.undo(workspaceId, run, id) })
+  ipcMain.handle('memory:open-file', (event, workspaceId: string, id: string) => { checkEditorSender(event); return memory.open(workspaceId, id) })
 
   ipcMain.handle('project:clear-recent', () => {
     saveRecentProjects(loadRecentProjects().map(project => ({ ...project, hiddenFromRecents: true })))
@@ -2643,7 +2702,7 @@ function setupIPC(): void {
       if (workRequest) prompt = resume && freshPrompt ? directTurnPrompt(workRequest, { withConversation: false, title }) : freshPrompt
       // A /plan turn, and Codex's /review, may not change files.
       const readOnly = planTurn || review
-      const turn = { readOnly, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
+      const turn = { readOnly, ...(request.hostId === 'codex' ? { codexMemory: codexMemoryOn() } : {}), messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.hostId === 'codex' && !nativeCodex && request.access !== undefined) throw new Error('Codex exec conversations offer no access level. Start a native conversation to choose one.')
       const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, freshPrompt, turn)
       // An ACP agent is given Ambio's tools for the session and continues or
@@ -2689,7 +2748,7 @@ function setupIPC(): void {
       const run = await deliveryRunner.start({
         ...request, ...(origin.wake ? { wake: true } : {}), rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
-        team: teamLink,
+        team: teamLink, ...(request.hostId === 'grok' && !mapping ? { grokMemory: grokMemoryOn() } : {}),
         codexTransport, command: command ?? (review ? { name: 'review', args: '', standalone: true, hostId: request.hostId } : undefined),
         ...(!mapping && (connection === 'acp' || connection === 'claude' || connection === 'muse') ? { onCommands: (commands: AgentCommand[]) => {
           const key = commandsKey(project.id, threadId, request.hostId)
@@ -3023,6 +3082,7 @@ function setupIPC(): void {
         if (run) await deliveryRunner.stopTask(workspaceId, run.key, taskId)
       },
     },
+    memory: { ...memory, list: (workspaceId, conversationId) => memory.list(workspaceId, conversationId, conversationId) },
     // As the desktop's chat:send: not while ChatGPT's connection changes, and a planned resume gives way to the person.
     chatSending: id => { ensureChatReady(); if (id) resumeScheduler?.cancelThread(`chat:${id}`) },
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,

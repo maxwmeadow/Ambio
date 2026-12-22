@@ -356,3 +356,25 @@ test('reasoning summary parts stream separated and consecutive reasoning items c
   assert.equal(f.events.findLast(e => e.id === 'codex:sub1')?.status, 'inProgress')
   f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
 })
+
+test('Codex context is the last call against its window, and a compaction learns its new size from the next one', async t => {
+  const contexts = [], compacting = [], compacted = []
+  const f = fixture(t, { inContext: 90, onContext: c => contexts.push(c), onCompacting: on => compacting.push(on), onCompacted: c => compacted.push(c) })
+  const { outcome } = await running(f)
+  const usage = (total, modelContextWindow = 1000) => f.notify('thread/tokenUsage/updated', { tokenUsage: { total: { totalTokens: 99999 }, last: { inputTokens: total - 10, cachedInputTokens: 50, outputTokens: 10, totalTokens: total }, modelContextWindow } })
+  usage(800, null)
+  assert.deepEqual(contexts, [], 'a window Codex does not know is no reading')
+  usage(900)
+  assert.deepEqual(contexts, [{ used: 900, window: 1000, last: { input: 890, cached: 50, output: 10 } }])
+  const item = { type: 'contextCompaction', id: 'c1' }
+  f.notify('item/started', { item })
+  f.notify('item/completed', { item })
+  assert.deepEqual(compacting, [true, false])
+  assert.deepEqual(compacted, [{ id: 'codex:c1', before: 900 }])
+  usage(120)
+  assert.deepEqual(compacted.at(-1), { id: 'codex:c1', before: 900, after: 120 })
+  usage(100)
+  assert.equal(compacted.length, 2, 'only the first reading after it is its result')
+  f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await outcome
+})

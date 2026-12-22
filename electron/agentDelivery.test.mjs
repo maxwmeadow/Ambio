@@ -255,3 +255,17 @@ test('a cursor thought is the latest whole sentence, and a file name is not spli
   assert.equal(thoughtLine('I will check the queue. Then wrap', true), 'I will check the queue.')
   assert.equal(thoughtLine('Then wr', true), '')
 })
+
+test('Grok Build is told whether to remember, and left alone when Ambio has no answer', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'receipts'), testSpawn)
+  const before = process.env.GROK_MEMORY
+  delete process.env.GROK_MEMORY
+  t.after(() => { if (before !== undefined) process.env.GROK_MEMORY = before })
+  const code = 'process.stdin.resume(); process.stdin.on("end",()=>console.log(JSON.stringify({kind:"text",text:`memory ${process.env.GROK_MEMORY}`})))'
+  for (const [grokMemory, said] of [[true, 'memory 1'], [false, 'memory 0'], [undefined, 'memory undefined']]) {
+    const run = await runner.start(input(root, { hostId: 'grok', messageId: `m-${grokMemory}`, args: ['-e', code], ...(grokMemory === undefined ? {} : { grokMemory }), driver: { resumable: false, read: line => ({ events: [JSON.parse(line)] }) } }))
+    await state(runner, 'ws', 'completed', run.key)
+    assert.equal(runner.events('ws', run.key).find(event => event.kind === 'text').text, said)
+  }
+})
