@@ -13,7 +13,7 @@ const MAX_BYTES = 4 << 20
 /** `connected` is false for a Copilot that has no such connection; `result` is absent when it refused the question. */
 export interface CopilotAnswer { connected: boolean; result?: unknown }
 
-export function askCopilot(launcher: DriverLauncher & { bundledNode?: boolean }, method: string, timeoutMs = 20_000): Promise<CopilotAnswer> {
+export function askCopilot(launcher: DriverLauncher & { bundledNode?: boolean }, method: string, params: object = {}, timeoutMs = 20_000): Promise<CopilotAnswer> {
   return new Promise(resolve => {
     const env = { ...process.env }
     if (launcher.bundledNode) env.ELECTRON_RUN_AS_NODE = '1'
@@ -38,7 +38,7 @@ export function askCopilot(launcher: DriverLauncher & { bundledNode?: boolean },
       if (message.id === 1) {
         if (message.error) { finish(); return }
         connected = true
-        send(2, method, {})
+        send(2, method, params)
       } else if (message.id === 2) finish(message.error ? undefined : message.result)
     }
     const timer = setTimeout(() => finish(), timeoutMs)
@@ -62,4 +62,10 @@ export function askCopilot(launcher: DriverLauncher & { bundledNode?: boolean },
     })
     child.once('spawn', () => send(1, 'connect', { supportedTaskKinds: [] }))
   })
+}
+
+/** An ACP session refused because no account is signed in. */
+export function copilotSignInRequired(error: unknown): boolean {
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error
+  return cause instanceof Error && 'code' in cause && cause.code === -32000 && /authentication required/i.test(cause.message)
 }

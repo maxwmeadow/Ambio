@@ -2171,6 +2171,15 @@ opens. The former separate "Antigravity ACP agent" client is retired;
 sessions, remembered destination and `agy` location as Antigravity
 CLI, and drops a saved path to the obsolete `agy_acp_server`.
 
+**Copilot sign-in** (`agentSignIn.ts`, `copilotSignIn.ts`) runs `copilot login
+--web-flow` on the profile the terminal shares. Copilot opens the browser and
+catches the answer itself; Ambio shows its link only when it is GitHub's own
+page. "Use a code instead" restarts it with `--device-code`. Status and
+sign-out go over the headless connection (`auth.getStatus`, `account.logout`).
+Copilot also uses the GitHub CLI's account or an access token when it has none
+of its own; those are named and cannot be signed out of from Ambio. A changed
+account reads the model list again.
+
 **Antigravity sign-in** (`agentSignIn.ts`, `antigravitySignIn.ts`) uses the
 same launcher and profile as terminal and Ambio turns. The main process
 serializes sign-in per host and caches status for 60 seconds. It checks for

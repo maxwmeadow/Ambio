@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Sign in to GitHub Copilot CLI from Ambio, in Settings → Agents, the agent's guide or a reply that failed because you were signed out. It uses Copilot's own GitHub sign-in, shared with your terminal, and you can sign out there too.
+
 - The GitHub Copilot CLI model menu lists only the models your account can use, instead of every model Copilot knows.
 
 - `/usage` shows how much of your monthly GitHub Copilot allowance is used and when it resets. Your phone's Usage page shows it too.

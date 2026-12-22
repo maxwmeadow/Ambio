@@ -588,6 +588,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `antigravity-enterprise-auth` **Evaluate Antigravity's Enterprise, Gemini API key and Agent Platform sign-in.** The Google flow covers personal accounts. (2026-11-19, Antigravity sign-in)
 - ⬜ `antigravity-managed-runtime` **Evaluate a managed Antigravity CLI.** Current runs and sign-in use the installed CLI and its default profile. (2026-11-19, Antigravity sign-in)
 
+- 👤 `copilot-sign-in-live-check` In Settings → Agents, sign out of Copilot and in again, once in the browser and once with a code, and check the terminal sees the same account. The browser flow and the code's appearance were checked with the real CLI; sign-out only with a stand-in, and none of it in the app. (2026-12-22)
 - 👤 `claude-native-sign-in-live-check` Complete the browser flow with a Claude account on Windows and macOS, check the terminal sees the same account, then sign out. The stand-in tests cover submit, cancel and logout, and a real Windows CLI confirmed piped login reaches Anthropic's page. (2026-11-19)
 - ⬜ `claude-sdk-live-controls` After the SDK migration, change model and permission mode in a live Claude session with `setModel` and `setPermissionMode`. (2026-11-19)
 - ⬜ `claude-sdk-catalog` After the SDK migration, use `supportedModels()` and `supportedCommands()` for Claude's model and command lists. (2026-11-19)
@@ -640,6 +641,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-22 `copilot-sign-in` Copilot signs in and out from Settings, its guide and signed-out turns through its own `copilot login` (browser or code) and headless connection. Checked with Copilot 1.0.129 except sign-out (`copilot-sign-in-live-check`). Branch `claude/plan-task-list-7520ca`.
 - 2026-12-22 `copilot-account`, `phone-steer-codex-antigravity` Copilot's model list and plan limits come from the signed-in account over `copilot --headless --stdio` (`electron/copilotHeadless.ts`), on the desktop and the phone. The phone also corrects running Codex and Antigravity turns. Checked with the real CLIs through the phone's command path; the check on an iPhone is in `mobile-everyday-loop`. Branch `claude/plan-task-list-7520ca`.
 - 2026-12-22 `copilot-corrections` Copilot takes corrections during a reply through its own `_session/steering`, on the desktop and the phone, for teams too; each is recorded where Copilot reads it. Checked with Copilot 1.0.129 during a command and while it was writing. Branch `claude/plan-task-list-7520ca`.
 - 2026-12-22 `copilot-reply-end` Copilot over ACP: a subagent's text no longer joins the reply, and the reply ends at Copilot's own idle event while its commands and subagents go on as background tasks. Checked with Copilot 1.0.129: a second message during a command, the turn after it ends, and a finished subagent asked again. Branch `claude/plan-task-list-7520ca`.

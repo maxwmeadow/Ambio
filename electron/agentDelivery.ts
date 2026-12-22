@@ -9,6 +9,7 @@ import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
 import { commandOf, ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
+import { copilotSignInRequired } from './copilotHeadless.ts'
 import { antigravityAcpSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
 import { MuseClient, type MuseTurn } from './museClient.ts'
@@ -1266,7 +1267,9 @@ export class DeliveryRunner {
             const event: Omit<DeliveryEvent, 'at'> = error instanceof CodexAuthError
               ? { kind: 'error', text: error.message, signIn: 'codex' }
               : input.hostId === 'antigravity-cli' && antigravityAcpSignInRequired(error)
-                ? antigravitySignInError() : { kind: 'error', text: error instanceof Error ? error.message : String(error) }
+                ? antigravitySignInError()
+                : input.hostId === 'copilot-cli' && copilotSignInRequired(error)
+                  ? { kind: 'error', text: 'GitHub Copilot is signed out. Sign in, then send again.', signIn: 'copilot-cli' } : { kind: 'error', text: error instanceof Error ? error.message : String(error) }
             acpError = event.text
             report(event)
             if (!pauseMapping()) void replyOver()

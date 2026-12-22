@@ -12,6 +12,7 @@ import { chatTodoTurns, currentTodos } from '../src/shared/agentTodos'
 import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
+import { CopilotSignIn } from './copilotSignIn'
 import { isAgentSignInHost, type AgentSignInHost } from '../src/shared/agentSignIn'
 import { ChatGPTAuth } from './chatgptAuth'
 import { CHATGPT_USAGE_URL } from '../src/shared/chatgpt'
@@ -2295,6 +2296,8 @@ function setupIPC(): void {
     return target ? listModels(hostId, target.launcher, os.homedir()) : []
   }
   let antigravitySignInPhase: AgentSignInPhase | undefined
+  let copilotAccount: string | undefined
+  const copilotLauncher = () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'copilot-cli')?.launcher
   const signIn = new AgentSignIn({
     codex: codexSignIn({
       launcher: () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'codex')?.launcher,
@@ -2307,7 +2310,16 @@ function setupIPC(): void {
       url => shell.openExternal(url),
       () => deliveryRunner.hasActiveHost('claude-code'),
     ),
+    'copilot-cli': new CopilotSignIn(copilotLauncher, url => shell.openExternal(url), () => deliveryRunner.hasActiveHost('copilot-cli')),
   }, state => {
+    // Another Copilot account may be offered other models.
+    if (state.hostId === 'copilot-cli' && (state.phase === 'signedIn' || state.phase === 'signedOut')) {
+      const account = `${state.phase}:${state.account ?? ''}`
+      if (copilotAccount !== undefined && copilotAccount !== account) {
+        void listModels('copilot-cli', copilotLauncher(), os.homedir(), { fresh: true }).finally(() => agentModelsChanged('copilot-cli'))
+      }
+      copilotAccount = account
+    }
     // A new Antigravity sign-in can change which models its account offers.
     if (state.hostId === 'antigravity-cli') {
       if (state.phase === 'signedIn' && antigravitySignInPhase === 'verifying') {
