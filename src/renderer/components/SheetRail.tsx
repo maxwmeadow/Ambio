@@ -1,4 +1,3 @@
-import { DrawingsToggle } from './ui/DrawingsToggle'
 import { Chevron } from './ui/Chevron'
 // SheetRail - the drafting-cabinet drawer labels: The Floor pinned on top,
 // sheets beneath (docs/history/UML_UX_PLAN.md "Navigation: the sheet rail").
@@ -67,6 +66,8 @@ function SheetContents({ sheetId, workspaceId }: { sheetId: string; workspaceId:
         ?? (() => { const infra = infraNodes.find(node => node.id === id); return infra ? infraLabel(infra) : undefined })() ?? references.find(item => item.id === id)?.element.label ?? 'Unavailable item'
   }
   const focus = async (id: string, relationship?: string) => {
+    // A map tucked away behind the right panel comes back to show it.
+    emitCommand('view.map')
     await useSheetStore.getState().openSheet(workspaceId, sheetId)
     if (useSheetStore.getState().activeSheetId !== sheetId) return
     useSheetView.getState().focusRelationship(null)
@@ -227,7 +228,7 @@ function SheetEntry({ sheet, workspaceId }: { sheet: Sheet; workspaceId: string 
       <button ref={titleButton} type="button" className={`ambio-sheet-rail__button ambio-sheet-rail__button--sheet${active ? ' ambio-sheet-rail__button--active' : ''}`} aria-current={active ? 'page' : undefined} title={`${sheet.name}, Ctrl/Cmd-click to toggle layer`} onClick={event => {
         const store = useSheetStore.getState()
         if ((event.ctrlKey || event.metaKey) && store.activeSheetId) void store.toggleSheetVisibility(workspaceId, sheet.id)
-        else void store.openSheet(workspaceId, sheet.id, { exclusive: true })
+        else { emitCommand('view.map'); void store.openSheet(workspaceId, sheet.id, { exclusive: true }) }
       }}><span className="ambio-sheet-rail__name">{sheet.name}</span></button>
       <button ref={menuButton} type="button" className="ambio-sheet-rail__more" aria-label={`Actions for ${sheet.name}`} aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => showMenu()}>⋯</button>
     </div>
@@ -279,35 +280,8 @@ function SheetIcon() {
   )
 }
 
-export function SheetRail({ open }: { open: boolean }) {
-  const contentsId = useId()
-  const contents = useRef<HTMLDivElement>(null)
-  const toggle = useRef<HTMLButtonElement>(null)
-
-  useLayoutEffect(() => {
-    const panel = contents.current!
-    if (!open) {
-      const hadFocus = panel.contains(document.activeElement)
-      for (const menu of panel.querySelectorAll<HTMLElement>(':popover-open')) menu.hidePopover()
-      if (hadFocus) toggle.current?.focus()
-    }
-    panel.inert = !open
-  }, [open])
-
-  return (
-    <aside className="ambio-sheet-rail" aria-label="Drawings" data-tutorial-target={open ? 'sheet-rail' : undefined}>
-      <header className="ambio-sheet-rail__titlebar">
-        Drawings
-        <DrawingsToggle open={open} contentsId={contentsId} buttonRef={toggle} onClick={() => emitCommand('view.panelSheetRail')} />
-      </header>
-      <div ref={contents} id={contentsId} className="ambio-sheet-rail__contents" aria-hidden={!open || undefined}>
-        <SheetRailContents />
-      </div>
-    </aside>
-  )
-}
-
-function SheetRailContents() {
+/** Drawings in the left drawer: the Floor and the sheets laid over it. */
+export function SheetRailContents() {
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const { sheets, activeSheetId, fetchSheets, openSheet, createSheet } =
     useSheetStore(useShallow(s => ({
@@ -336,6 +310,7 @@ function SheetRailContents() {
       })
       if (!response.ok) throw new Error(await response.text())
       await fetchSheets(workspaceId)
+      emitCommand('view.map')
       await openSheet(workspaceId, sheet.id)
     } catch (err) { setRestoreError(err instanceof Error ? err.message : String(err)) }
   }
@@ -405,6 +380,7 @@ function SheetRailContents() {
       const members = startWith === 'floor' ? floorCopyMembers(useGraphStore.getState()) : []
       const sheet = await createSheet(workspaceId, name, '', members)
       setCreating(false)
+      emitCommand('view.map')
       void openSheet(workspaceId, sheet.id, { exclusive: true })
     } catch (err) {
       // Stay in the row with the name still typed: the fix is almost always a
@@ -433,7 +409,7 @@ function SheetRailContents() {
       <button
         className={`${railButtonClass(activeSheetId === null)} ambio-sheet-rail__button--floor`}
         aria-current={activeSheetId === null ? 'page' : undefined}
-        onClick={() => void openSheet(workspaceId, null)}
+        onClick={() => { emitCommand('view.map'); void openSheet(workspaceId, null) }}
       >
         <span className="ambio-sheet-rail__document-icon"><FloorIcon /></span>
         <span className="ambio-sheet-rail__name">The Floor</span>

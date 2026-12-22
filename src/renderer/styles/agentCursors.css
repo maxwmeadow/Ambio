@@ -333,7 +333,7 @@
   to { transform: scaleX(0.4); }
 }
 
-/* Its session square is under the pointer (SessionStrip): the cursor lifts
+/* Its row is under the pointer (SessionList): the cursor lifts
    and its pulse rings once, so it can be found on a busy map. */
 .ambio-agent-cursor[data-emphasis='true'] { z-index: 2; }
 .ambio-agent-cursor[data-emphasis='true'] .ambio-agent-cursor__tag {

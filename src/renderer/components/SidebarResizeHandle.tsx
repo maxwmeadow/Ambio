@@ -22,7 +22,7 @@ interface ResizeDrag {
   frame?: number
 }
 
-export function SidebarResizeHandle({ label, width, min, max, snapWidths, onPreviewResize, onResize, besideMap, rail }: SidebarResize & { label: string; rail?: boolean }) {
+export function SidebarResizeHandle({ label, width, min, max, snapWidths, onPreviewResize, onResize, besideMap }: SidebarResize & { label: string }) {
   const drag = useRef<ResizeDrag>()
   useEffect(() => () => {
     if (drag.current?.frame !== undefined) cancelAnimationFrame(drag.current.frame)
@@ -42,7 +42,7 @@ export function SidebarResizeHandle({ label, width, min, max, snapWidths, onPrev
 
   return <div className="ambio-workbench-sidebar__resize" role="separator" aria-label={label}
       aria-orientation="vertical" aria-valuenow={width} aria-valuemin={min} aria-valuemax={max}
-      title={rail ? 'Drag right to show the map' : 'Drag to resize'} tabIndex={rail ? -1 : 0} aria-hidden={rail || undefined}
+      title="Drag to resize" tabIndex={0}
       onPointerDown={event => {
         if (event.button !== 0 || drag.current) return
         event.preventDefault()

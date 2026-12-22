@@ -23,7 +23,7 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
   module.exports,
 )
 
-const { MIN_WORKSPACE_WIDTH, MAP_RAIL_WIDTH, fitSidebarLayout, openSidebar, closeSidebar, restoreMapLayout, resizeSidebar, widthBudget } = module.exports
+const { MIN_WORKSPACE_WIDTH, fitSidebarLayout, openSidebar, closeSidebar, restoreMapLayout, resizeSidebar, widthBudget } = module.exports
 
 test('widthBudget reserves workspace room for Map, Code explorer, and Review Changes', () => {
   assert.deepEqual(widthBudget(900, MIN_WORKSPACE_WIDTH), { min: { agent: 360, terminal: 180, browser: 320 }, max: 640 })
@@ -72,20 +72,20 @@ for (const first of ['agent', 'terminal']) {
   test(`${first} collapses Map, splits the remaining space and restores the preferred widths`, () => {
     const original = openSidebar(workspace(), first)
     const collapsed = resizeSidebar(original, first, 1430)
-    assert.equal(collapsed.widths[first], 1440 - MAP_RAIL_WIDTH)
+    assert.equal(collapsed.widths[first], 1440)
     assert.deepEqual(collapsed.preferred, original.preferred)
     const both = openSidebar(collapsed, second)
     const split = resizeSidebar(both, second, 650)
     assert.equal(split.widths[second], 650)
-    assert.equal(split.widths[first], 1440 - MAP_RAIL_WIDTH - 650)
+    assert.equal(split.widths[first], 1440 - 650)
     const wider = fitSidebarLayout(split, 1920, MIN_WORKSPACE_WIDTH)
-    assert.equal(wider.widths[first] + wider.widths[second], 1920 - MAP_RAIL_WIDTH)
+    assert.equal(wider.widths[first] + wider.widths[second], 1920)
     assert.equal(wider.widths[second], 650)
     const restored = restoreMapLayout(wider)
     assert.equal(restored.mapCollapsed, false)
     assert.deepEqual(restored.widths, original.preferred)
     const single = closeSidebar(split, first)
-    assert.equal(single.widths[second], 1440 - MAP_RAIL_WIDTH)
+    assert.equal(single.widths[second], 1440)
     assert.equal(closeSidebar(single, second).mapCollapsed, false)
     const code = fitSidebarLayout(split, 1440, 580)
     assert.equal(code.mapCollapsed, false)
@@ -94,7 +94,7 @@ for (const first of ['agent', 'terminal']) {
   })
 }
 
-test('pulling from the rail still reveals Map with a minimum-width leading panel', () => {
+test('pulling the edge back still reveals Map with a minimum-width leading panel', () => {
   const both = openSidebar(openSidebar(workspace(), 'agent'), 'terminal')
   const collapsed = resizeSidebar(both, 'agent', 1050)
   const narrow = resizeSidebar(collapsed, 'terminal', 1300)
@@ -102,7 +102,7 @@ test('pulling from the rail still reveals Map with a minimum-width leading panel
   const restored = resizeSidebar(narrow, 'agent', 360 - 300)
   assert.equal(restored.mapCollapsed, false)
   assert.equal(restored.widths.agent, 360)
-  assert.equal(1440 - restored.widths.agent - restored.widths.terminal, MAP_RAIL_WIDTH + 300)
+  assert.equal(1440 - restored.widths.agent - restored.widths.terminal, 300)
   const normal = resizeSidebar(both, 'agent', 10)
   assert.equal(normal.widths.terminal, both.widths.terminal)
   assert.equal(normal.widths.agent, 360)
@@ -135,30 +135,42 @@ test('a third panel opens on the right and squeezes the panel beside the map fir
   assert.deepEqual(moved.order, ['terminal', 'browser', 'agent'])
 })
 
-test('three panels share the rail layout and keep their widths when one closes', () => {
+test('three panels share the window and keep their widths when one closes', () => {
   let layout = openSidebar(openSidebar(openSidebar(threePanels(), 'agent'), 'terminal'), 'browser')
   const collapsed = resizeSidebar(layout, 'agent', 1590)
   assert.equal(collapsed.mapCollapsed, true)
   const total = panels => panels.reduce((sum, item) => sum + collapsed.widths[item], 0)
-  assert.equal(total(collapsed.open), 1600 - MAP_RAIL_WIDTH)
+  assert.equal(total(collapsed.open), 1600)
 
   const wideBrowser = resizeSidebar(collapsed, 'browser', 800)
   assert.equal(wideBrowser.widths.browser, 800)
   assert.equal(wideBrowser.widths.terminal, collapsed.widths.terminal)
-  assert.equal(wideBrowser.widths.agent, 1600 - MAP_RAIL_WIDTH - 800 - collapsed.widths.terminal)
+  assert.equal(wideBrowser.widths.agent, 1600 - 800 - collapsed.widths.terminal)
 
   // Too wide for everyone: the browser gives way only down to the others' minimums.
   const huge = resizeSidebar(wideBrowser, 'browser', 1590)
   const { min } = widthBudget(1600, MIN_WORKSPACE_WIDTH, huge.open)
   assert.equal(huge.widths.agent, min.agent)
   assert.equal(huge.widths.terminal, min.terminal)
-  assert.equal(huge.widths.browser, 1600 - MAP_RAIL_WIDTH - min.agent - min.terminal)
+  assert.equal(huge.widths.browser, 1600 - min.agent - min.terminal)
 
   const closed = closeSidebar(wideBrowser, 'terminal')
   assert.equal(closed.widths.browser, 800)
-  assert.equal(closed.widths.agent + closed.widths.browser, 1600 - MAP_RAIL_WIDTH)
+  assert.equal(closed.widths.agent + closed.widths.browser, 1600)
 
   const restored = restoreMapLayout(wideBrowser)
   assert.equal(restored.mapCollapsed, false)
   assert.deepEqual(restored.open, ['agent', 'terminal', 'browser'])
+})
+
+test('opening the drawer takes its room from the panels, and closing it gives the room back', () => {
+  const wide = resizeSidebar(openSidebar(workspace(), 'agent'), 'agent', 1430)
+  const beside = fitSidebarLayout(wide, 1440 - 250, MIN_WORKSPACE_WIDTH)
+  assert.equal(beside.mapCollapsed, true, 'the map stays tucked away')
+  assert.equal(beside.widths.agent, 1190)
+  assert.equal(fitSidebarLayout(beside, 1440, MIN_WORKSPACE_WIDTH).widths.agent, 1440)
+  // Beside the map, the map keeps its least width whatever the drawer takes.
+  const small = fitSidebarLayout(openSidebar(workspace(), 'agent'), 1000 - 250, MIN_WORKSPACE_WIDTH)
+  assert.ok(750 - small.widths.agent >= MIN_WORKSPACE_WIDTH)
+  assert.equal(fitSidebarLayout(small, 1000, MIN_WORKSPACE_WIDTH).widths.agent, 560)
 })

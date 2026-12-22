@@ -1,0 +1,68 @@
+/* The Sessions list in the left drawer (components/SessionList.tsx): one row
+   per conversation, nested under the one that started it. The editor's
+   sidebar is dark in both themes and brings its own inks. */
+
+.ambio-session-list {
+  --session-ink: light-dark(#26332f, var(--dark-ink));
+  --session-hover: light-dark(#efede6, var(--dark-surface-hover));
+  --session-line: light-dark(#aab0aa, var(--dark-rule));
+  --session-selected: light-dark(#3c7d76, var(--dark-surface-selected));
+  --session-selected-edge: light-dark(#a9dbcb, var(--dark-accent));
+  --session-unread: light-dark(#2d6f62, var(--dark-accent));
+  --session-alarm: light-dark(#b0412c, var(--dark-red));
+  --session-alarm-ink: light-dark(#fff, #2a0d0a);
+  padding-bottom: 12px;
+  color: var(--session-ink);
+  font-family: var(--font-ui);
+}
+.source-explorer .ambio-session-list {
+  --session-ink: light-dark(#d6dfd8, var(--dark-ink));
+  --session-hover: light-dark(#303e38, var(--dark-surface-hover));
+  --session-line: light-dark(#567068, var(--dark-rule));
+  --session-selected: light-dark(#38514a, var(--dark-surface-hover));
+  --session-selected-edge: light-dark(#84bbaa, var(--dark-accent));
+  --session-unread: light-dark(#84bbaa, var(--dark-accent));
+  --session-alarm: light-dark(#f08a80, var(--dark-red));
+  --session-alarm-ink: #2a0d0a;
+}
+.ambio-session-list ul { margin: 0; padding: 0; list-style: none; }
+/* Lines join a session to the ones it started. */
+.ambio-session-list ul ul { margin-left: 16px; }
+.ambio-session-list ul ul > li { position: relative; }
+.ambio-session-list ul ul > li::before, .ambio-session-list ul ul > li::after { position: absolute; left: 0; background: var(--session-line); content: ''; pointer-events: none; }
+.ambio-session-list ul ul > li::before { top: 0; bottom: 0; width: 1px; }
+.ambio-session-list ul ul > li:last-child::before { bottom: auto; height: 16px; }
+.ambio-session-list ul ul > li::after { top: 16px; width: 7px; height: 1px; }
+
+.ambio-session-row { position: relative; display: flex; align-items: center; gap: 6px; height: 32px; padding-right: 9px; }
+.ambio-session-row:hover { background: var(--session-hover); }
+.ambio-session-row[data-selected] { background: var(--session-selected); box-shadow: inset 3px 0 var(--session-selected-edge); color: #fff; }
+.ambio-session-row button { border: 0; background: none; color: inherit; cursor: pointer; }
+.ambio-session-row__open { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 100%; padding: 0 0 0 9px; text-align: left; }
+.ambio-session-row .ambio-connector-logo { display: contents; }
+.ambio-session-row__logo { flex: none; width: 15px; height: 15px; object-fit: contain; }
+svg.ambio-session-row__logo { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+.ambio-session-row__title { overflow: hidden; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-session-row:is([data-state='unread'], [data-state='needs-you']) .ambio-session-row__title { font-weight: 650; }
+.ambio-session-row__pin { flex: none; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; opacity: 0.7; }
+.ambio-session-row__fold, .ambio-session-row__more { display: grid; flex: none; place-items: center; width: 18px; height: 22px; padding: 0; font: 700 14px/1 var(--font-ui); }
+/* A row's actions take no room until the row is pointed at or focused. */
+.ambio-session-row__more { position: absolute; right: 0; opacity: 0; pointer-events: none; }
+.ambio-session-row:is(:hover, :focus-within) .ambio-session-row__more { position: static; opacity: 1; pointer-events: auto; }
+.ambio-session-row button:focus-visible { outline: 2px solid var(--session-selected-edge); outline-offset: -2px; }
+
+.ambio-session-row__working { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: var(--agent-ink); animation: ambioSessionWorking 1.6s ease-in-out infinite; }
+.ambio-session-row[data-selected] .ambio-session-row__working { background: #fff; }
+@keyframes ambioSessionWorking { 50% { opacity: 0.35; } }
+.ambio-session-row__asking { flex: none; min-width: 14px; padding: 0 2px; background: var(--session-alarm); color: var(--session-alarm-ink); font: 700 10px/14px var(--font-ui); text-align: center; }
+.ambio-session-row__unread { display: grid; flex: none; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--session-unread); }
+.ambio-session-row__unread svg { width: 14px; height: 14px; fill: none; stroke: light-dark(#fff, var(--dark-dock-surface)); stroke-width: 1.8; }
+
+.ambio-session-list__empty { margin: 0; padding: 12px; font-size: 12px; opacity: 0.75; }
+.ambio-session-list__rename { display: flex; gap: 5px; padding: 4px 8px; }
+.ambio-session-list__rename input { flex: 1; min-width: 0; padding: 3px 6px; border: 1px solid var(--session-line); border-radius: 2px; background: light-dark(#fffdf6, var(--dark-surface-inset)); color: light-dark(#26332f, var(--dark-ink)); font: inherit; font-size: 12px; }
+.ambio-session-list__rename button { padding: 3px 6px; border: 1px solid var(--session-line); border-radius: 2px; background: none; color: inherit; font-size: 11px; cursor: pointer; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-session-row__working { animation: none; }
+}

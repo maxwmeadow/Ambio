@@ -67,7 +67,7 @@
 
   /* Application chrome */
   --chrome-toolbar-height: 82px;
-  --chrome-rail-width: 176px;
+  --drawer-width: 250px;
   --chrome-status-height: 0px;
 
   /* Corners - square. This is an instrument, not a toy. */
@@ -151,7 +151,7 @@ a { color: var(--accent); text-decoration: none; }
   color: light-dark(#d6dfd8, var(--dark-ink));
 }
 
-.source-explorer[data-collapsed] { flex-basis: 36px; }
+.source-explorer[data-collapsed] { flex-basis: 0; border: 0; }
 
 .source-explorer__resize {
   position: absolute;
@@ -169,49 +169,6 @@ a { color: var(--accent); text-decoration: none; }
 }
 .source-explorer__resize:is(:hover, :active, :focus-visible)::after { background: #84bbaa; }
 .source-explorer__resize:focus-visible { outline: none; }
-
-.source-explorer__header {
-  display: flex;
-  min-height: 33px;
-  flex-shrink: 0;
-  border-bottom: 1px solid light-dark(#394741, var(--dark-rule));
-  background: light-dark(#1c2522, var(--dark-surface-inset));
-}
-
-.source-explorer__toggle {
-  display: grid;
-  flex: 0 0 35px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: light-dark(#b9c8c0, var(--dark-ink-muted));
-}
-
-.source-explorer__tabs {
-  display: flex;
-  flex: 1;
-  gap: 2px;
-  min-width: 0;
-  padding: 0 4px 0 1px;
-}
-
-.source-explorer__tab {
-  flex: 1;
-  padding: 0 7px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: light-dark(#a9b4af, var(--dark-ink-muted));
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.source-explorer__tab[aria-selected='true'] {
-  border-bottom-color: light-dark(#84bbaa, var(--dark-stroke));
-  background: light-dark(#293631, var(--dark-surface-hover));
-  color: inherit;
-}
 
 .source-explorer__scroll {
   flex: 1;
@@ -277,8 +234,6 @@ a { color: var(--accent); text-decoration: none; }
 .source-explorer__row[aria-disabled] { color: light-dark(#a1aea7, var(--dark-ink-muted)); cursor: default; }
 .source-explorer__row svg { flex-shrink: 0; color: light-dark(#97b1a6, var(--dark-ink-muted)); }
 .source-explorer__row[data-kind='note'] svg { color: #dfc787; }
-.source-explorer__toggle:hover,
-.source-explorer__tab:hover,
 .source-explorer__row:not([aria-disabled]):hover { background: light-dark(#303e38, var(--dark-surface-hover)); }
 .source-explorer__row[aria-current] {
   background: light-dark(#38514a, var(--dark-surface-hover));
@@ -287,7 +242,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .source-explorer__row[aria-current]:hover { background: light-dark(#415d55, var(--dark-surface-hover)); }
-.source-explorer :is(.source-explorer__toggle, .source-explorer__tab, .source-explorer__row):focus-visible,
+.source-explorer__row:focus-visible,
 .source-explorer__row[data-revealed] {
   outline: 1px solid light-dark(#9bc8b9, var(--dark-stroke));
   outline-offset: -2px;
@@ -1702,8 +1657,7 @@ a { color: var(--accent); text-decoration: none; }
 @keyframes ambioPanelOutLeft { from { transform: none; opacity: 1; } to { transform: translateX(-100%); opacity: 0.4; } }
 [data-closing] { pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
-  .ambio-detail-panel, .ambio-inbox, .ambio-infra-sidebar { animation: none !important; }
-  .ambio-infra-sidebar-tab { transition: none !important; }
+  .ambio-detail-panel, .ambio-inbox { animation: none !important; }
 }
 /* ─── Call trace animations ──────────────────────────────────────────────── */
 :root {
@@ -2272,11 +2226,11 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-command-strip__end { justify-content: flex-end; }
 
-/* Project, branch and open sheet, as wide as the sheet rail below them. */
+/* Project, branch and open sheet. */
 .ambio-location {
   display: flex;
   align-items: center;
-  min-width: calc(var(--chrome-rail-width) - 13px);
+  min-width: 163px;
   max-width: 44vw;
   min-height: 32px;
 }
@@ -2503,7 +2457,7 @@ a { color: var(--accent); text-decoration: none; }
   }
 }
 
-.ambio-sheet-rail {
+.ambio-sheet-rail__contents {
   --rail-accent: light-dark(#3c7d76, var(--dark-accent));
   --rail-accent-dark: light-dark(#2d625c, var(--dark-accent));
   --rail-panel: light-dark(#deddd7, var(--dark-dock-surface));
@@ -2511,69 +2465,6 @@ a { color: var(--accent); text-decoration: none; }
   --rail-row-hover: light-dark(#f1efe8, var(--dark-surface-hover));
   --rail-ink: light-dark(#26332f, var(--dark-ink));
   --rail-muted: light-dark(#46534f, var(--dark-ink-muted));
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  width: var(--chrome-rail-width);
-  margin-left: calc(var(--drawings-inset) - var(--chrome-rail-width));
-  min-height: 0;
-  background: var(--rail-panel);
-  color: var(--rail-ink);
-}
-
-.ambio-sheet-rail__titlebar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 28px;
-  flex: 0 0 28px;
-  padding: 0 9px;
-  background: linear-gradient(light-dark(#394746, var(--dark-dock-heading)), light-dark(#293433, var(--dark-surface-raised)));
-  box-shadow: inset 0 1px light-dark(#52615e, var(--dark-rule)), inset 0 -1px light-dark(#151d1c, var(--dark-surface-inset)), inset -1px 0 light-dark(#5f6b68, var(--dark-rule));
-  color: #f4f5f2;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.065em;
-  text-transform: uppercase;
-}
-
-.ambio-sheet-rail__toggle-slot {
-  position: absolute;
-  inset-block: 0;
-  right: calc(-1 * var(--drawings-tab-overhang));
-  z-index: 22;
-  display: grid;
-  place-items: center;
-  width: var(--drawings-toggle-width);
-  background: inherit;
-  box-shadow: inherit;
-}
-
-.ambio-sheet-rail__toggle {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid light-dark(transparent, var(--dark-dock-border));
-  border-radius: 2px;
-  background: light-dark(transparent, var(--dark-dock-heading));
-  color: light-dark(#d1dfd6, var(--dark-ink));
-  cursor: pointer;
-}
-
-.ambio-sheet-rail__toggle:hover {
-  border-color: light-dark(#6e9183, var(--dark-stroke));
-  background: light-dark(#415b51, var(--dark-surface-hover));
-  color: #fff;
-}
-
-.ambio-sheet-rail__toggle-slot .ambio-sheet-rail__toggle:focus-visible {
-  outline: 2px solid light-dark(#69a799, var(--dark-focus));
-  outline-offset: -2px;
-}
-
-.ambio-sheet-rail__contents {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -2582,6 +2473,7 @@ a { color: var(--accent); text-decoration: none; }
   border-right: 1px solid light-dark(#5f6b68, var(--dark-stroke));
   box-shadow: inset -1px 0 light-dark(#f3f1eb, var(--dark-rule));
 }
+.ambio-sheet-rail__contents[hidden] { display: none; }
 
 .ambio-sheet-rail__section-label {
   display: flex;
@@ -3703,7 +3595,7 @@ select.ambio-inspector-input {
 .ambio-canvas-toolbar {
   display: flex !important;
   gap: 8px;
-  margin: 12px 12px 12px calc(12px + var(--drawings-tab-overhang, 0px)) !important;
+  margin: calc(12px + var(--drawer-plate-height, 0px)) 12px 12px !important;
 }
 
 .ambio-canvas-materializing {
@@ -3882,35 +3774,22 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   color: #fff;
 }
 
-/* Leave room for the Drawings toggle and the Infrastructure tab. Sit beside
-   Infrastructure while its panel is open. */
+/* Below the drawer's buttons while the drawer is closed. */
 .ambio-sheet-palette {
   position: absolute;
-  top: 12px;
+  top: calc(12px + var(--drawer-plate-height, 0px));
   left: 12px;
-  margin-left: max(0px, calc(var(--drawings-tab-overhang, 0px) - 6px));
   z-index: 1000;
-  transition: left 0.18s ease;
   width: 92px;
   overflow-x: hidden;
   overflow-y: auto;
-  max-height: calc(100% - var(--sheet-infra-tab-height, 160px) - 36px);
+  max-height: calc(100% - var(--drawer-plate-height, 0px) - 24px);
   padding: 0;
   border: 1px solid light-dark(#65706b, var(--dark-stroke));
   border-radius: 2px;
   background: light-dark(#e5e3dc, var(--dark-surface));
   box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.4), var(--dark-shadow));
   color: light-dark(#34413d, var(--dark-ink));
-}
-
-.ambio-infra-sidebar:not([data-closing]) ~ .ambio-sheet-palette {
-  left: calc(min(300px, 80%) + 12px);
-  margin-left: 0;
-}
-
-.ambio-sheet-mode:has(> .ambio-sheet-palette) > .ambio-infra-sidebar-tab {
-  top: max(calc(50% - var(--sheet-infra-tab-height, 0px) / 2), calc(var(--sheet-stencils-bottom, 0px) + 12px));
-  transform: none;
 }
 
 .ambio-sheet-palette__title {

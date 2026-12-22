@@ -193,8 +193,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'infrastructure',
     title: 'Infrastructure',
     body: [
-      'This sidebar lists the databases, queues and outside services the code uses, found from the code and its configuration. Harbor uses Postgres, Redis, Stripe and SendGrid.',
-      'Select one to see which systems use it, or add what was missed. The tab on the canvas edge, or {view.infrastructure}, opens and closes it.',
+      'This list holds the databases, queues and outside services the code uses, found from the code and its configuration. Harbor uses Postgres, Redis, Stripe and SendGrid.',
+      'Select one to see which systems use it, or add what was missed. Its button at the top left, or {view.infrastructure}, opens and closes it.',
     ],
     targets: ['infra-sidebar', 'infrastructure'],
     demo: 'infrastructure',

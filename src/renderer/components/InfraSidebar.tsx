@@ -1,8 +1,6 @@
-import { Chevron } from './ui/Chevron'
 import { filesByStructure } from '../canvas/fileStructure'
 import { useCanvasFitView } from '../canvas/useCanvasFitView'
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { usePresence } from './ui/usePresence'
+import { useEffect, useMemo, useState } from 'react'
 import type { DbInfraNode } from '../../shared/types'
 import { infraLabel } from '../../shared/infraLabel'
 import { ServiceIcon } from './InfraPickerDialog'
@@ -11,19 +9,17 @@ import { useRegistryStore } from '../store/registryStore'
 import { CATEGORY_GLYPHS } from '../canvas/nodes/infraIcons'
 import { fileName, holdsSystems, readDetectedBy, roleLabel, unresolvedText } from '../canvas/infraRoles'
 import { infraLinks } from '../canvas/infraLinks'
-import { infraFramePadding, whenCanvasSettles } from '../canvas/infraFraming'
-import { CreateInfraDialog } from './CreateInfraDialog'
-import { currentPlatform, useCommandHandlers } from '../app/commands'
-import { COMMANDS, formatAccelerator } from '../../shared/appMenu'
+import { INFRA_FRAME_PADDING, whenCanvasSettles } from '../canvas/infraFraming'
+import { emitCommand } from '../app/commands'
 import { archdApi } from '../archdEndpoint.ts'
 
 /**
- * The infrastructure sidebar (docs/INFRA.md, "Canvas placement").
+ * Infrastructure in the left drawer (docs/INFRA.md, "Canvas placement").
  *
  * Infra code talks to - databases, caches, queues, APIs - has no honest place
- * on a map of code, so it lives here, on the canvas's left edge. Selecting a
+ * on a map of code, so it lives here, beside the map. Selecting a
  * row draws its relationships out onto the canvas; selecting a system or file
- * while the sidebar is open lights the rows it touches and draws lines back to
+ * while the list is open lights the rows it touches and draws lines back to
  * them. Hosting is listed too, but it is also on the canvas, as the frames
  * that hold what they run. Detection's proposals wait at the top until
  * someone confirms or dismisses them.
@@ -38,9 +34,6 @@ const GROUPS: Array<{ label: string; roles: string[] }> = [
 ]
 
 export function InfraSidebar() {
-  const open = useGraphStore(s => s.infraSidebarOpen)
-  const presence = usePresence(open)
-  const setOpen = useGraphStore(s => s.setInfraSidebarOpen)
   const selectedInfraId = useGraphStore(s => s.selectedInfraId)
   const setSelectedInfra = useGraphStore(s => s.setSelectedInfra)
   const setInspectedNode = useGraphStore(s => s.setInspectedNode)
@@ -53,15 +46,11 @@ export function InfraSidebar() {
   const floorLayouts = useGraphStore(s => s.floorLayouts)
   const contents = useGraphStore(s => s.infraContents)
   const unresolved = useGraphStore(s => s.infraUnresolved)
-  const proposalKey = useGraphStore(s => s.infraProposalKey)
   const services = useRegistryStore(s => s.byId)
   const fitView = useCanvasFitView()
   const [busy, setBusy] = useState<string | null>(null)
   const shownHostIds = useGraphStore(s => s.shownHostIds)
   const showHostOnMap = useGraphStore(s => s.showHostOnMap)
-  const [adding, setAdding] = useState(false)
-  // Map → Add Infrastructure and the canvas right-click menu.
-  useCommandHandlers({ 'map.addInfra': () => setAdding(true) })
   const [error, setError] = useState<string | null>(null)
 
   const listed = useMemo(() => infraNodes.filter(node => node.status !== 'dismissed'), [infraNodes])
@@ -102,10 +91,10 @@ export function InfraSidebar() {
     return { users, implementers, gaps }
   }, [dependencies, contents])
 
-  // Rows the selected system or file touches, lit while the sidebar is open,
+  // Rows the selected system or file touches, lit while the list is open,
   // each with what the selection does with it.
   const touched = useMemo(() => {
-    if (!open || selectedInfraId || !selectedNodeId) return new Map<string, string>()
+    if (selectedInfraId || !selectedNodeId) return new Map<string, string>()
     const fileSystem = new Map(files.map(file => [file.id, file.systemId ?? null]))
     const systemParent = new Map(systems.map(system => [system.id, system.parentId ?? null]))
     return new Map(infraLinks({
@@ -113,42 +102,32 @@ export function InfraSidebar() {
       infraIds: new Set(listed.map(node => node.id)), fileSystem, systemParent,
       visibleNodeId: id => id,
     }).map(link => [link.infraId, link.label]))
-  }, [open, selectedInfraId, selectedNodeId, dependencies, listed, files, systems])
-
-  // A new proposal pulses the collapsed tab once, like a file arriving in Unsorted.
-  const [pulse, setPulse] = useState(0)
-  const seenProposal = useRef(proposalKey)
-  useEffect(() => {
-    if (proposalKey === seenProposal.current) return
-    seenProposal.current = proposalKey
-    setPulse(proposalKey)
-    const timer = window.setTimeout(() => setPulse(0), 1400)
-    return () => window.clearTimeout(timer)
-  }, [proposalKey])
+  }, [selectedInfraId, selectedNodeId, dependencies, listed, files, systems])
 
   useEffect(() => {
-    if (!open) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || !useGraphStore.getState().selectedInfraId) return
       setSelectedInfra(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, setSelectedInfra])
+  }, [setSelectedInfra])
 
   const select = (node: DbInfraNode) => {
     if (selectedInfraId === node.id) {
       setSelectedInfra(null)
       return
     }
+    // Its relationships show on the map, so a map tucked away comes back.
+    emitCommand('view.map')
     setSelectedInfra(node.id)
     setInspectedNode(node.id)
-    // Hosting is on the canvas as well: bring its frame into view, beside
-    // the sidebar rather than under it, once Properties has made its room.
+    // Hosting is on the canvas as well: bring its frame into view, once
+    // Properties has made its room.
     if (holdsSystems(node) && node.status !== 'proposed') {
       whenCanvasSettles(() => {
         if (useGraphStore.getState().selectedInfraId !== node.id) return
-        void fitView({ nodes: [{ id: node.id }], padding: infraFramePadding(), duration: 500, maxZoom: 1 })
+        void fitView({ nodes: [{ id: node.id }], padding: INFRA_FRAME_PADDING, duration: 500, maxZoom: 1 })
       })
     }
   }
@@ -259,42 +238,6 @@ export function InfraSidebar() {
     )
   }
 
-  // One thin tab on the sidebar's edge opens and closes it, and stays at the
-  // same height either way. Collapsed, a single dot says there is something
-  // to look at: amber when something looks wrong, green for new finds.
-  const shortcut = formatAccelerator(COMMANDS['view.infrastructure'].accelerator!, currentPlatform())
-  const alert = [...facts.gaps.keys()].some(id => confirmed.some(node => node.id === id))
-  const tab = (
-    <button
-      key={`tab-${pulse}`}
-      type="button"
-      className="ambio-infra-sidebar-tab"
-      data-tutorial-target="infrastructure"
-      data-open={open || undefined}
-      data-arriving={pulse > 0 || undefined}
-      onClick={() => setOpen(!open)}
-      aria-label={open ? 'Close infrastructure' : 'Open infrastructure'}
-      aria-expanded={open}
-      title={open ? `Close infrastructure (${shortcut})`
-        : `Infrastructure${proposals.length ? `, ${proposals.length} new` : ''}${alert ? ', something looks wrong' : ''} (${shortcut})`}
-    >
-      <Chevron direction={open ? 'left' : 'right'} />
-      {!open && <span className="ambio-infra-sidebar-tab__label">Infrastructure</span>}
-      {!open && (alert || proposals.length > 0) && (
-        <span className="ambio-infra-sidebar-tab__dot" data-kind={alert ? 'alert' : 'new'} aria-hidden="true" />
-      )}
-    </button>
-  )
-
-  if (!presence.mounted) {
-    return (
-      <>
-        {tab}
-        <CreateInfraDialog isOpen={adding} onClose={() => setAdding(false)} />
-      </>
-    )
-  }
-
   // A gateway routes to a host and holds nothing: it sits with the services.
   const groupRole = (node: DbInfraNode) => node.category === 'platform' && !holdsSystems(node) ? 'api' : node.category
   const groups = GROUPS.map(group => ({
@@ -307,19 +250,7 @@ export function InfraSidebar() {
   const selected = selectedInfraId ? listed.find(node => node.id === selectedInfraId) : undefined
 
   return (
-    <>
-    <aside className="ambio-infra-sidebar" aria-label="Infrastructure" data-tutorial-target="infra-sidebar" data-closing={presence.closing || undefined}>
-      <header className="ambio-infra-sidebar__header">
-        <div>
-          <h2>Infrastructure</h2>
-          <p>
-            {confirmed.length} in use
-            {proposals.length > 0 ? `, ${proposals.length} to confirm` : ''}
-          </p>
-        </div>
-        <button type="button" className="ambio-infra-sidebar__add" onClick={() => setAdding(true)}
-          title="Add a database, queue, API or host">+ Add</button>
-      </header>
+    <div className="ambio-infra-sidebar">
       <div className="ambio-infra-sidebar__list">
         {error && <p className="ambio-infra-sidebar__error" role="alert">{error}</p>}
         {proposals.length > 0 && (
@@ -344,7 +275,7 @@ export function InfraSidebar() {
         {listed.length === 0 && (
           <p className="ambio-infra-sidebar__empty">
             No infrastructure yet. Ambio looks for databases, queues and services as files are saved;
-            you can also add one with Add Infra.
+            you can also add one with +.
           </p>
         )}
         {unresolved.length > 0 && (
@@ -368,10 +299,7 @@ export function InfraSidebar() {
             ? <>The selection uses {touched.size} of these.</>
             : 'Select one to see what uses it, or select a system to see what it uses.'}
       </footer>
-    </aside>
-    {tab}
-    <CreateInfraDialog isOpen={adding} onClose={() => setAdding(false)} />
-    </>
+    </div>
   )
 }
 

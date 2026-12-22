@@ -15,15 +15,12 @@ import { currentPlatform, emitCommand, useCommandHandlers } from '../app/command
 import { ProposalDraftProgress } from './ProposalDraftProgress'
 import { ProjectActivity } from './ProjectActivity'
 import { BranchChip } from './BranchChip'
-import { SessionStrip, CLOSE_AGENT_PANEL } from './SessionStrip'
 import { BranchMapNotices, BranchMapSync, FloorBranchLabel, MapSwitchVeil } from './BranchMaps'
 import { ProjectSwitcher } from './ProjectSwitcher'
 import { ErrorBoundary } from './ErrorBoundary'
-import { CLOSE_TERMINAL_PANEL, MIN_WORKSPACE_WIDTH, useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
-import { SidebarResizeHandle } from './SidebarResizeHandle'
-import { usePanelStore } from '../store/panelStore'
-import { Chevron } from './ui/Chevron'
-import { DrawingsToggle } from './ui/DrawingsToggle'
+import { CLOSE_AGENT_PANEL, CLOSE_TERMINAL_PANEL, MIN_WORKSPACE_WIDTH, useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
+import { DRAWER_WIDTH, useDrawerStore, type MapDrawer } from '../store/drawerStore'
+import { startSession } from './SessionList'
 import { InboxIcon } from './InboxIcon'
 import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { STANDALONE_EDITOR } from '../../shared/editorFiles'
@@ -57,7 +54,8 @@ export function Toolbar({
   const setPlacingNote = useGraphStore(s => s.setPlacingNote)
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const codeOpen = useSourcePreviewStore(s => s.visible && s.workspaceId === workspaceId)
-  const explorerOpen = useSourcePreviewStore(s => s.explorerOpen)
+  const mapDrawer = useDrawerStore(s => s.map)
+  const codeDrawer = useDrawerStore(s => s.code)
   const standaloneCode = useSourcePreviewStore(s => s.workspaceId === STANDALONE_EDITOR)
   const tutorialProject = workspaceId === TUTORIAL_PROJECT_ID
   const tutorialStop = useTutorialStore(state => tutorialProject && state.open ? TOUR_STOPS[state.stop] : undefined)
@@ -66,8 +64,8 @@ export function Toolbar({
   const minWorkspaceWidth = !codeOpen ? MIN_WORKSPACE_WIDTH
     : standaloneCode ? 320
     : reviewingChanges || memoryOpen ? 580
-    : explorerOpen ? 530 : 320
-  const { stackRef, agentOpen, terminalOpen, browserOpen, terminalMounted, browserMounted, order, setOpen, reset, panel, restoreMap, mapCollapsed, leading } = useWorkbenchSidebars(minWorkspaceWidth)
+    : codeDrawer ? 530 : 320
+  const { stackRef, agentOpen, terminalOpen, browserOpen, terminalMounted, browserMounted, order, setOpen, reset, panel, restoreMap, mapCollapsed, leading } = useWorkbenchSidebars(minWorkspaceWidth, !codeOpen && mapDrawer ? DRAWER_WIDTH : 0)
   const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
   const closeTerminal = useCallback(() => setOpen('terminal', false), [setOpen])
   const closeBrowser = useCallback(() => setOpen('browser', false), [setOpen])
@@ -77,7 +75,6 @@ export function Toolbar({
     setBrowserPanelOpener(() => setOpen('browser', true))
     return () => setBrowserPanelOpener(undefined)
   }, [setOpen])
-  // A session square folds the panel away when its conversation is the one open.
   useEffect(() => {
     const close = () => setOpen('agent', false)
     window.addEventListener(CLOSE_AGENT_PANEL, close)
@@ -100,11 +97,24 @@ export function Toolbar({
     if (requestedConversation?.workspaceId === workspaceId) setOpen('agent', true)
   }, [requestedConversation, workspaceId, setOpen])
 
+  // From Code, a Map drawer's command goes to the map with that drawer open.
+  const showDrawer = (drawer: MapDrawer) => {
+    const drawers = useDrawerStore.getState()
+    if (!codeOpen) { drawers.toggleMap(drawer); return }
+    useSourcePreviewStore.getState().hide()
+    drawers.setMap(drawer)
+  }
   useCommandHandlers(covered ? {} : {
     'view.map': () => { restoreMap(); useSourcePreviewStore.getState().hide() },
     'view.search': restoreMap,
-    'view.panelSheetRail': restoreMap,
-    'view.infrastructure': restoreMap,
+    'view.panelSheetRail': () => showDrawer('drawings'),
+    'view.infrastructure': () => showDrawer('infra'),
+    'view.sessions': () => {
+      const drawers = useDrawerStore.getState()
+      if (codeOpen) drawers.toggleCode('sessions')
+      else drawers.toggleMap('sessions')
+    },
+    'agent.newConversation': () => startSession(workspaceId),
     'view.reviewChanges': restoreMap,
     'map.tidy': restoreMap,
     'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
@@ -264,33 +274,15 @@ export function Toolbar({
       </header>
       <ProjectActivity key={workspaceId} workspaceId={workspaceId} />
       <BranchMapSync workspaceId={workspaceId} />
-      <SessionStrip />
       <MapSwitchVeil />
       <FloorBranchLabel />
       <BranchMapNotices />
       <ProposalDraftProgress key={`draft:${workspaceId}`} workspaceId={workspaceId} />
-      <div className="ambio-workbench-sidebars" ref={stackRef} data-code-view={codeOpen || undefined}>
-        {leading && !codeOpen && (
-          <div className="ambio-map-rail">
-            <SidebarResizeHandle {...panel(leading)} rail label="Resize map" />
-            <div className="ambio-sheet-rail__titlebar">
-              <DrawingsToggle open={false} onClick={() => {
-                restoreMap()
-                if (!usePanelStore.getState().sheetRail) emitCommand('view.panelSheetRail')
-              }} />
-            </div>
-            <button type="button" className="ambio-map-rail__infra" aria-label="Open infrastructure" title="Open infrastructure"
-              onClick={() => { restoreMap(); useGraphStore.getState().setInfraSidebarOpen(true) }}>
-              <Chevron /><span className="ambio-infra-sidebar-tab__label">Infrastructure</span>
-            </button>
-            <button type="button" className="ambio-map-rail__restore" aria-label="Restore map" title="Restore map or drag the rail right"
-              onClick={restoreMap}><Chevron size={15} /></button>
-          </div>
-        )}
+      <div className="ambio-workbench-sidebars" ref={stackRef} data-code-view={codeOpen || undefined} data-drawer-closed={!mapDrawer || undefined}>
         {order.map(sidebar => {
           const resize = panel(sidebar)
           const open = sidebar === 'agent' ? agentOpen : sidebar === 'terminal' ? terminalOpen : browserOpen
-          return <WorkbenchSidebar key={sidebar} sidebar={sidebar} open={open} width={resize.width}>
+          return <WorkbenchSidebar key={sidebar} sidebar={sidebar} open={open} leading={sidebar === leading} width={resize.width}>
             {visible => sidebar === 'browser'
               ? browserMounted && <ErrorBoundary resetKey={workspaceId} fallback={
                   <aside className="ambio-browser" aria-label="Browser" hidden={!visible}>

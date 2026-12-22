@@ -1,0 +1,161 @@
+/* The drawer on the left of the window (MapDrawer.tsx, SourceExplorer.tsx).
+   Its buttons never move. Open, they are the start of its title bar; closed,
+   they are a small plate over the corner of the map, the start of the open
+   files' row in Code, or the start of the leading panel's header when that
+   panel covers the map. */
+
+@property --drawer-inset { syntax: '<length>'; inherits: true; initial-value: 0px; }
+.ambio-project-workbench {
+  --drawer-motion: var(--panel-exit);
+  --drawer-bar-height: 34px;
+  --drawer-buttons-width: 103px;
+  /* What the closed plate covers at the top of the map. */
+  --drawer-plate-height: var(--drawer-bar-height);
+}
+.ambio-project-workbench[data-drawer-open] {
+  --drawer-inset: var(--drawer-width);
+  --drawer-motion: var(--panel-enter);
+  --drawer-plate-height: 0px;
+}
+
+.ambio-drawer {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: var(--drawer-width);
+  margin-left: calc(var(--drawer-inset) - var(--drawer-width));
+  min-height: 0;
+  background: light-dark(#deddd7, var(--dark-dock-surface));
+  color: light-dark(#26332f, var(--dark-ink));
+}
+.ambio-drawer__title, .ambio-drawer-buttons {
+  background: linear-gradient(light-dark(#394746, var(--dark-dock-heading)), light-dark(#293433, var(--dark-surface-raised)));
+  box-shadow: inset 0 1px light-dark(#52615e, var(--dark-rule)), inset 0 -1px light-dark(#151d1c, var(--dark-surface-inset));
+  color: #f4f5f2;
+}
+.ambio-drawer__title {
+  display: flex;
+  flex: 0 0 var(--drawer-bar-height);
+  align-items: center;
+  gap: 8px;
+  height: var(--drawer-bar-height);
+  padding: 0 7px 0 calc(var(--drawer-buttons-width) + 11px);
+}
+.ambio-drawer__title h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  font: 700 11px/1 var(--font-ui);
+  letter-spacing: 0.065em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ambio-drawer__add {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: none;
+  color: light-dark(#d1dfd6, var(--dark-ink));
+  cursor: pointer;
+}
+.ambio-drawer__add:disabled { opacity: 0.45; cursor: default; }
+.ambio-drawer__contents {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-right: 1px solid light-dark(#5f6b68, var(--dark-stroke));
+  box-shadow: inset -1px 0 light-dark(#f3f1eb, var(--dark-rule));
+}
+
+.ambio-drawer-buttons {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: var(--drawer-buttons-width);
+  height: var(--drawer-bar-height);
+  padding: 0 8px 0 7px;
+}
+/* A line between the buttons and the name of what is open. */
+.ambio-drawer-buttons::after {
+  position: absolute;
+  inset: 5px 0 5px auto;
+  width: 1px;
+  background: light-dark(#5f706b, var(--dark-rule));
+  content: '';
+}
+.ambio-drawer-buttons:not([data-open])::after { display: none; }
+.ambio-map-workspace > .ambio-drawer-buttons:not([data-open]) {
+  box-shadow: inset 0 1px light-dark(#52615e, var(--dark-rule)), inset 0 -1px light-dark(#151d1c, var(--dark-surface-inset)), 3px 3px 0 light-dark(rgba(29, 35, 32, 0.25), var(--dark-shadow));
+}
+.ambio-drawer-buttons button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 27px;
+  height: 25px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: none;
+  color: light-dark(#bccbc4, var(--dark-ink-muted));
+  cursor: pointer;
+}
+:is(.ambio-drawer-buttons button, .ambio-drawer__add):hover:not(:disabled) {
+  border-color: light-dark(#6e9183, var(--dark-stroke));
+  background: light-dark(#415b51, var(--dark-surface-hover));
+  color: #fff;
+}
+.ambio-drawer-buttons button[aria-expanded='true'] {
+  border-color: light-dark(#69a799, var(--dark-accent));
+  background: light-dark(#3c7d76, var(--dark-action));
+  color: #fff;
+}
+:is(.ambio-drawer-buttons button, .ambio-drawer__add):focus-visible {
+  outline: 2px solid light-dark(#a9dbcb, var(--dark-focus));
+  outline-offset: -2px;
+}
+.ambio-drawer-buttons__count, .ambio-drawer-buttons__dot { position: absolute; top: -2px; right: -2px; pointer-events: none; }
+.ambio-drawer-buttons__count {
+  min-width: 13px;
+  padding: 0 2px;
+  background: light-dark(#b23b2e, var(--dark-red));
+  color: light-dark(#fff, #2a0d0a);
+  font: 700 9px/13px var(--font-ui);
+  text-align: center;
+}
+.ambio-drawer-buttons__dot { top: 1px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: light-dark(#7cc4ad, var(--dark-green)); }
+.ambio-drawer-buttons__dot[data-kind='alert'] { background: light-dark(#e0a94a, var(--dark-gold)); }
+.ambio-drawer-buttons button[data-arriving] { animation: ambioDrawerArrival 1.4s ease-out 1; }
+@keyframes ambioDrawerArrival {
+  0% { box-shadow: 0 0 0 0 rgba(124, 196, 173, 0.6); }
+  60%, 100% { box-shadow: 0 0 0 8px rgba(124, 196, 173, 0); }
+}
+
+/* The right panel covers the map: the drawer stays, and closed its buttons
+   start the panel's own header. */
+.ambio-project-workbench[data-map-collapsed] .ambio-map-workspace > :is(.ambio-drawer, .ambio-drawer-buttons) { visibility: visible; }
+.ambio-project-workbench[data-map-collapsed] .ambio-drawer-buttons { z-index: 182; }
+.ambio-project-workbench[data-map-collapsed] .ambio-map-workspace > .ambio-drawer-buttons { box-shadow: inset 0 1px light-dark(#53635e, var(--dark-rule)), inset 0 -1px light-dark(#17211e, var(--dark-stroke)); }
+.ambio-project-workbench[data-map-collapsed] .ambio-workbench-sidebars[data-drawer-closed] .ambio-workbench-sidebar[data-leading] .ambio-workbench-sidebar__header {
+  padding-left: calc(var(--drawer-buttons-width) + 4px);
+}
+
+/* In Code the title bar matches the row of open files beside it. */
+.source-preview-dialog { --drawer-bar-height: 33px; }
+.source-explorer[data-collapsed] ~ .source-preview-workspace .source-tab-rail { padding-left: var(--drawer-buttons-width); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-drawer-buttons button[data-arriving] { animation: none; }
+}

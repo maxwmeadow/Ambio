@@ -151,7 +151,7 @@
 
 /* In a narrow canvas, the chip is the default. Explicit expansion can borrow
    viewport space; replying returns it to the chip so chat stays usable. */
-.ambio-case[data-narrow] { position: fixed; top: calc(var(--chrome-toolbar-height) + 14px); bottom: var(--case-fixed-bottom, 68px); left: calc(var(--chrome-rail-width) + 14px); right: 14px; width: auto; max-width: min(420px, calc(100vw - var(--chrome-rail-width) - 28px)); }
+.ambio-case[data-narrow] { position: fixed; top: calc(var(--chrome-toolbar-height) + var(--drawer-plate-height, 0px) + 14px); bottom: var(--case-fixed-bottom, 68px); left: calc(var(--drawer-inset, 0px) + 14px); right: 14px; width: auto; max-width: min(420px, calc(100vw - var(--drawer-inset, 0px) - 28px)); }
 
 .ambio-inbox__compose-tools--case > span { flex: 1; }
 

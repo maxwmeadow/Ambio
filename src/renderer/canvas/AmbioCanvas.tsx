@@ -134,7 +134,6 @@ import { InfraSidebarLinks } from './InfraSidebarLinks'
 import { hostsOnMap, incomingHostingParents } from './hostingPlan'
 import { holdsSystems } from './infraRoles'
 import { dropFrameAt, type DropFrame } from './dropTarget'
-import { InfraSidebar } from '../components/InfraSidebar'
 import { runCallouts } from './runTraceProjection'
 import { createFloorSceneInspector, partitionCanvasNodeChanges } from './sceneIntegrity'
 import { CANVAS_SCOPE_ATTR, useCanvasKeyboardPan } from './useCanvasKeyboardPan'
@@ -4575,11 +4574,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     'view.zoomMapOut': () => { if (isActiveCanvas()) { takeCamera(); void zoomOut({ duration: 180 }) } },
     'map.tidy': () => { if (isActiveCanvas() && !readOnly) void tidyFrameRef.current() },
     'view.sheetRelationships': () => { if (isActiveCanvas() && !reviewMode && overlaySheetId) useSheetView.getState().toggleRelationships() },
-    'view.infrastructure': () => {
-      if (!isActiveCanvas() || reviewMode) return
-      const store = useGraphStore.getState()
-      store.setInfraSidebarOpen(!store.infraSidebarOpen)
-    },
   })
 
   return (<>
@@ -4762,17 +4756,14 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       </RenderBudgetContext.Provider>
       </FloorEditContext.Provider>
       {!isolatedScene && (
-        <>
-          <InfraSidebarLinks
-            nodes={livingDisplayNodes}
-            dependencies={sheetModel?.dependencies ?? dependencies}
-            files={files}
-            systems={systems}
-            visibilityOptions={livingVisibilityOptions}
-            containerRef={canvasRootRef}
-          />
-          <InfraSidebar />
-        </>
+        <InfraSidebarLinks
+          nodes={livingDisplayNodes}
+          dependencies={sheetModel?.dependencies ?? dependencies}
+          files={files}
+          systems={systems}
+          visibilityOptions={livingVisibilityOptions}
+          containerRef={canvasRootRef}
+        />
       )}
 
       {!reviewMode && selectedIdsRef.current.size > 1 && (

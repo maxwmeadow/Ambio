@@ -12,6 +12,14 @@ import { useAgentSessionStore } from '../store/agentSessionStore'
 import { ConnectorLogo } from '../components/ConnectorLogo'
 import '../styles/agentCursors.css'
 
+/** Where a conversation is on the left: its row, or the Sessions button while its row is not showing. */
+function sessionHome(cursorId: string): Element | null {
+  if (!cursorId.startsWith('thread:')) return null
+  const id = CSS.escape(cursorId.slice('thread:'.length))
+  return document.querySelector(`.ambio-map-workspace [data-session="${id}"] .ambio-session-row__logo`)
+    ?? document.querySelector('.ambio-map-workspace .ambio-drawer-buttons [data-drawer="sessions"]')
+}
+
 /**
  * Agent cursors, drawn over the map like collaborators' pointers.
  *
@@ -140,33 +148,33 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
     let busy = false
 
     // The page around the map, re-read now and then: the layer, the chrome
-    // bubbles keep clear of, and each conversation's square on the strip (in
+    // bubbles keep clear of, and each conversation's place on the left (in
     // the layer's own pixels).
     if (now - measured.current.at > MEASURE_MS) {
       const layerBox = layerRef.current?.getBoundingClientRect() ?? null
       const chrome: LivingRect[] = []
       const homes = new Map<string, { x: number; y: number } | null>()
       if (layerBox) {
-        for (const element of document.querySelectorAll('.ambio-session-strip, .react-flow__minimap, .react-flow__controls, .ambio-canvas-depth')) {
+        for (const element of document.querySelectorAll('.ambio-drawer-buttons, .react-flow__minimap, .react-flow__controls, .ambio-canvas-depth')) {
           const box = element.getBoundingClientRect()
           if (box.width && box.height) chrome.push({ x: box.left - layerBox.left, y: box.top - layerBox.top, width: box.width, height: box.height })
         }
-        for (const slot of document.querySelectorAll<HTMLElement>('.ambio-session-strip__slot[data-session]')) {
-          const box = slot.querySelector('.ambio-session-strip__square')?.getBoundingClientRect()
-          homes.set(`thread:${slot.dataset.session}`, box ? { x: box.left + box.width / 2 - layerBox.left, y: box.top + box.height / 2 - layerBox.top } : null)
+        for (const { cursor } of plansRef.current) {
+          const box = sessionHome(cursor.id)?.getBoundingClientRect()
+          if (box) homes.set(cursor.id, { x: box.left + box.width / 2 - layerBox.left, y: box.top + box.height / 2 - layerBox.top })
         }
       }
       measured.current = { at: now, layer: layerBox, chrome, homes }
     }
     const { layer } = measured.current
-    // Where each conversation's square is on the strip, in flow coordinates.
+    // Where each conversation's place is, in flow coordinates.
     const homeOf = (id: string) => {
       const home = layer && measured.current.homes.get(id)
       return home ? { x: (home.x - tx) / zoom, y: (home.y - ty) / zoom } : null
     }
 
     // A cursor with nowhere on the map yet thinks in the open, in the upper
-    // middle of the map, never parked under the strip and minimap.
+    // middle of the map, never parked under the minimap.
     let waiting = 0
     const openSpot = () => ({ x: (width * 0.42 - tx) / zoom, y: (height * 0.22 + 64 * waiting++ - ty) / zoom })
 
@@ -186,7 +194,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
         : spot ?? (offMap || !worked.current.has(plan.cursor.id) ? openSpot() : null)
       let m = motion.current.get(plan.cursor.id)
       if (!m) {
-        // It sets out from its square when it has one.
+        // It sets out from its conversation when that has a place.
         const start = home ?? target
         if (start) {
           m = { x: start.x, y: start.y, vx: 0, vy: 0 }
@@ -195,7 +203,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
       }
       if (!m) { el.dataset.placed = 'false'; continue }
       el.dataset.placed = 'true'
-      // Its home square and the open spot are fixed on the screen, not the
+      // Its home and the open spot are fixed on the screen, not the
       // map: panning or zooming moves them in map terms. A cursor bound for
       // one is carried along by exactly that, trail and all, so the camera
       // never sets it moving; only a new place to be does.

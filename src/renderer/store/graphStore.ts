@@ -422,10 +422,7 @@ interface GraphState {
   /** A document to show in the reader, and the heading to scroll to in it. */
   requestedDocument: { fileId: string; seq: number; anchor?: string } | null
   openDocument: (fileId: string, anchor?: string) => void
-  /** The infrastructure sidebar on the canvas's left edge (docs/INFRA.md). */
-  infraSidebarOpen: boolean
-  setInfraSidebarOpen: (open: boolean) => void
-  /** A sidebar item whose relationships are drawn out onto the canvas. */
+  /** A row of the Infrastructure list whose relationships are drawn out onto the canvas. */
   selectedInfraId: string | null
   setSelectedInfra: (id: string | null) => void
   /**
@@ -1462,11 +1459,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   setDocumentsOpen: (open) => set(open ? { documentsOpen: true } : { documentsOpen: false, requestedDocument: null }),
   requestedDocument: null,
   openDocument: (fileId, anchor) => set({ documentsOpen: true, requestedDocument: { fileId, seq: nextFxKey(), anchor } }),
-  infraSidebarOpen: false,
-  setInfraSidebarOpen: (open) => set(state => ({
-    infraSidebarOpen: open,
-    selectedInfraId: open ? state.selectedInfraId : null,
-  })),
   selectedInfraId: null,
   setSelectedInfra: (id) => set({ selectedInfraId: id }),
   unsortedArrivalKey: 0,

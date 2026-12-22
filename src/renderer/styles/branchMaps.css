@@ -19,7 +19,7 @@
   position: fixed;
   z-index: 176;
   top: calc(var(--chrome-toolbar-height, 82px) + 18px);
-  left: calc(var(--chrome-rail-width, 176px) + (100vw - var(--chrome-rail-width, 176px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px)) / 2);
+  left: calc(var(--drawer-inset, 0px) + (100vw - var(--drawer-inset, 0px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px)) / 2);
   display: grid;
   grid-template-columns: auto auto;
   align-items: baseline;
@@ -112,7 +112,7 @@
 .ambio-floor-branch {
   position: fixed;
   z-index: 60;
-  left: calc(var(--chrome-rail-width, 176px) + 16px);
+  left: calc(var(--drawer-inset, 0px) + 16px);
   bottom: 16px;
   display: flex;
   align-items: baseline;
@@ -127,7 +127,10 @@
   font-family: var(--font-mono);
   line-height: 1;
   white-space: nowrap;
-  animation: ambioSessionStripIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: ambioFloorBranchIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes ambioFloorBranchIn {
+  from { opacity: 0; translate: 6px 0; }
 }
 .ambio-floor-branch__label {
   color: var(--accent);
@@ -153,12 +156,12 @@
   position: fixed;
   z-index: 177;
   bottom: 16px;
-  left: calc(var(--chrome-rail-width, 176px) + (100vw - var(--chrome-rail-width, 176px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px)) / 2);
+  left: calc(var(--drawer-inset, 0px) + (100vw - var(--drawer-inset, 0px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px)) / 2);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  width: min(520px, calc(100vw - var(--chrome-rail-width, 176px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px) - 300px));
+  width: min(520px, calc(100vw - var(--drawer-inset, 0px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px) - 300px));
   translate: -50% 0;
 }
 .ambio-branch-notice {

@@ -20,13 +20,12 @@ export const SHEET_ACTIONS = {
 
 export const PROJECT_SEARCH_LABEL = 'Search the project'
 
-/** The session strip's own menu, and the same choices in the agent panel. */
-export const SESSION_STRIP_ACTIONS = {
-  open: 'Open conversation',
-  pin: 'Pin to the strip',
-  unpin: 'Unpin from the strip',
-  remove: 'Remove from the strip',
-  show: 'Show on the strip',
+/** What a conversation's row in the Sessions list can do. */
+export const SESSION_ACTIONS = {
+  rename: 'Rename…',
+  pin: 'Pin',
+  unpin: 'Unpin',
+  delete: 'Delete conversation…',
 } as const
 
 /** Continuous pan keys for the map canvas. */
@@ -79,6 +78,7 @@ export type CommandId =
   | 'view.explorer'
   | 'view.zoomSelection'
   | 'view.panelSheetRail'
+  | 'view.sessions'
   | 'view.panelDetail'
   | 'project.stopIndexing'
   | 'investigation.record'
@@ -92,6 +92,7 @@ export type CommandId =
   | 'view.resetZoom'
   | 'view.fullScreen'
   | 'agent.message'
+  | 'agent.newConversation'
   | 'agent.connect'
   | 'agent.mcpServers'
   | 'agent.guidedSetup'
@@ -162,7 +163,8 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.fitView': { id: 'view.fitView', label: 'Fit Map to Window', accelerator: 'CmdOrCtrl+0', needsProject: true },
   'view.zoomSelection': { id: 'view.zoomSelection', label: 'Zoom to Selection', accelerator: 'CmdOrCtrl+Shift+0', needsProject: true },
   // Show or hide; the choice is remembered (renderer store/panelStore.ts).
-  'view.panelSheetRail': { id: 'view.panelSheetRail', label: 'Sheet Rail', needsProject: true },
+  'view.panelSheetRail': { id: 'view.panelSheetRail', label: 'Drawings', needsProject: true },
+  'view.sessions': { id: 'view.sessions', label: 'Sessions', needsProject: true },
   'view.panelDetail': { id: 'view.panelDetail', label: 'Detail Panel', needsProject: true },
   'project.stopIndexing': { id: 'project.stopIndexing', label: 'Stop Reading Project', needsProject: true },
   'investigation.record': { id: 'investigation.record', label: 'Start / Stop Recording', needsProject: true },
@@ -171,7 +173,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.zoomMapIn': { id: 'view.zoomMapIn', label: 'Zoom In Map', accelerator: 'CmdOrCtrl+=', needsProject: true },
   'view.zoomMapOut': { id: 'view.zoomMapOut', label: 'Zoom Out Map', accelerator: 'CmdOrCtrl+-', needsProject: true },
   'view.sheetRelationships': { id: 'view.sheetRelationships', label: 'Show All Sheet Relationships', needsProject: true },
-  'view.infrastructure': { id: 'view.infrastructure', label: 'Infrastructure Sidebar', accelerator: 'CmdOrCtrl+Shift+E', needsProject: true },
+  'view.infrastructure': { id: 'view.infrastructure', label: 'Infrastructure', accelerator: 'CmdOrCtrl+Shift+E', needsProject: true },
   'view.terminal': { id: 'view.terminal', label: 'Toggle Terminal', accelerator: 'Ctrl+`', needsProject: true },
   'view.browser': { id: 'view.browser', label: 'Toggle Browser', needsProject: true },
   'view.code': { id: 'view.code', label: 'Code', needsProject: true },
@@ -187,6 +189,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.resetZoom': { id: 'view.resetZoom', label: 'Actual Size Interface', accelerator: 'CmdOrCtrl+Alt+0' },
   'view.fullScreen': { id: 'view.fullScreen', label: 'Toggle Full Screen', accelerator: 'F11' },
   'agent.message': { id: 'agent.message', label: 'Message Agent…', accelerator: 'CmdOrCtrl+Enter', needsProject: true },
+  'agent.newConversation': { id: 'agent.newConversation', label: 'New Conversation', accelerator: 'CmdOrCtrl+Shift+N', needsProject: true },
   'agent.connect': { id: 'agent.connect', label: 'Agents…' },
   'agent.mcpServers': { id: 'agent.mcpServers', label: 'MCP Servers…' },
   'agent.guidedSetup': { id: 'agent.guidedSetup', label: 'Set Up Agent…', needsProject: true },
@@ -294,8 +297,8 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
       command('view.commandPalette'), command('view.search'), command('view.map'), command('view.code'), separator,
       {
         kind: 'group', label: 'Panels', entries: [
-          'view.terminal', 'view.browser', 'view.documents', 'view.explorer', 'view.infrastructure', 'view.sheetRelationships',
-          'view.panelSheetRail', 'view.panelDetail',
+          'view.panelSheetRail', 'view.sessions', 'view.infrastructure', 'view.terminal', 'view.browser', 'view.documents', 'view.explorer',
+          'view.sheetRelationships', 'view.panelDetail',
         ],
       },
       separator,
@@ -331,7 +334,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'agent', label: 'Agent', entries: [
-      command('agent.message'), command('agent.architectureDraft'), command('view.memory'), separator, command('agent.connect'), command('agent.mcpServers'), command('agent.guidedSetup'),
+      command('agent.newConversation'), command('agent.message'), command('agent.architectureDraft'), command('view.memory'), separator, command('agent.connect'), command('agent.mcpServers'), command('agent.guidedSetup'),
     ],
   })
 
