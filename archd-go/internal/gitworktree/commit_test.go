@@ -63,7 +63,7 @@ func TestLongPathSelectionStaysLiteralAndExcludesOtherFiles(t *testing.T) {
 		paths = append(paths, path)
 	}
 	writeGitFile(t, dir, "unseen.go", "package sample\n")
-	if err := Stage(context.Background(), dir, paths); err != nil {
+	if err := prepareReview(t, dir).Stage(context.Background(), paths, true); err != nil {
 		t.Fatal(err)
 	}
 	changes, err := ReadChanges(dir)
@@ -75,7 +75,7 @@ func TestLongPathSelectionStaysLiteralAndExcludesOtherFiles(t *testing.T) {
 			t.Fatalf("wrong selection: %+v", change)
 		}
 	}
-	if err := Unstage(context.Background(), dir, paths); err != nil {
+	if err := prepareReview(t, dir).Stage(context.Background(), paths, false); err != nil {
 		t.Fatal(err)
 	}
 	if index, err := gitOutput(dir, "ls-files"); err != nil || len(index) > 0 {

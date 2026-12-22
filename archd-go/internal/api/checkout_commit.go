@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -38,7 +37,9 @@ func (s *Server) handleCheckoutChanges(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("ignored") == "1" {
 		changes, err = gitworktree.ReadChanges(focused.Path)
 	} else {
-		changes, revision, err = gitworktree.ReviewedChanges(focused.Path)
+		var review gitworktree.FileReview
+		review, err = gitworktree.ReviewedChanges(focused.Path)
+		changes, revision, focused.Branch = review.Files, review.Revision, review.Branch
 	}
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
@@ -66,15 +67,8 @@ func (s *Server) handleStageChanges(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Revision, body.Paths, func(ctx context.Context, dir string, picked []gitworktree.Change) error {
-		paths := make([]string, len(picked))
-		for index, change := range picked {
-			paths[index] = change.Path
-		}
-		if body.Stage {
-			return gitworktree.Stage(ctx, dir, paths)
-		}
-		return gitworktree.Unstage(ctx, dir, paths)
+	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Revision, body.Paths, func(write *gitworktree.ReviewedWrite) error {
+		return write.Stage(r.Context(), body.Paths, body.Stage)
 	})
 }
 
@@ -88,7 +82,9 @@ func (s *Server) handleDiscardChanges(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Revision, body.Paths, gitworktree.Discard)
+	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Revision, body.Paths, func(write *gitworktree.ReviewedWrite) error {
+		return write.Discard(r.Context(), body.Paths)
+	})
 }
 
 func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
@@ -121,61 +117,22 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "This checkout is not on a branch. Switch to a branch before committing.", http.StatusConflict)
 		return
 	}
-	changes, current, err := gitworktree.ReviewedChanges(focused.Path)
-	if err != nil {
-		jsonError(w, err.Error(), http.StatusInternalServerError)
-		return
+	write, err := gitworktree.PrepareWrite(focused.Path, focused.Branch, body.Revision)
+	var commit string
+	var files int
+	if err == nil {
+		commit, files, err = write.Commit(r.Context(), message, body.All)
 	}
-	if body.Revision != current || body.Revision == "" {
-		jsonError(w, "Commit paused. The checkout changed. Review the updated files before committing.", http.StatusConflict)
-		return
-	}
-	staged, conflicted := 0, false
-	for _, change := range changes {
-		if change.Staged != "" {
-			staged++
-		}
-		conflicted = conflicted || change.Conflicted
-	}
-	switch {
-	case conflicted:
-		jsonError(w, "Some files still have merge conflicts. Resolve them before committing.", http.StatusConflict)
-		return
-	case len(changes) == 0:
-		jsonError(w, "There is nothing to commit.", http.StatusConflict)
-		return
-	case staged == 0 && !body.All:
-		jsonError(w, "Nothing is staged. Stage the files to commit, or commit all of them.", http.StatusConflict)
-		return
-	}
-	if err := gitworktree.CheckCommitScope(focused.Path); err != nil {
-		jsonError(w, err.Error(), http.StatusConflict)
-		return
-	}
-	if body.All {
-		// Never sweep up new paths added after review.
-		paths := make([]string, 0, len(changes))
-		for _, c := range changes {
-			if c.Unstaged != "" {
-				paths = append(paths, c.Path)
-			}
-		}
-		if len(paths) > 0 {
-			if err := gitworktree.Stage(r.Context(), focused.Path, paths); err != nil {
-				jsonError(w, commitRefusal(err), http.StatusConflict)
-				return
-			}
-		}
-	}
-	commit, err := gitworktree.Commit(r.Context(), focused.Path, message, false)
 	s.resyncWorktrees(body.WorkspaceID)
 	if err != nil {
-		jsonError(w, commitRefusal(err), http.StatusConflict)
+		reason := commitRefusal(err)
+		if errors.Is(err, gitworktree.ErrCommitUncertain) {
+			reason = "Commit paused. " + err.Error()
+		} else if errors.Is(err, gitworktree.ErrReviewChanged) {
+			reason = "Commit paused. " + reason
+		}
+		jsonError(w, reason, http.StatusConflict)
 		return
-	}
-	files := staged
-	if body.All {
-		files = len(changes)
 	}
 	jsonOK(w, map[string]any{"commit": commit, "branch": focused.Branch, "files": files})
 }
@@ -198,7 +155,7 @@ func (s *Server) commitCheckout(w http.ResponseWriter, workspaceID, repository s
 // changeFiles runs work on the named paths once each is checked against the
 // checkout's current changes.
 func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID, repository, revision string, paths []string,
-	work func(ctx context.Context, dir string, picked []gitworktree.Change) error) {
+	work func(*gitworktree.ReviewedWrite) error) {
 	if len(paths) == 0 {
 		jsonError(w, "paths is required", http.StatusBadRequest)
 		return
@@ -219,35 +176,16 @@ func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID
 	if !ok {
 		return
 	}
-	changes, current, err := gitworktree.ReviewedChanges(focused.Path)
-	if err != nil {
-		jsonError(w, err.Error(), http.StatusInternalServerError)
-		return
+	write, err := gitworktree.PrepareWrite(focused.Path, focused.Branch, revision)
+	if err == nil {
+		err = work(write)
 	}
-	if revision != current || revision == "" {
-		jsonError(w, "The checkout changed. Review the updated files before trying again.", http.StatusConflict)
-		return
-	}
-	byPath := map[string]gitworktree.Change{}
-	for _, change := range changes {
-		byPath[change.Path] = change
-	}
-	picked := []gitworktree.Change{}
-	for _, name := range paths {
-		change, found := byPath[name]
-		if !found {
-			jsonError(w, fmt.Sprintf("%s has no changes now. Refresh and try again.", name), http.StatusConflict)
-			return
-		}
-		picked = append(picked, change)
-	}
-	err = work(r.Context(), focused.Path, picked)
 	s.resyncWorktrees(workspaceID)
 	if err != nil {
 		jsonError(w, commitRefusal(err), http.StatusConflict)
 		return
 	}
-	jsonOK(w, map[string]any{"files": len(picked)})
+	jsonOK(w, map[string]any{"files": len(paths)})
 }
 
 // indexLock keys index changes apart from network syncs, so staging is not
@@ -268,8 +206,8 @@ func commitRefusal(err error) string {
 	switch {
 	case strings.Contains(lower, "please tell me who you are"), strings.Contains(lower, "unable to auto-detect email"):
 		return "Git does not know who you are yet. Set your name and email once in a terminal (git config --global user.name and user.email), then commit again."
-	case strings.Contains(lower, "index.lock"):
-		return "Another Git command is changing this repository right now. Try again when it finishes."
+	case strings.Contains(lower, "index.lock"), strings.Contains(lower, "head.lock"):
+		return "Git has locked this checkout. Wait for any running command to finish. If the lock remains, check Git status before retrying."
 	case strings.Contains(lower, "gpg failed"), strings.Contains(lower, "failed to sign"):
 		return "Git could not sign the commit. Commit once in a terminal to unlock your signing key, then try again."
 	case strings.Contains(lower, "did not finish in time"):

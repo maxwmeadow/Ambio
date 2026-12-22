@@ -58,6 +58,13 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
       .then(result => {
         if (request !== latest.current || signal?.aborted) return
         setConfirmDiscard(null)
+        const displayedBranch = branch.endsWith(' (detached)') ? '(detached)' : branch
+        if (result.branch !== displayedBranch) {
+          setReview(null)
+          setLoadError('The branch changed. Review the current branch before continuing.')
+          void useCheckoutStore.getState().refresh(workspaceId)
+          return
+        }
         setReview(result)
         setLoadError(null)
       })
@@ -68,7 +75,7 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
           setLoadError(error instanceof Error ? error.message : 'Could not read Git changes.')
         }
       })
-  }, [workspaceId, repository])
+  }, [workspaceId, repository, branch])
 
   useEffect(() => {
     const request = new AbortController()

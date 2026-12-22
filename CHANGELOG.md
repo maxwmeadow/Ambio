@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Source Control checks the branch, staged files and edits again before applying a change. A rejected commit keeps your original staging. If a save interrupts a discard, Ambio tells you where to find any copy it couldn't restore.
+- When a remote check fails, Source Control shows “Remote status unverified” and hides the cached push and pull counts until a check succeeds.
 - Ambio follows a repository renamed inside a project when it can verify the checkout. If a different checkout takes its place, Source Control asks before reconnecting the map. Setup includes independent clones and forks even when they share Git history.
 - A folder of Git repositories now shares one map. Switching branches in one repository brings back its systems and file placements while the others stay in place. Shared systems keep their names across branches. Empty automatic repository frames stay hidden.
 - Source Control groups changes by repository. Expand a row to switch branches, review files or commit to the named destination. The draft and commit button stay visible while you scroll through files. If the checkout changed since your review, Ambio pauses the commit and keeps your draft.

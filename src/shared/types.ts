@@ -782,6 +782,7 @@ export interface CheckoutStatus {
   behind: number
   /** When the repository last heard from a remote (ms); the Floor's checkout only. */
   fetchedAt?: number
+  remoteUnverified?: boolean
   /** Where a branch with no upstream would be published; the Floor's checkout only. */
   publishRemote?: string
   /** Configured remotes for the Floor's checkout. */
@@ -836,6 +837,7 @@ export interface RepositoryStatus {
   ahead: number
   behind: number
   fetchedAt?: number
+  remoteUnverified?: boolean
   publishRemote?: string
   remotes?: CheckoutRemote[]
   submodule?: boolean

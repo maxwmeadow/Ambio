@@ -104,6 +104,7 @@ type Server struct {
 	// syncing marks projects with a fetch, pull or push under way (checkout_sync.go).
 	syncMu            sync.Mutex
 	syncing           map[string]bool
+	failedFetch       sync.Map // checkout path -> true until a remote check succeeds
 	nestedCache       map[string]nestedCacheEntry
 	collisionCacheTTL time.Duration
 	// Auto-capture: a burst of tracing with no recording running is the signal

@@ -1728,15 +1728,25 @@ to API-key billing or another account. Setup and live-account validation:
   The nested view lists reviews for checked-out parents across the project,
   so there is no single live branch for the renderer to filter on.
 - **Source Control review** (`gitworktree/review_changes.go`). Each repository
-  section keeps a draft per branch. The changes response includes a revision
-  of the checkout path, Git porcelain v2 branch and index data and unstaged
-  file contents. Explorer reads with `ignored=1` skip the digest. Stage,
-  discard and commit require the revision and recheck it under the index
-  action lock. A stale request returns 409. Commit all stages explicit
-  reviewed paths. Stage and unstage pass NUL-separated literal paths on
-  standard input to handle large selections. A subfolder project rejects commits with files staged
-  elsewhere in the repository. External processes can still write during
-  the interval between validation and Git's own operation.
+  keeps a draft per branch. Git supplies both the branch name and the file
+  list in one porcelain v2 response. The revision covers the checkout ID,
+  folder, Git status, staged objects and unstaged bytes. Explorer reads with
+  `ignored=1` skip hashing. A stale write returns 409.
+- **Index writes** (`gitworktree/review_write.go`). Stage and commit prepare
+  a private index using NUL-separated literal paths. Under Git's index lock,
+  Ambio compares the review, live HEAD and original index again. Stage and
+  discard also reserve HEAD. Commit runs Git with the private index and a
+  temporary reference-transaction hook that checks the destination while
+  Git holds its ref locks. The temporary hooks forward to configured hooks.
+  On success the prepared index replaces the live one by rename. Subfolder
+  commits refuse staged changes elsewhere. Discard moves originals aside,
+  checks their bytes and restores tracked files without forcing overwrite.
+  See [failure recovery](GIT_WORKFLOW.md#interrupted-writes).
+- **Remote status**. Desktop sends the displayed branch and commit with
+  switch, create, pull, push and publish. The daemon checks the live checkout
+  before invoking Git. A failed fetch or pull marks the checkout path
+  unverified in memory until a successful check. An upstream missing its
+  tracking ref is also unverified. Each worktree uses its own `FETCH_HEAD`.
 - **Git moves files too** (`internal/indexer/checkout.go`): before a file
   change is journaled, its checkout's HEAD is read from the administration
   files, once any running Git command releases `index.lock` and `HEAD.lock`

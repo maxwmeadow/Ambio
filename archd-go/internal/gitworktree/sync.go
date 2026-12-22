@@ -228,12 +228,12 @@ func PublishRemote(remotes []string) string {
 // FetchedAt is when the repository last heard from a remote (Git writes
 // FETCH_HEAD on every fetch and pull), or zero if it never has.
 func FetchedAt(path string) time.Time {
-	common, err := gitCommonDir(path)
+	checkout, err := Locate(path)
 	if err != nil {
 		return time.Time{}
 	}
-	info, err := os.Stat(filepath.Join(common, "FETCH_HEAD"))
-	if err != nil {
+	info, err := os.Stat(filepath.Join(checkout.GitDir, "FETCH_HEAD"))
+	if err != nil || info.Size() == 0 {
 		return time.Time{}
 	}
 	return info.ModTime()

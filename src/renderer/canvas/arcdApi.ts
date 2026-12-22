@@ -91,11 +91,14 @@ export function apiFinishRunWorktree(workspaceId: string, rootId: string, action
     '/api/checkouts/finish', { workspaceId, rootId, action }, 'Unable to finish that run')
 }
 
+type ReviewedCheckout = { branch: string; headCommit: string }
+const expectedHead = (checkout?: ReviewedCheckout) => checkout && ({ branch: checkout.branch, commit: checkout.headCommit })
+
 /** Switch the Floor's checkout to another branch, or to a new one started
  *  where it is; refused with uncommitted changes. */
 /** With remote (origin/fix/retry), creates the local branch tracking it first. */
-export function apiSwitchBranch(workspaceId: string, branch: string, create = false, repository?: string, remote?: string) {
-  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, repository, ...(create ? { create } : {}), ...(remote ? { remote } : {}) }, 'Unable to switch branch')
+export function apiSwitchBranch(workspaceId: string, branch: string, create = false, repository?: string, remote?: string, checkout?: ReviewedCheckout) {
+  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, repository, expected: expectedHead(checkout), ...(create ? { create } : {}), ...(remote ? { remote } : {}) }, 'Unable to switch branch')
 }
 
 /** Delete a local branch whose commits are safe elsewhere; Git refuses otherwise. */
@@ -125,8 +128,8 @@ export function apiManageRemote(
 }
 
 /** Fetch, fast-forward pull, push or publish the Floor's branch (docs/GIT_WORKFLOW.md stage 1). */
-export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction, repository?: string, remote?: string) {
-  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action, repository, ...(remote ? { remote } : {}) }, 'Unable to reach the remote')
+export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction, repository?: string, remote?: string, checkout?: ReviewedCheckout) {
+  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action, repository, expected: action === 'fetch' ? undefined : expectedHead(checkout), ...(remote ? { remote } : {}) }, 'Unable to reach the remote')
 }
 
 /** A changed file in the Floor's checkout, with Git's one-letter states

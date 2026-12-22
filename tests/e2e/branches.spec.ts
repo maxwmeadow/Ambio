@@ -254,7 +254,7 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   await expect.poll(() => syncRequests).toEqual([{ workspaceId: 'demo', action: 'fetch' }])
   await rows.first().getByRole('button', { name: 'Push 1 commit' }).click()
   await expect(popover).toContainText('Pushed 1 commit to origin/main.')
-  expect(syncRequests.at(-1)).toEqual({ workspaceId: 'demo', action: 'push' })
+  expect(syncRequests.at(-1)).toEqual({ workspaceId: 'demo', action: 'push', expected: { branch: 'main', commit: '9fc31ab4470e' } })
   await expect(rows.nth(1)).toContainText('codex/retry-checkout')
   await expect(rows.nth(1)).toContainText('Retry failed checkout payments')
   await expect(rows.nth(1)).toContainText('1 shared with another branch')
@@ -495,19 +495,40 @@ test('an Ambio run is applied or discarded, and the Floor switches branch, from 
   await release.getByRole('button', { name: 'Delete branch', exact: true }).click()
   await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/branches/delete', body: { workspaceId: 'demo', branch: 'release/1.2' } })
   await release.getByRole('button', { name: /release\/1\.2/ }).click()
-  await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/switch', body: { workspaceId: 'demo', branch: 'release/1.2' } })
+  await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/switch', body: { workspaceId: 'demo', branch: 'release/1.2', expected: { branch: 'main', commit: '9fc31ab4470e' } } })
 
   // What is typed finds a branch, or is offered as a new one.
   await switcher.click()
   await popover.getByLabel('Find or create a branch').fill('fix retry')
   await expect(list.locator('li')).toHaveCount(0)
   await list.getByRole('button', { name: /Create branch fix-retry from main/ }).click()
-  await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/switch', body: { workspaceId: 'demo', branch: 'fix-retry', create: true } })
+  await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/switch', body: { workspaceId: 'demo', branch: 'fix-retry', create: true, expected: { branch: 'main', commit: '9fc31ab4470e' } } })
 
   // A branch open in another worktree is shown, not switched to.
   await switcher.click()
   await list.getByRole('button', { name: /codex\/retry-checkout/ }).click()
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
+})
+
+test('a failed remote check replaces Up to date until a retry succeeds', async () => {
+  await launch({ workspaceId: 'demo', vcs: 'git', collisions: [], checkouts: [checkout({ upstream: 'origin/main', fetchedAt: Date.now() })] })
+  let fail = true
+  await page.route(url => url.pathname === '/api/checkouts/sync', route => fail
+    ? route.fulfill({ status: 409, json: { error: 'Remote is offline' } })
+    : route.fulfill({ json: { action: 'fetch', branch: 'main' } }))
+  await page.locator('.ambio-branch-chip').click()
+  const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  const current = panel.getByText('Up to date', { exact: true })
+  await expect(current).toBeVisible()
+  const check = panel.getByRole('button', { name: 'Check for updates' })
+  await check.click()
+  await expect(panel.getByText('Remote status unverified')).toBeVisible()
+  await expect(panel.locator('.ambio-sync__counts')).toHaveCount(0)
+  await expect(current).toHaveCount(0)
+  fail = false
+  await check.click()
+  await expect(current).toBeVisible()
+  await expect(panel.getByText('Remote status unverified')).toHaveCount(0)
 })
 
 test('the branch picker keeps a failed switch visible while its results scroll', async () => {
@@ -668,6 +689,19 @@ test('a long staged and unstaged list scrolls independently of the repository an
   expect(await positions()).toEqual(before)
   await expect(message).toHaveValue('Keep the draft visible')
   if (SHOTS) await panel.screenshot({ path: join(SHOTS, 'long-file-list.png') })
+})
+
+test('a terminal branch switch cannot pair the previous draft with the new file list', async () => {
+  await launch(PARALLEL)
+  await page.route(/\/api\/checkouts\/changes\?/, route => route.fulfill({ json: {
+    branch: 'just-switched', revision: 'new', files: [{ path: 'wrong.ts', unstaged: 'M' }],
+  } }))
+  await page.keyboard.press('ControlOrMeta+Shift+B')
+  const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  await expect(panel.getByText(/The branch changed/)).toBeVisible()
+  await expect(panel.getByText('wrong.ts')).toHaveCount(0)
+  await panel.getByLabel('Commit message').fill('Draft for main')
+  await expect(panel.getByRole('button', { name: /^Commit all/ })).toBeDisabled()
 })
 
 test('changed files are listed, staged and committed from the branch menu', async () => {

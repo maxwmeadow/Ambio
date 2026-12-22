@@ -32,6 +32,14 @@ func TestGitReadinessUncommittedFiles(t *testing.T) {
 		t.Fatalf("fixture unexpectedly committed %s", got)
 	}
 	pollMapMerges(t, f.server)
+	// The monitor may already own this poll. Wait for its independent
+	// rename while checking that no poll brings over the untracked system.
+	waitForWorktreeTest(t, "independent rename on main", func() bool {
+		if liveSystemName(t, f.server, "unfinished") != "" {
+			t.Fatal("untracked system reached main during the merge")
+		}
+		return liveSystemName(t, f.server, f.platform) == "Ready"
+	})
 	settleCheckout(f.server)
 	assertWaiting := func(s *Server) {
 		t.Helper()

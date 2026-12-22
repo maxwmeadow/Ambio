@@ -12,6 +12,41 @@ The [Phase 4 desktop audit](MULTI_REPO.md) covers setup, the project
 switcher, Files, the Floor and Source Control. It also reproduces a
 wrong-file commit outside the original 13 map scenarios.
 
+## Phase 6 Source Control under concurrent edits
+
+The 2026-12-21 Windows rerun passed all 13 readiness scenarios and
+20 desktop branch and multi-repository cases. The full Go suite passed.
+Focused reruns covered the additional HEAD lock and interrupted writes.
+Windows did not grant symlink creation for the host-dependent tests.
+
+On Windows, the [write tests](../../archd-go/internal/gitworktree/review_write_test.go)
+use real temporary repositories. Hooks and a checkout filter put competing
+writes inside the Git operation without relying on sleeps.
+
+| Situation | Checked outcome |
+| --- | --- |
+| Another editor changes bytes without changing the file count | Stage, Commit all and Discard refuse the old review. |
+| A pre-commit hook attempts an external stage and saves new bytes | The external stage fails. Git commits the reviewed bytes. The newer save stays on disk. |
+| A terminal switches to another branch at the same commit during the hook | Neither branch receives the commit. Git can perform this switch despite an index lock. |
+| An existing pre-commit or reference-transaction hook refuses | The original index and branch history remain intact. |
+| A post-commit hook makes the private index unavailable | Exactly one commit exists. The response pauses retry and directs the user to check history. |
+| Another save lands during a filtered restore | The save survives and the error points to the preserved original. |
+| Unborn branch, rename, stash, reset and detached HEAD | First commit works, unstaging a rename restores both names, obsolete reviews fail and detached commits are refused. |
+| Resolved but unfinished merge or rebase | Ambio refuses the write. After aborting a rebase, review works again. |
+| Linked worktree subfolder or pinned submodule | Restore uses the linked index. Direct submodule writes and discarding its directory are refused. |
+| Failed fetch with a cached upstream | A local bare remote goes offline, then returns. Only the successful retry restores verified status. |
+
+The [API checks](../../archd-go/internal/api/checkout_safety_test.go)
+also exercise stale branch requests. The [desktop tests](../../tests/e2e/branches.spec.ts)
+cover stale lists and remote retry. The [multi-repository tests](../../tests/e2e/multi-repo.spec.ts)
+exercise real writes across repositories with identical filenames.
+
+**Limits.** Git locks coordinate ordinary Git commands. Editors can still
+write to open files. Direct ref changes, forced process termination, unusual
+hook setups, remote changes in flight and power loss need further testing.
+A failed check is remembered in the running daemon. Reopening after a crash
+may require [manual recovery](../GIT_WORKFLOW.md#interrupted-writes).
+
 ## Phase 5 local checkout identity
 
 The [daemon tests](../../archd-go/internal/api/repository_identity_test.go)
@@ -206,15 +241,17 @@ count does not estimate the percentage of everyday actions that fail.
    combinations out of automatic sync until their ownership rules are clear.
 4. Repeat on macOS and Linux and verify the packaged desktop experience,
    including visible failure messages and recovery after interruption.
-   This run covered daemon behavior and renderer models only. It did not test
-   the installed app, real hosted credentials, continuous concurrent writes
-   or production cloud transport.
+   These runs covered daemon behavior, renderer models and the development
+   desktop. They did not test the installed app, real hosted credentials,
+   continuous concurrent writes or production cloud transport.
 
 ## Reproduce
 
 From the project root, with the repository's normal build prerequisites:
 
 ```sh
+npm run test:archd -- -count=1 -run "^Test(WriteAfterReview|DiscardAndCommit|SubmoduleWrites|FailedFetch|SwitchRefuses|CommitAllRefusal|DiscardRefuses|StaleCheckout)" -v
+npx playwright test tests/e2e/branches.spec.ts tests/e2e/multi-repo.spec.ts --workers=1
 npm run test:archd -- -count=1 -run "^Test(GitReadiness|BranchIdentity|BranchOrigin|ArchiveBranch|BranchMerge|BranchResolution|BranchChoice|BranchEdit|BranchDependencies|SplitMapLayer|AcceptIndexedFiles|CaptureLayer|WorkingBlobs)" -v
 npm run test:archd -- -count=1 -tags=gitreadiness -run "^TestGitReadiness" -v
 node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/renderer/canvas/branchMapApi.test.mjs src/renderer/components/branchMaps.test.mjs src/renderer/components/checkoutModel.test.mjs src/renderer/components/gitFileStatus.test.mjs

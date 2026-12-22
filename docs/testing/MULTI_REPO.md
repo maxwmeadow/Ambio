@@ -45,9 +45,10 @@ An inactive branch must be checked out to undo its own edits. For edits
 from before repository attribution, review and edit the map directly.
 Phase 5 covers folder moves and shared-history setup in the
 [identity checks](GIT_MAP_READINESS.md#phase-5-local-checkout-identity).
-Linked worktree focus, submodule writes, hosted remotes and other operating systems need separate
-coverage. Revalidation is a local guard. Other programs can write during
-a Git operation. Automatic sync remains on hold.
+[Phase 6](GIT_MAP_READINESS.md#phase-6-source-control-under-concurrent-edits)
+covers competing writes, linked subfolder changes and refusal of direct
+submodule writes. Linked worktree focus, hosted remotes and other operating
+systems need separate coverage. Automatic sync remains on hold.
 
 ## Original audit at 11998d9e
 

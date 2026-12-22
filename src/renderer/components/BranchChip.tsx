@@ -20,7 +20,7 @@ const LENSES: Array<{ value: OverlayLens; label: string; title: string }> = [
 
 /** The symbol for each situation the Floor's branch can be in. */
 const STATE_ICON: Record<SyncState, React.ComponentProps<typeof GitIcon>['name'] | null> = {
-  behind: 'pull', ahead: 'push', current: 'upToDate', diverged: 'diverged', unpublished: 'publish', local: 'cloudOff', other: null,
+  behind: 'pull', ahead: 'push', current: 'upToDate', diverged: 'diverged', unpublished: 'publish', local: 'cloudOff', unverified: 'cloudOff', other: null,
 }
 
 const REFRESH_MS = 5000
@@ -100,8 +100,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const [checkError, setCheckError] = useState<string | null>(null)
   const focused = useMemo(() => focusedCheckout(snapshot), [snapshot])
   const syncTarget = repository ? selectedRepository : focused
-  const sync = useMemo(() => buildSync(syncTarget), [syncTarget])
-  const upToDate = sync.state === 'current'
+  const sync = useMemo(() => buildSync(checkError && syncTarget ? { ...syncTarget, remoteUnverified: true } : syncTarget), [syncTarget, checkError])
+  const upToDate = sync.state === 'current' && !checking && busy !== 'sync:fetch'
   const floorRow = rows.find(row => row.focused)
   const selectedRow = selectedRepository ? {
     rootId: '',
@@ -160,15 +160,15 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     if (signal.aborted || fresh?.workspaceId !== workspaceId || fresh.repositoryIssues?.length) return
     const floor = repository ? fresh.repositories?.find(entry => entry.folder === repository) : focusedCheckout(fresh)
     if (!floor || ('submodule' in floor && floor.submodule) || (floor.headState !== 'commit' && floor.headState !== 'unborn') || !(floor.upstream || floor.publishRemote || floor.remotes?.length)) return
-    if (floor.fetchedAt && Date.now() - floor.fetchedAt < FETCH_FRESH_MS) return
+    if (!floor.remoteUnverified && floor.fetchedAt && Date.now() - floor.fetchedAt < FETCH_FRESH_MS) return
     setChecking(true)
     setCheckError(null)
     try {
       await apiSyncCheckout(workspaceId, 'fetch', repository)
-      if (!signal.aborted) await useCheckoutStore.getState().refresh(workspaceId)
     } catch (error) {
       if (!signal.aborted) setCheckError(error instanceof Error ? error.message : 'Ambio could not reach the remote.')
     } finally {
+      if (!signal.aborted) await useCheckoutStore.getState().refresh(workspaceId)
       if (!signal.aborted) setChecking(false)
     }
   }, [workspaceId, repository])
@@ -318,7 +318,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
       // Git keeps a branch in one worktree at a time: show that one instead.
       await apiFocusCheckout(workspaceId, branch.rootId)
     } else {
-      await apiSwitchBranch(workspaceId, branch.name, false, repository, branch.remote)
+      await apiSwitchBranch(workspaceId, branch.name, false, repository, branch.remote, syncTarget)
     }
     closeBranches()
     return branch.remote ? `Checked out ${branch.name} from ${branch.remote}. The Floor is on it now.` : null
@@ -326,7 +326,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
 
   const createBranch = (name: string) => act(`create:${name}`, async () => {
     const from = branches?.current
-    await apiSwitchBranch(workspaceId, name, true, repository)
+    await apiSwitchBranch(workspaceId, name, true, repository, undefined, syncTarget)
     closeBranches()
     return from ? `Created ${name} from ${from}. The Floor is on it now.` : `Created ${name}.`
   })
@@ -361,7 +361,13 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const runSync = (kind: CheckoutSyncAction, remote?: string) => act(`sync:${kind}`, async () => {
     const floor = syncTarget
     setCheckError(null)
-    await apiSyncCheckout(workspaceId, kind, repository, remote)
+    try {
+      await apiSyncCheckout(workspaceId, kind, repository, remote, floor)
+    } catch (error) {
+      if (kind !== 'fetch' && kind !== 'pull') throw error
+      setCheckError(error instanceof Error ? error.message : 'Ambio could not reach the remote.')
+      return null
+    }
     const count = (n: number) => `${n} commit${n === 1 ? '' : 's'}`
     if (kind === 'pull' && floor) return `Pulled ${count(floor.behind)}. Review Changes shows what they changed on the map.`
     if (kind === 'push' && floor) return `Pushed ${count(floor.ahead)} to ${floor.upstream}.`
@@ -623,7 +629,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                               : row.rootId || row.worktreePath ? <span className="ambio-branches__where">in a worktree</span> : null}
                             {row.remote ? <span className="ambio-branches__where">on {row.onRemote}</span>
                               : row.gone ? <span>gone from the remote</span>
-                              : row.upstream ? (row.behind > 0 || row.ahead > 0) && (
+                              : row.upstream ? sync.state !== 'unverified' && (row.behind > 0 || row.ahead > 0) && (
                                 <span className="ambio-branches__counts" aria-label={`${row.behind} to pull, ${row.ahead} to push from ${row.upstream}`}>
                                   {row.behind > 0 && <span><GitIcon name="pull" size={11} />{row.behind}</span>}
                                   {row.ahead > 0 && <span><GitIcon name="push" size={11} />{row.ahead}</span>}
@@ -729,7 +735,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       {/* With an action, the button is the status; the situation is
                           spelled out only when there is nothing to press or it needs
                           explaining. */}
-                      {!upToDate && (!sync.action || sync.state === 'unpublished') && <div className="ambio-sync__status">
+                      {sync.state !== 'current' && (!sync.action || sync.state === 'unpublished') && <div className="ambio-sync__status">
                         {STATE_ICON[sync.state] && <GitIcon name={STATE_ICON[sync.state]!} size={15} />}
                         <div>
                           <p className="ambio-sync__headline">{sync.headline}</p>
@@ -759,7 +765,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                         <div className="ambio-scm__row ambio-sync__remote">
                           <GitIcon name="cloud" size={14} />
                           <span className="ambio-sync__upstream" title={primaryRemote ? `${sync.remote}\n${primaryRemote.url}` : sync.remote}>{sync.remote}</span>
-                          {sync.state !== 'unpublished' && (
+                          {sync.state !== 'unpublished' && sync.state !== 'unverified' && (
                             <span className="ambio-sync__counts" aria-label={`${sync.behind} to pull, ${sync.ahead} to push`}>
                               <span data-some={sync.behind > 0 || undefined}><GitIcon name="pull" size={11} />{sync.behind}</span>
                               <span data-some={sync.ahead > 0 || undefined}><GitIcon name="push" size={11} />{sync.ahead}</span>

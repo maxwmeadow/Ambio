@@ -20,10 +20,11 @@ import (
 // journals as one "Pulled N commits" entry like a pull made anywhere else.
 func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		WorkspaceID string `json:"workspaceId"`
-		Repository  string `json:"repository"`
-		Action      string `json:"action"`
-		Remote      string `json:"remote"`
+		WorkspaceID string            `json:"workspaceId"`
+		Repository  string            `json:"repository"`
+		Action      string            `json:"action"`
+		Expected    *gitworktree.Head `json:"expected"`
+		Remote      string            `json:"remote"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -72,6 +73,12 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx := r.Context()
+	if body.Action != "fetch" {
+		if err := gitworktree.CheckWriteTarget(focused.Path, focused.Branch, body.Expected); err != nil {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
+	}
 	switch body.Action {
 	case "fetch":
 		err = gitworktree.Fetch(ctx, focused.Path)
@@ -115,6 +122,13 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = gitworktree.Publish(ctx, focused.Path, remote, branch)
+	}
+	if body.Action == "fetch" || body.Action == "pull" {
+		if err != nil {
+			s.failedFetch.Store(focused.Path, true)
+		} else {
+			s.failedFetch.Delete(focused.Path)
+		}
 	}
 	s.resyncWorktrees(body.WorkspaceID)
 	if body.Repository != "" && body.Action == "pull" {
