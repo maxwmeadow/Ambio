@@ -304,7 +304,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
-- ⬜ `background-tasks-live` Try background tasks with the real Codex CLI (a command open at the end of a turn, Stop, a follow-up), then Grok, Muse, Copilot, Cursor and Devin where installed. (2026-12-19)
+- ⬜ `background-tasks-live` Try background tasks with the real Codex CLI (a command open at the end of a turn, Stop, a follow-up), then Grok, Muse, Cursor and Devin where installed. (2026-12-19)
 - ⬜ `mobile-prebuild-deps` Check compatible updates to the Apple targets and Expo build tooling. Mobile npm audit reports seven moderate entries after aligning the plist parser with Expo.
 - ⬜ `mobile-live-preview` Later, explore viewing an app running on the paired computer from iPhone, with screenshot annotations sent back to the agent. Consider the desktop Browser panel, project permissions and relay bandwidth. (2026-12-18)
 - ⬜ `phone-recovery-device` Exercise Wi-Fi to cellular transitions during a send, background and resume during a long reply, quick chat switches and idle battery use on a paired iPhone. (2026-12-19)
@@ -640,6 +640,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-22 `copilot-reply-end` Copilot over ACP: a subagent's text no longer joins the reply, and the reply ends at Copilot's own idle event while its commands and subagents go on as background tasks. Checked with Copilot 1.0.129: a second message during a command, the turn after it ends, and a finished subagent asked again. Branch `claude/plan-task-list-7520ca`.
 - 2026-12-22 `acp-shared-fixes` ACP agents: a lost session is replaced with the conversation so far (Muse too), the agent's own questions become question cards, and Antigravity, Copilot and Grok take the four access levels. Live-tested with Antigravity 1.6.1 and Copilot 1.0.129; Grok only against its published source. Branch `claude/plan-task-list-7520ca`.
 - 2026-12-22 `antigravity-acp-only` Antigravity's print mode removed; old print conversations reopen over ACP. Its two end-to-end specs pass on Windows again, which closes `antigravity-transport-e2e-main`. Branch `claude/plan-task-list-7520ca`.
 - 2026-12-21 `agent-task-list` The agent's to-do list behind a button beside the client, on desktop and phone, for every client that reports one. Live-tested with Claude Code and Antigravity; the rest from their documented messages. Branch `claude/plan-task-list-7520ca`.

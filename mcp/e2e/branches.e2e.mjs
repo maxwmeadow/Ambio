@@ -61,7 +61,7 @@ test('an agent reads every branch and reviews one', { timeout: 90000 }, async ()
     assert.match(missing.text, /agent\/notify/)
   } finally {
     await harness.stop()
-    for (const dir of [projectDir, worktreeParent]) rmSync(dir, { recursive: true, force: true })
+    for (const dir of [projectDir, worktreeParent]) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 })
 

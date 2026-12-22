@@ -130,6 +130,8 @@ export interface AgentDriver {
    */
   acp?: boolean
   acpAuthentication?: 'grok'
+  /** Copilot's own additions to the protocol (AcpTurn.copilot). */
+  acpCopilot?: boolean
   /** How each level below full access is asked of an ACP agent (AcpTurn.access). */
   acpAccess?: Partial<Record<AgentAccess, AcpAccess>>
   /** Only the agent's plan mode keeps a /plan turn from editing (AcpTurn.planModeRequired). */
@@ -619,6 +621,7 @@ const copilotCalls = new Map<string, Omit<DeliveryEvent, 'at'>>()
 const copilotCli: AgentDriver = {
   // ACP keeps sessions, so it is tried first. Print mode is the fallback.
   resumable: true,
+  acpCopilot: true,
   access: ['confirm', 'edits', 'auto', 'full'],
   // Copilot's own switch for what it asks about (1.0.129). Off is its default, so a build without the switch asks too.
   acpAccess: {

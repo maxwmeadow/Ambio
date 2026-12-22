@@ -69,6 +69,8 @@ export interface AcpTurn {
   /** The agent session an earlier turn of this conversation ran in. */
   resume?: string
   authentication?: 'grok'
+  /** Copilot tells apart its subagents, its background work and the end of its reply, when asked to. */
+  copilot?: boolean
   model?: string
   thinking?: string
   /** Only the agent's own plan mode keeps a read-only turn from editing: without it the turn does not start. */
@@ -250,6 +252,14 @@ export function ambioToolCall(call: any): boolean {
   return typeof input.tool_name === 'string' && input.tool_name.startsWith('ambio__')
 }
 
+/** Copilot's own name for what it adds to the protocol. */
+const COPILOT = 'github.com/copilot'
+const COPILOT_EVENTS = ['assistant.turn_start', 'assistant.idle', 'session.idle', 'subagent.started', 'subagent.completed', 'subagent.failed', 'system.notification']
+/** Copilot says it is idle just before it answers a prompt that nothing holds open. */
+const IDLE_GRACE = 250
+/** An idle Copilot with nothing running may never answer (github/copilot-cli#5815); then its reply is taken as over. */
+const IDLE_LIMIT = 15000
+
 /** How long an agent says nothing, with only background work going, before its reply is taken as over. */
 const QUIET = 5000
 
@@ -287,11 +297,25 @@ export class AcpClient {
   /** The agent's turn under way, however it began. */
   private current?: Promise<AcpOutcome>
   private prompts = 0
+  /** Ends the open prompt as its answer would. */
+  private answered?: (result: any) => void
   private quietTimer?: ReturnType<typeof setTimeout>
   /** Ends a turn the agent began by itself, which no prompt returns from. */
   private unprompted?: () => void
   /** Grok's subagents still working; one that outlives the reply is a task. */
   private subagents = new Map<string, string>()
+  /** Copilot's subagents still working, by its ID for each, with the step that started it. */
+  private copilotAgents = new Map<string, { step: string; title: string }>()
+  /** Every subagent of this session, with the last step that wrote to it: a finished one can be asked again. */
+  private copilotAsked = new Map<string, { step: string; title: string }>()
+  /** Copilot's background commands, by shell, with the step that started each. */
+  private copilotShells = new Map<string, string>()
+  private copilotCommands = new Set<string>()
+  /** Steps a subagent took. */
+  private agentSteps = new Set<string>()
+  /** Copilot reports the end of its reply; without that, silence stands for it. */
+  private reportsIdle = false
+  private idle = false
   /** How Grok spells its own methods on the wire. */
   private extension = '_x.ai/'
 
@@ -408,6 +432,13 @@ export class AcpClient {
     clearTimeout(this.quietTimer)
     const tasks = this.turn.tasks
     if (!tasks || this.closed) return
+    if (this.reportsIdle) {
+      if (!this.idle) return
+      const running = tasks.running().length > 0
+      if (this.unprompted) this.quietTimer = setTimeout(() => this.unprompted?.(), IDLE_GRACE)
+      else if (this.prompting) this.quietTimer = setTimeout(() => { if (running) this.turn.onQuiet?.(); else this.answered?.({ stopReason: 'end_turn' }) }, running ? IDLE_GRACE : IDLE_LIMIT)
+      return
+    }
     if ([...this.tools].some(([id, tool]) => ['pending', 'in_progress'].includes(tool.status ?? '') && tasks.get(id)?.state !== 'running')) return
     if (this.unprompted) this.quietTimer = setTimeout(() => this.unprompted?.(), QUIET * 2)
     else if (this.prompting && this.stream?.kind === 'text' && tasks.running().length) this.quietTimer = setTimeout(() => this.turn.onQuiet?.(), QUIET)
@@ -441,6 +472,87 @@ export class AcpClient {
     }
   }
 
+  /** Copilot's own events about the conversation and the work beside it. */
+  private copilotEvent(params: any): void {
+    const { type, agentId, data = {} } = params ?? {}
+    const tasks = this.turn.tasks
+    this.reportsIdle = true
+    switch (type) {
+      case 'assistant.turn_start': {
+        if (!agentId) { this.idle = false; break }
+        // Asked again, a subagent is not announced again.
+        const asked = this.copilotAsked.get(agentId)
+        if (!asked || this.copilotAgents.has(agentId)) break
+        this.copilotAgents.set(agentId, asked)
+        tasks?.start({ id: asked.step, kind: 'agent', title: asked.title, stop: 'session', step: asked.step })
+        break
+      }
+      case 'assistant.idle': if (!agentId) this.idle = true; break
+      case 'session.idle': this.endCopilotWork(); break
+      case 'subagent.started':
+        if (agentId && typeof data.toolCallId === 'string') {
+          const agent = { step: data.toolCallId, title: String(data.agentDescription || data.agentDisplayName || data.agentName || 'Subagent') }
+          this.copilotAgents.set(agentId, agent); this.copilotAsked.set(agentId, agent)
+        }
+        break
+      case 'subagent.completed': case 'subagent.failed':
+        this.endAgent(agentId, type === 'subagent.failed' ? 'failed' : 'completed')
+        break
+      case 'system.notification':
+        if (data.kind?.type === 'shell_completed') this.endShell(agentId, data.kind.shellId, endedState('', !!data.kind.exitCode))
+        else if (/^agent_(idle|completed)$/.test(data.kind?.type)) this.endAgent(data.kind.agentId, endedState(data.kind.status))
+    }
+    this.settle()
+  }
+
+  private endAgent(agentId: string, state: ReturnType<typeof endedState>): void {
+    const agent = this.copilotAgents.get(agentId)
+    if (!agent) return
+    this.copilotAgents.delete(agentId)
+    this.turn.tasks?.end(agent.step, state)
+  }
+
+  private endShell(agentId: unknown, shellId: unknown, state: ReturnType<typeof endedState>): void {
+    const shell = `${agentId ?? ''}:${shellId}`
+    const step = this.copilotShells.get(shell)
+    if (!step) return
+    this.copilotShells.delete(shell)
+    this.turn.tasks?.end(step, state)
+  }
+
+  /** Copilot answers a prompt only once nothing it started is running. */
+  private endCopilotWork(): void {
+    for (const step of [...this.copilotShells.values(), ...[...this.copilotAgents.values()].map(agent => agent.step)]) this.turn.tasks?.end(step)
+    this.copilotShells.clear(); this.copilotAgents.clear()
+  }
+
+  /**
+   * A Copilot step that ended with its work still going, or that ended work an
+   * earlier one left. The step itself reads "completed" either way.
+   */
+  private copilotStep(update: any, agentId: string | undefined): void {
+    const id = update.toolCallId
+    if (update.status !== 'completed') return
+    for (const agent of this.copilotAgents.values()) if (agent.step === id) this.turn.tasks?.start({ id, kind: 'agent', title: agent.title, stop: 'session', step: id })
+    const shellId = update.rawOutput?.structuredContent?.shellId
+    if (shellId === undefined) return
+    const said = String(update.rawOutput.content ?? '')
+    const exit = (Array.isArray(update.rawOutput.contents) ? update.rawOutput.contents : []).find((item: any) => item?.type === 'shell_exit')
+    if (!this.copilotCommands.has(id)) {
+      if (exit) this.endShell(agentId, shellId, endedState('', !!exit.exitCode))
+      else if (/ stopped>/.test(said)) this.endShell(agentId, shellId, 'stopped')
+    // A detached command outlives Copilot itself, and holds nothing open.
+    } else if (!exit && /background|still running/i.test(said) && !/detached/i.test(said)) {
+      this.copilotShells.set(`${agentId ?? ''}:${shellId}`, id)
+      this.turn.tasks?.start({ id, kind: 'command', title: (this.tools.get(id)?.text ?? '').replace(/^Run · /, ''), stop: 'session', step: id })
+    }
+  }
+
+  /** Steps subagents still have open, which belong to the reply they began in. */
+  openAgentSteps(): string[] {
+    return [...this.agentSteps].filter(id => ['pending', 'in_progress'].includes(this.tools.get(id)?.status ?? ''))
+  }
+
   /** One line of the agent's output. */
   receive(line: string): void {
     if (!line.startsWith('{')) return
@@ -463,6 +575,10 @@ export class AcpClient {
       if (!this.sessionId && params?.update?.sessionUpdate === 'available_commands_update') {
         this.earlyCommands = { sessionId: params.sessionId, update: params.update }
       } else if (params?.sessionId === this.sessionId) this.update(params.update)
+      return
+    }
+    if (message.method === `${COPILOT}/sessionEvent` && message.id === undefined) {
+      if (this.turn.copilot && !this.replaying && message.params?.sessionId === this.sessionId) this.copilotEvent(message.params)
       return
     }
     const own = /^(_?x\.ai\/)(?:session_notification|session\/update|task_backgrounded|task_completed)$/.exec(message.method)
@@ -608,6 +724,10 @@ export class AcpClient {
       return
     }
     if (!update || this.replaying) return
+    // What a subagent says goes to the agent that asked it, not into the reply.
+    const agentId: string | undefined = this.turn.copilot ? update._meta?.[COPILOT]?.agentId : undefined
+    if (agentId && !['tool_call', 'tool_call_update'].includes(update.sessionUpdate)) return
+    if (!agentId && ['tool_call', 'agent_message_chunk', 'agent_thought_chunk'].includes(update.sessionUpdate)) this.idle = false
     // The agent's to-do list, whole each time. ACP calls it a plan.
     if (update.sessionUpdate === 'plan') { this.turn.todos?.replace(update.entries); return }
     if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'agent_message_chunk') {
@@ -626,7 +746,7 @@ export class AcpClient {
     }
     if (update.sessionUpdate === 'tool_call') {
       // What it said before reaching for a tool is one thing it said.
-      this.flushStream()
+      if (!agentId) this.flushStream()
       // Antigravity keeps its list with a tool of its own, not a plan update.
       if (update.name === 'update_steps' && typeof update.toolCallId === 'string') {
         this.todoCalls.add(update.toolCallId)
@@ -638,6 +758,14 @@ export class AcpClient {
       if (typeof update.toolCallId === 'string') {
         this.toolKinds.set(update.toolCallId, String(update.kind ?? 'other'))
         this.toolTitles.set(update.toolCallId, String(update.title ?? update.name ?? ''))
+        if (this.turn.copilot && update.rawInput?.command !== undefined) this.copilotCommands.add(update.toolCallId)
+        const wroteTo = this.turn.copilot && update.rawInput?.message !== undefined ? this.copilotAsked.get(update.rawInput.agent_id) : undefined
+        if (wroteTo) this.copilotAsked.set(update.rawInput.agent_id, { ...wroteTo, step: update.toolCallId })
+        if (agentId) {
+          this.agentSteps.add(update.toolCallId)
+          // After the reply, a subagent's steps are its task's progress and not the agent speaking.
+          if (this.idle) { this.turn.tasks?.detail(this.copilotAgents.get(agentId)?.step ?? '', update.title); return }
+        }
       }
       this.reportTool(update)
       this.settle()
@@ -645,8 +773,10 @@ export class AcpClient {
     }
     if (update.sessionUpdate === 'tool_call_update') {
       if (this.todoCalls.has(update.toolCallId)) { this.settle(); return }
+      if (this.agentSteps.has(update.toolCallId) && !this.tools.has(update.toolCallId)) return
       const task = this.turn.tasks?.get(update.toolCallId)
       this.reportTool(update)
+      if (this.turn.copilot) this.copilotStep(update, agentId)
       // Output from something in the background is not the agent at work.
       if (!task) this.settle()
     }
@@ -658,7 +788,8 @@ export class AcpClient {
     const initialized = await this.request('initialize', {
       protocolVersion: 1,
       // Its questions come as forms, for a turn with someone there to answer them.
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(turn.ask && !turn.mapping ? { elicitation: { form: {} } } : {}) },
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...(turn.ask && !turn.mapping ? { elicitation: { form: {} } } : {}),
+        ...(turn.copilot ? { _meta: { [COPILOT]: { events: COPILOT_EVENTS } } } : {}) },
       clientInfo: { name: 'ambio', title: 'Ambio', version: '1' },
     })
     if (turn.authentication === 'grok') {
@@ -833,6 +964,7 @@ export class AcpClient {
     this.steeredOutcome = undefined
     this.prompting = true
     this.prompted = true
+    this.idle = false
     let result: any
     try {
       // Only an explicit follow-up runs after a successful native command.
@@ -848,9 +980,10 @@ export class AcpClient {
       const turn = this.request('session/prompt', { sessionId: this.sessionId, prompt: acpPrompt(prompt, attachments, this.promptCapabilities) })
       this.takingCorrections = true
       this.turn.onSteering?.(true)
-      result = await turn
+      result = await Promise.race([turn, new Promise<any>(resolve => { this.answered = resolve })])
       if (current !== this.prompts) return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }
       this.addUsage(result.usage)
+      if (this.turn.copilot && result.stopReason !== 'cancelled') this.endCopilotWork()
       // agy resolves the original request before its steered replacement ends.
       // Keep the process alive until every accepted correction has completed.
       for (let i = 0; i < steering.length; i++) await steering[i]
@@ -859,7 +992,7 @@ export class AcpClient {
     finally {
       if (current === this.prompts) {
         clearTimeout(this.quietTimer)
-        this.prompting = false; this.takingCorrections = false; this.turn.onSteering?.(false); this.flushStream()
+        this.answered = undefined; this.prompting = false; this.takingCorrections = false; this.turn.onSteering?.(false); this.flushStream()
       }
     }
     return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }

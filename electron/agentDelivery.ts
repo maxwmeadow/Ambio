@@ -1009,7 +1009,7 @@ export class DeliveryRunner {
         } catch { return false }
       }
       const acpTurn: AcpTurn | undefined = !(attempt.acp && input.acp) ? undefined : {
-        ...protocolTurn, ...input.acp, authentication: input.driver?.acpAuthentication, planModeRequired: input.driver?.acpPlanModeRequired,
+        ...protocolTurn, ...input.acp, authentication: input.driver?.acpAuthentication, copilot: input.driver?.acpCopilot, planModeRequired: input.driver?.acpPlanModeRequired,
         mapping: !!input.mapping, ask: askPermission,
         onUsage: usage => { run.usage = usage; this.save(run) },
         onSteering: ready => {
@@ -1196,6 +1196,7 @@ export class DeliveryRunner {
         protocol?.flush()
         agent.turn = undefined
         for (const task of running) if (task.step && !agent.steps.has(task.step)) agent.steps.set(task.step, run)
+        if (protocol instanceof AcpClient) for (const step of protocol.openAgentSteps()) if (!agent.steps.has(step)) agent.steps.set(step, run)
         if (oneShot) run.tasksHold = true
         this.held.set(key, agent)
         void end(0, null, true).then(() => this.watch(agent))

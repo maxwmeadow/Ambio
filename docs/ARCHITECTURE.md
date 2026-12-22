@@ -2206,6 +2206,16 @@ forms (Antigravity, Copilot) or Grok's `x.ai/ask_user_question`. They become the
 desk's question cards at every access level, and the answers go back in the
 agent's own shape. Mapping turns do not declare the capability.
 
+Copilot holds its prompt open until everything it started has ended, and marks
+the step that started background work "completed". Ambio asks for its event feed
+(`AcpTurn.copilot`, `github.com/copilot/sessionEvent`, checked on 1.0.129):
+`assistant.idle` ends the reply, and background commands and subagents become
+background tasks. Messages tagged with a subagent's ID stay out of the reply; its
+steps after the reply are its task's progress. An idle Copilot with nothing
+running that leaves its prompt unanswered for 15 seconds (github/copilot-cli#5815)
+is taken as finished. Detached commands are not tracked, since they outlive
+Copilot.
+
 Antigravity runs
 accept composer corrections through the running session, retaining the process
 until both the original request and any steered replacements finish. A completed
