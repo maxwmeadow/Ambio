@@ -506,3 +506,39 @@ test('a phone sees what an agent runs in the background and stops one task', asy
   assert.equal((await remote.run(phone, 'b5', 'task.stop', { ...at, taskId: 'b1' })).ok, false)
   assert.deepEqual(stopped, [['ws1', 'thread', 'b1']])
 })
+
+test('a phone reads its projects’ memory, and changes it only where it may edit files', async t => {
+  const calls = []
+  const record = (name, result) => (...args) => { calls.push([name, ...args]); return result }
+  const note = { id: 'a.md', clientId: 'claude-code', title: 'A', text: 'one', hash: 'h1', updatedAt: 1 }
+  const memory = {
+    list: record('list', Promise.resolve({ clients: [], files: [] })), saved: record('saved', []), note: record('note', Promise.resolve(note)),
+    file: record('file', Promise.resolve({ id: '~/.claude/CLAUDE.md', text: 'x', hash: 'h' })),
+    save: record('save', Promise.resolve({ status: 'saved', note })), create: record('create', Promise.resolve(note)), remove: record('remove', Promise.resolve({ restore: 'token' })),
+    undo: async () => { throw new Error('This note changed after the agent saved it.') }, saveFile: record('saveFile', Promise.resolve({ status: 'conflict', current: {} })),
+  }
+  const { remote, current } = setup(t, undefined, { memory })
+  let n = 0
+  const ask = (op, args) => remote.run(phone, `m${++n}`, op, { workspaceId: 'ws1', ...args })
+  const reads = [['memory.list', { conversationId: 'c1' }], ['memory.saved', { conversationId: 'c1' }], ['memory.note', { clientId: 'claude-code', noteId: 'a.md' }], ['memory.file', { fileId: '~/.claude/CLAUDE.md' }]]
+  const writes = [['memory.save', { clientId: 'claude-code', noteId: 'a.md', title: 'A', text: '', hash: 'h1' }], ['memory.create', { clientId: 'claude-code', title: 'B', text: 'two' }],
+    ['memory.delete', { clientId: 'claude-code', noteId: 'a.md' }], ['memory.saveFile', { fileId: 'AGENTS.md', text: 'y', hash: 'h' }]]
+  for (const [op, args] of [...reads, ...writes]) assert.equal((await ask(op, args)).ok, true, op)
+  assert.deepEqual(calls.map(call => call[0]), ['list', 'saved', 'note', 'file', 'save', 'create', 'remove', 'saveFile'])
+  assert.deepEqual(calls[4], ['save', 'ws1', 'claude-code', 'a.md', 'A', '', 'h1'])
+  // Why an undo was refused reaches the phone.
+  const undo = await ask('memory.undo', { run: 'r', noteId: 'a.md' })
+  assert.match(undo.error.message, /changed after the agent saved it/)
+
+  // Read only, or not allowed to converse: it still reads, and changes nothing.
+  for (const [limits, code] of [[{ ceiling: 'read-only' }, 'ceiling'], [{ converse: false }, 'forbidden']]) {
+    current.grants = { ...DEFAULT_GRANTS, projects: ['ws1'], ...limits }
+    calls.length = 0
+    for (const [op, args] of reads) assert.equal((await ask(op, args)).ok, true, op)
+    for (const [op, args] of [...writes, ['memory.undo', { run: 'r', noteId: 'a.md' }]]) assert.equal((await ask(op, args)).error.code, code, op)
+    assert.equal(calls.length, reads.length)
+  }
+  // Another project's memory is not this phone's to read.
+  current.grants = { ...DEFAULT_GRANTS, projects: ['ws2'] }
+  assert.equal((await ask('memory.list', {})).error.code, 'forbidden')
+})

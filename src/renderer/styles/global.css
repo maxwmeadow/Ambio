@@ -2516,7 +2516,8 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 @media (max-width: 1240px) {
-  .ambio-segmented[aria-label='Canvas tool'] .ambio-chrome-button__label {
+  .ambio-segmented[aria-label='Canvas tool'] .ambio-chrome-button__label,
+  .ambio-command-strip__start > .ambio-command-group:last-child:not(.ambio-segmented) .ambio-chrome-button__label {
     display: none;
   }
 

@@ -10,6 +10,7 @@ import { ConnectorLogo } from './ConnectorLogo'
 import { hasConnectorLogo, isAmbioClientId } from './connectorMarks'
 import { InboxIcon } from './InboxIcon'
 import { MessageTools } from './MessageTools'
+import { SavedNotes } from './MemoryPanel'
 import { activityBlocks, isLiveStep } from '../../shared/agentActivity'
 import { deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
@@ -167,7 +168,9 @@ export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientI
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork, background }: {
+export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork, background, saved }: {
+  /** The notes the turn saved to its client's memory. */
+  saved?: ReactNode
   agent: string
   /** What this turn left running after its reply: the folded work says so and keeps moving. */
   background?: { count: number; steps: ReadonlySet<string> }
@@ -274,6 +277,7 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
     {(actions || footer && !showDisclosure) && <div className="ambio-turn__footer">{actions}{!showDisclosure && footer}</div>}
     {signIn && <AgentSignIn hostId={signIn} surface="turn" />}
     {answer && !working && answerMode !== 'pending' && <TurnAnswer text={answer.text} reveal={answerMode === 'reveal'} mapLinks={mapLinks} />}
+    {!working && answerMode !== 'pending' && saved}
     {answer && !working && answerMode !== 'pending' && <MessageTools text={answer.text} what="reply" onFork={onFork} />}
   </section>
 }
@@ -314,5 +318,6 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   const still = background?.length ? { count: background.length, steps: new Set(steps) } : undefined
   return <AgentTurnCard background={still} agent={label} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={items} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body } : undefined} answeredAt={reply?.createdAt} onFork={reply ? onFork : undefined} ending={ending} status={usage || undefined} footer={details || undefined}
+    saved={!!run?.memory?.length && <SavedNotes run={run} />}
     actions={!working && !reply && !wasStopped ? retry : undefined} />
 }

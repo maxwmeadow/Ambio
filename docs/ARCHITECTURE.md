@@ -1841,6 +1841,31 @@ uses `task.list` (with `all` for ended ones), `task.output` and `task.stop`;
 turn item id. Edits made by background agents between turns are not in Review
 Changes.
 
+**Clients' own memory** (`electron/clientMemory.ts`, `src/shared/memory.ts`):
+the Memory panel reads and writes the files the clients keep; Ambio stores no
+copy. Claude Code's notes are `projects/<main checkout>/memory/*.md` in its
+config folder, shared by every worktree, with titles from the `MEMORY.md` index,
+which Ambio keeps in step. Codex's are in `memories` (else `memories_v2`) and
+cover every project: the files it generates are read only, and a new note goes
+in `extensions/ad_hoc/notes`. Copilot keeps its own on GitHub, so its row is a
+link. Every save names the version it was based on, and a file changed since is
+a conflict, never overwritten. `settings.codexMemory` is `auto` (on unless
+Codex's config says no), `on` or `off`, passed to each launch as
+`features.memories`; mapping turns do not set it.
+
+`TurnMemory` records what a turn saved. Claude's `PreToolUse` hook names a memory
+file before it is written; for Codex a new note counts when the turn's events
+name it. The result is on the run (`run.memory`), and what Undo needs is beside
+the receipt (`<key>.memory.json`). Undo is refused once the note has changed
+again. `run.instructionFiles` holds the files the client itself reported
+loading (Claude's `InstructionsLoaded` hook, Codex's `instructionSources`),
+which the panel shows as read in this conversation. The parts of an instruction
+file between Ambio's markers cannot be edited: the code editor locks them
+(`lockAmbioText`) and `saveInstructionFile` refuses a changed one. A phone uses
+`memory.list`, `memory.saved`, `memory.note` and `memory.file` to read;
+`memory.save`, `create`, `delete`, `undo` and `saveFile` need the converse grant
+and a ceiling of at least edits.
+
 **Client discovery and executable selection** (`src/shared/agentDelivery.ts`,
 `electron/agentClientDiscovery.ts`, `agentExecutableOverrides.ts`): a stable
 catalog lists every supported terminal and app route, independently of local

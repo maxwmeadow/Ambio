@@ -23,6 +23,7 @@ import type { AgentFileStep } from '../../shared/agentFileActivity'
 import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentActivity'
 import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
+import { useMemoryStore } from '../store/memoryStore'
 import { focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { isTaskWake, taskEndNote, taskRunning } from '../../shared/backgroundTasks'
@@ -310,6 +311,11 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const currentThreadId = tutorial ? null : retry.current?.threadId ?? (threadId === undefined ? entries[0]?.id ?? null : threadId)
   // Opening another conversation leaves the fork behind.
   useEffect(() => { if (currentThreadId !== null) setFork(null) }, [currentThreadId])
+  // Memory says which instruction files the conversation on screen was given.
+  useEffect(() => {
+    useMemoryStore.getState().setConversation(currentThreadId)
+    return () => useMemoryStore.getState().setConversation(null)
+  }, [currentThreadId])
   const forkNote = (text: string) => fork && currentThreadId === null ? forkedNote(fork.transcript, text) : text
   // From a reply: everything up to it. From the person's own message: everything before it, with that message back in the box to change.
   const forkAt = (index: number, fromMessage = false) => startFork(forkTranscript(shown.slice(0, fromMessage ? index : index + 1).map(message => ({

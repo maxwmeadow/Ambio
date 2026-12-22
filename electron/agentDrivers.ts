@@ -72,6 +72,8 @@ export interface DriverTurn {
   attachments?: Attachment[]
   /** One of the agent's own commands, run before Ambio's request. */
   command?: CommandCall
+  /** Whether Codex remembers across conversations; it is off in Codex itself until asked for. */
+  codexMemory?: boolean
 }
 
 /** The usual flag for choosing a model, for hosts that take one. */
@@ -554,6 +556,7 @@ const codex: AgentDriver = {
         // approval, including Ambio's own (codex-cli 0.162). Ambio's server, and
         // only it, is approved; shell and edits stay under the sandbox.
         ...mcpConfig,
+        ...(turn.codexMemory === undefined || turn.mapping ? [] : ['-c', `features.memories=${turn.codexMemory}`]),
         // Factory app/browser/plugin endpoints and the runtime's default Node
         // server must not reintroduce tools into a scoped mapping session.
         ...(turn.mapping ? ['-c', 'features.apps=false', '-c', 'features.plugins=false', '-c', 'features.computer_use=false', '-c', 'features.browser_use=false', '-c', 'features.in_app_browser=false'] : []),

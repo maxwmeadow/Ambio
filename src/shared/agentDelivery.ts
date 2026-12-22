@@ -151,6 +151,10 @@ export interface DeliveryRun {
   resumed?: boolean
   /** What the agent runs in the background: still going with the conversation's latest turn, finished with the turn it finished in. */
   tasks?: import('./backgroundTasks').BackgroundTask[]
+  /** What the turn saved to its client's own memory; the text for Undo is kept beside the receipt. */
+  memory?: import('./memory').SavedNote[]
+  /** The instruction files the client said it loaded. */
+  instructionFiles?: string[]
   /** This agent takes no message until its background work ends (a one-shot CLI run). */
   tasksHold?: boolean
   /** Finite setup mapping; never resumed as ordinary work. */

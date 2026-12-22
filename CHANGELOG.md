@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- **Memory** shows what Claude Code and Codex remember about your project, and the instruction files each client reads, such as `AGENTS.md` and `CLAUDE.md`. Add, edit and delete notes there. When an agent saves a note, it appears under the reply: click it to open it in Memory, or undo it. It is all on iPhone too, from the conversation menu.
+
+- Codex now remembers across conversations in the sessions Ambio starts. It writes its notes in the background, which uses some of your Codex plan, and uses them in all your projects. Turn it off in Memory, under Codex.
+
 - In a team conversation, a task you opened stays open when it finishes.
 
 - Agents can leave commands and subagents running in the background. The reply ends and you can keep chatting; the turn that started them keeps shimmering and says how many still run. A Background tasks button beside the client, there only while something runs, lists each task with its output and its own Stop. When a task ends, a one-line note says so, and agents that report back do so as a new reply. Your phone shows the same, with the button beside the agent.

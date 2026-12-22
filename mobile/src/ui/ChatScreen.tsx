@@ -40,6 +40,7 @@ import { RenameSheet } from './RenameSheet'
 import { Button } from './Button'
 import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
+import { type SavedNoteActions, useMayEdit, useReloadOnReturn, useSavedNotes } from './Memory'
 import { BackgroundTasksButton, taskEndWords, useBackgroundTasks } from './BackgroundTasks'
 import { isTaskWake, taskRunning } from '@shared/backgroundTasks.ts'
 import { TeamTasks } from './TeamTasks'
@@ -183,6 +184,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
 
   // What the conversation changed, read again whenever a turn ends.
   const ended = turns.filter(turn => turn.ended).length
+  const { saved, reload: reloadSaved } = useSavedNotes(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended)
+  useReloadOnReturn(reloadSaved)
+  const mayEdit = useMayEdit()
   const tasks = useBackgroundTasks(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended, working)
   // Each running task shows on the turn that started it; an ended one is a note after the turn it ended in.
   const taskViews = useMemo(() => {
@@ -237,6 +241,12 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     tap()
     if (await run(op, { id: resume.id })) waiting.reload()
   }
+  // Stable, so completed turns do not draw again.
+  const savedActions = useMemo<SavedNoteActions>(() => ({
+    busy,
+    open: (turn, note) => router.push({ pathname: '/memory/[workspaceId]/note', params: { ...hostParam, workspaceId: workspaceId!, clientId: turn.clientId, noteId: note.id } }),
+    ...(mayEdit && online ? { undo: (turn, note) => { tap(); void run('memory.undo', { workspaceId, run: turn.run, noteId: note.id }).then(done => { if (done) reloadSaved() }) } } : {}),
+  }), [busy, mayEdit, online, run, reloadSaved, workspaceId, paired?.host.id])
   const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: conversationId! } })
   const switchAgent = (next: TurnChoice) => {
     const target = agents.find(item => item.client === next.client)
@@ -341,6 +351,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     ...(turns.length ? [{ label: 'Find in conversation', icon: 'search' as const, onPress: () => setSearch(true) }] : []),
     ...(canConverse && online && state ? [{ label: 'Rename', icon: 'rename' as const, onPress: () => setRenaming(true) }] : []),
     ...(ended ? [{ label: 'Review changes', icon: 'changes' as const, onPress: openReview }] : []),
+    ...(workspaceId ? [{ label: 'Memory', icon: 'document' as const, onPress: () => router.push({ pathname: '/memory/[workspaceId]', params: { ...hostParam, workspaceId, ...(conversationId ? { conversationId } : {}) } }) }] : []),
   ]
   const destination = conversationId && canConverse ? { conversationId, project, title } : undefined
   const subtitle = isNew && fork ? project : isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
@@ -393,7 +404,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
             {state && <>
-              {turns.map(turn => <TurnView key={turn.id} turn={turn} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}

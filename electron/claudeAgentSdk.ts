@@ -200,6 +200,10 @@ export async function startClaudeSdk(config: {
   holds?(): boolean
   /** Whether the turn under way may not change files; a background agent started before it still may. */
   readOnly?(agentId?: string): boolean
+  /** A tool that may run is about to write this file. */
+  onEditing?(path: string): void
+  /** Claude Code loaded this instruction file. */
+  onInstructions?(path: string): void
   onClosed(): void
   onError(error: unknown): void
   onStream(stream: ClaudeSdkStream): void
@@ -220,8 +224,18 @@ export async function startClaudeSdk(config: {
       // Stopping a reply leaves its background tasks alone: each has its own Stop.
       perTaskStopAffordance: true,
       // A /plan turn can follow an ordinary one in the same session, whose tools were settled when it opened.
-      ...(config.readOnly ? { hooks: { PreToolUse: [{ matcher: CHANGES_FILES.join('|'), hooks: [async input => config.readOnly!(input.agent_id)
-        ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: 'This turn does not change files.' } } : {}] }] } } : {}),
+      hooks: {
+        PreToolUse: [{ matcher: CHANGES_FILES.join('|'), hooks: [async input => {
+          if (config.readOnly?.(input.agent_id)) return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: 'This turn does not change files.' } }
+          const path = input.hook_event_name === 'PreToolUse' ? (input.tool_input as { file_path?: unknown } | undefined)?.file_path : undefined
+          if (typeof path === 'string') try { config.onEditing?.(path) } catch { /* the edit goes on */ }
+          return {}
+        }] }],
+        InstructionsLoaded: [{ hooks: [async input => {
+          if (input.hook_event_name === 'InstructionsLoaded') config.onInstructions?.(input.file_path)
+          return {}
+        }] }],
+      },
     },
   })
   let settings = config.plan.options

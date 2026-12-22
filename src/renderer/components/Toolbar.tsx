@@ -30,6 +30,7 @@ import { STANDALONE_EDITOR } from '../../shared/editorFiles'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { useTutorialStore } from '../store/tutorialStore'
 import { TUTORIAL_PROJECT_ID, TOUR_STOPS } from '../../shared/tutorial'
+import { useMemoryStore } from '../store/memoryStore'
 import { useHistoryStore } from '../store/historyStore'
 import '../styles/terminal.css'
 import '../styles/browser.css'
@@ -49,6 +50,7 @@ export function Toolbar({
 }: ToolbarProps) {
   const fitView = useCanvasFitView()
   const reviewingChanges = useHistoryStore(s => s.open)
+  const memoryOpen = useMemoryStore(s => s.open)
   const selectionMode = useGraphStore(s => s.selectionMode)
   const setSelectionMode = useGraphStore(s => s.setSelectionMode)
   const placingNote = useGraphStore(s => s.placingNote)
@@ -63,7 +65,7 @@ export function Toolbar({
   const projectName = useGraphStore(s => s.currentProject?.name)
   const minWorkspaceWidth = !codeOpen ? MIN_WORKSPACE_WIDTH
     : standaloneCode ? 320
-    : reviewingChanges ? 580
+    : reviewingChanges || memoryOpen ? 580
     : explorerOpen ? 530 : 320
   const { stackRef, agentOpen, terminalOpen, browserOpen, terminalMounted, browserMounted, order, setOpen, reset, panel, restoreMap, mapCollapsed, leading } = useWorkbenchSidebars(minWorkspaceWidth)
   const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
@@ -217,6 +219,11 @@ export function Toolbar({
               </svg>
             </ChromeButton>
             <InvestigationsMenu workspaceId={workspaceId} trigger />
+            <ChromeButton onClick={() => emitCommand('view.memory')} label="Memory" active={memoryOpen} ariaExpanded={memoryOpen}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="M6 3h12v18l-6-4.5L6 21z" />
+              </svg>
+            </ChromeButton>
           </div>
           </>}
         </div>
