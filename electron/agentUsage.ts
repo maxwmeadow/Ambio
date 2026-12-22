@@ -8,6 +8,7 @@ import { AcpClient } from './acpClient.ts'
 import { CodexAppServer } from './codexAppServer.ts'
 import { askCopilot } from './copilotHeadless.ts'
 import { askGrok } from './grokHeadless.ts'
+import { museAtLeast } from './museClient.ts'
 import { askMuse } from './museHeadless.ts'
 import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, parseCopilotUsage, parseGrokBilling, parseGrokUsage, parseMuseUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
 
@@ -123,9 +124,7 @@ async function museUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId'
   const usage = parseMuseUsage(await askMuse(launcher, async client => { try { return await client.limits() } finally { version = client.serverVersion } }))
   if (usage.windows.length) return { state: 'read', ...usage, note: 'From Muse Code’s plan limits, as it last saw them.' }
   // An older Muse would take the word as a message to its model.
-  const [major, minor, patch] = version.split('.').map(part => parseInt(part, 10))
-  const current = major > 1 || major === 1 && (minor > 4 || minor === 4 && patch >= 13)
-  const text = current ? (await runOutput(launcher, ['usage'], 20_000)).stdout.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim().slice(0, 4000) : ''
+  const text = museAtLeast(version, [1, 4, 13]) ? (await runOutput(launcher, ['usage'], 20_000)).stdout.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim().slice(0, 4000) : ''
   return text ? { state: 'text', windows: [], text, note: 'From muse usage.' } : { state: 'none', windows: [], note: USAGE_ELSEWHERE.muse }
 }
 

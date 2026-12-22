@@ -42,6 +42,8 @@ const unenforced = (client: string): RouteCapabilities => ({
   canSteer: false, canInterrupt: true, approvalsSurviveRestart: false, approvalWait: 'open',
 })
 
+const ALL_FULL: RouteCapabilities['levels'] = { confirm: 'full', edits: 'full', auto: 'full', full: 'full' }
+
 /**
  * Every route Ambio runs, with what each level really lets the agent do
  * (plan §4.2, read from `electron/agentDrivers.ts`). Main refuses a level a
@@ -108,12 +110,12 @@ export const ROUTES: readonly RouteCapabilities[] = [
     approvalsSurviveRestart: false,
     approvalWait: 'open',
   },
-  // Cursor passes --force; Devin approves everything itself and Muse
-  // runs with its approvals off. Grok offers levels, but none has been checked against a real Grok yet.
+  // Cursor passes --force; Devin approves everything itself. Grok and
+  // Muse offer levels, but each counts as full access until checked against a real install.
   unenforced('cursor-cli'),
-  { ...unenforced('grok'), canSteer: true },
+  { ...unenforced('grok'), levels: ALL_FULL, canSteer: true },
   unenforced('devin-cli'),
-  { ...unenforced('muse'), canSteer: true },
+  { ...unenforced('muse'), levels: ALL_FULL, canSteer: true },
 ]
 
 /** Routes a device may start a new conversation on through the host: every one, Ambio chat included. */

@@ -35,7 +35,7 @@ in the app as "What's New" after updating, so write it for users.
 
 - GitHub Copilot CLI replies end when Copilot finishes speaking. Commands and subagents it leaves running show as background tasks, and you can send another message meanwhile. What its subagents say no longer mixes into the reply.
 
-- Choose how much GitHub Copilot CLI, Grok Build CLI and Antigravity CLI may do without asking: Ask me, Allow edits, Auto or Full access. Each asks you to choose once.
+- Choose how much GitHub Copilot CLI, Grok Build CLI, Antigravity CLI and Muse Code CLI may do without asking: Ask me, Allow edits, Auto or Full access. Each asks you to choose once. A phone allowed full access can choose the level for each of them too.
 
 - When Antigravity, Copilot or Grok asks you a question, it appears as a card you can answer in the conversation, on the desktop or your phone.
 

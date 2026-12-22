@@ -55,8 +55,7 @@ export function accessNote(agent: AgentRouteView, preferences: AgentPreferences)
 /** What to remember after the person changed a choice, so the desktop starts from it too. */
 /**
  * What an agent that offers no access levels always does when Ambio starts it
- * (`AgentRouteView.unset`): Copilot, Cursor, Grok, Devin and Muse run with full
- * access. Undefined for agents whose level the person chooses.
+ * (`AgentRouteView.unset`): Cursor and Devin run with full access. Undefined for agents whose level the person chooses.
  */
 export function fixedAccess(agent: AgentRouteView): { label: string; detail: string; warn: boolean } | undefined {
   if (agent.access.length || !agent.unset) return undefined

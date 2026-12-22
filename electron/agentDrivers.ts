@@ -14,6 +14,7 @@ import type { CommandCall } from '../src/shared/agentCommands.ts'
 import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
 import { startClaudeSdk, claudeSdkOptions, type ClaudeSdkPlan } from './claudeAgentSdk.ts'
 import type { AcpAccess } from './acpClient.ts'
+import type { MuseAccess } from './museClient.ts'
 import { commandReadTargets, nativeFileTargets, patchFileTargets } from './agentFileTargets.ts'
 import { classifyFailure } from '../src/shared/agentFailure.ts'
 
@@ -137,6 +138,8 @@ export interface AgentDriver {
   acpAccess?: Partial<Record<AgentAccess, AcpAccess>>
   /** Only the agent's plan mode keeps a /plan turn from editing (AcpTurn.planModeRequired). */
   acpPlanModeRequired?: boolean
+  /** Each level as Muse's own settings (MuseTurn.museAccess). */
+  museAccess?: Record<AgentAccess, MuseAccess>
   /** Muse Session Protocol over muse serve. */
   muse?: boolean
   /** A transport that owns the wire protocol and starts the process through the runner. */
@@ -782,6 +785,13 @@ const DRIVERS: Record<string, AgentDriver> = {
   },
   muse: {
     resumable: true, muse: true,
+    // Muse edits inside the project without asking at every level. Allow edits
+    // is Muse's stricter mode for commands under its Ask me profile.
+    access: ['confirm', 'edits', 'auto', 'full'],
+    museAccess: {
+      confirm: { profile: ':ask-me', mode: 'onRequest' }, edits: { profile: ':ask-me', mode: 'promptUnmatched' },
+      auto: { profile: ':auto-review', mode: 'onRequest' }, full: { profile: ':unrestricted', mode: 'allowAll' },
+    },
     plan: () => ({ args: ['serve'] }),
     readError: line => /not signed in|not logged in|authentication|credential/i.test(line) ? { events: [{ kind: 'error', text: 'Muse could not authenticate. Run muse login in a terminal, then send again. See the run output for details.' }] } : NOTHING,
     read: () => NOTHING,

@@ -22,6 +22,23 @@ export interface MuseTurn extends AcpTurn {
   model?: string
   /** Explicit policy experiments use this; normal delivery retains allowAll. */
   approvalMode?: 'allowAll' | 'denyUnmatched'
+  /** The access level the person chose, as Muse's own settings; without one Muse keeps its sandbox and asks nothing. */
+  museAccess?: MuseAccess
+}
+
+export interface MuseAccess {
+  /** Muse's built-in permission profile. */
+  profile: ':ask-me' | ':auto-review' | ':unrestricted'
+  mode: 'onRequest' | 'promptUnmatched' | 'allowAll'
+}
+
+/** The first version known to apply a chosen profile; an older one could ignore it. */
+const PROFILES_SINCE = [1, 4, 12]
+
+export function museAtLeast(version: string, least: number[]): boolean {
+  const parts = version.split('.').map(part => parseInt(part, 10))
+  for (const [at, wanted] of least.entries()) if (parts[at] !== wanted) return parts[at] > wanted
+  return true
 }
 
 /** An error Muse reported, with why the turn stopped where Muse says. */
@@ -99,6 +116,8 @@ export class MuseClient {
   private writing = new Set<string>()
   private streamTimer?: ReturnType<typeof setTimeout>
   private usage?: DeliveryUsage
+  /** The approval mode the session is in, as Muse last reported it. */
+  private mode?: string
   serverVersion = ''
   private turn: MuseTurn
   constructor(turn: MuseTurn) { this.turn = turn }
@@ -457,14 +476,16 @@ export class MuseClient {
 
   private async open(): Promise<AcpOutcome> {
     await this.initialize()
-    const approvalMode = this.turn.approvalMode ?? 'allowAll'
+    const { museAccess } = this.turn
+    if (museAccess && !museAtLeast(this.serverVersion, PROFILES_SINCE)) throw new Error('This version of Muse cannot be held to an access level. Update Muse, then send again.')
+    const permission = museAccess ? { permissionProfile: museAccess.profile } : {}
     const config = { mcpServers: Object.fromEntries(this.turn.mcpServers.map(server => [server.name, {
       transport: 'stdio', command: server.command, args: server.args, env: Object.fromEntries(server.env.map(entry => [entry.name, entry.value])), mode: 'required',
     }])) }
     let result: any
     if (this.turn.resume) {
       try {
-        result = await this.request('session/resume', { commandId: museCommandId(), sessionId: this.turn.resume, excludeItems: true, config })
+        result = await this.request('session/resume', { commandId: museCommandId(), sessionId: this.turn.resume, excludeItems: true, config, ...permission })
         this.resumed = true
       } catch (error) {
         if (this.turn.command) throw error
@@ -472,13 +493,16 @@ export class MuseClient {
       }
     }
     if (!this.resumed) result = await this.request('session/start', {
-      commandId: museCommandId(), workspaceRoot: this.turn.cwd, config, approvalMode,
+      commandId: museCommandId(), workspaceRoot: this.turn.cwd, config, ...(museAccess ? permission : { approvalMode: this.turn.approvalMode ?? 'allowAll' }),
       ...(this.turn.model ? { modelId: this.turn.model } : {}),
     })
     const session = result.session
     // A stale or externally reassigned session must not edit another project.
     const canonical = (folder: string) => { try { return fs.realpathSync(folder) } catch { return resolve(folder) } }
     if (!session?.sessionId || !session.workspaceRoot || canonical(session.workspaceRoot) !== canonical(this.turn.cwd)) throw new Error('Muse returned a session for a different project. Start a new conversation.')
+    const profile = session.permissionState?.profileId
+    if (museAccess && profile !== undefined && profile !== museAccess.profile) throw new Error('Muse did not apply this access level. Choose another, then send again.')
+    this.mode = session.approvalMode?.mode
     this.sessionId = session.sessionId
     this.turn.onSession(this.sessionId)
     if (session.activeTurnId) {
@@ -493,9 +517,14 @@ export class MuseClient {
   }
 
   private async take(): Promise<AcpOutcome> {
-    const approvalMode = this.turn.approvalMode ?? 'allowAll'
+    const { museAccess } = this.turn
+    const mode = museAccess?.mode ?? this.turn.approvalMode ?? 'allowAll'
+    if (this.resumed || museAccess && this.mode !== mode) {
+      const set = await this.request('session/setApprovalMode', { commandId: museCommandId(), sessionId: this.sessionId, mode })
+      this.mode = set.effectiveMode?.mode ?? mode
+      if (museAccess && this.mode !== mode) throw new Error('Muse did not apply this access level. Choose another, then send again.')
+    }
     if (this.resumed) {
-      await this.request('session/setApprovalMode', { commandId: museCommandId(), sessionId: this.sessionId, mode: approvalMode })
       const modelId = this.turn.model ?? await this.usualModel()
       if (modelId) await this.request('session/setModel', { commandId: museCommandId(), sessionId: this.sessionId, model: { modelId } })
     }

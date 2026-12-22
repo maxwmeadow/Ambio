@@ -139,7 +139,9 @@ Also run the app locally and check:
    For Muse check first that a reply can use Ambio's tools (ask it to read the
    map): it must be granted `sessionMcp`. Then a question from Muse, a
    correction as for Grok, an attached image, a skill typed as `/name`,
-   thinking levels, `/usage`, and that a signed-out turn says to run
+   thinking levels, `/usage`, each access level (a project edit, an ordinary
+   command and a risky one; at Auto, that its reviewer lets Ambio's tools
+   through; that a changed level holds on the next message), and that a signed-out turn says to run
    `muse login`. Record what `muse login` prints and whether any command
    reports the account, which sign-in from Ambio would need.
 4. To test your own terminal sessions, use Settings → Agents → Add Ambio.

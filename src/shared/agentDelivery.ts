@@ -115,6 +115,12 @@ export function agentAccessDescriptions(hostId: string): Partial<Record<AgentAcc
     edits: 'It edits files in the project freely, and asks here before it runs a command.',
     auto: 'Antigravity checks each step itself, runs the safe ones and asks here about the rest. Needs its terminal sandbox.',
   }
+  if (hostId === 'muse') return {
+    confirm: 'Muse edits files and runs ordinary commands inside its sandbox, and asks here about anything risky or outside it.',
+    edits: 'Muse edits files in the project freely, and asks here before each command your Muse rules do not already allow.',
+    auto: 'The same as Ask me, but Muse’s own reviewer decides, and asks here when it cannot.',
+    full: 'Everything runs without asking, outside Muse’s sandbox. Use it on projects and computers you trust.',
+  }
   if (hostId === 'copilot-cli') return {
     auto: 'Copilot checks each step itself, runs the ones it judges safe and asks here about the rest.',
   }
@@ -328,7 +334,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
   muse: {
     need: ['Muse Code CLI installed and signed in. Nothing needs to be open.'],
     how: STARTED('Muse Code CLI'),
-    can: ['Edits files and runs commands as your message asks, within your Muse sandbox and project trust settings. What it still needs to ask, it asks in the conversation.', '/plan: is told to read and draw a plan without changing project files; Muse’s configured permissions still apply.'],
+    can: ['Edits files and runs commands as your message asks, at the access level you choose. What it needs to ask, it asks in the conversation.', '/plan: is told to read and draw a plan without changing project files; Muse’s configured permissions still apply.'],
   },
   [CHAT_DELIVERY]: {
     need: ['A ChatGPT plan or API connection from Settings → Connections.'],

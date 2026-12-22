@@ -178,8 +178,8 @@ test('Claude SDK runs at the chosen access level and mapping keeps its scoped MC
   assert.equal(mapped.mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, undefined)
   assert.deepEqual(agentDriver('claude-code').access, ['confirm', 'edits', 'auto', 'full'])
   assert.deepEqual(agentDriver('codex').access, ['confirm', 'auto', 'full'])
-  for (const host of ['antigravity-cli', 'copilot-cli', 'grok']) assert.deepEqual(agentDriver(host).access, ['confirm', 'edits', 'auto', 'full'], host)
-  for (const host of ['cursor-cli', 'devin-cli', 'muse']) assert.equal(agentDriver(host).access, undefined, host)
+  for (const host of ['antigravity-cli', 'copilot-cli', 'grok', 'muse']) assert.deepEqual(agentDriver(host).access, ['confirm', 'edits', 'auto', 'full'], host)
+  for (const host of ['cursor-cli', 'devin-cli']) assert.equal(agentDriver(host).access, undefined, host)
   // Cursor's headless run accepts the workspace and Ambio's MCP server itself.
   const cursor = deliveryPlan('cursor-cli', mcp, 'ws', 'p', { readOnly: true }).args
   assert.ok(cursor.includes('--trust') && cursor.includes('--approve-mcps'))

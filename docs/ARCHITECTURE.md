@@ -470,9 +470,8 @@ and question twice, as an event and as a request that wants only a receipt;
 Ambio asks once at the permission desk and answers with `approval/decide`
 (always one of the choices Muse offered, once rather than for the session) or
 `userInput/answer`. A command of several parts is asked about part by part.
-`userInput/engaged` stops Muse answering its own question. Approvals are rare,
-since turns run with `allowAll`, and go to the person when a Muse policy still
-asks. `turn/steer` carries corrections: one counts as sent when Muse shows it as
+`userInput/engaged` stops Muse answering its own question. A turn sent with no level, and
+a mapping turn, runs with `allowAll` in Muse's own sandbox. `turn/steer` carries corrections: one counts as sent when Muse shows it as
 a user message, and one too late for its turn begins another, which stays part
 of the same reply. A skill is an input part of its own, run before the message
 under it. A Muse /plan turn relies on the prompt's instruction; there is
@@ -904,8 +903,8 @@ chat conversation yet; the decider refuses it (`unavailable`).
 
 Each route declares what each access level really lets an agent do
 (`ROUTES` in `src/shared/remote/routes.ts`, plan §4.2). Routes that cannot hold
-an agent to a lower level (Cursor, Devin, Muse, and Grok until its levels are
-checked against a real install) count as full access; `routes.list` offers them to a device only with
+an agent to a lower level (Cursor, Devin, and Grok and Muse until their levels are
+checked against real installs) count as full access; `routes.list` offers them to a device only with
 the full ceiling, and only agents this computer can run.
 
 Remote access (Settings, Devices) starts `RemoteGateway`
@@ -2234,7 +2233,11 @@ native command never runs in such an empty session.
 Access levels (`AgentDriver.acpAccess`, `AcpTurn.access`) map to each agent's
 own controls: a session mode (Antigravity), a session option plus launch flags
 (Copilot `allow_all`, `--allow-tool`, `--deny-tool`) or `session/new` metadata
-(Grok). They are set on every turn, since a continued session keeps the last
+(Grok). Muse gets one of its built-in permission profiles as the session opens
+and an approval mode after it (`AgentDriver.museAccess`): Ask me is `:ask-me`,
+Allow edits is `:ask-me` with `promptUnmatched`, Auto is `:auto-review` and
+Full access is `:unrestricted`, which has no sandbox. Muse edits inside the
+project without asking at every level. They are set on every turn, since a continued session keeps the last
 one. A level or plan mode the agent lacks fails the turn before any prompt.
 Below full access, `session/request_permission` goes to the daemon permission
 desk, except for Ambio's own tools (`ambioToolCall`) and, for Grok at Allow
@@ -2242,7 +2245,7 @@ edits, edits inside the project. Text is cut to the desk's byte limits first,
 because the desk refuses what is too long. Pending waits are cancelled on Stop
 and process exit. A /plan turn still refuses requested file edits; vendor
 permission rules may allow actions without a callback. Devin approves
-everything, and Muse runs with its approvals off.
+everything.
 
 An agent's questions (`electron/acpQuestions.ts`) come as `elicitation/create`
 forms (Antigravity, Copilot) or Grok's `x.ai/ask_user_question`. They become the

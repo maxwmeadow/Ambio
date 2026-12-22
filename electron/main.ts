@@ -2700,7 +2700,7 @@ function setupIPC(): void {
         } } : {}),
         ...(chosen ? { transport: 'acp' as const, model: turn.model, thinking: chosen.thinking } : driver?.acp || driver?.acpArgs ? { transport: 'acp' as const, thinking: effort } : effort ? { thinking: effort } : {}),
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'confirm' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review, compact } } : {}),
-        ...(acp ? driver?.muse ? { muse: acp } : { acp } : {}),
+        ...(acp ? driver?.muse ? { muse: { ...acp, ...(!mapping && request.access ? { museAccess: driver.museAccess?.[request.access] } : {}) } } : { acp } : {}),
         // Copilot's print mode cannot ask, so it stands in only at full access.
         ...(command || review || nativeCodex || driver?.acp || driver?.muse || acpAccess ? {} : { fresh: printPlan }),
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {

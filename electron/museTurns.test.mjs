@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { MuseClient, MuseError } from './museClient.ts'
 import { listAgentCommands } from './agentCommands.ts'
+import { agentDriver } from './agentDrivers.ts'
 import { listModels } from './agentModels.ts'
 import { clientUsage } from './agentUsage.ts'
 
@@ -104,6 +105,41 @@ test("Ambio's own tools never ask, and a plan turn refuses an edit itself", asyn
   approval(plan, { toolName: 'write_file', subject: { kind: 'fileAccess', access: 'write', path: 'a.ts' } })
   assert.equal((await until(() => plan.calls('approval/decide')[0])).params.choiceId, 'reject')
   assert.equal(own.asked.length + plan.asked.length, 0)
+})
+
+const opened = (mode, more = {}) => () => ({ result: { session: { sessionId: 's', workspaceRoot: process.cwd(), approvalMode: { mode }, ...more }, pendingRequests: [] } })
+
+test("each access level is Muse's own profile and approval mode, on a new conversation and a reopened one", async t => {
+  const levels = { confirm: [':ask-me', 'onRequest'], edits: [':ask-me', 'promptUnmatched'], auto: [':auto-review', 'onRequest'], full: [':unrestricted', 'allowAll'] }
+  for (const [level, [profile, mode]] of Object.entries(levels)) {
+    const museAccess = agentDriver('muse').museAccess[level]
+    const usual = profile === ':unrestricted' ? 'allowAll' : 'onRequest'
+    const fresh = await replying(t, { turn: { museAccess }, answers: { 'session/start': opened(usual) } })
+    const { permissionProfile, approvalMode } = fresh.calls('session/start')[0].params
+    assert.deepEqual([permissionProfile, approvalMode], [profile, undefined], level)
+    assert.deepEqual(fresh.calls('session/setApprovalMode').map(call => call.params.mode), mode === usual ? [] : [mode], level)
+    // It was left at another level.
+    const again = await replying(t, { turn: { museAccess, resume: 's' }, answers: { 'session/resume': opened('allowAll') } })
+    assert.equal(again.calls('session/resume')[0].params.permissionProfile, profile)
+    assert.deepEqual(again.calls('session/setApprovalMode').map(call => call.params.mode), [mode], level)
+  }
+  // With no level chosen, Muse keeps the profile it has.
+  const unset = (await replying(t)).calls('session/start')[0].params
+  assert.deepEqual([unset.permissionProfile, unset.approvalMode], [undefined, 'allowAll'])
+})
+
+test('a level Muse did not apply stops the turn before any message', async t => {
+  const museAccess = agentDriver('muse').museAccess.edits
+  for (const [answers, reason] of [
+    [{ initialize: () => ({ result: { schema: { version: 1 }, serverInfo: { version: '1.4.11' } } }) }, /Update Muse/],
+    [{ 'session/start': opened('onRequest', { permissionState: { profileId: ':unrestricted' } }) }, /did not apply/],
+    [{ 'session/start': opened('onRequest'), 'session/setApprovalMode': () => ({ result: { status: 'accepted', effectiveMode: { mode: 'allowAll' } } }) }, /did not apply/],
+    [{ 'session/start': () => ({ error: { code: -32030, message: 'That profile is not allowed here' } }) }, /not allowed here/],
+  ]) {
+    const m = await replying(t, { started: false, turn: { museAccess }, answers })
+    await assert.rejects(m.run, reason)
+    assert.equal(m.calls('turn/start').length, 0)
+  }
 })
 
 const QUESTIONS = [

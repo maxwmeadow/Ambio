@@ -77,6 +77,16 @@ test('a phone with the default grants can start an edits turn but not one that r
   assert.equal(remote.run(phone, 'r4', 'send', sendArgs({ access: undefined })).error.code, 'ceiling')
 })
 
+test('Grok and Muse offer their levels to a device allowed full access, and none to one held below it', async t => {
+  const levels = async ceiling => {
+    const { remote } = setup(t, { ...DEFAULT_GRANTS, projects: ['ws1'], ...(ceiling ? { ceiling } : {}) })
+    return (await remote.run(phone, 'r1', 'routes.list', {})).result.filter(route => ['grok', 'muse'].includes(route.client)).map(route => [route.client, route.access.map(level => level.id)])
+  }
+  const all = ['confirm', 'edits', 'auto', 'full']
+  assert.deepEqual(await levels('full'), [['grok', all], ['muse', all]])
+  assert.deepEqual(await levels(undefined), [])
+})
+
 test('projects outside the allowlist, missing grants and unknown devices are refused', t => {
   const { remote, current } = setup(t)
   assert.equal(remote.run(phone, 'r1', 'send', sendArgs({ workspaceId: 'ws2' })).error.code, 'forbidden')
@@ -325,7 +335,7 @@ test('a phone steers a running turn of an agent that takes messages, and only th
     assert.equal(remote.run(phone, `s-${client}`, 'steer', { conversationId: other.conversationId, text: 'x' }).ok, true, client)
   }
   for (const client of ['grok', 'muse']) {
-    const other = running(remote, service, { client, access: client === 'grok' ? 'full' : undefined })
+    const other = running(remote, service, { client, access: 'full' })
     assert.equal(remote.run(phone, `s-${client}`, 'steer', { conversationId: other.conversationId, text: 'x' }).ok, true, client)
   }
   // Cursor takes no message while it works.

@@ -310,7 +310,7 @@ export interface RunInput {
   thinking?: string
   /** The access level the person chose, recorded on the run for what reads it later (the host). */
   access?: AgentAccess
-  muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'thinking' | 'steering' | 'approvalMode' | 'freshPrompt' | 'attachments' | 'command'>
+  muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'thinking' | 'steering' | 'approvalMode' | 'museAccess' | 'freshPrompt' | 'attachments' | 'command'>
   mapping?: MappingBinding
   /** The team this run belongs to (AGENT_TEAMS_PLAN): the lead's conversation or one of its tasks. */
   team?: DeliveryRun['team']
@@ -701,7 +701,7 @@ export class DeliveryRunner {
     // Codex and Claude change their settings between turns; other agents keep what they were started with.
     const fixed = agent.sdk
       ? agent.launched.readOnly && !input.readOnly || attempt.sdk?.options.permissionMode === 'bypassPermissions' && agent.launched.sdk?.options.permissionMode !== 'bypassPermissions'
-      : !(agent.protocol instanceof CodexAppServer) && JSON.stringify([agent.launched.args, agent.input.acp?.access?.meta]) !== JSON.stringify([attempt.args, input.acp?.access?.meta])
+      : !(agent.protocol instanceof CodexAppServer) && JSON.stringify([agent.launched.args, agent.input.acp?.access?.meta, agent.input.muse?.museAccess?.profile]) !== JSON.stringify([attempt.args, input.acp?.access?.meta, input.muse?.museAccess?.profile])
     if (fixed) { refuse(`${label} is still running background tasks under its earlier settings, and cannot change its access, model or plan mode until they end. Stop them, or send this again when they have finished.`); return }
     this.launch(input, run, attempt, settle, fail, agent)
   }

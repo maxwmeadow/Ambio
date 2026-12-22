@@ -159,7 +159,7 @@ edit/delete/move refused. Grok uses its
 read-only sandbox plus ACP edit refusals for /plan; Muse relies on the plan
 instruction. Each guide says this.
 
-Claude Code, Codex, Antigravity, Copilot and Grok offer access levels (decisions 2026-11-04, 2026-11-05, 2026-12-22), sent
+Claude Code, Codex, Antigravity, Copilot, Grok and Muse offer access levels (decisions 2026-11-04, 2026-11-05, 2026-12-22), sent
 as `DeliveryRequest.access` and refused for an agent that does not list it
 (`DeliveryHost.access`): `ask` runs Claude's `default` mode, `edits`
 `acceptEdits`, `auto` its `auto` classifier and `full` `bypassPermissions`.

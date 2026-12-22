@@ -179,7 +179,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await expect(inbox).toBeVisible()
     for (const [host, label] of [['claude-code', 'Claude Code CLI'], ['codex', 'Codex CLI'], ['grok', 'Grok Build CLI'], ['muse', 'Muse Code CLI'], ['copilot-cli', 'GitHub Copilot CLI']]) {
       await destination.choose(host)
-      if (['grok', 'copilot-cli'].includes(host)) await intro.getByRole('radio', { name: /^Full access/ }).check()
+      if (['grok', 'muse', 'copilot-cli'].includes(host)) await intro.getByRole('radio', { name: /^Full access/ }).check()
       if (['grok', 'muse', 'copilot-cli'].includes(host)) await confirm()
       // Whichever agent and model are chosen, nothing in the message box's row is cut off.
       const setup = agentSetup(inbox)
@@ -247,7 +247,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
         const mcpEnv = host === 'grok' ? Object.fromEntries(mcp.env.map((entry: { name: string; value: string }) => [entry.name, entry.value])) : mcp.env
         // Its conversation, so its calls move this session's cursor; nothing else.
         expect(mcpEnv).toEqual({ AMBIO_WORKSPACE_ID: 'demo', AMBIO_THREAD_ID: expect.any(String) })
-        if (host === 'muse') expect(actual.args).toEqual(['serve'])
+        if (host === 'muse') { expect(actual.args).toEqual(['serve']); expect(actual.profile).toBe(':unrestricted') }
       }
       if (host === 'claude-code') {
         // The Agent SDK passes each option as one --name=value argument.
