@@ -309,7 +309,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
                           {result.detail && <span><HighlightedMatch query={query} text={result.detail} /></span>}
                         </span>
                         {(systemName || project || aside) && <span className="ambio-search-result__aside">
-                          {(systemName || project) && <b>{systemName || project}</b>}{aside}
+                          {(systemName || project) && <b>{systemName || project}</b>}{aside && <span>{aside}</span>}
                         </span>}
                       </button>
                     </React.Fragment>
