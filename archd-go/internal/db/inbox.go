@@ -275,12 +275,20 @@ func mappingMessageIDs(d *sql.DB, workspace string) (map[string]bool, error) {
 }
 
 func InboxHistory(d *sql.DB, workspace, before string, limit int, now int64) ([]InboxItem, error) {
+	return InboxThreadHistory(d, workspace, "", before, limit, now)
+}
+
+// InboxThreadHistory is InboxHistory for one conversation, or for all of them
+// without a thread: opening an old conversation reads it alone rather than
+// every message since.
+func InboxThreadHistory(d *sql.DB, workspace, thread, before string, limit int, now int64) ([]InboxItem, error) {
 	if limit < 1 || limit > 100 {
 		limit = 50
 	}
 	rows, err := d.Query("SELECT "+inboxColumns+inboxJoins+` WHERE m.workspace_id=?
  AND (?='' OR (m.created_at,m.id)<(SELECT created_at,id FROM canvas_outbox WHERE id=? AND workspace_id=?))
- ORDER BY m.created_at DESC,m.id DESC LIMIT ?`, workspace, before, before, workspace, limit)
+ AND (?='' OR m.thread_id=? OR (m.thread_id='' AND m.id=?))
+ ORDER BY m.created_at DESC,m.id DESC LIMIT ?`, workspace, before, before, workspace, thread, thread, thread, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -654,4 +662,83 @@ func DeleteInboxConversation(d *sql.DB, workspace, thread string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// SaidMessage is the words of one request and its answers, for conversation
+// search: none of what InboxHistory adds for showing it.
+type SaidMessage struct {
+	ID        string      `json:"id"`
+	ThreadID  string      `json:"threadId,omitempty"`
+	Note      string      `json:"note"`
+	Mapping   bool        `json:"mapping,omitempty"`
+	CreatedAt int64       `json:"createdAt"`
+	Agent     string      `json:"agent,omitempty"`
+	Replies   []SaidReply `json:"replies,omitempty"`
+	// ChangedAt is when it was last sent or answered, which the next read continues from.
+	ChangedAt int64 `json:"changedAt"`
+}
+type SaidReply struct {
+	Body      string `json:"body"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// SaidSince returns a workspace's messages sent or answered after a point,
+// oldest change first, so a reader that keeps its place also hears an answer
+// to a request from long ago. The place is the last message's ChangedAt and ID.
+func SaidSince(d *sql.DB, workspace string, after int64, afterID string, limit int) ([]SaidMessage, error) {
+	if limit < 1 || limit > 500 {
+		limit = 200
+	}
+	rows, err := d.Query(`SELECT id,thread_id,note,created_at,agent,body,replied_at,changed FROM (
+ SELECT m.id,m.thread_id,m.note,m.created_at,COALESCE(r.agent,'') AS agent,COALESCE(r.body,'') AS body,COALESCE(r.created_at,0) AS replied_at,
+  MAX(m.created_at,COALESCE(r.created_at,0)) AS changed
+ FROM canvas_outbox m LEFT JOIN canvas_replies r ON r.message_id=m.id WHERE m.workspace_id=?)
+ WHERE (changed,id)>(?,?) ORDER BY changed,id LIMIT ?`, workspace, after, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	said := []SaidMessage{}
+	for rows.Next() {
+		var item SaidMessage
+		var reply SaidReply
+		if err := rows.Scan(&item.ID, &item.ThreadID, &item.Note, &item.CreatedAt, &item.Agent, &reply.Body, &reply.CreatedAt, &item.ChangedAt); err != nil {
+			return nil, err
+		}
+		if reply.Body != "" {
+			item.Replies = []SaidReply{reply}
+		}
+		said = append(said, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	mapping, err := mappingMessageIDs(d, workspace)
+	if err != nil {
+		return nil, err
+	}
+	for i := range said {
+		said[i].Mapping = mapping[said[i].ID]
+		// A reopened request keeps its earlier answers.
+		prior, err := d.Query(`SELECT body,created_at FROM canvas_reply_history WHERE message_id=? ORDER BY id`, said[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		for prior.Next() {
+			var reply SaidReply
+			if err := prior.Scan(&reply.Body, &reply.CreatedAt); err != nil {
+				prior.Close()
+				return nil, err
+			}
+			said[i].Replies = append(said[i].Replies, reply)
+		}
+		if err := prior.Err(); err != nil {
+			return nil, err
+		}
+		prior.Close()
+	}
+	return said, nil
 }

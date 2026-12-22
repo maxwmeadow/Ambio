@@ -37,6 +37,7 @@ import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
 import { STEER_MAX } from '../../src/shared/remote/changes.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
 import type { ResumeEntry } from '../../src/shared/agentResume.ts'
+import { SEARCH_QUERY_MAX, type ConversationHit } from '../../src/shared/conversationSearch.ts'
 import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
 
 export type RemoteResult =
@@ -74,6 +75,10 @@ export interface ComputerReads {
   resume?: { list: () => ResumeEntry[]; now: (id: string) => Promise<void>; cancel: (id: string) => void }
   /** Ambio chat, which sends through AgentChat rather than the decider (host/engines/chatEngine.ts). */
   chat?: Pick<ChatEngine, 'send'>
+  /** Conversations in these projects that say something, best first (host/search). */
+  search?: (workspaceIds: string[], query: string, limit: number) => Promise<ConversationHit[]>
+  /** Reads back a conversation from before the host kept them; undefined when there is none. */
+  recall?: (conversationId: string) => { workspaceId: string; read: () => Promise<void> } | undefined
   /** Agent teams (docs/AGENT_TEAMS_PLAN.md): the saved ones, a conversation's team, and stopping a task. */
   /** What a conversation's agent runs in the background now, and stopping one of them. */
   tasks?: {
@@ -198,6 +203,14 @@ export class RemoteCommands {
             this.service.store.markSeen(ownerOf(principal), conversationId, at)
             return {}
           })
+        }
+        case 'conversation.search': {
+          const query = text(input.query, 'query', SEARCH_QUERY_MAX)
+          const grants = this.grantsFor(principal)
+          const allowed = authorize(principal, grants, operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          if (!this.computer.search) return refused('unavailable', 'This computer cannot search conversations')
+          return this.computer.search(grants?.projects ?? [], query, 40).then(hits => ({ ok: true as const, result: { hits } }))
         }
         case 'conversation.open':
           return this.open(principal, text(input.conversationId, 'conversationId'), input.afterRev === undefined ? undefined : Number(input.afterRev))
@@ -585,6 +598,13 @@ export class RemoteCommands {
       if (error instanceof InvalidInput || error instanceof UploadProblem) return refused('invalid', error.message)
       throw error
     }
+  }
+
+  /** Reads back an old conversation a search found, so it can be opened. Undefined when there is nothing to read. */
+  recall(principal: Principal, conversationId: string): Promise<void> | undefined {
+    if (this.service.store.summary(conversationId)) return undefined
+    const found = this.computer.recall?.(conversationId)
+    return found && authorize(principal, this.grantsFor(principal), 'conversation.open', found.workspaceId).ok ? found.read() : undefined
   }
 
   /** A conversation's snapshot, or its changes after a cursor: read from the store, so it answers at once. */

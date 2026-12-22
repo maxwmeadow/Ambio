@@ -174,3 +174,15 @@ export const CHAT_CONTEXT_WINDOW_MAX = 10000000
 export function chatContextWindow(provider: Pick<ChatProvider, 'kind' | 'contextWindow'>): number {
   return provider.contextWindow ?? CHAT_PROVIDER_DEFAULTS[provider.kind].contextWindow
 }
+
+/** What starts the map context the desktop adds after a message in Ambio chat. */
+export const CHAT_CONTEXT_MARK = '\n\nAttached Ambio context (read-only):\n'
+const HANDOFF = /^Check Ambio work order ([\w-]+) for project[^\n]*\n\n/
+
+/** A message to Ambio chat without what the desktop added for the agent, and the work order an older Build turn created. */
+export function chatRequest(text: string): { text: string; workOrderId?: string } {
+  const handoff = HANDOFF.exec(text)
+  const body = handoff ? text.slice(handoff[0].length) : text
+  const context = body.indexOf(CHAT_CONTEXT_MARK)
+  return { text: context >= 0 ? body.slice(0, context) : body, ...(handoff ? { workOrderId: handoff[1] } : {}) }
+}

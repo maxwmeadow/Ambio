@@ -31,6 +31,7 @@ export const OPERATIONS = {
   'conversations.list': { grant: 'read' },
   'conversation.open': { grant: 'read' },
   'conversation.read': { grant: 'read' },
+  'conversation.search': { grant: 'read' },
   'routes.list': { grant: 'read' },
   'review.open': { grant: 'read' },
   'review.file': { grant: 'read' },

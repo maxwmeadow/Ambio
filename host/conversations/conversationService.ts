@@ -107,13 +107,15 @@ export class ConversationService {
   /**
    * Several reports in one transaction, each decided against the state the one
    * before it left: ingesting a run's history commits once, not once per item.
+   * `at`: when it happened, for old history read back now, so it is neither
+   * new nor unread.
    */
-  reportAll(reports: readonly EngineReport[]): CommittedChange[] {
+  reportAll(reports: readonly EngineReport[], at?: number): CommittedChange[] {
     if (!reports.length) return []
     const committed: CommittedChange[] = []
     this.store.transaction(() => {
       for (const report of reports) {
-        const now = this.now()
+        const now = at ?? this.now()
         const decision = decideReport(this.reportState(report), report, now)
         if (decision.error) continue
         committed.push(...this.commit(decision.conversationId ?? report.conversationId, decision, now).committed)

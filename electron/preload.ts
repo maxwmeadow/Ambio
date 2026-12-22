@@ -138,6 +138,8 @@ contextBridge.exposeInMainWorld('ambio', {
   createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string): Promise<ChatConversation> => ipcRenderer.invoke('chat:create', workspaceId, providerId, model, mappingAttemptId),
   chatSnapshot: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:snapshot', id),
   cachedChat: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:cached', id),
+  searchConversations: (workspaceIds: string[], query: string, limit?: number): Promise<import('../src/shared/conversationSearch').ConversationHit[]> => ipcRenderer.invoke('conversations:search', workspaceIds, query, limit),
+  forgetConversation: (conversationId: string): Promise<void> => ipcRenderer.invoke('conversations:forget', conversationId),
   onAgentFileStep: (callback: (step: AgentFileStep) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, step: AgentFileStep) => callback(step)
     ipcRenderer.on('agent:file-step', listener)
@@ -632,6 +634,10 @@ declare global {
       chatSnapshot: (id: string) => Promise<ChatSnapshot>
       onAgentFileStep: (callback: (step: AgentFileStep) => void) => () => void
       cachedChat: (id: string) => Promise<ChatSnapshot>
+      /** Conversations that match, one hit each, best first. */
+      searchConversations: (workspaceIds: string[], query: string, limit?: number) => Promise<import('../src/shared/conversationSearch').ConversationHit[]>
+      /** A deleted conversation (an Ambio chat is `chat:<id>`) leaves search too. */
+      forgetConversation: (conversationId: string) => Promise<void>
       sendChat: (input: ChatSendInput) => Promise<void>
       listChatCommands: (workspaceId: string) => Promise<AgentCommand[]>
       stopChat: (id: string) => Promise<void>

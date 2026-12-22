@@ -217,6 +217,12 @@ export class DeliveryEngine {
     if (!this.closed) store.transaction(() => store.setMeta(INGESTED_SINCE, String(began)))
   }
 
+  /** Reads back a conversation from before the host kept them, as of when it happened. */
+  async recall(workspaceId: string, conversationId: string) {
+    const runs = this.options.runs.list(workspaceId).filter(run => run.threadId === conversationId && this.ingestible(run)).sort((a, b) => a.startedAt - b.startedAt)
+    for (const run of runs) if (!this.closed) await this.ingest(run, this.options.runs.events(workspaceId, run.key).at(-1)?.at || run.startedAt)
+  }
+
   /** The runner changed a run. Bursts (text arrives several times a second) are read once. */
   runChanged(workspaceId: string, key: string) {
     if (this.pendingRuns.has(key)) return
@@ -240,15 +246,15 @@ export class DeliveryEngine {
   }
 
   /** Follows a run the host has a turn for; observes it first when the host does not. */
-  private ingest(run: DeliveryRun): Promise<void> {
+  private ingest(run: DeliveryRun, at?: number): Promise<void> {
     if (!this.ingestible(run)) return Promise.resolve()
     if (this.service.store.turn(run.threadId!, run.messageId)) {
-      this.follow(run)
+      this.follow(run, at)
       return Promise.resolve()
     }
     const pending = this.observing.get(run.key)
     if (pending) return pending
-    const work = this.observe(run)
+    const work = this.observe(run, at)
       .catch(error => console.error('[host] could not ingest an agent run', error))
       .finally(() => this.observing.delete(run.key))
     this.observing.set(run.key, work)
@@ -256,7 +262,7 @@ export class DeliveryEngine {
   }
 
   /** A turn the host did not start: read its request, record the turn, then follow it. */
-  private async observe(run: DeliveryRun) {
+  private async observe(run: DeliveryRun, at?: number) {
     const request = await this.requestOf(run)
     if (request === null) this.unrequested.add(run.key)
     if (!request || this.closed) return
@@ -264,15 +270,15 @@ export class DeliveryEngine {
     const latest = this.options.runs.list(run.workspaceId).find(item => item.key === run.key) ?? run
     const client = currentClientId(latest.hostId)
     const title = this.options.title?.(latest.workspaceId, latest.threadId!)
-    this.service.report({
+    this.service.reportAll([{
       kind: 'engine.observed', conversationId: latest.threadId!, workspaceId: latest.workspaceId, turnId: latest.messageId,
       at: request.at || latest.startedAt, by: { kind: 'desktop' }, client, request: { text: request.text, plan: request.plan },
       ...(latest.model ? { model: latest.model } : {}), ...(latest.thinking ? { thinking: latest.thinking } : {}),
       ...(latest.access ? { access: latest.access } : {}), effective: effectiveCapability(client, latest.access),
       ...(title ? { title } : {}), ...(latest.rootPath ? { rootPath: latest.rootPath } : {}),
       running: ACTIVE.has(latest.state),
-    })
-    this.follow(latest)
+    }], at)
+    this.follow(latest, at)
   }
 
   /** The canvas message a run answers. undefined: archd could not say now; try again on the next change. */
@@ -288,7 +294,7 @@ export class DeliveryEngine {
   }
 
   /** Reports a followed run's new items and how it stands, in one transaction. */
-  private follow(run: DeliveryRun) {
+  private follow(run: DeliveryRun, at?: number) {
     const { workspaceId, key } = run
     const conversationId = run.threadId!
     const turnId = run.messageId
@@ -316,7 +322,7 @@ export class DeliveryEngine {
         ...(answer ? { answer } : {}), ...(run.failure ? { failure: run.failure } : {}), ...(run.usage ? { usage: run.usage } : {}),
       })
     }
-    this.service.reportAll(reports)
+    this.service.reportAll(reports, at)
   }
 
   /** Opens what agents of host turns are waiting on, and closes what was answered elsewhere. */
