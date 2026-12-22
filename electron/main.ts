@@ -2639,6 +2639,7 @@ function setupIPC(): void {
         resume,
         freshPrompt,
         ...(antigravity ? { model: turn.model, thinking: chosen?.thinking, steering: !mapping } : {}),
+        ...(driver?.acpCopilot ? { steering: !mapping } : {}),
         // Below full access the agent's requests go to the person. A mapping turn
         // always runs with full access: setup shows no permission cards. An
         // Antigravity turn sent with no level asks.

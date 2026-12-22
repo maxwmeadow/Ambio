@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Send GitHub Copilot CLI a correction while it works, from the desktop or your phone, and it adjusts in the same reply. Needs Copilot CLI 1.0.125 or later.
+
 - GitHub Copilot CLI replies end when Copilot finishes speaking. Commands and subagents it leaves running show as background tasks, and you can send another message meanwhile. What its subagents say no longer mixes into the reply.
 
 - Choose how much GitHub Copilot CLI, Grok Build CLI and Antigravity CLI may do without asking: Ask me, Allow edits, Auto or Full access. Each asks you to choose once.

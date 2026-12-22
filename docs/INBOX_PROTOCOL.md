@@ -196,7 +196,7 @@ abort their own waits; Claude's are held by the MCP server, which cannot tell
 its turn was stopped.
 
 **Messages during a turn.** A run that takes messages while it works
-(`DeliveryRun.canSteer`: Claude Code, native Codex, Antigravity) keeps the message box open as "Send a correction while … works":
+(`DeliveryRun.canSteer`: Claude Code, native Codex, Antigravity, Copilot) keeps the message box open as "Send a correction while … works":
 `agent:delivery-steer` gives the message to the running turn and resolves once
 the agent has accepted it, when it is recorded in the run's activity as a
 `sent` event; until then the draft stays in the box. It is part of that host's

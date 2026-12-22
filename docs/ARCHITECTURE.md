@@ -2216,6 +2216,14 @@ running that leaves its prompt unanswered for 15 seconds (github/copilot-cli#581
 is taken as finished. Detached commands are not tracked, since they outlive
 Copilot.
 
+Corrections go to Copilot with `_session/steering`, which it says it supports
+when it connects (1.0.125 and later; an older one takes none, and `canSteer`
+stays off). A second `session/prompt` would cancel the first. Copilot reads a
+correction after its current sentence or step, moving a running command to the
+background, and reports that with `user.message`: only then is the `sent` event
+recorded and `steer` resolved. One it refuses, or is stopped before reading,
+stays a draft.
+
 Antigravity runs
 accept composer corrections through the running session, retaining the process
 until both the original request and any steered replacements finish. A completed

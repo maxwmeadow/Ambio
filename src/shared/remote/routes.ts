@@ -92,7 +92,7 @@ export const ROUTES: readonly RouteCapabilities[] = [
     enforcesAccess: true,
     levels: { confirm: 'read-only', edits: 'edits', auto: 'commands', full: 'full' },
     unset: 'full',
-    canSteer: false,
+    canSteer: true,
     canInterrupt: true,
     approvalsSurviveRestart: false,
     approvalWait: 'open',

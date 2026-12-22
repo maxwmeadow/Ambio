@@ -114,7 +114,7 @@ class GrokRequestTimeout extends Error {}
 
 /** Session construction can wait for each of the user's MCP servers to start. */
 export function grokRequestTimeout(method: string): number | undefined {
-  return method === 'session/prompt' ? undefined
+  return method === 'session/prompt' || method === '_session/steering' ? undefined
     : ['session/new', 'session/load', 'session/resume'].includes(method) ? 120000 : 30000
 }
 
@@ -254,7 +254,7 @@ export function ambioToolCall(call: any): boolean {
 
 /** Copilot's own name for what it adds to the protocol. */
 const COPILOT = 'github.com/copilot'
-const COPILOT_EVENTS = ['assistant.turn_start', 'assistant.idle', 'session.idle', 'subagent.started', 'subagent.completed', 'subagent.failed', 'system.notification']
+const COPILOT_EVENTS = ['assistant.turn_start', 'assistant.idle', 'session.idle', 'subagent.started', 'subagent.completed', 'subagent.failed', 'system.notification', 'user.message']
 /** Copilot says it is idle just before it answers a prompt that nothing holds open. */
 const IDLE_GRACE = 250
 /** An idle Copilot with nothing running may never answer (github/copilot-cli#5815); then its reply is taken as over. */
@@ -292,6 +292,10 @@ export class AcpClient {
   private prompted = false
   private steeringWork: Array<Promise<void>> = []
   private steeredOutcome: any
+  /** Corrections Copilot has been given and not yet read. */
+  private unread: Array<{ text: string; accepted: boolean; read(): void; failed(error: Error): void }> = []
+  /** Copilot says at the start whether it takes corrections (1.0.125 and later). */
+  private steersCopilot = false
   private permissionWaits = new Set<AbortController>()
   private configuration: any
   /** The agent's turn under way, however it began. */
@@ -360,6 +364,7 @@ export class AcpClient {
   /** Only hosts whose running-prompt semantics are qualified enable this. */
   async steer(prompt: string): Promise<void> {
     if (!this.turn.steering || !this.takingCorrections || this.closed || this.cancelled) throw new Error('This agent is not accepting input. Your draft is kept.')
+    if (this.turn.copilot) return this.steerCopilot(prompt)
     const work = (async () => {
       const result = await this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: prompt }] })
       if (result.stopReason && result.stopReason !== 'end_turn') throw new Error(`The agent did not accept the update (${result.stopReason}).`)
@@ -369,6 +374,37 @@ export class AcpClient {
     })()
     this.steeringWork.push(work)
     return work
+  }
+
+  /**
+   * Copilot takes a correction with a method of its own; a second prompt would
+   * cancel the first. It reads it when its current step or sentence is done,
+   * and only then has it reached the reply.
+   */
+  private steerCopilot(text: string): Promise<void> {
+    const refused = () => new Error('This agent is not accepting input. Your draft is kept.')
+    if (this.idle) return Promise.reject(refused())
+    return new Promise((resolve, reject) => {
+      const correction = { text, accepted: false, read: resolve, failed: reject }
+      this.unread.push(correction)
+      this.request('_session/steering', { sessionId: this.sessionId, prompt: [{ type: 'text', text }], _meta: { steering: { idleBehavior: 'promptRequired' } } })
+        .then(result => { if (result.outcome !== 'injected') throw refused(); correction.accepted = true })
+        .catch(error => { this.unread = this.unread.filter(item => item !== correction); reject(error) })
+    })
+  }
+
+  private readCorrections(corrections: AcpClient['unread']): void {
+    if (!corrections.length) return
+    this.unread = this.unread.filter(item => !corrections.includes(item))
+    // What it was saying came before it read this.
+    this.flushStream()
+    for (const { text, read } of corrections) { this.turn.onEvent({ kind: 'sent', text }); read() }
+  }
+
+  /** The prompt is over: what Copilot took in was part of it, and nothing else will be. */
+  private endCorrections(completed: boolean): void {
+    if (completed) this.readCorrections(this.unread.filter(item => item.accepted))
+    for (const { failed } of this.unread.splice(0)) failed(new Error('The agent stopped before it read this message. Your draft is kept.'))
   }
 
   /** Another turn in the session this process has open. A prompt still held open by background work gives way to it. */
@@ -489,6 +525,13 @@ export class AcpClient {
       }
       case 'assistant.idle': if (!agentId) this.idle = true; break
       case 'session.idle': this.endCopilotWork(); break
+      case 'user.message': {
+        if (agentId || !this.unread.length || !['steering', 'queued'].includes(data.delivery)) break
+        // It can read several at once.
+        const named = this.unread.filter(item => String(data.content ?? '').includes(item.text))
+        this.readCorrections(named.length ? named : this.unread.slice(0, 1))
+        break
+      }
       case 'subagent.started':
         if (agentId && typeof data.toolCallId === 'string') {
           const agent = { step: data.toolCallId, title: String(data.agentDescription || data.agentDisplayName || data.agentName || 'Subagent') }
@@ -800,6 +843,7 @@ export class AcpClient {
       try { await this.request('authenticate', { methodId, _meta: { headless: true } }) }
       catch { throw new Error('Grok is not signed in. Run grok login in a terminal, then send again.') }
     }
+    this.steersCopilot = initialized._meta?.steering?.supported === true
     const capabilities = initialized.agentCapabilities ?? {}
     this.promptCapabilities = capabilities.promptCapabilities ?? {}
     let resumed = false
@@ -978,12 +1022,13 @@ export class AcpClient {
         if (this.cancelled || this.closed) throw new Error('The turn was stopped before it began.')
       }
       const turn = this.request('session/prompt', { sessionId: this.sessionId, prompt: acpPrompt(prompt, attachments, this.promptCapabilities) })
-      this.takingCorrections = true
-      this.turn.onSteering?.(true)
+      this.takingCorrections = !this.turn.copilot || this.steersCopilot
+      if (this.takingCorrections) this.turn.onSteering?.(true)
       result = await Promise.race([turn, new Promise<any>(resolve => { this.answered = resolve })])
       if (current !== this.prompts) return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }
       this.addUsage(result.usage)
       if (this.turn.copilot && result.stopReason !== 'cancelled') this.endCopilotWork()
+      this.endCorrections(result.stopReason !== 'cancelled')
       // agy resolves the original request before its steered replacement ends.
       // Keep the process alive until every accepted correction has completed.
       for (let i = 0; i < steering.length; i++) await steering[i]
@@ -992,6 +1037,7 @@ export class AcpClient {
     finally {
       if (current === this.prompts) {
         clearTimeout(this.quietTimer)
+        this.endCorrections(false)
         this.answered = undefined; this.prompting = false; this.takingCorrections = false; this.turn.onSteering?.(false); this.flushStream()
       }
     }
