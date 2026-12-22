@@ -318,7 +318,7 @@ const STARTED = (name: string, extra = 'It remembers the conversation from one m
 
 export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
   grok: {
-    need: ['Grok Build CLI installed and signed in with grok login. Nothing needs to be open.'],
+    need: ['Grok Build CLI installed and signed in. Nothing needs to be open.'],
     how: STARTED('Grok Build CLI'),
     can: [
       'Edits files and runs commands as your message asks, at the access level you choose. What it needs to ask, it asks in the conversation.',

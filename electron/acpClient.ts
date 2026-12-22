@@ -1,6 +1,7 @@
 import { endedState, type TaskTracker } from './backgroundTasks.ts'
 import type { TodoTracker } from './agentTodos.ts'
 import os from 'node:os'
+import { randomUUID } from 'node:crypto'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
 import { PROSE_MAX, prose, thoughts } from './agentDrivers.ts'
 import { attachedImagesNote, fileUri, inlineImage } from './attachments.ts'
@@ -8,6 +9,7 @@ import type { Attachment } from '../src/shared/attachments.ts'
 import { commandLine, type AgentCommand, type CommandCall } from '../src/shared/agentCommands.ts'
 import { fileTargets, nativeFileTargets, scopedFileTargets } from './agentFileTargets.ts'
 import { elicitationForm, fit, grokForm, type AgentForm } from './acpQuestions.ts'
+import { grokModelState, grokSignInRequired } from './grokHeadless.ts'
 import type { AskPermission } from './claudeAgentSdk.ts'
 
 /**
@@ -263,6 +265,9 @@ const IDLE_LIMIT = 15000
 /** How long an agent says nothing, with only background work going, before its reply is taken as over. */
 const QUIET = 5000
 
+/** How long after its reply Grok may still begin a turn for a correction that came too late for it. */
+const LATE_GRACE = 1500
+
 export class AcpClient {
   private nextId = 1
   private pending = new Map<number, Pending>()
@@ -292,8 +297,8 @@ export class AcpClient {
   private prompted = false
   private steeringWork: Array<Promise<void>> = []
   private steeredOutcome: any
-  /** Corrections Copilot has been given and not yet read. */
-  private unread: Array<{ text: string; accepted: boolean; read(): void; failed(error: Error): void }> = []
+  /** Corrections Copilot or Grok has been given and not yet read. */
+  private unread: Array<{ id?: string; text: string; accepted: boolean; read(): void; failed(error: Error): void }> = []
   /** Copilot says at the start whether it takes corrections (1.0.125 and later). */
   private steersCopilot = false
   private permissionWaits = new Set<AbortController>()
@@ -322,6 +327,18 @@ export class AcpClient {
   private idle = false
   /** How Grok spells its own methods on the wire. */
   private extension = '_x.ai/'
+  /** The models Grok listed when it connected. */
+  private grokModels: any
+  /** Ambio's own ID for the open prompt, which Grok reports its turns by. */
+  private promptId = ''
+  /** This prompt was given a correction, which Grok may run as a turn of its own after the reply. */
+  private corrected = false
+  /** Grok took a correction in and has not ended a turn since. */
+  private correctionOpen = false
+  /** Grok runs a turn other than the open prompt's. */
+  private lateTurn = false
+  private lateTimer?: ReturnType<typeof setTimeout>
+  private lateOver?: () => void
 
   constructor(turn: AcpTurn) { this.turn = turn }
 
@@ -332,8 +349,7 @@ export class AcpClient {
       const timeout = grokRequestTimeout(method)
       const timer = timeout === undefined ? undefined : setTimeout(() => {
         this.pending.delete(id)
-        const recovery = method === 'authenticate' ? 'Run grok login in a terminal, then send again.'
-          : method.startsWith('session/') ? 'Check Grok’s MCP server startup and session output, then try again.'
+        const recovery = method.startsWith('session/') ? 'Check Grok’s MCP server startup and session output, then try again.'
             : 'Check Grok’s output and installed version, then try again.'
         reject(new GrokRequestTimeout(`${this.turn.authentication === 'grok' ? 'Grok' : 'The agent'} did not answer ${method} within ${timeout / 1000}s. ${this.turn.authentication === 'grok' ? recovery : 'Check the agent’s version, sign-in and server startup, then try again.'}`))
       }, timeout)
@@ -348,6 +364,7 @@ export class AcpClient {
     this.closed = true
     clearTimeout(this.quietTimer)
     this.unprompted?.()
+    this.lateOver?.()
     for (const controller of this.permissionWaits) controller.abort()
     this.flushStream()
     for (const waiting of this.pending.values()) { clearTimeout(waiting.timer); waiting.reject(new Error(reason)) }
@@ -359,12 +376,14 @@ export class AcpClient {
     this.cancelled = true
     for (const controller of this.permissionWaits) controller.abort()
     if (this.sessionId && !this.closed) this.turn.send(JSON.stringify({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: this.sessionId } }))
+    this.lateOver?.()
   }
 
   /** Only hosts whose running-prompt semantics are qualified enable this. */
   async steer(prompt: string): Promise<void> {
     if (!this.turn.steering || !this.takingCorrections || this.closed || this.cancelled) throw new Error('This agent is not accepting input. Your draft is kept.')
     if (this.turn.copilot) return this.steerCopilot(prompt)
+    if (this.turn.authentication === 'grok') return this.steerGrok(prompt)
     const work = (async () => {
       const result = await this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: prompt }] })
       if (result.stopReason && result.stopReason !== 'end_turn') throw new Error(`The agent did not accept the update (${result.stopReason}).`)
@@ -393,6 +412,43 @@ export class AcpClient {
     })
   }
 
+  /**
+   * Grok takes a correction with a method of its own and reads it between
+   * steps. One that comes too late for that runs as a turn after the reply,
+   * which `lateTurns` waits for.
+   */
+  private steerGrok(text: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const correction = { id: randomUUID(), text, accepted: false, read: resolve, failed: reject }
+      this.unread.push(correction)
+      this.corrected = true
+      this.checkLate()
+      this.request('_x.ai/interject', { sessionId: this.sessionId, text, interjectionId: correction.id })
+        .then(answer => {
+          if ((answer.result ?? answer).status !== 'queued') throw new Error('This agent is not accepting input. Your draft is kept.')
+          correction.accepted = true
+        })
+        .catch(error => { this.unread = this.unread.filter(item => item !== correction); reject(error) })
+        .finally(() => this.checkLate())
+    })
+  }
+
+  /** After a corrected reply, until Grok has run every correction the reply did not. */
+  private async lateTurns(): Promise<void> {
+    await new Promise<void>(resolve => { this.lateOver = resolve; this.checkLate() })
+    clearTimeout(this.lateTimer)
+    this.lateOver = undefined
+  }
+
+  private checkLate(): void {
+    clearTimeout(this.lateTimer)
+    if (!this.lateOver) return
+    if (this.closed || this.cancelled) { this.lateOver(); return }
+    // Grok reports the end of a turn it has begun.
+    if (this.lateTurn) return
+    this.lateTimer = setTimeout(this.lateOver, this.correctionOpen || this.unread.length ? IDLE_LIMIT : LATE_GRACE)
+  }
+
   private readCorrections(corrections: AcpClient['unread']): void {
     if (!corrections.length) return
     this.unread = this.unread.filter(item => !corrections.includes(item))
@@ -401,7 +457,7 @@ export class AcpClient {
     for (const { text, read } of corrections) { this.turn.onEvent({ kind: 'sent', text }); read() }
   }
 
-  /** The prompt is over: what Copilot took in was part of it, and nothing else will be. */
+  /** The prompt is over: what the agent took in was part of it, and nothing else will be. */
   private endCorrections(completed: boolean): void {
     if (completed) this.readCorrections(this.unread.filter(item => item.accepted))
     for (const { failed } of this.unread.splice(0)) failed(new Error('The agent stopped before it read this message. Your draft is kept.'))
@@ -411,7 +467,7 @@ export class AcpClient {
   next(turn: AcpTurn): Promise<AcpOutcome> {
     const prior = this.turn
     this.turn = turn; this.cancelled = false; this.prompting = false; this.usage = undefined
-    clearTimeout(this.quietTimer); this.unprompted?.()
+    clearTimeout(this.quietTimer); this.unprompted?.(); this.lateOver?.()
     return this.current = (async () => {
       turn.onSession(this.sessionId)
       await this.configure(this.configuration, prior)
@@ -504,7 +560,21 @@ export class AcpClient {
       case 'subagent_spawned': this.subagents.set(update.subagent_id, String(update.description || update.subagent_type || 'Subagent')); break
       case 'subagent_progress': if (typeof update.message === 'string') tasks.detail(update.subagent_id, update.message); break
       case 'subagent_finished': this.subagents.delete(update.subagent_id); tasks.end(update.subagent_id, endedState(update.status)); break
-      case 'turn_completed': this.unprompted?.()
+      case 'interjection': {
+        const named = this.unread.filter(item => item.id === update.interjectionId)
+        this.correctionOpen = true
+        this.readCorrections(named.length ? named : this.unread.slice(0, 1))
+        this.checkLate()
+        break
+      }
+      case 'changed':
+        this.lateTurn = !!update.runningPromptId && update.runningPromptId !== this.promptId
+        this.checkLate()
+        break
+      case 'turn_completed':
+        this.correctionOpen = false; this.lateTurn = false
+        this.checkLate()
+        this.unprompted?.()
     }
   }
 
@@ -624,11 +694,15 @@ export class AcpClient {
       if (this.turn.copilot && !this.replaying && message.params?.sessionId === this.sessionId) this.copilotEvent(message.params)
       return
     }
-    const own = /^(_?x\.ai\/)(?:session_notification|session\/update|task_backgrounded|task_completed)$/.exec(message.method)
+    const own = /^(_?x\.ai\/)(?:session_notification|session\/update|session\/interjection|queue\/changed|task_backgrounded|task_completed)$/.exec(message.method)
     if (own && message.id === undefined) {
       this.extension = own[1]
-      const update = message.params?.update ?? message.params
-      if (!message.params?.sessionId || message.params.sessionId === this.sessionId) this.grokUpdate(update?.sessionUpdate ? update : { ...update, sessionUpdate: message.method.split('/').pop() })
+      // Some versions put the whole notification inside another.
+      const params = message.params?.params ?? message.params
+      const update = params?.update ?? params
+      // What a loaded session replays has happened already.
+      if (this.replaying || params?._meta?.isReplay) return
+      if (!params?.sessionId || params.sessionId === this.sessionId) this.grokUpdate(update?.sessionUpdate ? update : { ...update, sessionUpdate: message.method.split('/').pop() })
       return
     }
     if (message.id === undefined) return
@@ -770,7 +844,10 @@ export class AcpClient {
     // What a subagent says goes to the agent that asked it, not into the reply.
     const agentId: string | undefined = this.turn.copilot ? update._meta?.[COPILOT]?.agentId : undefined
     if (agentId && !['tool_call', 'tool_call_update'].includes(update.sessionUpdate)) return
-    if (!agentId && ['tool_call', 'agent_message_chunk', 'agent_thought_chunk'].includes(update.sessionUpdate)) this.idle = false
+    if (!agentId && ['tool_call', 'agent_message_chunk', 'agent_thought_chunk'].includes(update.sessionUpdate)) {
+      this.idle = false
+      if (this.lateOver) { this.lateTurn = true; this.checkLate() }
+    }
     // The agent's to-do list, whole each time. ACP calls it a plan.
     if (update.sessionUpdate === 'plan') { this.turn.todos?.replace(update.entries); return }
     if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'agent_message_chunk') {
@@ -835,29 +912,32 @@ export class AcpClient {
         ...(turn.copilot ? { _meta: { [COPILOT]: { events: COPILOT_EVENTS } } } : {}) },
       clientInfo: { name: 'ambio', title: 'Ambio', version: '1' },
     })
-    if (turn.authentication === 'grok') {
-      const methods: Array<{ id: string }> = initialized.authMethods ?? []
-      const methodId = process.env.XAI_API_KEY && methods.some(method => method.id === 'xai.api_key')
-        ? 'xai.api_key' : methods.find(method => method.id === 'cached_token')?.id ?? methods.find(method => method.id === 'grok.com')?.id
-      if (!methodId) throw new Error('Grok has no supported headless authentication method. Update Grok, then try again.')
-      try { await this.request('authenticate', { methodId, _meta: { headless: true } }) }
-      catch { throw new Error('Grok is not signed in. Run grok login in a terminal, then send again.') }
-    }
+    this.grokModels = grokModelState(initialized)
     this.steersCopilot = initialized._meta?.steering?.supported === true
     const capabilities = initialized.agentCapabilities ?? {}
     this.promptCapabilities = capabilities.promptCapabilities ?? {}
     let resumed = false
     let session: any
+    // Grok signs itself in from what it has saved. Asked to authenticate, it can
+    // open a sign-in page nobody asked for, so only an API key is ever named.
+    const open = async (method: string, params: object): Promise<any> => {
+      try { return await this.request(method, params) } catch (error) {
+        const key = turn.authentication === 'grok' && !!process.env.XAI_API_KEY && initialized.authMethods?.some((item: any) => item?.id === 'xai.api_key')
+        if (!key || !grokSignInRequired(error)) throw error
+        try { await this.request('authenticate', { methodId: 'xai.api_key', _meta: { headless: true } }) } catch { throw error }
+        return this.request(method, params)
+      }
+    }
     const setup = { cwd: turn.cwd, mcpServers: turn.mcpServers, ...(turn.access?.meta ? { _meta: turn.access.meta } : {}) }
     // A command acts on the conversation the agent has; a new session has none.
     const retainSession = !!turn.command
     if (turn.resume && retainSession && !(capabilities.sessionCapabilities?.resume || capabilities.loadSession)) throw new Error('This agent cannot reopen the retained conversation. Start a new conversation to continue.')
     if (turn.resume && (capabilities.sessionCapabilities?.resume || capabilities.loadSession)) {
       try {
-        if (capabilities.sessionCapabilities?.resume) session = await this.request('session/resume', { sessionId: turn.resume, ...setup })
+        if (capabilities.sessionCapabilities?.resume) session = await open('session/resume', { sessionId: turn.resume, ...setup })
         else {
           this.replaying = true
-          session = await this.request('session/load', { sessionId: turn.resume, ...setup })
+          session = await open('session/load', { sessionId: turn.resume, ...setup })
         }
         this.sessionId = turn.resume
         resumed = true
@@ -869,7 +949,7 @@ export class AcpClient {
       finally { this.replaying = false }
     }
     if (!resumed) {
-      try { session = await this.request('session/new', setup) } catch (error) {
+      try { session = await open('session/new', setup) } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         throw new Error(turn.authentication !== 'grok' && /auth/i.test(message) ? `${message}. Sign in to this agent in its own terminal, then send again.` : message, { cause: error })
       }
@@ -938,7 +1018,8 @@ export class AcpClient {
     const turn = this.turn
     const options: any[] = Array.isArray(session?.configOptions) ? session.configOptions : []
     const values = (option: any): any[] => (option.options ?? []).flatMap((item: any) => Array.isArray(item.options) ? item.options : [item])
-    if (turn.model && turn.model !== prior?.model) {
+    if (turn.authentication === 'grok') await this.configureGrok(session, prior)
+    else if (turn.model && turn.model !== prior?.model) {
       const option = options.find(option => option.category === 'model' || option.id === 'model')
       if (option && values(option).some(item => item.value === turn.model)) {
         const result = await this.request('session/set_config_option', { sessionId: this.sessionId, configId: option.id, value: turn.model })
@@ -947,7 +1028,7 @@ export class AcpClient {
         await this.request('session/set_model', { sessionId: this.sessionId, modelId: turn.model })
       } else throw new Error('The selected model is not available in this ACP session. Choose an available model or start a new conversation with another model.')
     }
-    if (turn.thinking && (turn.thinking !== prior?.thinking || turn.model !== prior?.model)) {
+    if (turn.authentication !== 'grok' && turn.thinking && (turn.thinking !== prior?.thinking || turn.model !== prior?.model)) {
       const option = (this.configuration.configOptions ?? []).find((option: any) => option.category === 'thought_level' || option.id === 'thought_level')
       if (!option || !values(option).some(item => item.value === turn.thinking)) throw new Error('The selected thinking level is not available for this model.')
       await this.request('session/set_config_option', { sessionId: this.sessionId, configId: option.id, value: turn.thinking })
@@ -980,6 +1061,22 @@ export class AcpClient {
     }
   }
 
+  /** Grok takes the model and thinking level together, and keeps the level of its last turn unless told another. */
+  private async configureGrok(session: any, prior?: AcpTurn): Promise<void> {
+    const { model, thinking } = this.turn
+    if (model === prior?.model && thinking === prior?.thinking) return
+    const state = session?.models ?? this.grokModels
+    // A reopened conversation has the model and level it was left with, which
+    // may not be the ones Grok listed when it connected.
+    const reopened = !prior && !!this.turn.resume && this.sessionId === this.turn.resume
+    const modelId = model ?? (reopened ? session?.models : state)?.currentModelId
+    if (!modelId || !prior && !reopened && !thinking && modelId === state?.currentModelId) return
+    const usual = state?.availableModels?.find((item: any) => item?.modelId === modelId)?._meta?.reasoningEffort
+    const reasoningEffort = thinking ?? ((prior?.thinking || reopened) && typeof usual === 'string' ? usual : undefined)
+    await this.request('session/set_model', { sessionId: this.sessionId, modelId, ...(reasoningEffort ? { _meta: { reasoningEffort } } : {}) })
+    if (session?.models) session.models.currentModelId = modelId
+  }
+
   /** Send another turn in the open session after the previous prompt returned. */
   get canFollowUp(): boolean { return this.prompted && !this.prompting && !this.closed && !this.cancelled }
 
@@ -1009,6 +1106,9 @@ export class AcpClient {
     this.prompting = true
     this.prompted = true
     this.idle = false
+    this.corrected = this.correctionOpen = this.lateTurn = false
+    const grok = this.turn.authentication === 'grok'
+    if (grok) this.promptId = randomUUID()
     let result: any
     try {
       // Only an explicit follow-up runs after a successful native command.
@@ -1021,12 +1121,17 @@ export class AcpClient {
         }
         if (this.cancelled || this.closed) throw new Error('The turn was stopped before it began.')
       }
-      const turn = this.request('session/prompt', { sessionId: this.sessionId, prompt: acpPrompt(prompt, attachments, this.promptCapabilities) })
+      const turn = this.request('session/prompt', { sessionId: this.sessionId, prompt: acpPrompt(prompt, attachments, this.promptCapabilities), ...(grok ? { _meta: { promptId: this.promptId } } : {}) })
       this.takingCorrections = !this.turn.copilot || this.steersCopilot
       if (this.takingCorrections) this.turn.onSteering?.(true)
       result = await Promise.race([turn, new Promise<any>(resolve => { this.answered = resolve })])
       if (current !== this.prompts) return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }
       this.addUsage(result.usage)
+      if (this.corrected && result.stopReason !== 'cancelled') {
+        await this.lateTurns()
+        if (current !== this.prompts) return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }
+        if (this.cancelled) result = { ...result, stopReason: 'cancelled' }
+      }
       if (this.turn.copilot && result.stopReason !== 'cancelled') this.endCopilotWork()
       this.endCorrections(result.stopReason !== 'cancelled')
       // agy resolves the original request before its steered replacement ends.

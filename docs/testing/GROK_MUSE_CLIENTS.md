@@ -10,10 +10,13 @@ authenticated trials.
 - `electron/grokMuseClients.test.mjs`: install/repair/removal across OS layouts,
   unrelated settings and authored instructions, optional Muse server mode,
   malformed maps, ancestor Grok config and shared compatibility files.
-- `electron/grokMuseDrivers.test.mjs`: CLI discovery, advertised Grok auth,
+- `electron/grokMuseDrivers.test.mjs`: CLI discovery, Grok opening a session without asking it to authenticate,
   per-session MCP binding, Claude-only permission-hook environment, Muse MSP v1 start/resume/fresh
   fallback, model selection/discovery, events, Stop, unexpected exit,
   interactive blocking and workspace mismatch. These use strict protocol peers.
+- `electron/grokCorrections.test.mjs`, `electron/grokAccount.test.mjs`:
+  corrections, thinking levels, models, plan limits, sign-in and sign-out, and
+  finding 2.x, against stand-ins written from xAI's published 1.x source.
 - `tests/e2e/agent-delivery.spec.ts`: Grok ACP and Muse MSP peers exercise
   discovery, first-use guides, real Send, persisted work-order handoff,
   workspace/host binding, plain serve arguments and visible completion.
@@ -28,8 +31,8 @@ authenticated trials.
 
 Native Grok `@xai-official/grok` 1.0.67 was installed here: help, catalog and
 ACP initialization were checked without an account. It advertises `grok.com`
-as its authentication method; the driver also accepts the documented
-`cached_token` / `xai.api_key` methods. This container cannot apply its read-only
+as its authentication method. The driver names only `xai.api_key`, and only
+after a refusal: `authenticate` with another method can open a browser. This container cannot apply its read-only
 sandbox; Grok refuses to run with missing protections. Muse's installer domain
 is blocked by workspace network policy, so no native Muse trial was possible.
 Muse protocol behavior is checked against Meta's published MSP v1 schema/SDK,
@@ -123,7 +126,13 @@ Also run the app locally and check:
    visibly if the read-only sandbox cannot start. Muse relies on its prompt for
    the plan turn's no-edit restriction.
 3. Sign out of one CLI and send: the run must fail with a visible recovery
-   path, not stay running indefinitely. Sign back in using the CLI.
+   path, not stay running indefinitely. For Grok, no browser may open until you
+   press Sign in. Sign in there, once in the browser and once with a code, and
+   sign out in Settings → Agents. Sign back in to Muse using its CLI.
+   For Grok also check, on 1.x and 2.x: the model menu's thinking levels and
+   that the chosen one is used; `/usage`; and a correction during a command,
+   while it writes, and just as the reply ends (it must be answered in the same
+   turn). Repeat a correction from the phone.
 4. To test your own terminal sessions, use Settings → Agents → Add Ambio.
    Test `/ambio-map`, inbox watching, Repair, Test and Disconnect. Other
    clients' configuration and authored instructions must survive. Muse's
@@ -154,9 +163,9 @@ Also run the app locally and check:
 
   Repeat at 35000ms to cross Grok's own usual 30s server-start deadline. Grok
   may reject that server itself; record its outcome. Ambio must not impose a
-  competing 30s session deadline, report “Run grok login”, or create another
+  competing 30s session deadline, report that Grok is signed out, or create another
   session because of that startup timeout. Session new/load/resume have 120s
-  deadlines; initialize/authenticate remain bounded at 30s. The unit tests
+  deadlines; initialize remains bounded at 30s. The unit tests
   advance fake timers through slow new, load and resume responses and assert
   the stage-specific errors. Run with a retained session too, using the
   follow-up in the conversation trial.

@@ -10,6 +10,7 @@ import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess,
 import { commandOf, ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { copilotSignInRequired } from './copilotHeadless.ts'
+import { grokSignInRequired } from './grokHeadless.ts'
 import { antigravityAcpSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
 import { MuseClient, type MuseTurn } from './museClient.ts'
@@ -141,6 +142,22 @@ function executable(file: string, unreadable: string[] = []): boolean {
   }
 }
 
+/** Grok Build 2.x takes over Cursor's own command: the name stays, and Grok answers. */
+function runsGrok(file: string): boolean {
+  try { return /^agent-host(?:[-.]|$)/i.test(basename(fs.realpathSync(file))) } catch { return false }
+}
+
+/** Cursor's Windows folder has scripts that start its newest version with the Node beside it, until they start Grok instead. */
+function cursorOnWindows(folder: string): DeliveryLauncher | undefined {
+  try {
+    if (['cursor-agent.cmd', 'cursor-agent.ps1'].some(name => { try { return /agent-host/i.test(fs.readFileSync(join(folder, name), 'utf8')) } catch { return false } })) return undefined
+    for (const version of fs.readdirSync(join(folder, 'versions')).sort().reverse()) {
+      const command = join(folder, 'versions', version, 'node.exe'), entry = join(folder, 'versions', version, 'index.js')
+      if (executable(command) && executable(entry)) return { command, args: [entry] }
+    }
+  } catch { /* not installed */ }
+}
+
 /** Resolve known CLIs, including native installs and npm's Windows JS entrypoints.
  * Never invoke a .cmd shim through a shell with a human-authored prompt. */
 export function findDeliveryCli(hostId: string, env = process.env, platform = process.platform, home = os.homedir(), node = process.execPath, unreadable: string[] = []): DeliveryLauncher | undefined {
@@ -160,9 +177,10 @@ export function findDeliveryCli(hostId: string, env = process.env, platform = pr
     for (const name of names) {
       // A name that carries its own extension is that file on every platform.
       const command = join(dir, platform === 'win32' && !name.includes('.') ? `${name}.exe` : name)
-      if (executable(command, unreadable)) return { command, args: [] }
+      if (executable(command, unreadable) && !(hostId === 'cursor-cli' && runsGrok(command))) return { command, args: [] }
     }
   }
+  if (hostId === 'cursor-cli' && platform === 'win32') return cursorOnWindows(join(env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'), 'cursor-agent'))
   const pkg = NPM_PACKAGES[hostId]
   if (!pkg) return undefined
   const npmDirs = [...dirs.map(dir => join(dir, 'node_modules')), join(env.APPDATA ?? join(home, 'AppData', 'Roaming'), 'npm', 'node_modules'), '/usr/local/lib/node_modules', '/opt/homebrew/lib/node_modules']
@@ -175,6 +193,12 @@ export function findDeliveryCli(hostId: string, env = process.env, platform = pr
     const entry = hostId === 'grok' ? join(dir, pkg.name, 'bin', 'grok-bootstrap.js') : script
     if (!fs.existsSync(entry)) continue
     return { command: node, args: [entry], bundledNode: true }
+  }
+  if (hostId === 'grok') {
+    // Grok Build 2.x can be installed under this name alone. It is last because
+    // it can be there while `grok` is still the version in use.
+    const command = join(env.GROK_HOME ?? join(home, '.grok'), 'bin', platform === 'win32' ? 'agent-host.exe' : 'agent-host')
+    if (executable(command, unreadable)) return { command, args: [] }
   }
   return undefined
 }
@@ -229,7 +253,10 @@ export function selectedDeliveryCli(hostId: string, file: string, platform = pro
     if (!isAbsolute(file) || !fs.statSync(file).isFile()) throw new Error()
     fs.accessSync(file, /\.(?:[cm]?js|cmd|bat|ps1)$/i.test(file) ? fs.constants.R_OK : process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK)
   } catch { throw new Error('The selected CLI file is missing, inaccessible, or not executable. Locate it again.') }
+  if (hostId === 'cursor-cli' && runsGrok(file)) throw new Error('This command now starts Grok Build. Choose Grok Build in the agent menu instead.')
   if (/\.(?:cmd|bat|ps1)$/i.test(file)) {
+    const cursor = hostId === 'cursor-cli' ? cursorOnWindows(dirname(file)) : undefined
+    if (cursor) return cursor
     const pkg = NPM_PACKAGES[hostId]
     const packageDir = pkg && join(dirname(file), 'node_modules', pkg.name)
     const script = pkg && packageDir && npmEntry(packageDir, pkg)
@@ -1269,7 +1296,9 @@ export class DeliveryRunner {
               : input.hostId === 'antigravity-cli' && antigravityAcpSignInRequired(error)
                 ? antigravitySignInError()
                 : input.hostId === 'copilot-cli' && copilotSignInRequired(error)
-                  ? { kind: 'error', text: 'GitHub Copilot is signed out. Sign in, then send again.', signIn: 'copilot-cli' } : { kind: 'error', text: error instanceof Error ? error.message : String(error) }
+                  ? { kind: 'error', text: 'GitHub Copilot is signed out. Sign in, then send again.', signIn: 'copilot-cli' }
+                : input.hostId === 'grok' && grokSignInRequired(error)
+                  ? { kind: 'error', text: 'Grok Build is signed out. Sign in, then send again.', signIn: 'grok' } : { kind: 'error', text: error instanceof Error ? error.message : String(error) }
             acpError = event.text
             report(event)
             if (!pauseMapping()) void replyOver()

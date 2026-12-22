@@ -1,3 +1,4 @@
+import { GROK_ENV } from './grokHeadless.ts'
 import { CODEX_SIGN_IN_MESSAGE } from './codexProtocol.ts'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -753,9 +754,9 @@ const DRIVERS: Record<string, AgentDriver> = {
     // has none for edits alone. It also imports Claude Code's settings, whose
     // default mode could widen the level; the variable is its own switch for that.
     acpAccess: {
-      confirm: { meta: { yoloMode: false, autoMode: false }, env: { _GROK_CLAUDE_MARKER_OVERRIDE: '1' } },
-      edits: { meta: { yoloMode: false, autoMode: false }, allowsEdits: true, env: { _GROK_CLAUDE_MARKER_OVERRIDE: '1' } },
-      auto: { meta: { yoloMode: false, autoMode: true }, env: { _GROK_CLAUDE_MARKER_OVERRIDE: '1' } },
+      confirm: { meta: { yoloMode: false, autoMode: false }, env: GROK_ENV },
+      edits: { meta: { yoloMode: false, autoMode: false }, allowsEdits: true, env: GROK_ENV },
+      auto: { meta: { yoloMode: false, autoMode: true }, env: GROK_ENV },
     },
     preflight(readOnly, env, platform) {
       if (!readOnly) return

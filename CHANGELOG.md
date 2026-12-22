@@ -7,6 +7,14 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Sign in to Grok Build CLI from Ambio, in Settings → Agents, the agent's guide or a reply that failed because you were signed out. It uses Grok's own sign-in, shared with your terminal. Sending a message while signed out no longer opens a browser page by itself.
+
+- Send Grok Build CLI a correction while it works, from the desktop or your phone.
+
+- Choose a thinking level for Grok Build CLI models that have them, and see your Grok plan's usage in `/usage` and on your phone's Usage page.
+
+- Ambio finds Grok Build 2 when it is installed under its new name, finds Cursor CLI on Windows, and no longer lists Cursor CLI when its command starts Grok Build.
+
 - Sign in to GitHub Copilot CLI from Ambio, in Settings → Agents, the agent's guide or a reply that failed because you were signed out. It uses Copilot's own GitHub sign-in, shared with your terminal, and you can sign out there too.
 
 - The GitHub Copilot CLI model menu lists only the models your account can use, instead of every model Copilot knows.

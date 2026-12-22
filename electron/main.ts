@@ -13,6 +13,7 @@ import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
 import { CopilotSignIn } from './copilotSignIn'
+import { GrokSignIn } from './grokSignIn'
 import { isAgentSignInHost, type AgentSignInHost } from '../src/shared/agentSignIn'
 import { ChatGPTAuth } from './chatgptAuth'
 import { CHATGPT_USAGE_URL } from '../src/shared/chatgpt'
@@ -2296,8 +2297,10 @@ function setupIPC(): void {
     return target ? listModels(hostId, target.launcher, os.homedir()) : []
   }
   let antigravitySignInPhase: AgentSignInPhase | undefined
-  let copilotAccount: string | undefined
+  /** Who each agent whose models depend on the account was last signed in as. */
+  const accounts = new Map<string, string>()
   const copilotLauncher = () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'copilot-cli')?.launcher
+  const grokLauncher = () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'grok')?.launcher
   const signIn = new AgentSignIn({
     codex: codexSignIn({
       launcher: () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'codex')?.launcher,
@@ -2311,14 +2314,16 @@ function setupIPC(): void {
       () => deliveryRunner.hasActiveHost('claude-code'),
     ),
     'copilot-cli': new CopilotSignIn(copilotLauncher, url => shell.openExternal(url), () => deliveryRunner.hasActiveHost('copilot-cli')),
+    grok: new GrokSignIn(grokLauncher, () => deliveryRunner.hasActiveHost('grok')),
   }, state => {
-    // Another Copilot account may be offered other models.
-    if (state.hostId === 'copilot-cli' && (state.phase === 'signedIn' || state.phase === 'signedOut')) {
-      const account = `${state.phase}:${state.account ?? ''}`
-      if (copilotAccount !== undefined && copilotAccount !== account) {
-        void listModels('copilot-cli', copilotLauncher(), os.homedir(), { fresh: true }).finally(() => agentModelsChanged('copilot-cli'))
+    // Another Copilot or Grok account may be offered other models.
+    if ((state.hostId === 'copilot-cli' || state.hostId === 'grok') && (state.phase === 'signedIn' || state.phase === 'signedOut')) {
+      const { hostId } = state
+      const account = `${state.phase}:${state.account ?? ''}`, known = accounts.get(hostId)
+      if (known !== undefined && known !== account) {
+        void listModels(hostId, hostId === 'grok' ? grokLauncher() : copilotLauncher(), os.homedir(), { fresh: true }).finally(() => agentModelsChanged(hostId))
       }
-      copilotAccount = account
+      accounts.set(hostId, account)
     }
     // A new Antigravity sign-in can change which models its account offers.
     if (state.hostId === 'antigravity-cli') {
@@ -2652,6 +2657,7 @@ function setupIPC(): void {
         freshPrompt,
         ...(antigravity ? { model: turn.model, thinking: chosen?.thinking, steering: !mapping } : {}),
         ...(driver?.acpCopilot ? { steering: !mapping } : {}),
+        ...(request.hostId === 'grok' ? { model: turn.model, thinking: effort, steering: !mapping } : {}),
         // Below full access the agent's requests go to the person. A mapping turn
         // always runs with full access: setup shows no permission cards. An
         // Antigravity turn sent with no level asks.

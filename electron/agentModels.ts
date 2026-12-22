@@ -6,6 +6,7 @@ import { StringDecoder } from 'node:string_decoder'
 import type { ModelOption } from '../src/shared/agentDelivery.ts'
 import type { DriverLauncher } from './agentDrivers.ts'
 import { askCopilot } from './copilotHeadless.ts'
+import { askGrok, grokAccountModels } from './grokHeadless.ts'
 import { MuseClient } from './museClient.ts'
 import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer.ts'
 
@@ -19,6 +20,7 @@ import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer
  * Copilot CLI: what the signed-in account is offered (`models.list` over its
  * headless connection). A Copilot too old for that gives the choices `copilot
  * help config` lists, which are every model there is.
+ * Grok Build: what it lists when it connects, before any session.
  * Antigravity CLI: the saved catalog in antigravityCatalog.ts.
  */
 
@@ -73,6 +75,13 @@ export function copilotModels(help: string): ModelOption[] {
     if (/^\s*`[a-zA-Z]+`:/.test(line)) break
   }
   return models
+}
+
+/** What Grok lists when it connects, each model with its thinking levels; `grok models` gives an older one's names. */
+async function grokOffered(launcher: DriverLauncher): Promise<ModelOption[]> {
+  const listed = await askGrok(launcher, async ({ models, ask }) => models ?? await ask('_x.ai/models/list'))
+  const models = grokAccountModels(listed)
+  return models.length ? models : grokModels(await readAgentOutput(launcher, ['models']))
 }
 
 /** Native `grok models` catalog, excluding headings and sign-in messages. */
@@ -200,7 +209,7 @@ export function listModels(hostId: string, launcher: DriverLauncher | undefined,
       try { return codexModels(fs.readFileSync(join(process.env.CODEX_HOME ?? join(home, '.codex'), 'models_cache.json'), 'utf8')) } catch { return [] }
     }
     if (!launcher) return []
-    if (hostId === 'grok') return grokModels(await readAgentOutput(launcher, ['models']))
+    if (hostId === 'grok') return grokOffered(launcher)
     if (hostId === 'muse') return museModels(launcher)
     if (hostId === 'copilot-cli') return copilotOffered(launcher)
     return []

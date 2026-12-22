@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { spawn } from 'node:child_process'
+import { grokSignInRequired } from './grokHeadless.ts'
 import { AcpClient } from './acpClient.ts'
 import { DeliveryRunner, deliveryPlan, deliveryTargets, findDeliveryCli } from './agentDelivery.ts'
 import { agentDriver } from './agentDrivers.ts'
@@ -48,17 +49,19 @@ for (const platform of ['linux', 'darwin', 'win32']) {
 }
 
 for (const methodId of ['cached_token', 'xai.api_key', 'grok.com']) {
-  test(`Grok authenticates with advertised ${methodId} before attaching the per-run MCP server`, async () => {
-    const requests = [], events = []
-    let client
+  test(`Grok advertising ${methodId} opens the session itself, and is only ever told to use an API key`, async () => {
+    const requests = []
+    let client, keyed = methodId !== 'xai.api_key'
     const server = { name: 'ambio', command: 'archd', args: ['mcp-run', '--ambio-host=grok'], env: [{ name: 'AMBIO_WORKSPACE_ID', value: 'ws' }] }
     client = new AcpClient({
-      cwd: os.tmpdir(), prompt: 'Claim turn', readOnly: false, authentication: 'grok', mcpServers: [server], onSession() {}, onEvent: event => events.push(event),
+      cwd: os.tmpdir(), prompt: 'Claim turn', readOnly: false, authentication: 'grok', mcpServers: [server], onSession() {}, onEvent() {},
       send: line => {
         const request = JSON.parse(line); requests.push(request)
-        const result = request.method === 'initialize' ? { authMethods: [{ id: methodId }], agentCapabilities: {} }
-          : request.method === 'session/new' ? { sessionId: 'native-session' } : request.method === 'session/prompt' ? { stopReason: 'end_turn' } : {}
-        queueMicrotask(() => client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, result })))
+        if (request.method === 'authenticate') keyed = true
+        const reply = request.method === 'session/new' && !keyed ? { error: { code: -32000, message: 'Authentication required' } }
+          : { result: request.method === 'initialize' ? { authMethods: [{ id: methodId }], agentCapabilities: {} }
+            : request.method === 'session/new' ? { sessionId: 'native-session' } : request.method === 'session/prompt' ? { stopReason: 'end_turn' } : {} }
+        queueMicrotask(() => client.receive(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...reply })))
       },
     })
     // The API method is offered by some builds; no credential value is inspected or logged.
@@ -66,23 +69,23 @@ for (const methodId of ['cached_token', 'xai.api_key', 'grok.com']) {
     if (methodId === 'xai.api_key') process.env.XAI_API_KEY = 'fixture-only'
     try {
       assert.equal((await client.run()).stopReason, 'end_turn')
-      assert.deepEqual(requests.map(request => request.method), ['initialize', 'authenticate', 'session/new', 'session/prompt'])
-      assert.equal(requests[1].params.methodId, methodId)
-      assert.equal(requests[1].params._meta.headless, true)
-      assert.deepEqual(requests[2].params.mcpServers, [server])
+      assert.deepEqual(requests.map(request => request.method), methodId === 'xai.api_key'
+        ? ['initialize', 'session/new', 'authenticate', 'session/new', 'session/prompt'] : ['initialize', 'session/new', 'session/prompt'])
+      assert.deepEqual(requests.find(request => request.method === 'authenticate')?.params, methodId === 'xai.api_key' ? { methodId, _meta: { headless: true } } : undefined)
+      assert.deepEqual(requests.at(-2).params.mcpServers, [server])
     } finally { client.close(); if (previous === undefined) delete process.env.XAI_API_KEY; else process.env.XAI_API_KEY = previous }
   })
 }
 
-test('Grok authentication failure is actionable and never submits a prompt', async () => {
+test('A signed-out Grok turn says so, never submits a prompt and opens no sign-in page', async () => {
   let client
   const methods = []
   client = new AcpClient({ cwd: os.tmpdir(), prompt: 'p', readOnly: false, authentication: 'grok', mcpServers: [], onSession() {}, onEvent() {}, send: line => {
     const request = JSON.parse(line); methods.push(request.method)
-    queueMicrotask(() => client.receive(JSON.stringify({ id: request.id, ...(request.method === 'initialize' ? { result: { authMethods: [{ id: 'grok.com' }] } } : { error: { message: 'Not signed in' } }) })))
+    queueMicrotask(() => client.receive(JSON.stringify({ id: request.id, ...(request.method === 'initialize' ? { result: { authMethods: [{ id: 'grok.com' }] } } : { error: { code: -32000, message: 'Authentication required' } }) })))
   } })
-  await assert.rejects(client.run(), /Run grok login/)
-  assert.deepEqual(methods, ['initialize', 'authenticate'])
+  await assert.rejects(client.run(), error => grokSignInRequired(error))
+  assert.deepEqual(methods, ['initialize', 'session/new'])
   client.close()
 })
 
@@ -348,7 +351,7 @@ for (const method of ['session/new', 'session/load', 'session/resume']) {
   })
 }
 
-for (const method of ['initialize', 'authenticate', 'session/new', 'session/load']) {
+for (const method of ['initialize', 'session/new', 'session/load']) {
   test(`Grok ${method} timeout has stage-specific recovery`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     let client, waiting = false
@@ -360,7 +363,6 @@ for (const method of ['initialize', 'authenticate', 'session/new', 'session/load
       queueMicrotask(() => client.receive(JSON.stringify({ id: request.id, result })))
     } })
     const failure = assert.rejects(client.run(), error => {
-      assert.equal(/Run grok login/.test(error.message), method === 'authenticate', error.message)
       if (method.startsWith('session/')) assert.match(error.message, /MCP server startup/)
       return true
     })

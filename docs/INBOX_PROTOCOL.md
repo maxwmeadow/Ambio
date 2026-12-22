@@ -216,8 +216,8 @@ a clean process exit is not.
 Ambio gives the agent its MCP server for the session (`session/new`
 `mcpServers`), sets the agent's own mode to match the turn, answers
 `session/request_permission` by the turn's mode, and offers the agent no file
-system or terminal of its own. Grok additionally authenticates using an
-advertised headless method. Handshake/session construction is bounded for ACP hosts. Antigravity additionally applies model/thinking config before prompting, supports qualified mid-turn corrections, retains structured bounded tool/diff detail, and uses abortable human permission requests. Its process stays alive through steered replacements even if the original prompt resolves first. See [the assessment](testing/AGENT_TRANSPORT_ASSESSMENT.md) for model access and validation. Muse uses its published
+system or terminal of its own. Grok opens a session with its saved
+sign-in and is asked to authenticate only with an API key. Handshake/session construction is bounded for ACP hosts. Antigravity additionally applies model/thinking config before prompting, supports qualified mid-turn corrections, retains structured bounded tool/diff detail, and uses abortable human permission requests. Its process stays alive through steered replacements even if the original prompt resolves first. See [the assessment](testing/AGENT_TRANSPORT_ASSESSMENT.md) for model access and validation. Muse uses its published
 Session Protocol instead (`electron/museClient.ts`), with the same runner,
 per-session MCP identity, saved conversations, events and stop behavior.
 Its /plan restriction is prompt-based. Any other turn uses `allowAll` approval
@@ -431,7 +431,7 @@ or protocol and covered by stand-in tests, not yet run against a real install.
 | Copilot | ACP, print fallback | ACP `image` if declared; print `--attachment` (docs) | `available_commands_update` (docs) | `account.getQuota` over `copilot --headless --stdio` (checked on 1.0.129) |
 | Devin | ACP | ACP `image` if declared (docs: not documented) | `available_commands_update` (docs) | its `/usage` over ACP when listed (docs) |
 | Cursor | print, stream-json | by path (`--image` unconfirmed) | not run in print mode | its `/usage` over ACP when listed (docs) |
-| Grok | ACP (`grok agent stdio`) | ACP `image` if declared (docs: not documented) | asked over ACP; not documented | none: xAI account usage view (docs) |
+| Grok | ACP (`grok agent stdio`) | ACP `image` if declared (docs: not documented) | asked over ACP; not documented | `grok usage --json` (2.x) or ACP `x.ai/billing` (1.x) (source; not run signed in) |
 | Muse | Muse Session Protocol | by path | not listed by its protocol | none: Meta account (docs) |
 - `get_inbox({messageHandle, contextOffset: 0})` fetches original context in pages of at most
   12,000 Unicode characters. Continue from `nextOffset`; `-1` means complete. Fetching

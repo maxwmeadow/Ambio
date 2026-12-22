@@ -432,12 +432,13 @@ clients visible.
 Models: `electron/agentModels.ts` lists what each agent Ambio runs can use, read
 the way that agent publishes it (Claude Code's aliases, Codex's
 `~/.codex/models_cache.json`, Copilot's `models.list` over its headless connection
-(`electron/copilotHeadless.ts`: what the signed-in account is offered; a Copilot too old for it falls back to `copilot help config`), an empty `agy acp` session, `grok models`, and Muse MSP
+(`electron/copilotHeadless.ts`: what the signed-in account is offered; a Copilot too old for it falls back to `copilot help config`), an empty `agy acp` session, Grok's
+`modelState` or `x.ai/models/list` before any session (`electron/grokHeadless.ts`; `grok models` for an older one), and Muse MSP
 `model/list`), cached per
 session (`agent:models`). A delivery request may carry a model, which each
 driver passes with its own flag. Ambio chat services keep the models found when
 tested, and a turn may use any of them. A model may list thinking levels
-(`ModelOption.thinkingLevels`: Antigravity's per model, Codex's
+(`ModelOption.thinkingLevels`: Antigravity's and Grok's per model, Codex's
 `supportedReasoningEfforts`, Claude Code's `--effort` levels, and Ambio chat's
 ChatGPT models from the catalog's `supported_reasoning_levels`, kept per
 connection as `ChatProvider.thinking`); a request's level is honoured only when
@@ -448,8 +449,10 @@ one composer control (`AgentSetupMenu` in `AgentDelivery.tsx`) and in setup,
 remembered per agent.
 
 Grok Build runs `grok --sandbox <profile> agent --no-leader [--model …] stdio`
-through `acpClient.ts`. Its advertised authentication method uses the CLI's
-existing account (bounded handshake); each session receives explicit Ambio
+through `acpClient.ts`. It opens the session with the CLI's existing account and
+never asks Grok to authenticate, which can open a sign-in page by itself; the
+one exception is an API key, after Grok refuses a session for want of one. A
+refusal ends the turn with an offer to sign in. Each session receives explicit Ambio
 host and workspace identity. `/plan` and guided setup mapping request the
 read-only profile and refuse ACP file-edit permissions. Ordinary turns use the
 unrestricted profile. The driver rejects read-only launches on native Windows,
@@ -465,7 +468,14 @@ must match the project root. Interactive native requests fail visibly rather
 than hanging. A Muse /plan turn relies on the prompt's instruction; there is
 no claim of an enforced read-only sandbox for it.
 On Linux, a sandbox launch failure reports bubblewrap and user-namespace recovery.
-Grok initialization/authentication use 30s deadlines, while session new/load/
+Grok's model and thinking level go together in `session/set_model`
+(`_meta.reasoningEffort`); its launch flag for the level does nothing.
+
+Grok Build 2.x may be installed as `agent-host` and may take over Cursor's
+`cursor-agent` command. `findDeliveryCli` finds the first, after `grok`, and
+does not take the second for Cursor.
+
+Grok initialization uses a 30s deadline, while session new/load/
 resume allow 120s for MCP startup. Startup timeouts do not trigger a second
 session or suggest signing in. Muse starts plain `serve`; `allowAll` affects
 approvals and leaves the configured sandbox/profile in place. A separate native
@@ -2171,6 +2181,14 @@ opens. The former separate "Antigravity ACP agent" client is retired;
 sessions, remembered destination and `agy` location as Antigravity
 CLI, and drops a saved path to the obsolete `agy_acp_server`.
 
+**Grok sign-in** (`grokSignIn.ts`) runs `grok login`, which opens the browser and
+catches the answer itself; "Use a code instead" restarts it with
+`--device-auth`. Status is what Grok advertises when it connects, or for 2.x
+whether it opens an empty session, which is then deleted. An API key is named
+and cannot be signed out of. Plan limits are `grok usage --json` on 2.x and
+`x.ai/billing` on 1.x. All of this follows xAI's published source and other
+apps' use of it; `grok-muse-live-validation` checks it signed in.
+
 **Copilot sign-in** (`agentSignIn.ts`, `copilotSignIn.ts`) runs `copilot login
 --web-flow` on the profile the terminal shares. Copilot opens the browser and
 catches the answer itself; Ambio shows its link only when it is GitHub's own
@@ -2225,6 +2243,10 @@ steps after the reply are its task's progress. An idle Copilot with nothing
 running that leaves its prompt unanswered for 15 seconds (github/copilot-cli#5815)
 is taken as finished. Detached commands are not tracked, since they outlive
 Copilot.
+
+Corrections go to Grok with `x.ai/interject`. It reports taking one in, and runs
+one that came too late for the reply as a turn of its own, with no answer to a
+prompt; `lateTurns` in `acpClient.ts` holds the run open until that ends.
 
 Corrections go to Copilot with `_session/steering`, which it says it supports
 when it connects (1.0.125 and later; an older one takes none, and `canSteer`

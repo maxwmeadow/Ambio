@@ -55,11 +55,9 @@ test('an ACP agent that does not list /usage is never sent it (it would go to th
 })
 
 test('a client with no headless usage says where its limits are, without starting it', async () => {
-  for (const hostId of ['grok', 'muse']) {
-    const usage = await clientUsage(hostId, hostId, { command: 'never-started', args: [] })
-    assert.equal(usage.state, 'none')
-    assert.ok(usage.note.length > 20, hostId)
-  }
+  const usage = await clientUsage('muse', 'muse', { command: 'never-started', args: [] })
+  assert.equal(usage.state, 'none')
+  assert.ok(usage.note.length > 20)
 })
 
 test("Copilot's print mode gets attached images with --attachment, in formats it takes", () => {

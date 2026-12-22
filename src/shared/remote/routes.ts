@@ -111,7 +111,7 @@ export const ROUTES: readonly RouteCapabilities[] = [
   // Cursor passes --force; Devin and Muse approve everything themselves. Grok
   // offers levels, but none has been checked against a real Grok yet.
   unenforced('cursor-cli'),
-  unenforced('grok'),
+  { ...unenforced('grok'), canSteer: true },
   unenforced('devin-cli'),
   unenforced('muse'),
 ]

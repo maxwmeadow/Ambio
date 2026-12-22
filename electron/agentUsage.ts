@@ -7,7 +7,8 @@ import { ANTIGRAVITY_CLI_ENV, type DriverLauncher } from './agentDrivers.ts'
 import { AcpClient } from './acpClient.ts'
 import { CodexAppServer } from './codexAppServer.ts'
 import { askCopilot } from './copilotHeadless.ts'
-import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, parseCopilotUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
+import { askGrok } from './grokHeadless.ts'
+import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, parseCopilotUsage, parseGrokBilling, parseGrokUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
 
 /**
  * Each client's plan limits for /usage, read the way it allows without
@@ -18,7 +19,9 @@ import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsa
  *  - Copilot: account.getQuota over its headless connection (no turn), checked on 1.0.129.
  *  - Devin and Cursor: their own /usage over ACP, only when the agent lists it
  *    (documented by both; not run on a real install here).
- *  - Grok and Muse give no plan numbers headlessly; the panel says where to look.
+ *  - Grok: `grok usage --json` on 2.x, or its account's billing over ACP on 1.x
+ *    (no turn; from its published source, not run signed in here).
+ *  - Muse gives no plan numbers headlessly; the panel says where to look.
  */
 
 type Launcher = DriverLauncher & { bundledNode?: boolean }
@@ -104,6 +107,14 @@ async function copilotUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'host
     : { state: 'none', windows: [], note: 'Copilot reported no limits for this account.' }
 }
 
+async function grokUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
+  // On 1.x this command is about one session's tokens, and refuses at once without its ID.
+  let usage = parseGrokUsage((await runOutput(launcher, ['usage', '--json'], 15_000)).stdout)
+  if (!usage.windows.length) usage = parseGrokBilling(await askGrok(launcher, ({ ask }) => ask('_x.ai/billing')))
+  return usage.windows.length ? { state: 'read', ...usage, note: 'From Grok Build’s usage.' }
+    : { state: 'none', windows: [], note: USAGE_ELSEWHERE.grok }
+}
+
 /** An ACP agent's own /usage, only when it lists the command: otherwise it would reach the model. */
 function acpUsage(launcher: Launcher, args: string[], name: string): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
   return new Promise(resolve => {
@@ -145,6 +156,7 @@ export async function clientUsage(hostId: string, label: string, launcher: Launc
       : hostId === 'antigravity-cli' ? await antigravityUsage(launcher)
       : hostId === 'codex' ? await codexUsage(launcher)
       : hostId === 'copilot-cli' ? await copilotUsage(launcher)
+      : hostId === 'grok' ? await grokUsage(launcher)
       : hostId === 'devin-cli' ? await acpUsage(launcher, ['acp'], hostId)
       : hostId === 'cursor-cli' ? await acpUsage(launcher, ['acp'], hostId)
       : elsewhere
