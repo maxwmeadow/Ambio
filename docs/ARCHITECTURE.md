@@ -233,10 +233,10 @@ React state as it moves when the other panel opens or closes. Registered CSS
 widths animate each slot and sum to `--workbench-sidebar-inset`, which also
 sizes Map and Code.
 On Map, `WorkbenchSidebars` also supports a transient `mapCollapsed` layout.
-The panels fill the window except for a 28 px rail. The rail shares the
-map's Drawings toggle and Infrastructure tab styles. The map stays mounted
+The panels fill the window, less the left drawer when it is open; the layout is
+computed for that width (`useWorkbenchSidebars(minWorkspace, drawer)`). The map stays mounted
 and hidden at full width so the camera never has to fit a zero-width canvas.
-The rail and the leading panel share a resize handler. When the panels
+When the panels
 resize together, `data-sidebar-resizing` lists both so the transcript and
 terminal defer reflow until release. The rail layout leaves saved widths
 intact. Restoring Map or switching to Code fits those widths again.
@@ -730,8 +730,8 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   shows a `TeamTaskCard` after the turn that started each task
   (`tasksOfTurn`), with the child's live turn (`AgentRunTurn` or the chat's
   `AgentTurnCard`); results going back to the lead are not shown again. Task
-  conversations leave the conversation list (`childThreads`) and show as dots
-  under the lead's square on the strip. Settings → Teams is `AgentTeams.tsx`.
+  conversations leave the conversation list (`childThreads`); the lead's row
+  speaks for them in the Sessions list. Settings → Teams is `AgentTeams.tsx`.
 
 ## External MCP clients
 
@@ -1318,8 +1318,8 @@ to API-key billing or another account. Setup and live-account validation:
   `sheetElementHasChange` excludes context/position-only live references from
   tree rows, retaining responsibility moves, reviewed renames and design edits.
   Connections still resolve every endpoint against the full sheet/live data.
-  `SheetPalette` measures its chrome and the Infrastructure tab to keep equal
-  canvas insets and avoid overlap at short window heights.
+  `SheetPalette` keeps equal canvas insets, below the drawer's buttons
+  (`--drawer-plate-height`) while the drawer is closed.
   Planned file cards and `DetailPanel` use `plannedFileIdentity.ts` for the
   declared filename, path-derived language and description (including legacy
   notes). Human writes normalize the file name to its basename while preserving
@@ -1565,8 +1565,9 @@ to API-key billing or another account. Setup and live-account validation:
   The renderer keeps the
   view in `store/branchMapStore.ts`, draws other branches' work on systems
   (`branchMapModel.ts`, `BranchElsewhereMark`), the switch card, MAP label
-  and notices (`BranchMaps.tsx`), and the session strip
-  (`SessionStrip.tsx`, fed by the agent panel through `agentSessionStore`).
+  and notices (`BranchMaps.tsx`), and the Sessions list
+  (`SessionList.tsx` over `sessionListModel.ts`, fed by the agent panel through
+  `agentSessionStore`; `SessionInput.parentId` nests a session under another).
 - **Portable map** ([format and usage](CLOUD_MAP_SYNC.md)).
   `scripts/portable-map.mjs` handles the plaintext file. It sends the active
   workspace ID and working directory separately to the authenticated
@@ -2306,7 +2307,7 @@ clipboard and desktop shell actions for each supported item.
 Map / Code commands switch the workspace below the shared toolbar. App keeps
 the map mounted and measured, but inert and hidden during Code, and provides
 the `ambio-code-workspace` portal target for `SourcePreviewHost`. The editor
-fills that space with the Systems / Files explorer. The explorer's divider
+fills that space beside its left drawer. The drawer's divider
 resizes by pointer or keyboard and remembers the preferred width in
 `ambio:source-explorer-width`. It narrows when the editor needs space.
 `SourceTabs` renders one strip above the editor with keyboard navigation,
@@ -2322,11 +2323,12 @@ dividers beside the sidebars. Map keeps their panel shadows.
 Ask agent attaches the file or selected lines while retaining Code beside chat.
 App hosts the interruption lane outside the hidden map so decisions remain
 accessible in Code; hidden map keyboard handlers cannot pan or delete nodes.
-In Map, the Drawings sidebar button and View menu share the saved `panelStore` state.
-The workspace animates `--drawings-inset` to move the rail, resize the canvas and
-position the interruption lane together. Drawings keeps its contents mounted
-and makes them inert while folded. Infrastructure belongs to the canvas, so its
-own tab and panel follow the canvas's left edge as Drawings moves.
+The left drawer is `MapDrawer.tsx` on Map and `SourceExplorer.tsx` in Code. Both
+start with `ui/DrawerButtons.tsx` and keep which list is open in `drawerStore`,
+saved separately for each view and shared with the View menu. The workbench
+animates `--drawer-inset` to move the drawer, resize the canvas and position the
+interruption lane together (`styles/drawer.css`). The Drawings contents stay
+mounted, hidden while another list shows, and the drawer is inert while closed.
 The primary canvas supplies the editor host with the same note text sessions
 used by the canvas cards, including revision checks, drafts and surface
 editability.

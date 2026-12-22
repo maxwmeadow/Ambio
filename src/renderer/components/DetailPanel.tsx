@@ -26,7 +26,7 @@ import '../styles/infraInspector.css'
 
 /**
  * Tells the page the properties panel is open or closing, so the canvas, its
- * controls and the session strip make room for it (appChrome.css).
+ * controls make room for it (appChrome.css).
  */
 function useDockedPanelState(state: 'open' | 'closing' | null): void {
   React.useLayoutEffect(() => {

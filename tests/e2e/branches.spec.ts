@@ -714,7 +714,7 @@ test('the editor explorer marks changed and ignored files, and the systems and f
   await launch(PARALLEL)
   await page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true }).click()
   const explorer = page.locator('.source-preview-dialog').getByRole('complementary', { name: 'Editor explorer' })
-  const row = (panel: string, label: string) => explorer.getByRole('tabpanel', { name: panel })
+  const row = (panel: string, label: string) => explorer.getByRole('region', { name: panel })
     .locator('.source-explorer__row').filter({ has: page.getByText(label, { exact: true }) })
 
   // A system carries the most pressing change inside it, here over an ignored file.
@@ -727,7 +727,7 @@ test('the editor explorer marks changed and ignored files, and the systems and f
   await expect(file.getByRole('img', { name: 'Modified' })).toHaveText('M')
   await expect(row('Systems', 'graphStore.ts')).toHaveAttribute('data-git', 'ignored')
 
-  await explorer.getByRole('tab', { name: 'Files' }).click()
+  await page.locator('.source-preview-dialog').getByRole('button', { name: 'Files', exact: true }).click()
   for (const folder of ['src', 'renderer']) {
     await expect(row('Files', folder)).toHaveAttribute('data-git', 'modified')
     await row('Files', folder).click()
@@ -745,7 +745,7 @@ test('a file is created from a system or beside another file, in the folder that
   await page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true }).click()
   const dialog = page.locator('.source-preview-dialog')
   const explorer = dialog.getByRole('complementary', { name: 'Editor explorer' })
-  const row = (panel: string, label: string) => explorer.getByRole('tabpanel', { name: panel })
+  const row = (panel: string, label: string) => explorer.getByRole('region', { name: panel })
     .locator('.source-explorer__row').filter({ has: page.getByText(label, { exact: true }) })
   const name = explorer.getByRole('textbox', { name: 'New file name' })
 
@@ -766,7 +766,7 @@ test('a file is created from a system or beside another file, in the folder that
   await expect(row('Systems', 'RetryBanner.tsx')).toHaveAttribute('aria-current', 'true')
 
   // Beside a file, in the Files view: the same folder and the same system, nothing to choose.
-  await explorer.getByRole('tab', { name: 'Files' }).click()
+  await page.locator('.source-preview-dialog').getByRole('button', { name: 'Files', exact: true }).click()
   for (const folder of ['src', 'renderer', 'canvas']) {
     if (await row('Files', folder).getAttribute('aria-expanded') !== 'true') await row('Files', folder).click()
   }

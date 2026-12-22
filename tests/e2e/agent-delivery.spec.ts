@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { APP_CLIENTS, CLI_CLIENTS } from '../../src/shared/agentDelivery'
 import { appWindow } from './appWindow'
+import { openSession } from './drawers'
 
 test('Send launches the selected CLI after saving, preserves failures, and supports editor handoff', async () => {
   test.setTimeout(90000)
@@ -280,8 +281,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await expect(intro).toHaveAccessibleName('Before you use Ambio chat')
     await confirm()
     await expect(destination.trigger).toHaveAttribute('data-value', '@chat')
-    await inbox.getByRole('button', { name: /^Conversation:/ }).click()
-    await inbox.getByRole('menu', { name: 'Conversations' }).getByRole('menuitemradio').click()
+    await openSession(page, 'Handle only the')
     await expect(destination.trigger).toHaveAttribute('data-value', 'copilot-cli')
     await expect(inbox.getByRole('region', { name: 'Agent readiness' })).toHaveCount(0)
     await expect(inbox.locator('form').getByRole('button', { name: 'Start GitHub Copilot CLI' })).toBeVisible()

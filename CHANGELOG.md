@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Drawings, Sessions and Infrastructure now share one drawer on the left, with a button for each at the top. Click a button to open its list, and click it again to close the drawer. Code has the same drawer for Systems, Files and Sessions. **Sessions** lists every conversation in the project by name and shows which are working, asking you something or have a new reply. Right-click one to rename, pin or delete it. It replaces the Agents strip beside the map.
+- Start a conversation with the + above the Sessions list, or with **New Conversation** in the Agent menu (Ctrl+Shift+N, ⇧⌘N on a Mac).
+
 - **Memory** shows what your agents remember about your project, and the instruction files each one reads, such as `AGENTS.md`, `CLAUDE.md` and Cursor's rules. Add, edit and delete the notes of Claude Code, Codex and Grok Build, and the ones Muse Code keeps in the project. GitHub Copilot and Devin keep theirs online, so Memory links to them. When an agent saves a note, it appears under the reply: click it to open it in Memory, or undo it. It is all on iPhone too, from the conversation menu.
 
 - Codex now remembers across conversations in the sessions Ambio starts. It writes its notes in the background, which uses some of your Codex plan, and uses them in all your projects. Turn it off in Memory, under Codex.

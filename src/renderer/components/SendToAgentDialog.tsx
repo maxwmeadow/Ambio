@@ -368,7 +368,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     return {
       id: entry.id, title: entry.title,
       agent: run?.hostId || lastTurn?.reply?.agent || lastTurn?.agent || lastTurn?.sessions?.at(-1)?.agent || 'agent',
-      startedAt: thread?.turns[0]?.createdAt ?? entry.lastAt, lastAt: entry.lastAt,
+      startedAt: thread?.turns[0]?.createdAt ?? entry.lastAt, lastAt: Math.max(entry.lastAt, entry.replyAt),
       working: run ? runWorking(run) : entry.active, failed: !!run && !runWorking(run) && entry.active && (run.state === 'failed' || run.state === 'launch-failed'),
       unread: !!entry.unread, needs: permissions.filter(request => request.messageId && turnIds.has(request.messageId)).length,
       rootPath: run?.rootPath,

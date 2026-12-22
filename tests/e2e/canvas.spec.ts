@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page, type Route } from '@playwright/test'
 import { appWindow } from './appWindow'
+import { closeDrawer, drawer, drawerButton, newConversation, openDrawer, openSession, sessionRow } from './drawers'
 
 let app: ElectronApplication
 let page: Page
@@ -303,6 +304,10 @@ const canvasZoom = () => page.locator('.react-flow__viewport')
   .evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
 
 test('renders the deterministic Floor baseline', async () => {
+  // The picture is of a 1224px map: the window less a 176px rail when it was taken.
+  await page.setViewportSize({ width: 1224 + 250, height: 900 })
+  await page.reload()
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   await expect(page.locator('.react-flow')).toHaveScreenshot('floor-baseline.png', {
     stylePath: join(__dirname, 'floor-baseline.css'),
   })
@@ -363,30 +368,27 @@ test('dark workbench labels, depth ruler and Fit stay legible at 150 percent int
   const mark = controls.locator('.ambio-canvas-view__tick:visible').first()
   const fit = controls.getByRole('button', { name: 'Fit view' })
   const depth = controls.getByRole('slider', { name: 'Canvas nesting depth' })
-  const infraTab = page.getByRole('button', { name: 'Open infrastructure', exact: true })
+  const infraTab = drawerButton(page, 'Infrastructure')
   await expect(controls).toHaveCSS('color-scheme', 'light dark')
 
   expect(await paintContrast(drawings.locator('.ambio-sheet-rail__section-label').first(), drawings)).toBeGreaterThanOrEqual(4.5)
   const floor = drawings.getByRole('button', { name: /The Floor/ })
   expect(await paintContrast(floor)).toBeGreaterThanOrEqual(4.5)
-  expect(await paintContrast(infraTab)).toBeGreaterThanOrEqual(4.5)
   expect(await paintContrast(fit)).toBeGreaterThanOrEqual(4.5)
   expect(await paintContrast(fader, fader, 'box-shadow')).toBeGreaterThanOrEqual(3)
   expect(await paintContrast(track, fader, 'background-color', '::before')).toBeGreaterThanOrEqual(3)
   expect(await paintContrast(mark, fader, 'background-color')).toBeGreaterThanOrEqual(3)
 
   await captureZoomedControl(page, drawings, info.outputPath('Drawings-150.png'))
-  await drawings.getByRole('button', { name: 'Collapse Drawings' }).click()
-  await captureZoomedControl(page, drawings.getByRole('button', { name: 'Expand Drawings' }), info.outputPath('Drawings-collapsed-150.png'))
-  await drawings.getByRole('button', { name: 'Expand Drawings' }).click()
-  await captureZoomedControl(page, infraTab, info.outputPath('Infrastructure-tab-150.png'))
+  await closeDrawer(page)
+  await captureZoomedControl(page, page.locator('.ambio-map-workspace').getByRole('group', { name: 'Left sidebar' }), info.outputPath('Drawer-closed-150.png'))
   await infraTab.click()
   const infrastructure = page.getByRole('complementary', { name: 'Infrastructure', exact: true })
   const row = infrastructure.locator('.ambio-infra-sidebar__row').first()
   await expect(row).toBeVisible()
   expect(await paintContrast(row.locator('.ambio-infra-sidebar__name'), infrastructure)).toBeGreaterThanOrEqual(4.5)
   await captureZoomedControl(page, infrastructure, info.outputPath('Infrastructure-panel-150.png'))
-  await page.getByRole('button', { name: 'Close infrastructure', exact: true }).click()
+  await openDrawer(page, 'Drawings')
 
   await captureZoomedControl(page, controls, info.outputPath('Depth-and-Fit-Auto-150.png'))
   await depth.press('ArrowDown')
@@ -398,42 +400,30 @@ test('dark workbench labels, depth ruler and Fit stay legible at 150 percent int
   await page.screenshot({ path: info.outputPath('Workbench-and-map-150.png') })
 })
 
-test('Drawings slides away with the canvas edge and Infrastructure opens independently', async () => {
-  const workspace = page.locator('.ambio-workspace')
-  const drawings = page.getByRole('complementary', { name: 'Drawings' })
+test('the left drawer slides away with the canvas edge while its buttons stay where they are', async () => {
+  const workbench = page.locator('.ambio-project-workbench')
   const canvas = page.locator('[data-ambio-canvas]').first()
-  const collapse = drawings.getByRole('button', { name: 'Collapse Drawings' })
-  const expand = drawings.getByRole('button', { name: 'Expand Drawings' })
-  const infraTab = page.getByRole('button', { name: 'Open infrastructure', exact: true })
-  const infra = page.getByRole('complementary', { name: 'Infrastructure', exact: true })
+  const drawings = drawerButton(page, 'Drawings')
+  const infraButton = drawerButton(page, 'Infrastructure')
+  const floor = page.locator('.ambio-sheet-rail').getByRole('button', { name: /The Floor/ })
+  await openDrawer(page, 'Drawings')
   const canvasFrame = () => canvas.evaluate(element => {
     const { left, width } = element.getBoundingClientRect()
     const viewport = element.querySelector('.react-flow__viewport')!
     const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
     return { left, width, center: (width / 2 - transform.e) / transform.a, zoom: transform.a }
   })
+  const left = (await page.locator('.ambio-workspace').boundingBox())!.x
   const initial = await canvasFrame()
-  const left = (await workspace.boundingBox())!.x
-  const header = (await drawings.locator('header').first().boundingBox())!
-  const expectCenteredToggle = async (toggle: Locator, slotRight: number) => {
-    const slot = (await drawings.locator('.ambio-sheet-rail__toggle-slot').boundingBox())!
-    const button = (await toggle.boundingBox())!
-    const icon = (await toggle.locator('svg').boundingBox())!
-    expect(slot.x + slot.width).toBeCloseTo(slotRight, 1)
-    expect(slot.y).toBe(header.y)
-    expect(slot.height).toBe(header.height)
-    expect(button.x + button.width / 2).toBeCloseTo(slot.x + slot.width / 2, 1)
-    expect(button.y + button.height / 2).toBeCloseTo(slot.y + slot.height / 2, 1)
-    expect(icon.x + icon.width / 2).toBeCloseTo(button.x + button.width / 2, 1)
-    expect(icon.y + icon.height / 2).toBeCloseTo(button.y + button.height / 2, 1)
-  }
-  await expectCenteredToggle(collapse, initial.left)
+  expect(initial.left).toBe(left + 250)
+  const places = async () => Promise.all([drawings.boundingBox(), drawerButton(page, 'Sessions').boundingBox(), infraButton.boundingBox()])
+  const buttons = await places()
 
-  await collapse.focus()
+  await drawings.focus()
   await page.keyboard.press('Enter')
-  const closing = await workspace.evaluateHandle(element => {
+  const closing = await workbench.evaluateHandle(element => {
     const animation = element.getAnimations().find(
-      animation => animation instanceof CSSTransition && animation.transitionProperty === '--drawings-inset',
+      animation => animation instanceof CSSTransition && animation.transitionProperty === '--drawer-inset',
     )!
     animation.pause()
     animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2
@@ -443,10 +433,10 @@ test('Drawings slides away with the canvas edge and Infrastructure opens indepen
   expect(middle.left).toBeGreaterThan(left + 5)
   expect(middle.left).toBeLessThan(initial.left - 5)
   expect(middle.left + middle.width).toBeCloseTo(initial.left + initial.width, 0)
-  expect((await infraTab.boundingBox())!.x).toBeCloseTo(middle.left, 0)
-  await expect(expand).toBeFocused()
-  await expect(expand).toHaveAttribute('aria-expanded', 'false')
-  await expect(drawings.getByRole('button', { name: /The Floor/ })).toHaveCount(0)
+  expect(await places()).toEqual(buttons)
+  await expect(drawings).toBeFocused()
+  await expect(drawings).toHaveAttribute('aria-expanded', 'false')
+  await expect(floor).toHaveCount(0)
   await closing.evaluate(animation => animation.finish())
   await closing.dispose()
   await expect.poll(async () => (await canvasFrame()).left).toBe(left)
@@ -455,37 +445,38 @@ test('Drawings slides away with the canvas edge and Infrastructure opens indepen
     return Math.round(Math.abs(frame.center - initial.center) * frame.zoom)
   }).toBe(0)
   expect((await canvasFrame()).zoom).toBe(initial.zoom)
-  await expectCenteredToggle(expand, left + header.height)
-  expect((await infraTab.boundingBox())!.x).toBe(left)
+  expect(await places()).toEqual(buttons)
 
-  await infraTab.click()
-  await expect.poll(async () => (await infra.boundingBox())?.x).toBe(left)
-  await expect(expand).toBeVisible()
-  await expect(collapse).toHaveCount(0)
-  await expand.click()
+  // One open at a time: another button swaps what the drawer shows without moving the map.
+  await infraButton.click()
+  await expect(drawer(page, 'Infrastructure')).toBeVisible()
   await expect.poll(async () => (await canvasFrame()).left).toBe(initial.left)
-  await expect.poll(async () => (await infra.boundingBox())?.x).toBe(initial.left)
-  await expect(drawings.getByRole('button', { name: /The Floor/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Close infrastructure', exact: true }).click()
-  await expect(infra).toBeHidden()
-
+  expect(await drawer(page, 'Infrastructure').getByRole('heading', { name: 'Infrastructure', exact: true })
+    .evaluate(heading => heading.scrollWidth <= heading.clientWidth), 'the longest name fits').toBe(true)
+  await drawings.click()
+  await expect(drawer(page, 'Drawings')).toBeVisible()
+  await expect(drawer(page, 'Infrastructure')).toHaveCount(0)
+  await expect(infraButton).toHaveAttribute('aria-expanded', 'false')
+  await expect(floor).toBeVisible()
+  expect((await canvasFrame()).left).toBe(initial.left)
+  expect(await places()).toEqual(buttons)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await collapse.click()
+  await drawings.click()
   expect((await canvasFrame()).left).toBe(left)
   await page.reload()
-  await expect(expand).toBeVisible()
-  await expect(infraTab).toBeVisible()
+  await expect(drawings).toBeVisible()
+  await expect(infraButton).toBeVisible()
   expect((await canvasFrame()).left).toBe(left)
 
-  await expand.click()
-  await drawings.getByRole('button', { name: 'Runtime Draft', exact: true }).click()
+  await drawings.click()
+  await drawer(page, 'Drawings').getByRole('button', { name: 'Runtime Draft', exact: true }).click()
   await expect(canvas).toHaveAttribute('data-active-sheet', 'sheet_runtime')
   const palette = canvas.locator('.ambio-sheet-palette')
   await expect(palette).toBeVisible()
-  await collapse.click()
-  const expandBounds = (await expand.boundingBox())!
-  expect((await palette.boundingBox())!.x).toBeGreaterThan(expandBounds.x + expandBounds.width)
-  await expand.click()
+  await drawings.click()
+  const plate = (await page.locator('.ambio-map-workspace').getByRole('group', { name: 'Left sidebar' }).boundingBox())!
+  expect((await palette.boundingBox())!.y).toBeGreaterThan(plate.y + plate.height)
+  await drawings.click()
   await expect(canvas).toHaveAttribute('data-active-sheet', 'sheet_runtime')
 })
 
@@ -555,14 +546,20 @@ test('keeps the same map point centered as the right sidebar stack changes width
   )).toBe(0)
 
   const drawings = page.getByRole('complementary', { name: 'Drawings' })
-  const railWidth = (await drawings.boundingBox())!.width
   const stacked = await frame()
   const rightSidebars = page.locator('.ambio-workbench-sidebars')
-  const rightBounds = await rightSidebars.boundingBox()
-  await drawings.getByRole('button', { name: 'Collapse Drawings' }).click()
-  await expectSameView(width => width === stacked.width + railWidth)
-  expect(await rightSidebars.boundingBox()).toEqual(rightBounds)
-  await drawings.getByRole('button', { name: 'Expand Drawings' }).click()
+  // The drawer's room goes back to the panels it squeezed first, then to the
+  // map, whose controls stay clear of the closed drawer's buttons.
+  const squeezed = (await rightSidebars.boundingBox())!.width
+  await closeDrawer(page)
+  await expect.poll(async () => (await rightSidebars.boundingBox())!.width).toBeGreaterThan(squeezed)
+  await expectSameView(width => width >= stacked.width)
+  const plate = (await page.locator('.ambio-map-workspace').getByRole('group', { name: 'Left sidebar' }).boundingBox())!
+  for (const selector of ['.ambio-canvas-minimap', '.ambio-canvas-view']) {
+    const box = (await page.locator(selector).first().boundingBox())!
+    expect(box.x >= plate.x + plate.width || box.y >= plate.y + plate.height, selector).toBe(true)
+  }
+  await openDrawer(page, 'Drawings')
   await expectSameView(width => width === stacked.width)
 
   await page.getByRole('button', { name: 'Code', exact: true }).click()
@@ -589,12 +586,12 @@ test('keeps the same map point centered as the right sidebar stack changes width
 })
 
 test('infrastructure properties lead with service details and open their source', async () => {
+  await openDrawer(page, 'Infrastructure')
   await page.evaluate(() => {
     const store = (window as any).__ambioGraphStore
     const state = store.getState()
     store.setState({
       infraDetailsWorkspaceId: 'demo',
-      infraSidebarOpen: true,
       infraNodes: [...state.infraNodes, {
         id: 'dynamo', workspaceId: 'demo', name: 'Amazon DynamoDB', category: 'database', service: 'aws/dynamodb',
         provider: 'aws', status: 'confirmed', detectedBy: { evidence: [{ signal: 'import', ref: 'boto3' }] },
@@ -681,12 +678,12 @@ test('a host an agent planned shows what to set up, and a developer corrects and
     itemWrites.push(route.request().postDataJSON())
     await route.fulfill({ json: { items: [] } })
   })
+  await openDrawer(page, 'Infrastructure')
   await page.evaluate(() => {
     const store = (window as any).__ambioGraphStore
     const state = store.getState()
     store.setState({
       infraDetailsWorkspaceId: 'demo',
-      infraSidebarOpen: true,
       infraNodes: [...state.infraNodes, {
         id: 'railway-record', workspaceId: 'demo', name: 'Railway', category: 'platform', provider: 'railway',
         service: 'railway/platform', status: 'confirmed',
@@ -740,7 +737,7 @@ test('a host holding nothing stays in the sidebar until it is shown on the map',
       id, workspaceId: state.currentProject.id, name, infraType: '', category: 'platform', provider: '', service, subtype: '',
       status: 'confirmed', detectedBy: {}, positionX: 0, positionY: 0,
     })
-    const saved = { infraNodes: state.infraNodes, floorLayouts: state.floorLayouts, infraDetailsWorkspaceId: state.infraDetailsWorkspaceId, infraSidebarOpen: state.infraSidebarOpen, shownHostIds: state.shownHostIds }
+    const saved = { infraNodes: state.infraNodes, floorLayouts: state.floorLayouts, infraDetailsWorkspaceId: state.infraDetailsWorkspaceId, shownHostIds: state.shownHostIds }
     const daemon = state.floorLayouts.find((row: any) => row.nodeId === 'sys_daemon')
     store.setState({
       infraDetailsWorkspaceId: state.currentProject.id,
@@ -753,10 +750,10 @@ test('a host holding nothing stays in the sidebar until it is shown on the map',
         { ...daemon, nodeId: 'host_full', nodeType: 'infra', parentNodeId: null, parentNodeType: null, containmentKind: 'root', width: daemon.width + 40, height: daemon.height + 100 },
         { ...daemon, nodeId: 'host_empty', nodeType: 'infra', parentNodeId: null, parentNodeType: null, containmentKind: 'root', positionX: daemon.positionX + 60, positionY: daemon.positionY + 60 },
       ],
-      infraSidebarOpen: true,
     })
     return saved
   })
+  await openDrawer(page, 'Infrastructure')
   const sidebar = page.getByRole('complementary', { name: 'Infrastructure', exact: true })
   const full = page.locator('.react-flow__node[data-id="host_full"]')
   const empty = page.locator('.react-flow__node[data-id="host_empty"]')
@@ -786,8 +783,10 @@ test('a host holding nothing stays in the sidebar until it is shown on the map',
   await expect(row).toContainText('empty on the map')
   await expect(empty).toBeVisible()
   // Put the fixture back for the tests that follow.
-  await page.evaluate(saved => (window as any).__ambioGraphStore.setState(saved), before)
+  // A Set does not survive the trip through the page.
+  await page.evaluate(saved => (window as any).__ambioGraphStore.setState({ ...saved, shownHostIds: new Set() }), before)
   await expect(full).toHaveCount(0)
+  await openDrawer(page, 'Drawings')
 })
 
 test('a drop on a closed system lands in it, not in a system folded away inside it', async () => {
@@ -2732,7 +2731,7 @@ test('preserves tokenized app chrome geometry and toolbar interaction states', a
   const [toolbarBox, railBox] = await Promise.all([toolbar.boundingBox(), rail.boundingBox()])
 
   expect(toolbarBox?.height).toBeCloseTo(82, 0)
-  expect(railBox?.width).toBeCloseTo(176, 0)
+  expect(railBox?.width).toBeCloseTo(250, 0)
   // Quiet project chrome (decision 2026-10-20): no footer with daemon health,
   // graph counts or index state.
   await expect(page.locator('.ambio-status-bar')).toHaveCount(0)
@@ -2955,7 +2954,7 @@ test('keeps canvas utility chrome screen-sized, legible, and interactive', async
   const controls = page.getByRole('group', { name: 'Canvas view' })
   const depth = controls.getByRole('slider', { name: 'Canvas nesting depth' })
   const fit = controls.getByRole('button', { name: 'Fit view', exact: true })
-  const infraTab = page.getByRole('button', { name: 'Open infrastructure' })
+  const infraTab = drawerButton(page, 'Infrastructure')
   const viewport = page.locator('.react-flow__viewport')
   const zoomOf = () => viewport.evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
 
@@ -3000,7 +2999,7 @@ test('keeps canvas utility chrome screen-sized, legible, and interactive', async
 
   await infraTab.click()
   await expect(page.getByRole('complementary', { name: 'Infrastructure' })).toBeVisible()
-  await page.getByRole('button', { name: 'Close infrastructure' }).click()
+  await openDrawer(page, 'Drawings')
   await expect(infraTab).toBeVisible()
 })
 
@@ -3093,7 +3092,7 @@ test('preserves sheet rail hierarchy, layer visibility, and Floor navigation', a
   const runtime = rail.getByRole('button', { name: 'Runtime Draft', exact: true })
   const expand = rail.getByRole('button', { name: 'Expand Runtime Draft' })
 
-  await expect(rail.locator('.ambio-sheet-rail__titlebar')).toHaveText('Drawings')
+  await expect(rail.locator('.ambio-drawer__title')).toHaveText('Drawings')
   await expect(rail.getByText('Live model', { exact: true })).toBeVisible()
   await expect(rail.getByText('Overlay sheets', { exact: true })).toBeVisible()
   await expect(rail.getByText('STR', { exact: true })).toHaveCount(0)
@@ -3248,8 +3247,7 @@ test('uses the shared workbench dialog system without dropping form behavior', a
 
 test('opens the categorized infrastructure browser from the infrastructure sidebar', async () => {
   await expect(page.getByRole('button', { name: 'Add infra' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Open infrastructure' }).click()
-  await page.getByRole('complementary', { name: 'Infrastructure' }).getByRole('button', { name: '+ Add' }).click()
+  await (await openDrawer(page, 'Infrastructure')).getByRole('button', { name: 'Add infrastructure', exact: true }).click()
 
   const picker = page.getByRole('dialog', { name: 'Choose infrastructure' })
   await expect(picker).toBeVisible()
@@ -3301,7 +3299,7 @@ test('opens the categorized infrastructure browser from the infrastructure sideb
 
   await picker.getByRole('button', { name: 'Close infrastructure picker' }).click()
   await expect(picker).toHaveCount(0)
-  await page.getByRole('button', { name: 'Close infrastructure' }).click()
+  await openDrawer(page, 'Drawings')
   await expect(page.getByRole('complementary', { name: 'Infrastructure' })).toHaveCount(0)
 })
 
@@ -3697,30 +3695,21 @@ test('an agent-drawn sheet cannot go unnoticed, and a rejection can say why', as
   await expect(page.locator('.ambio-sheet-rail__new')).toHaveCount(0)
   // Opening the sheet answers the invitation; it does not linger over the sheet.
   await expect(page.getByText('An agent drew a sheet: Agent Plan')).toHaveCount(0)
-  // The stencils sit clear of the Infrastructure tab on the left edge.
-  const palette = await page.locator('.ambio-sheet-palette').boundingBox()
-  const infraTab = await page.locator('.ambio-infra-sidebar-tab').boundingBox()
-  expect(palette && infraTab).toBeTruthy()
-  expect(palette!.x >= infraTab!.x + infraTab!.width || palette!.y + palette!.height <= infraTab!.y).toBe(true)
-  const checkPalette = async () => {
-    const canvas = (await page.locator('[data-ambio-canvas]').first().boundingBox())!
-    const stencil = (await page.locator('.ambio-sheet-palette').boundingBox())!
-    const tab = (await page.locator('.ambio-infra-sidebar-tab').boundingBox())!
-    expect(Math.abs((stencil.x - canvas.x) - (stencil.y - canvas.y))).toBeLessThan(1)
-    expect(tab.y).toBeGreaterThanOrEqual(stencil.y + stencil.height)
-    expect(tab.y + tab.height).toBeLessThanOrEqual(canvas.y + canvas.height)
+  // The stencils sit in the map's corner, and below the drawer's buttons once it is closed.
+  const checkPalette = async (above: number) => {
+    const inset = async () => {
+      const canvas = (await page.locator('[data-ambio-canvas]').first().boundingBox())!
+      const stencil = (await page.locator('.ambio-sheet-palette').boundingBox())!
+      return [Math.round(stencil.x - canvas.x), Math.round(stencil.y - canvas.y), stencil.y + stencil.height <= canvas.y + canvas.height]
+    }
+    await expect.poll(inset).toEqual([12, 12 + above, true])
   }
-  await checkPalette()
+  await checkPalette(0)
   await page.setViewportSize({ width: 900, height: 600 })
-  await expect.poll(async () => {
-    const stencil = (await page.locator('.ambio-sheet-palette').boundingBox())!
-    const tab = (await page.locator('.ambio-infra-sidebar-tab').boundingBox())!
-    return tab.y >= stencil.y + stencil.height
-  }).toBe(true)
-  await checkPalette()
-  await page.getByRole('button', { name: 'Open infrastructure', exact: true }).click()
-  await expect(page.getByRole('complementary', { name: 'Infrastructure', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Close infrastructure', exact: true }).click()
+  await checkPalette(0)
+  await closeDrawer(page)
+  await checkPalette(34)
+  await openDrawer(page, 'Drawings')
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.screenshot({ path: 'test-results/sheet-proposal-review.png' })
   // A proposal's name takes you to it on the sheet.
@@ -5220,7 +5209,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
 
   // The most recent conversation is open, with both of its turns. Only a /plan turn is labelled, so these are not.
-  await expect(inbox.getByRole('button', { name: 'Conversation: Where is retry handled?' })).toBeVisible()
+  await expect(inbox.getByRole('heading', { name: 'Where is retry handled?', exact: true })).toBeVisible()
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(2)
   await expect(inbox.locator('.ambio-inbox__turn-plan')).toHaveCount(0)
   await expect(inbox).not.toContainText('Add 2 and 3')
@@ -5234,38 +5223,20 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await expect.poll(() => cancelled).toBe('q2')
   await expect.poll(() => sent?.threadId).toBe('q1')
 
-  // The other conversation is in the menu, with where it stands; the title
-  // says an answer is waiting elsewhere, and the menu can show only those.
-  await expect(inbox.getByRole('button', { name: /^Conversation:/ })).toContainText('1 new reply')
-  await inbox.getByRole('button', { name: /^Conversation:/ }).click()
-  const menu = inbox.getByRole('menu', { name: 'Conversations' })
-  await expect(menu.getByRole('menuitemradio')).toHaveCount(2)
-  await expect(menu.getByRole('menuitemradio').nth(1)).toContainText('New reply')
-  await expect(menu).not.toContainText('Needs review')
-  // No filters and no stage names: the follow-up just sent says the agent is on it, and the answered one says nothing.
-  await expect(menu.getByText('Filter conversations')).toHaveCount(0)
-  await expect(menu.getByRole('menuitemradio').nth(0)).toContainText('Working')
-  await expect(menu).not.toContainText('Answered')
+  // The other conversation is in the list, marked as a waiting answer; the
+  // follow-up just sent says the agent is on it. No filters or stage names.
+  await expect(drawerButton(page, 'Sessions').locator('.ambio-drawer-buttons__dot')).toBeVisible()
+  const sum = await sessionRow(page, 'Add 2 and 3')
+  await expect(sum.locator('.ambio-session-row__unread')).toBeVisible()
+  await expect((await sessionRow(page, 'Where is retry handled?')).locator('.ambio-session-row__working')).toBeVisible()
+  await expect(drawer(page, 'Sessions').locator('.ambio-session-row')).toHaveCount(2)
+  await expect(drawer(page, 'Sessions')).not.toContainText(/Answered|Needs review|Filter/)
   // The open title stays readable.
-  const title = inbox.getByRole('button', { name: /^Conversation:/ }).locator('h2')
-  expect(await title.evaluate(element => getComputedStyle(element).color)).toBe('rgb(244, 247, 242)')
-  // A conversation's actions float over the list rather than scrolling inside it.
-  // The first row's menu opens over the second row's ⋯, and nothing covers it.
-  const more = menu.locator('.ambio-inbox__conversation-actions summary').nth(0)
-  await more.click()
-  const rename = menu.getByRole('button', { name: 'Rename' })
-  await expect(rename).toBeVisible()
-  expect(await rename.evaluate(button => [...button.parentElement!.querySelectorAll('button')].every(item => {
-    const box = item.getBoundingClientRect()
-    return [box.x + 4, box.x + box.width / 2, box.right - 4].every(x => item.contains(document.elementFromPoint(x, box.y + box.height / 2)))
-  }))).toBe(true)
-  expect(await menu.evaluate(list => list.scrollHeight <= list.clientHeight + 1)).toBe(true)
-  await page.screenshot({ path: 'test-results/conversation-menu.png' })
-  await more.click()
-  await menu.getByRole('menuitemradio').nth(1).click()
+  expect(await inbox.locator('.ambio-inbox__heading h2').evaluate(element => getComputedStyle(element).color)).toBe('rgb(240, 241, 235)')
+  await openSession(page, 'Add 2 and 3')
   await expect(inbox).toContainText('The sum is 5.')
   await expect(inbox).not.toContainText('Add a retry queue')
-  await expect(inbox.getByRole('button', { name: /^Conversation:/ })).not.toContainText('new reply')
+  await expect(sum.locator('.ambio-session-row__unread')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Message agent', exact: true })).toBeVisible()
   await expect(inbox).not.toContainText('Ready for review')
   await expect(inbox.getByRole('button', { name: 'View changes' })).toHaveCount(0)
@@ -5276,7 +5247,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await expect(inbox.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
 
   // A new conversation starts empty and sends without a thread to continue.
-  await inbox.getByRole('button', { name: 'New conversation' }).click()
+  await newConversation(page)
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(0)
   sent = undefined
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Something unrelated')
@@ -5285,8 +5256,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   expect(sent?.threadId).toBeUndefined()
 
   // Each message can be copied, a reply shows when it came, and Fork from here starts a new conversation that carries the old one.
-  await inbox.getByRole('button', { name: /^Conversation:/ }).click()
-  await inbox.getByRole('menu', { name: 'Conversations' }).getByRole('menuitemradio', { name: /Add 2 and 3/ }).click()
+  await openSession(page, 'Add 2 and 3')
   const reply = inbox.locator('.ambio-turn').filter({ hasText: 'The sum is 5.' })
   await reply.hover()
   await expect(reply.getByRole('button', { name: 'Copy reply' })).toBeVisible()
@@ -5307,8 +5277,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(0)
   await expect(inbox.getByRole('textbox', { name: 'Instruction for your agent' })).toHaveValue('Add 2 and 3')
   await expect(inbox.getByText('Forked conversation, sent with your message')).toHaveCount(0)
-  await inbox.getByRole('button', { name: /^Conversation:/ }).click()
-  await inbox.getByRole('menu', { name: 'Conversations' }).getByRole('menuitemradio', { name: /Add 2 and 3/ }).click()
+  await openSession(page, 'Add 2 and 3')
   await reply.hover()
   await reply.getByRole('button', { name: 'Fork from here' }).click()
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(0)
@@ -6504,9 +6473,10 @@ test('Code fills the workspace and keeps both right sidebars across Map switches
   await handle.press('ArrowLeft')
   const savedExplorerWidth = originalWidth + 46
   await expect.poll(explorerWidth).toBe(savedExplorerWidth)
-  await explorer.getByRole('button', { name: 'Hide editor explorer' }).click()
+  const lists = workspace.getByRole('group', { name: 'Left sidebar' })
+  await lists.getByRole('button', { name: 'Systems' }).click()
   await expect(handle).toBeHidden()
-  await explorer.getByRole('button', { name: 'Show editor explorer' }).click()
+  await lists.getByRole('button', { name: 'Systems' }).click()
   await expect.poll(explorerWidth).toBe(savedExplorerWidth)
   await expect(page.locator('.ambio-sheet-rail')).toBeHidden()
   await expect(toolbar.getByRole('group', { name: 'Canvas tool' })).toHaveCount(0)
@@ -6578,7 +6548,7 @@ test('Code fills the workspace and keeps both right sidebars across Map switches
   await expect(agent).toBeHidden()
   await expect(terminal).toBeVisible()
   await toolbar.getByRole('button', { name: /^Message agent/ }).click()
-  await explorer.getByRole('tab', { name: 'Files', exact: true }).click()
+  await lists.getByRole('button', { name: 'Files', exact: true }).click()
   for (const name of ['src', 'renderer', 'store', 'graphStore.ts']) {
     await explorer.getByRole('button', { name, exact: true }).click()
   }
@@ -6643,21 +6613,21 @@ test('the editor explorer switches between systems and folders without losing ei
   await page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true }).click()
   const dialog = page.locator('.source-preview-dialog')
   const explorer = dialog.getByRole('complementary', { name: 'Editor explorer' })
-  const explorerTabs = explorer.getByRole('tablist', { name: 'Explorer views' })
-  const systemsTab = explorerTabs.getByRole('tab', { name: 'Systems' })
-  const filesTab = explorerTabs.getByRole('tab', { name: 'Files' })
-  const systems = explorer.getByRole('tabpanel', { name: 'Systems' })
+  const lists = dialog.getByRole('group', { name: 'Left sidebar' })
+  const systemsTab = lists.getByRole('button', { name: 'Systems' })
+  const filesTab = lists.getByRole('button', { name: 'Files' })
+  const systems = explorer.getByRole('region', { name: 'Systems' })
   const system = systems.getByRole('button', { name: 'Canvas Renderer', exact: true })
-  await expect(systemsTab).toHaveAttribute('aria-selected', 'true')
+  await expect(systemsTab).toHaveAttribute('aria-expanded', 'true')
   await system.click()
   await systems.getByRole('button', { name: 'AmbioCanvas.tsx', exact: true }).click()
   const editorTabs = page.getByRole('tablist', { name: 'Open files', exact: true })
   await expect(editorTabs.getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
 
-  await systemsTab.press('ArrowRight')
-  await expect(filesTab).toBeFocused()
-  await expect(filesTab).toHaveAttribute('aria-selected', 'true')
-  const files = explorer.getByRole('tabpanel', { name: 'Files' })
+  await filesTab.click()
+  await expect(filesTab).toHaveAttribute('aria-expanded', 'true')
+  await expect(systemsTab).toHaveAttribute('aria-expanded', 'false')
+  const files = explorer.getByRole('region', { name: 'Files' })
   const pathRow = (name: string) => files.getByRole('button', { name, exact: true })
   await expect(pathRow('Canvas Renderer')).toHaveCount(0)
   await expect(pathRow('Documents')).toHaveCount(0)
@@ -6693,7 +6663,7 @@ test('editor explorer menus reveal the same file in either tree and run row acti
   await expect(explorer.getByRole('button', { name: 'Node Components', exact: true })).toHaveAttribute('aria-expanded', 'true')
   await row.click({ button: 'right' })
   await action('Show in Files').click()
-  await expect(explorer.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(dialog.getByRole('button', { name: 'Files', exact: true })).toHaveAttribute('aria-expanded', 'true')
   await expect(row).toBeFocused()
   await expect(explorer.getByRole('button', { name: 'canvas', exact: true })).toHaveAttribute('aria-expanded', 'true')
   await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(0)
@@ -6710,7 +6680,7 @@ test('editor explorer menus reveal the same file in either tree and run row acti
   await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
   await row.click({ button: 'right' })
   await action('Show in Systems').click()
-  await expect(explorer.getByRole('tab', { name: 'Systems', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(dialog.getByRole('button', { name: 'Systems', exact: true })).toHaveAttribute('aria-expanded', 'true')
   await expect(row).toBeFocused()
   await row.press('Shift+F10')
   await expect(action('Open')).toBeVisible()

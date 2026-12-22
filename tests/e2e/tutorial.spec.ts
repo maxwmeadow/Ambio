@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { PROJECT_SEARCH_LABEL } from '../../src/shared/appMenu'
 import { TOUR_STOPS, TUTORIAL_PROJECT_ID, TUTORIAL_QUESTION } from '../../src/shared/tutorial'
 import { appWindow } from './appWindow'
+import { drawerButton } from './drawers'
 
 // The first time anyone opens Ambio: no projects, no agent, a real archd.
 // Ambio installs Harbor, the tutorial project, and offers the tour. Every
@@ -106,12 +107,12 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     // Review Changes on the toolbar is outside the spotlight: nothing happens.
     await page.getByRole('button', { name: 'Review Changes' }).click({ force: true })
     await expect(page.getByRole('complementary', { name: 'Review Changes' })).toHaveCount(0)
-    const infrastructure = page.getByRole('button', { name: 'Open infrastructure' })
+    const infrastructure = drawerButton(page, 'Infrastructure')
     const unsorted = page.getByRole('button', { name: 'Unsorted files' })
     const documents = page.getByRole('button', { name: 'Project documents' })
-    const session = page.getByRole('navigation', { name: 'Agent sessions' }).getByRole('button').first()
+    const session = drawerButton(page, 'Sessions')
     for (const control of [infrastructure, unsorted, documents, session]) await control.click({ force: true })
-    for (const control of [infrastructure, unsorted, documents]) await expect(control).toHaveAttribute('aria-expanded', 'false')
+    for (const control of [infrastructure, unsorted, documents, session]) await expect(control).toHaveAttribute('aria-expanded', 'false')
     await expect(page.locator('.ambio-workbench-sidebar[data-sidebar="agent"]:not([hidden])')).toHaveCount(0)
     await expect(session).toBeVisible()
     await expect(title).toHaveText(TOUR_STOPS[0].title)
@@ -180,7 +181,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await query.fill('place')
     const fn = search.getByRole('option').filter({ hasText: 'orderService' }).filter({ hasNotText: 'AGENT' }).first()
     await expect(fn).toBeEnabled()
-    await expect(search.getByRole('option').filter({ hasText: 'AGENT' }).first()).toBeDisabled()
+    await expect(search.getByRole('option').filter({ hasText: 'How does checkout work' }).first()).toBeDisabled()
     const [searchBox, guideBox] = await Promise.all([search.boundingBox(), tour.boundingBox()])
     expect(Math.abs(searchBox!.x + searchBox!.width / 2 - (compact ? 512 : 700))).toBeLessThan(2)
     expect(guideBox!.x + guideBox!.width <= searchBox!.x || guideBox!.y + guideBox!.height <= searchBox!.y).toBe(true)

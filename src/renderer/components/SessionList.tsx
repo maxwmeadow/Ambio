@@ -44,7 +44,10 @@ export function SessionList({ dark = false }: { /** On the editor's dark sidebar
   useEffect(() => () => hover(null), [hover])
 
   const open = (session: Session) => {
-    if (!session.onFloor && session.rootId && session.branch) void useBranchMapStore.getState().showCheckout(workspaceId, session.rootId, session.branch)
+    // With a map per branch, the live map says what the Floor shows; the
+    // checkouts can still be a moment behind it.
+    const maps = useBranchMapStore.getState()
+    if ((maps.view?.enabled || !session.onFloor) && session.rootId && session.branch) void maps.showCheckout(workspaceId, session.rootId, session.branch)
     useConversationPreferences.setState({ requested: { workspaceId, threadId: session.id } })
   }
   const describe = (session: Session) => {
@@ -93,7 +96,7 @@ export function SessionList({ dark = false }: { /** On the editor's dark sidebar
     {!tree.length && !drafting && <p className="ambio-session-list__empty">No conversations yet.</p>}
     <ul>
       {drafting && <li><div className="ambio-session-row" data-selected>
-        <button type="button" className="ambio-session-row__open" aria-current onClick={() => startSession(workspaceId)}>
+        <button type="button" className="ambio-session-row__open" aria-current aria-label="New conversation, not sent yet" onClick={() => startSession(workspaceId)}>
           <svg className="ambio-session-row__logo" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v8H7l-3 3v-3H2Z" /></svg>
           <span className="ambio-session-row__title">New conversation</span>
         </button>

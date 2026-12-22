@@ -36,7 +36,7 @@ test('a phone handoff selects its thread and source range before confirming', as
       })
     }))
     expect(result).toBe('handoff-ticket')
-    await expect(page.getByRole('button', { name: 'Conversation: Inspect drafts' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Inspect drafts', exact: true })).toBeVisible()
     const request = await page.evaluate(() => {
       const state = (window as any).__ambioSourcePreviewStore.getState()
       return state.tabs.find((tab: { id: string }) => tab.id === state.active)?.request

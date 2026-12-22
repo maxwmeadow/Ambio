@@ -78,7 +78,7 @@ test('Ctrl+K finds what was said months ago and opens the conversation at the wo
     await expect(row).toBeVisible()
     await row.click()
     const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
-    await expect(inbox.getByRole('button', { name: 'Conversation: Resume after the limit' })).toBeVisible()
+    await expect(inbox.getByRole('heading', { name: 'Resume after the limit', exact: true })).toBeVisible()
     const find = inbox.getByRole('search', { name: 'Matches in this conversation' })
     await expect(find.getByRole('status')).toHaveText('1 of 1')
     await expect(inbox.getByText('End the turn when the')).toBeInViewport()

@@ -159,7 +159,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     void runRefresh()
     return () => { active = false; clearTimeout(timer); unlisten?.() }
   }, [workspaceId, isOpen, rootPath, enabled])
-  // Folded away, the panel still follows its runs for the session strip:
+  // Folded away, the panel still follows its runs for the Sessions list:
   // only the runs, not what each one said.
   useEffect(() => {
     if (!enabled || isOpen || !workspaceId) return

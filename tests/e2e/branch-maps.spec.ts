@@ -6,8 +6,8 @@ import { skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
 import { captureZoomedControl, paintContrast } from './appearanceContrast'
 
-// A map per branch and many live sessions (DECISIONS 2026-11-24): the session
-// strip beside the map, switching the Floor to a session's branch map, and
+// A map per branch and many live sessions (DECISIONS 2026-11-24): the Sessions
+// list in the left drawer, switching the Floor to a session's branch map, and
 // what a merge leaves for the person. archd is answered here.
 
 let app: ElectronApplication
@@ -131,131 +131,142 @@ async function launch(start: Partial<Fixture> = {}, messages = MESSAGES) {
   await expect(page.locator('.react-flow__node').first()).toBeAttached()
 }
 
+const sessionsButton = () => page.getByRole('group', { name: 'Left sidebar' }).getByRole('button', { name: /^Sessions/ })
+const sessionList = () => page.getByRole('navigation', { name: 'Sessions in this project' })
+const row = (id: string) => sessionList().locator(`[data-session="${id}"]`)
+const openRow = (id: string) => row(id).locator('.ambio-session-row__open')
+
 test.afterEach(async () => {
   await app?.close()
   if (home) rmSync(home, { recursive: true, force: true })
 })
 
-test('every live session has a square beside the map that says how it is doing and where', async () => {
+test('the Sessions button says what waits, and its list says how each session is doing and where', async () => {
   await launch()
-  const strip = page.getByRole('navigation', { name: 'Agent sessions' })
-  await expect(strip).toBeVisible()
-  const squares = strip.locator('.ambio-session-strip__square')
-  await expect(squares).toHaveCount(3)
-  // Oldest first, so a square never jumps because another one spoke.
-  await expect(squares.nth(0)).toHaveAttribute('aria-label', /^Codex, Retry failed checkout payments\. Reply ready\. On codex\/retry-checkout, in its own worktree\.$/)
-  await expect(squares.nth(0)).toHaveAttribute('data-floor', 'elsewhere')
-  await expect(strip.locator('.ambio-session-strip__branch')).toHaveText('codex/retry-checkout')
-  await expect(squares.nth(1)).toHaveAttribute('data-state', 'working')
-  await expect(squares.nth(1)).toHaveAttribute('data-floor', 'here')
-  await expect(squares.nth(2)).toHaveAttribute('data-state', 'needs-you')
-  await expect(squares.nth(2).locator('.ambio-session-strip__count')).toHaveText('1')
-  // The strip sits beside the map, clear of the toolbar, inside the window.
-  const box = (await strip.boundingBox())!
-  expect(box.x + box.width).toBeLessThanOrEqual(1440)
-  expect(box.y).toBeGreaterThan(80)
+  const button = sessionsButton()
+  await expect(button).toHaveAccessibleName('Sessions, 1 waiting for you')
+  await expect(button.locator('.ambio-drawer-buttons__count')).toHaveText('1')
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'drawer-drawings.png') })
+  await button.click()
+  await expect(button).toHaveAccessibleName('Sessions')
+  await expect(page.getByRole('complementary', { name: 'Sessions', exact: true })).toBeVisible()
+  // The latest to say something first.
+  await expect(sessionList().locator('.ambio-session-row__title')).toHaveText(['Retry failed checkout payments', 'Add the orders migration', 'Explain how the canvas draws'])
+  await expect(openRow('t-retry')).toHaveAccessibleName('Retry failed checkout payments. Codex. Reply ready. On codex/retry-checkout, in its own worktree.')
+  await expect(row('t-retry').locator('.ambio-session-row__unread')).toBeVisible()
+  await expect(row('t-explain').locator('.ambio-session-row__working')).toBeVisible()
+  await expect(row('t-migrate').locator('.ambio-session-row__asking')).toHaveText('1')
+  await expect(openRow('t-migrate')).toHaveAttribute('title', /Waiting for you: Run npm run migrate/)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'drawer-sessions.png') })
 
-  // Each square says what it is doing in a word, without hovering.
-  await expect(strip.locator('.ambio-session-strip__word')).toHaveText(['READY', 'WORKING', 'ASKING'])
-  await expect(squares.nth(1).locator('.ambio-session-strip__pulse')).toBeVisible()
-  await expect(squares.nth(0).locator('.ambio-session-strip__ready')).toBeVisible()
-
-  // The card: the title, when, and the start of the answer; nothing else.
-  await squares.nth(0).hover()
-  const card = strip.getByRole('tooltip')
-  await expect(card.locator('strong')).toHaveText('Retry failed checkout payments')
-  await expect(card.locator('time')).toHaveText(/ago$/)
-  await expect(card.locator('time')).toHaveAttribute('data-unread', 'true')
-  await expect(card.locator('.ambio-session-strip__card-branch')).toHaveText('codex/retry-checkout')
-  await expect(card.locator('.ambio-session-strip__card-preview')).toBeVisible()
-  await expect(card.locator('.ambio-session-strip__card-status')).toHaveCount(0)
-  await expect(card).not.toContainText('IDLE')
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'session-strip.png') })
-  // Asking: what it wants, in red, and no answer preview.
-  await squares.nth(2).hover()
-  await expect(card.locator('.ambio-session-strip__card-status')).toHaveText('Waiting for you: Run npm run migrate')
-  await expect(card.locator('.ambio-session-strip__card-preview')).toHaveCount(0)
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'session-strip-asking.png') })
+  // The lit button closes the drawer; the buttons stay exactly where they were.
+  const before = await button.boundingBox()
+  await button.click()
+  await expect(sessionList()).toBeHidden()
+  await expect.poll(() => page.locator('[data-ambio-canvas]').first().evaluate(element => element.getBoundingClientRect().left)).toBe(0)
+  expect(await button.boundingBox()).toEqual(before)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'drawer-closed.png') })
 })
 
-test('dark agent rail keeps provider marks and session states legible at 150 percent interface zoom', async ({}, info) => {
-  await launch({}, [...MESSAGES, turn('t-idle', { note: 'Check file placement', status: 'answered', createdAt: now - 60_000,
-    agent: 'antigravity-cli', reply: { agent: 'antigravity-cli', body: 'Placement checked.', createdAt: now - 30_000 } })])
+test('dark Sessions rows and drawer buttons stay legible at 150 percent interface zoom', async ({}, info) => {
+  await launch()
   await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' })
   await page.evaluate(() => window.ambio.setSettings({ theme: 'dark', uiZoom: 1.5 }))
-  const strip = page.getByRole('navigation', { name: 'Agent sessions' })
-  await expect(strip).toHaveCSS('background-color', 'rgb(32, 32, 32)')
-  const square = strip.locator('.ambio-session-strip__square').first()
-  const glyph = square.locator('.ambio-session-strip__glyph')
-  await expect(glyph).toHaveCSS('background-color', 'rgb(240, 238, 231)')
-  expect(await paintContrast(strip.locator('.ambio-session-strip__heading'), strip)).toBeGreaterThanOrEqual(4.5)
-  expect(await paintContrast(square, strip, 'border-bottom-color')).toBeGreaterThanOrEqual(3)
-  expect(await paintContrast(strip.locator('.ambio-session-strip__count'))).toBeGreaterThanOrEqual(4.5)
-  for (const word of await strip.locator('.ambio-session-strip__word').all()) {
-    expect(await paintContrast(word, strip)).toBeGreaterThanOrEqual(4.5)
-  }
-  const last = strip.locator('[data-session="t-idle"] .ambio-session-strip__square')
-  await expect(last).toBeVisible()
-  await last.click()
-  await expect(last).toHaveAttribute('data-state', 'idle')
-  await expect(last.locator('.ambio-session-strip__glyph')).toHaveCSS('opacity', '1')
-  await last.click()
-  await captureZoomedControl(page, strip, info.outputPath('Agent-sessions-150.png'))
-  await last.hover()
-  await captureZoomedControl(page, strip.getByRole('tooltip'), info.outputPath('Agent-session-card-150.png'))
+  const count = sessionsButton().locator('.ambio-drawer-buttons__count')
+  expect(await paintContrast(count)).toBeGreaterThanOrEqual(4.5)
+  await sessionsButton().click()
+  const drawer = page.getByRole('complementary', { name: 'Sessions', exact: true })
+  for (const id of ['t-retry', 't-migrate', 't-explain']) expect(await paintContrast(row(id).locator('.ambio-session-row__title'), drawer)).toBeGreaterThanOrEqual(4.5)
+  expect(await paintContrast(row('t-migrate').locator('.ambio-session-row__asking'))).toBeGreaterThanOrEqual(4.5)
+  await captureZoomedControl(page, drawer, info.outputPath('Sessions-150.png'))
 })
 
-test('a session can be pinned to the strip, removed from it, and brought back from the panel', async () => {
+test('a session is pinned, renamed and deleted from its row', async () => {
   await launch()
-  const strip = page.getByRole('navigation', { name: 'Agent sessions' })
-  const squares = strip.locator('.ambio-session-strip__square')
-  await expect(squares).toHaveCount(3)
+  await sessionsButton().click()
+  const titles = sessionList().locator('.ambio-session-row__title')
   const menu = page.getByRole('menu')
 
-  // Pinned: a tack, and it moves to the top.
-  await squares.nth(2).click({ button: 'right' })
-  await menu.getByRole('menuitem', { name: 'Pin to the strip' }).click()
-  await expect(squares.nth(0)).toHaveAttribute('aria-label', /^Antigravity, Add the orders migration\..* Pinned\.$/)
-  await expect(squares.nth(0).locator('.ambio-session-strip__tack')).toBeVisible()
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'session-strip-pinned.png') })
+  await openRow('t-explain').click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Pin' }).click()
+  await expect(titles.first()).toHaveText('Explain how the canvas draws')
+  await expect(openRow('t-explain')).toHaveAccessibleName(/ Pinned\.$/)
 
-  // Removed: gone, even while it works, until it does something new.
-  const explain = strip.getByRole('button', { name: /^Claude, Explain how the canvas draws/ })
-  await explain.click({ button: 'right' })
-  await menu.getByRole('menuitem', { name: 'Remove from the strip' }).click()
-  await expect(explain).toHaveCount(0)
-  await expect(squares).toHaveCount(2)
+  // The same menu from the keyboard's way in, the ⋯ button.
+  await openRow('t-retry').hover()
+  await sessionList().getByRole('button', { name: 'Actions for Retry failed checkout payments' }).click()
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'drawer-row-menu.png') })
+  await menu.getByRole('menuitem', { name: 'Rename…' }).click()
+  await sessionList().getByRole('textbox', { name: 'Conversation name' }).fill('Payment retries')
+  await page.keyboard.press('Enter')
+  await expect(row('t-retry')).toContainText('Payment retries')
 
-  // The agent panel's conversation menu brings it back, and can pin too.
-  await squares.nth(1).click()
-  const panel = page.getByRole('complementary', { name: 'Agent inbox' })
-  await expect(panel).toBeVisible()
-  await panel.getByRole('button', { name: /^Conversation:/ }).click()
-  const conversations = panel.getByRole('menu', { name: 'Conversations' })
-  await conversations.getByLabel('Actions for Explain how the canvas draws').click()
-  await conversations.getByRole('button', { name: 'Show on the strip' }).click()
-  await expect(explain).toHaveCount(1)
-  await expect(squares).toHaveCount(3)
-
-  // Unpinned, the migration goes back to its own place.
-  await squares.nth(0).click({ button: 'right' })
-  await menu.getByRole('menuitem', { name: 'Unpin from the strip' }).click()
-  await expect(squares.nth(2)).toHaveAttribute('aria-label', /^Antigravity, Add the orders migration/)
-  await expect(strip.locator('.ambio-session-strip__tack')).toHaveCount(0)
+  // A working one cannot be deleted; a finished one asks first.
+  await openRow('t-explain').click({ button: 'right' })
+  await expect(menu.getByRole('menuitem', { name: 'Delete conversation…' })).toBeDisabled()
+  await menu.getByRole('menuitem', { name: 'Unpin' }).click()
+  await expect(titles.last()).toHaveText('Explain how the canvas draws')
+  await openRow('t-retry').click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Delete conversation…' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText('Payment retries and its messages will be removed.')
+  const deleted = page.waitForRequest(request => request.method() === 'DELETE' || /delete/i.test(request.url()))
+  await dialog.getByRole('button', { name: 'Delete conversation' }).click()
+  expect((await deleted).url() + ((await deleted).postData() ?? '')).toContain('t-retry')
+  await expect(dialog).toHaveCount(0)
 })
 
-test('the strip stays on the map, and the properties panel docks beside the agent panel and moves the map controls', async () => {
+test('sessions start on the left and only the open conversation is on the right', async () => {
   await launch()
-  const strip = page.getByRole('navigation', { name: 'Agent sessions' })
-  await expect(strip).toBeVisible()
-  // Code is the editor's room: the strip leaves it, and comes back on the map.
+  await sessionsButton().click()
+  const panel = page.getByRole('complementary', { name: 'Agent inbox' })
+  await openRow('t-explain').click()
+  await expect(panel.getByRole('heading', { name: 'Explain how the canvas draws' })).toBeVisible()
+  await expect(openRow('t-explain')).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('button', { name: 'New conversation', exact: true })).toHaveCount(1)
+  await page.getByRole('button', { name: 'New conversation', exact: true }).click()
+  await expect(panel.getByRole('heading', { name: 'New conversation' }).first()).toBeVisible()
+  await expect(panel.getByRole('textbox').first()).toBeFocused()
+  const first = sessionList().locator('.ambio-session-row').first()
+  await expect(first).toHaveText('New conversation')
+  await expect(first).toHaveAttribute('data-selected', 'true')
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'drawer-new.png') })
+  // Its command works with the list closed and the panel folded away.
+  await sessionsButton().click()
+  await openRow('t-explain').waitFor({ state: 'hidden' })
+  await panel.getByRole('button', { name: 'Close agent inbox' }).click()
+  await expect(panel).toBeHidden()
+  await page.keyboard.press('Control+Shift+N')
+  await expect(panel.getByRole('heading', { name: 'New conversation' }).first()).toBeVisible()
+})
+
+test('Code has the same drawer, and remembers its own list', async () => {
+  await launch()
+  await sessionsButton().click()
   const view = page.getByRole('group', { name: 'Workspace view' })
   await view.getByRole('button', { name: 'Code', exact: true }).click()
-  await expect(strip).toBeHidden()
+  const explorer = page.getByRole('complementary', { name: 'Editor explorer' })
+  const buttons = page.locator('.source-preview-dialog').getByRole('group', { name: 'Left sidebar' })
+  await expect(explorer.getByRole('region', { name: 'Systems' })).toBeVisible()
+  await buttons.getByRole('button', { name: /^Sessions/ }).click()
+  const list = explorer.getByRole('navigation', { name: 'Sessions in this project' })
+  await expect(list).toBeVisible()
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'code-sessions.png') })
+  await buttons.getByRole('button', { name: 'Files' }).click()
+  await expect(explorer.getByRole('region', { name: 'Files' })).toBeVisible()
+  await buttons.getByRole('button', { name: 'Files' }).click()
+  await expect.poll(async () => (await explorer.boundingBox())?.width ?? 0).toBe(0)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'code-closed.png') })
   await view.getByRole('button', { name: 'Map', exact: true }).click()
-  await expect(strip).toBeVisible()
+  await expect(page.locator('.ambio-map-workspace').getByRole('navigation', { name: 'Sessions in this project' })).toBeVisible()
+  await page.reload()
+  await expect(page.locator('.ambio-map-workspace').getByRole('navigation', { name: 'Sessions in this project' })).toBeVisible()
+  await view.getByRole('button', { name: 'Code', exact: true }).click()
+  await expect.poll(async () => (await explorer.boundingBox())?.width ?? 0).toBe(0)
+})
 
-  // Properties open: the strip, minimap and view controls all sit left of it.
+test('the properties panel docks beside the agent panel and moves the map controls', async () => {
+  await launch()
   await page.evaluate(() => {
     const store = (window as any).__ambioGraphStore
     store.getState().setInspectedNode(store.getState().systems[0].id)
@@ -265,34 +276,29 @@ test('the strip stays on the map, and the properties panel docks beside the agen
   await page.waitForTimeout(400)
   const left = async (selector: string) => (await page.locator(selector).first().boundingBox())!
   const panel = await left('.ambio-detail-panel')
-  for (const selector of ['.ambio-session-strip', '.ambio-canvas-minimap', '.ambio-canvas-view__fader']) {
+  for (const selector of ['.ambio-canvas-minimap', '.ambio-canvas-view__fader']) {
     const box = await left(selector)
     expect(box.x + box.width, selector).toBeLessThanOrEqual(panel.x + 1)
   }
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'properties-docked.png') })
 
   // The agent panel too: properties docks beside it, never under it.
-  await strip.locator('.ambio-session-strip__square').nth(1).click()
+  await sessionsButton().click()
+  await openRow('t-explain').click()
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
   await expect(inbox).toBeVisible()
   await page.waitForTimeout(400)
   const agent = (await inbox.boundingBox())!
   const docked = await left('.ambio-detail-panel')
   expect(docked.x + docked.width).toBeLessThanOrEqual(agent.x + 1)
-  const stripBox = await left('.ambio-session-strip')
-  expect(stripBox.x + stripBox.width).toBeLessThanOrEqual(docked.x + 1)
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'properties-and-agent.png') })
-
-  // Closing properties gives the map its width back.
-  await page.evaluate(() => (window as any).__ambioGraphStore.getState().setInspectedNode(null))
-  await expect(properties).toHaveCount(0)
-  await expect.poll(async () => (await left('.ambio-session-strip')).x + (await left('.ambio-session-strip')).width).toBeGreaterThan(agent.x - 80)
 })
 
-test('a cursor sets out from its session square, says what it thinks, and goes home when the turn ends', async () => {
+test('a cursor sets out from its session\'s row, says what it thinks, and goes home when the turn ends', async () => {
   await launch()
-  const strip = page.getByRole('navigation', { name: 'Agent sessions' })
-  const square = strip.locator('.ambio-session-strip__slot[data-session="t-explain"] .ambio-session-strip__square')
+  await sessionsButton().click()
+  const strip = page.getByRole('complementary', { name: 'Sessions', exact: true })
+  const square = row('t-explain').locator('.ambio-session-row__logo')
   await expect(square).toBeVisible()
   const step = (fields: Record<string, unknown>) => page.evaluate(fields => {
     const store = (window as any).__ambioGraphStore
@@ -301,9 +307,9 @@ test('a cursor sets out from its session square, says what it thinks, and goes h
   const near = async (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }, slack = 14) =>
     Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)) < slack && Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)) < slack
 
-  // Thinking before it touches anything: it leaves its square for a clear
+  // Thinking before it touches anything: it leaves its row for a clear
   // spot on the map, named by its conversation, with what it is thinking
-  // under the tag, clear of the strip and the minimap.
+  // under the tag, clear of the drawer and the minimap.
   await step({ thought: 'Working out which canvas files draw nodes' })
   const cursor = page.locator('.ambio-agent-cursor')
   const dot = cursor.locator('.ambio-agent-cursor__dot')
@@ -342,10 +348,10 @@ test('a cursor sets out from its session square, says what it thinks, and goes h
   // Still: no endless ping around it.
   await expect.poll(() => dot.evaluate(element => getComputedStyle(element, '::after').animationIterationCount)).toBe('1')
 
-  // The turn ends: home to its square, then gone.
+  // The turn ends: home to its row, then gone.
   await step({ ended: true })
   await expect(cursor).toHaveAttribute('data-homing', 'true')
-  // Its tag is not left under the strip on the way.
+  // Its tag is not left under the drawer on the way.
   await expect(tag).toHaveCSS('opacity', '0')
   await expect.poll(async () => near((await dot.boundingBox())!, (await square.boundingBox())!)).toBe(true)
   await expect(cursor).toHaveCount(0, { timeout: 5000 })
@@ -369,8 +375,8 @@ test('two sessions never cover each other, thinking or on the same file, and the
   await expect(tags).toHaveCount(2)
   await page.waitForTimeout(1500)
   await expect.poll(apart).toBe(true)
-  // Out in the open, clear of the strip.
-  const strip = (await page.getByRole('navigation', { name: 'Agent sessions' }).boundingBox())!
+  // Out in the open, clear of the drawer buttons.
+  const strip = (await page.getByRole('group', { name: 'Left sidebar' }).boundingBox())!
   for (const index of [0, 1]) expect(overlap((await tags.nth(index).boundingBox())!, strip)).toBe(false)
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'cursors-thinking-apart.png') })
 
@@ -480,44 +486,32 @@ test('a fast agent\'s burst plays beat by beat: every change appears with the cu
 
 test('a session on another branch opens its conversation and swaps the Floor to its map', async () => {
   await launch()
-  const strip = page.getByRole('navigation', { name: 'Agent sessions' })
-  const retry = strip.locator('.ambio-session-strip__square').first()
+  await sessionsButton().click()
   // The Floor says which map it shows once there is more than one.
   await expect(page.locator('.ambio-floor-branch')).toContainText('MAP')
   await expect(page.locator('.ambio-floor-branch')).toContainText('main')
-  await retry.click()
+  await openRow('t-retry').click()
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
   const veil = page.getByRole('status').filter({ hasText: /SWITCHING MAP|NOW SHOWING/ })
   await expect(veil).toContainText('codex/retry-checkout')
   const panel = page.getByRole('complementary', { name: 'Agent inbox' })
   await expect(panel).toBeVisible()
   await expect(panel).toContainText('Payments now retry three times.')
-  // Arrived: the Floor shows the branch's map, and that session is now here.
   await expect(page.locator('.ambio-floor-branch')).toContainText('codex/retry-checkout', { timeout: 10_000 })
   await expect(page.locator('.ambio-floor-branch')).toContainText('over main')
   await expect(veil).toHaveCount(0, { timeout: 5_000 })
-  await expect(retry).toHaveAttribute('data-floor', 'here')
-  await expect(retry).toHaveAttribute('data-selected', 'true')
+  await expect(row('t-retry')).toHaveAttribute('data-selected', 'true')
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'session-switched.png') })
 
-  // The open session's square folds the panel away; the strip stays.
-  await retry.click()
-  await expect(panel).toBeHidden()
-  await expect(strip).toBeVisible()
-  // The migration works on main, now another branch's map: its square is
-  // dashed, and opening it brings main's map back.
-  const migrate = strip.locator('.ambio-session-strip__square').nth(2)
-  await expect(migrate).toHaveAttribute('data-floor', 'elsewhere')
+  // The migration works on main, now another branch's map: opening it brings main's map back.
   focusRequests = []
-  await migrate.click()
-  await expect(panel).toBeVisible()
+  await openRow('t-migrate').click()
   await expect(panel).toContainText('Add the orders migration')
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_demo' }])
   await expect(page.locator('.ambio-floor-branch')).toContainText('main', { timeout: 10_000 })
-  await expect(migrate).toHaveAttribute('data-floor', 'here')
   // A session on the Floor's branch opens without moving the Floor.
   focusRequests = []
-  await strip.locator('.ambio-session-strip__square').nth(1).click()
+  await openRow('t-explain').click()
   await expect(panel).toContainText('Explain how the canvas draws')
   await page.waitForTimeout(400)
   expect(focusRequests).toEqual([])

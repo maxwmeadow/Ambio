@@ -37,9 +37,9 @@
   display: flex;
   flex: 0 0 var(--drawer-bar-height);
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   height: var(--drawer-bar-height);
-  padding: 0 7px 0 calc(var(--drawer-buttons-width) + 11px);
+  padding: 0 5px 0 calc(var(--drawer-buttons-width) + 9px);
 }
 .ambio-drawer__title h2 {
   flex: 1;
@@ -47,7 +47,7 @@
   overflow: hidden;
   margin: 0;
   font: 700 11px/1 var(--font-ui);
-  letter-spacing: 0.065em;
+  letter-spacing: 0.04em;
   text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
@@ -141,6 +141,15 @@
 @keyframes ambioDrawerArrival {
   0% { box-shadow: 0 0 0 0 rgba(124, 196, 173, 0.6); }
   60%, 100% { box-shadow: 0 0 0 8px rgba(124, 196, 173, 0); }
+}
+
+/* A map too narrow for the buttons and its own controls side by side puts the
+   controls below the buttons. 350px is both and their margins. */
+.ambio-project-workbench {
+  --drawer-map-width: calc(100vw - var(--drawer-inset) - var(--workbench-sidebar-inset) - var(--detail-panel-inset, 0px));
+}
+.ambio-map-workspace :is(.ambio-canvas-minimap, .ambio-canvas-view) {
+  translate: 0 clamp(0px, calc((350px - var(--drawer-map-width)) * 100), var(--drawer-plate-height));
 }
 
 /* The right panel covers the map: the drawer stays, and closed its buttons

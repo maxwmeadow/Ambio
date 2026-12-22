@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
+import { newConversation } from './drawers'
 
 /**
  * How full the agent's context is: the gauge in the conversation's top bar,
@@ -129,7 +130,7 @@ test('the top bar shows how full the context is, and a compaction leaves a note'
     await page.screenshot({ path: 'test-results/context-meter-compacted.png' })
 
     // A new conversation has nothing in it.
-    await inbox.getByRole('button', { name: 'New conversation' }).click()
+    await newConversation(page)
     await expect(gauge).toHaveCount(0)
   } finally {
     await app.close()

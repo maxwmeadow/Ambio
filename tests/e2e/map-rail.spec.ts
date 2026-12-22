@@ -4,10 +4,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
+import { closeDrawer, drawer, drawerButton, openDrawer } from './drawers'
 
 const layoutWidth = (panel: Locator) => panel.evaluate(element => (element as HTMLElement).offsetWidth)
 
-test('dragging the sidebar stack to the left rail hides and restores the map', async ({}, info) => {
+test('the sidebar stack covers the map, beside the left drawer or under its buttons, and gives it back', async ({}, info) => {
   test.setTimeout(90000)
   const home = mkdtempSync(join(tmpdir(), 'ambio-map-rail-'))
   const root = join(home, 'project with spaces')
@@ -43,7 +44,6 @@ test('dragging the sidebar stack to the left rail hides and restores the map', a
     const workbenchUrl = new URL(page.url()); workbenchUrl.searchParams.delete('home'); await page.goto(workbenchUrl.toString())
     await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toBeVisible()
     const stack = page.locator('.ambio-workbench-sidebars')
-    const rail = page.locator('.ambio-map-rail')
     const map = page.locator('[data-ambio-canvas]').first()
     const agentButton = page.getByRole('button', { name: /^Message agent/ })
     const terminalButton = page.getByRole('button', { name: 'Terminal', exact: true })
@@ -80,79 +80,84 @@ test('dragging the sidebar stack to the left rail hides and restores the map', a
       const view = new DOMMatrixReadOnly(getComputedStyle(el.querySelector('.react-flow__viewport')!).transform)
       return [Math.round(width / 2 - view.e), Math.round(height / 2 - view.f), view.a]
     })
-    // The two edge controls should stay put through the snap, down to
-    // the position of their glyphs and the Infrastructure label.
-    await page.getByRole('button', { name: 'Collapse Drawings' }).click()
-    const drawings = page.getByRole('button', { name: 'Expand Drawings' })
-    const infra = page.getByRole('button', { name: 'Open infrastructure', exact: true })
+    // The drawer's buttons stay put through the snap, icons and all.
+    await closeDrawer(page)
     await expect.poll(() => left(map)).toBe(0)
-    const edges = async () => Promise.all([
-      drawings.boundingBox(), drawings.locator('svg').boundingBox(),
-      infra.boundingBox(), infra.locator('svg').boundingBox(),
-      infra.locator('.ambio-infra-sidebar-tab__label').boundingBox(),
-    ])
+    const buttons = page.locator('.ambio-map-workspace').getByRole('group', { name: 'Left sidebar' })
+    const mapButton = page.getByRole('button', { name: 'Map', exact: true })
+    const edges = async () => Promise.all((['Drawings', 'Sessions', 'Infrastructure'] as const).flatMap(name =>
+      [drawerButton(page, name).boundingBox(), drawerButton(page, name).locator('svg').boundingBox()]))
     const originalEdges = await edges()
     const before = await camera()
     await drag(handle, 10)
-    await expect.poll(() => left(stack)).toBe(28)
+    await expect.poll(() => left(stack)).toBe(0)
     await expect(map).toBeHidden()
-    await expect(rail).toBeVisible()
-    expect(await layoutWidth(rail)).toBe(28)
+    // The buttons start the panel's own header, clear of its title.
+    const title = (await agent.locator('header').first().locator('.ambio-inbox__brand').boundingBox())!
+    const plate = (await buttons.boundingBox())!
+    expect(title.x).toBeGreaterThanOrEqual(plate.x + plate.width)
     expect(await edges()).toEqual(originalEdges)
     await expect(agent).toContainText('The computer keeps the reply')
     await shot('message-agent')
-    await rail.getByRole('button', { name: 'Restore map' }).click()
+    // An open drawer sits beside the panel instead, and the map stays away.
+    await openDrawer(page, 'Sessions')
+    await expect.poll(() => left(stack)).toBe(250)
+    await expect.poll(async () => Math.round((await stack.boundingBox())!.width)).toBe(1190)
+    await expect(map).toBeHidden()
+    await expect(drawer(page, 'Sessions')).toBeVisible()
+    expect(await edges()).toEqual(originalEdges)
+    await shot('sessions-beside-chat')
+    await closeDrawer(page)
+    await expect.poll(() => left(stack)).toBe(0)
+    await mapButton.click()
     await expect.poll(() => left(stack)).toBe(890)
     await expect.poll(camera).toEqual(before)
     expect(await edges()).toEqual(originalEdges)
     await handle.press('End')
-    await expect(rail).toBeVisible()
+    await expect(map).toBeHidden()
 
     await terminalButton.click()
     await expect(terminal.getByRole('tab').first()).toBeVisible()
     await expect.poll(() => layoutWidth(terminal)).toBe(550)
-    await expect.poll(() => left(stack)).toBe(28)
+    await expect.poll(() => left(stack)).toBe(0)
     const session = await terminal.getByRole('tab').first().getAttribute('id')
     await drag(terminal.getByRole('separator'), 965)
     await expect.poll(() => left(terminal)).toBeGreaterThan(950)
-    expect(await left(stack)).toBe(28)
+    expect(await left(stack)).toBe(0)
     await shot('agent-and-terminal')
 
-    await drag(rail.locator('[role=separator]'), 585)
+    await drag(handle, 585)
     await expect(map).toBeVisible()
     await expect.poll(() => left(stack)).toBeGreaterThan(565)
-    await expect(rail).toBeHidden()
     expect(await edges()).toEqual(originalEdges)
     await shot('map-restored')
 
-    // Even with the leading panel at minimum width the rail can move right.
+    // Even with the leading panel at minimum width its edge can move right.
     await drag(handle, 4)
     await drag(terminal.getByRole('separator'), 100)
     await expect.poll(() => layoutWidth(agent)).toBe(360)
-    await drag(rail.locator('[role=separator]'), 420)
+    await drag(handle, 420)
     await expect.poll(() => left(stack)).toBeGreaterThan(410)
     await expect(map).toBeVisible()
     await drag(handle, 4)
     await agentButton.click()
     await expect(agent).toBeHidden()
-    await expect.poll(() => left(terminal)).toBe(28)
+    await expect.poll(() => left(terminal)).toBe(0)
     await expect(terminal.getByRole('tab').first()).toHaveAttribute('id', session!)
-    await rail.getByRole('button', { name: 'Expand Drawings' }).click()
+    // Choosing a drawing brings the map back; opening the drawer does not.
+    await openDrawer(page, 'Drawings')
+    await expect(map).toBeHidden()
+    await drawer(page, 'Drawings').getByRole('button', { name: /The Floor/ }).click()
     await expect(map).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Collapse Drawings' })).toBeVisible()
-    await expect.poll(() => left(terminal)).toBe(890)
+    await closeDrawer(page)
     await drag(terminal.getByRole('separator'), 10)
-    await rail.getByRole('button', { name: 'Open infrastructure' }).click()
-    await expect(page.getByRole('complementary', { name: 'Infrastructure', exact: true })).toBeVisible()
-    await expect(map).toBeVisible()
-    await drag(terminal.getByRole('separator'), 10)
-    await expect(rail).toBeVisible()
+    await expect(map).toBeHidden()
     await page.getByRole('button', { name: 'Code', exact: true }).click()
-    await expect(rail).toBeHidden()
+    await expect(buttons).toBeHidden()
     await expect.poll(() => left(stack)).toBeGreaterThanOrEqual(320)
-    await page.getByRole('button', { name: 'Map', exact: true }).click()
+    await mapButton.click()
     await drag(terminal.getByRole('separator'), 10)
-    await expect(rail).toBeVisible()
+    await expect(map).toBeHidden()
     await terminalButton.click()
     await expect(terminal).toBeHidden()
     await expect(map).toBeVisible()

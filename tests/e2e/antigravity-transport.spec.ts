@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, agentSetup, setAgentAccess, skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
+import { newConversation } from './drawers'
 
 // /usage-all must only reach the fixture, including on machines with real agents on PATH.
 const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ELECTRON_RUN_AS_NODE|PATH)$/i.test(name)))
@@ -324,7 +325,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect(panel.getByRole('alert')).toContainText('Start a new conversation')
     expect(orders).toHaveLength(1)
     expect(captured().some(item => item.transport === 'print')).toBe(false)
-    await panel.getByRole('button', { name: 'New conversation', exact: true }).click()
+    await newConversation(page)
     await setup.chooseModel('Claude Fixture')
     await textbox.fill('Use the other model')
     await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
@@ -332,7 +333,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     expect(captured().find(item => item.transport === 'print').args).toEqual(expect.arrayContaining(['--model', 'claude-fixture', '--dangerously-skip-permissions']))
     await expect(panel.locator('.ambio-inbox__transport')).toHaveCount(0)
     // Full access on the ACP connection approves the agent's request without a card.
-    await panel.getByRole('button', { name: 'New conversation', exact: true }).click()
+    await newConversation(page)
     await setup.chooseModel('Gemini Fixture')
     await setAgentAccess(panel, 'Antigravity CLI', 'Full access')
     await textbox.fill('Edit without asking')
@@ -350,7 +351,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect.poll(() => app.evaluate(() => (globalThis as any).agyReply)).toBe('Project context from the native command.')
     expect(captured().filter(item => item.blocks)).toHaveLength(promptCount)
     const orderCount = orders.length
-    await panel.getByRole('button', { name: 'New conversation', exact: true }).click()
+    await newConversation(page)
     await setup.chooseModel('Claude Fixture')
     await textbox.fill('/goal should stay in the draft')
     await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()

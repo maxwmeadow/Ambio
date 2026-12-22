@@ -15,8 +15,9 @@ import '../styles/agentCursors.css'
 /** Where a conversation is on the left: its row, or the Sessions button while its row is not showing. */
 function sessionHome(cursorId: string): Element | null {
   if (!cursorId.startsWith('thread:')) return null
-  const id = CSS.escape(cursorId.slice('thread:'.length))
-  return document.querySelector(`.ambio-map-workspace [data-session="${id}"] .ambio-session-row__logo`)
+  const id = cursorId.slice('thread:'.length)
+  if (!useAgentSessionStore.getState().sessions.some(session => session.id === id)) return null
+  return document.querySelector(`.ambio-map-workspace [data-session="${CSS.escape(id)}"] .ambio-session-row__logo`)
     ?? document.querySelector('.ambio-map-workspace .ambio-drawer-buttons [data-drawer="sessions"]')
 }
 
@@ -33,7 +34,8 @@ function sessionHome(cursorId: string): Element | null {
  *  - the cursor itself, gliding on a critically damped spring that keeps its
  *    speed when a new step arrives mid-flight;
  *  - a dotted trail of where it has actually been, fading out behind it;
- *  - a home: the conversation's square on the session strip. A cursor sets
+ *  - a home: the conversation's row in the Sessions list, or the
+ *    Sessions button while it is not showing. A cursor sets
  *    out from it to the work, or to a clear spot on the map while it has
  *    nowhere to be yet, and flies back into it when its turn ends; one
  *    without a square fades where it is;

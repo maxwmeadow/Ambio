@@ -52,7 +52,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - The Properties panel is a side panel, not an overlay. It docks beside the
   Message Agent and Terminal stack (or the window edge) and takes its width from the
   canvas with one animated value (`--detail-panel-inset`), so the canvas edge,
-  the minimap, the depth slider and fit button, the session strip and the
+  the minimap, the depth slider and fit button and the
   notices over the workspace all move with it and stay visible, together with
   the agent panel's own movement. It takes no room while Code is in front.
   It opens from a node's Properties menu item (or double-clicking a system);
@@ -76,20 +76,23 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   size. Map and Code share this layout, with Code reserving room for Review
   Changes or the expanded explorer plus the editor so sidebars cannot cover
   Review Changes or squish Systems and Files.
-- On Map, drag the divider beside the map within 64 px of the 28 px left
-  rail to collapse the map. Only the rail, with Drawings, Infrastructure
-  and a restore control, remains beside the panels. With both drawers
-  closed, the Drawings and Infrastructure buttons, icons and label keep
-  their exact size and position across the snap. Any panel can fill
-  the space. With several open, a divider between two panels resizes the
-  panel to its right and the leading panel takes up the difference, down to
-  its minimum. Closing one expands the leading panel. Closing the last panel
-  restores the map. Pull the rail or the leading divider right more than
-  20 px to reveal the map, borrowing space from the other panels if needed. On release the
-  usual map minimum applies. The restore control or Map command returns to
-  saved panel widths. A collapsed layout never replaces those preferences.
-  On the leading divider, End collapses the map and Right reopens it.
-  Switching to Code exits the collapsed layout.
+- On Map, drag the divider beside the map within 64 px of the map's left edge
+  to put the map away. The panels fill the window, or the space beside the
+  left drawer when it is open; the drawer stays open and works as usual. With
+  the drawer closed its buttons start the leading panel's own header, at the
+  exact size and position they have over the map. With several panels open, a
+  divider between two resizes the panel to its right and the leading panel
+  takes up the difference, down to its minimum. Closing one expands the
+  leading panel. Closing the last panel restores the map. Pull the leading
+  divider right more than 20 px to reveal the map, borrowing space from the
+  other panels if needed. On release the usual map minimum applies. The Map
+  command, or choosing a drawing or an infrastructure item, returns to saved
+  panel widths. A map that is put away never replaces those preferences.
+  On the leading divider, End puts the map away and Right reopens it.
+  Switching to Code exits this layout.
+- The left drawer takes its width from the space the panels and the map share.
+  Opening it squeezes the panels before the map goes under its minimum;
+  closing it gives their widths back.
 - Closing content is inert and slides underneath any sidebar to its right.
   The canvas edge follows the stack throughout opening and closing. Reduced
   motion applies the layout immediately.
@@ -573,7 +576,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Checkouts popover: Off, Agents only (default: checkouts with an active work
   session or cursor) or All, remembered per project.
 - Show on the Floor (in the popover, on a branch tab, or by opening a session
-  on another branch from the session strip) moves the Floor to that checkout
+  on another branch from the Sessions list) moves the Floor to that checkout
   and its branch's map. Files keep their identity; the change in contents is
   reconciled quietly, and nothing is journaled. The camera does not move, so
   a system on both maps stays under the eye. While the map comes in, the
@@ -634,11 +637,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   disappearing.
 - Only hosting infrastructure (platforms, containers) is on the Floor, as
   frames that hold the systems they run. Everything code talks to lives in
-  the infrastructure sidebar on the canvas's left edge.
-- The sidebar opens and closes from one thin tab at mid-height that rides its
-  edge. Adding infrastructure starts from the sidebar's "+ Add"; the toolbar
-  has no infra button. With Drawings collapsed, the tab sits at the left edge
-  of the workspace and Infrastructure can open there by itself.
+  the Infrastructure list in the left drawer.
+- The list opens and closes from its button in the left drawer. Adding
+  infrastructure starts from the `+` in the drawer's title bar; the toolbar
+  has no infra button.
 - Detected infrastructure is proposed and waits at the top of the sidebar
   until it is confirmed or dismissed. Dismissal is sticky.
 - Confirm All introduces its hosting frames in one Floor layout pass.
@@ -728,9 +730,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   alone do not reroute the connection. The camera frames a connection once
   when it is focused; zooming afterwards is not undone when semantic zoom
   redraws the route or folds an endpoint into its system.
-- The stencil palette sits at the top left of the canvas, clear of the
-  Infrastructure tab, and moves beside the Infrastructure sidebar while it is
-  open. The PROPOSAL band is the only mode badge.
+- The stencil palette sits at the top left of the canvas, below
+  the left drawer's buttons while the drawer is closed. The PROPOSAL band is the only mode badge.
 - Opening a sheet, by any route, clears its "an agent proposed…" notification;
   none is raised for a sheet that is already open.
 - Planned/partial outlines are dashed; realized/flattened outlines are solid.
@@ -789,7 +790,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   double-click. Double-clicking editable text edits it, as before. (Max,
   2026-11-03.)
 - Code fills the workspace below the application chrome (Max, 2026-11-17).
-  Systems / Files replaces the Drawings rail. Open tabs form a single row
+  Its left drawer has the same buttons for Systems, Files and Sessions. Open tabs form a single row
   above the code, aligned with the explorer header. Project/Git and Terminal /
   Message agent remain accessible. Both views share the right sidebars and their
   animated inset, widths and sessions. The sidebars cast a shadow on Map and
@@ -957,8 +958,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   icon; it is available on the active sheet whether the connections are
   expanded or collapsed.
 - Stencils use equal top and left canvas insets. On short windows the palette
-  scrolls within the available space, keeping the Infrastructure tab below it
-  and reachable; when Infrastructure opens, the palette sits beside that panel.
+  scrolls within the available space.
 - A normal sheet-title click makes it the only visible overlay and primary
   editing target. Ctrl/Cmd-click toggles additional layers without changing the
   primary target; hiding that primary promotes the last remaining visible layer,
@@ -1110,7 +1110,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - On a dark sheet the blueprint board is darkened under the nodes, the planned
   pad header is the same yellow deepened to carry light ink, and the scanned
   paper grain shows at reduced strength (`--paper-grain-gain`).
-- The Drawings and Infrastructure rails, agent sessions, Depth ruler, Fit button
+- The left drawer and its buttons, Depth ruler, Fit button
   and minimap follow the theme, each on an opaque surface so they read over the
   Floor and over sheets.
 
@@ -1308,11 +1308,25 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   preserves editor drafts, undo, map position and sidebar state.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
-- The Drawings header has a trailing sidebar button with a filled left pane
-  while open. Collapsing Drawings slides the rail left while the canvas widens
-  with it, keeping the same map point centered. The sidebar button stays at
-  the top left to reopen the rail. The View menu shares the saved expanded
-  state. Collapsed contents are inert and reduced motion skips the slide.
+- One drawer on the left holds what a person picks from: Drawings, Sessions
+  and Infrastructure on Map; Systems, Files and Sessions in Code (Max,
+  2026-12-22). Its dark title bar starts with one icon button for each, then
+  the name of the open one and, for Sessions and Infrastructure, a `+`. A
+  button opens its list, and the lit button closes the drawer; there is no
+  other collapse, tab or restore control. The buttons never move: with the
+  drawer closed they are a small plate over the top left of the map, the start
+  of the open files' row in Code, or the start of the leading panel's header
+  while that panel covers the map. On a map too narrow for both, the minimap
+  and depth controls sit below them. The drawer slides while the canvas widens
+  with it, keeping the same map point centered. Its closed contents are inert
+  and reduced motion skips the slide. Map and Code each remember which list is
+  open; the View menu shares that state.
+- The left side picks and starts, the right side is only the open
+  conversation (Max, 2026-12-22). A conversation is started from the `+` over
+  the Sessions list or with New Conversation (Ctrl+Shift+N) and opens empty in
+  the agent panel, with a selected row at the top of the list until it is
+  sent. The panel's header has the agent's logo, the title and Close; Rename,
+  Pin and Delete are on the row's right-click and ⋯ menu.
 - The saved project title is a switcher button immediately left of the branch
   control on Map and Code. It lists the other registered projects. Long titles
   truncate with the full name on hover. The button updates when the project or
@@ -1421,7 +1435,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Each stop spotlights the part of Ambio it teaches. Overlapping spotlights
   share a single lit area. Pointer and keyboard input follow the lesson’s
   actions, so a lit canvas can support pointer and keyboard panning and zooming while its bins,
-  infrastructure tab and session rail stay held. Native menu shortcuts
+  infrastructure and sessions buttons stay held. Native menu shortcuts
   follow the same lesson allowlist.
 - From map to source opens Harbor’s pricing.ts in Code. Finding things keeps
   the instructions beside centered project search, enables the placeOrder symbol
@@ -1541,15 +1555,15 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   target instead of snapping. Behind it, a trail of dots marks where it has
   really been and fades within a second; nothing is drawn ahead of it. Still,
   it is still: one small pulse as it lands somewhere new, no endless ping.
-- Its home is its conversation's square on the session strip (Max, November
-  29, 2026). It sets out from there at once: to its work, or, while it has
+- Its home is its conversation's row in the Sessions list, or the Sessions
+  button while that row is not showing (Max, November 29 and December 22, 2026). It sets out from there at once: to its work, or, while it has
   nowhere on the map yet, to a clear spot in the upper middle of the map,
-  never thinking parked under the strip or minimap. When the turn ends it
-  says done, its tag goes, and it flies back into its square and dissolves.
+  never thinking parked under the minimap. When the turn ends it
+  says done, its tag goes, and it flies back home and dissolves.
 - A cursor is always drawn where it really is, on its trail and its work;
   nothing moves it aside (Max, November 30, 2026). Its tag is a thought
   bubble on a leader of any length: it takes the nearest side of the cursor
-  that is clear of other bubbles, other cursors, the view's edges, the strip
+  that is clear of other bubbles, other cursors, the view's edges, the drawer's buttons
   and the minimap, keeps that side while it stays clear, and glides to a new
   one when it must. Its thought line is the agent's latest whole sentence;
   a file name like storage.ts is never split.
@@ -1595,42 +1609,29 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   the systems it touches, and its cursor appears where it is once the Floor
   shows its branch.
 - Setup mapping is not a conversation: its turn, run or Ambio chat
-  conversation never appears in the agent panel's conversations or the session
-  strip, and its steps and Ambio calls draw no cursor on the Floor.
-- The session strip rides the map's right edge beside the agent panel and
-  stays when the panel folds away. It belongs to the map: in Code it is not
-  shown. On its own it shows every conversation
-  that is working, asking, has an unread reply or stopped with an error, and
-  a quiet one for 45 minutes after its last activity; setup mapping never.
-  The person decides over that, from a square's right-click menu or the
-  agent panel's conversation menu: a pinned conversation always shows, first,
-  in the order pinned, with a tack, and never folds into "+N"; a removed one
-  leaves at once, even while working, and returns only when it does
-  something new (a reply, a request, a new turn); one shown by hand returns
-  for 45 minutes from then or from its last activity. Unpinning hands it back
-  to the automatic rule. The choice is kept per project and conversation.
-  Unpinned squares keep their place, oldest first, so squares never jump. It is drawn in the Floor's stock (cream paper squares on a pale
-  drafting sheet, ink hairlines, hard offset shadows, monospace capitals),
-  never the dark chrome. A square carries its agent's colour as its top rule
-  and its official product logo in full colour (never letters), with a word
-  under it saying its state at a glance: WORKING (a small dot of the agent's colour breathes slowly on its corner), READY (a teal tick: a reply not read yet),
-  ASKING (a count in the Floor's alarm red of requests waiting for the
-  person; it nudges once when one arrives) or ERROR; a quiet one says
-  nothing and its logo greys back. A session on another branch's map is dashed, with the branch named
-  under it. Its card is minimal: the agent's logo, the conversation's title
-  and, top right, how long the turn has run or when it answered (teal with a
-  dot when unread); the branch only when it is not the Floor's; then one
-  line of what it is doing or what it waits for (red), or, when quiet, the
-  start of its answer. No state labels, no repeated status. A click opens the conversation and, for another branch,
-  shows that branch's map; clicking the open conversation's square folds the
-  panel away. Past seven squares the rest fold into "+N", never one that
-  needs the person. Hovering a square makes its agent's cursor stand out on
-  the map.
+  conversation never appears in the agent panel's conversations or the Sessions
+  list, and its steps and Ambio calls draw no cursor on the Floor.
+- The Sessions list, in the left drawer on Map and in Code, has a row for every
+  conversation in the project; setup mapping never. A row is the client's
+  official logo, the title and at most one mark: a dot of the agent's colour
+  breathes while it works, a green tick means a reply not read yet, and a red
+  count means requests waiting for the person. An unread or asking title is
+  bold. Its tooltip says what it is doing or waits for, and its branch when
+  that is not the Floor's. A quiet one shows nothing more.
+- Pinned rows come first, in the order pinned, then the latest to say
+  something. A conversation started by another nests under it, to any depth,
+  in the order started, and its parent folds; a folded parent shows the most
+  urgent state among the rows it hides.
+- A click opens the conversation and, for another branch, shows that branch's
+  map. Hovering a row makes its agent's cursor stand out on the map. A
+  conversation that is working or asking cannot be deleted.
+- While the Sessions list is not showing, its button carries a red count of
+  the sessions asking, or a dot when one has a new reply.
 - A turn's end ends every cursor its agent made in it, including one its
   Ambio calls made before any file step; a call landing as the turn ends
   starts no new cursor.
 - Reduced motion: the cursor jumps, nothing sweeps or trails; the
-  strip and switch card do not animate.
+  switch card and the working dots do not animate.
 
 ### The log
 

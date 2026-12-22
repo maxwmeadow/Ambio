@@ -275,7 +275,7 @@ export function Toolbar({
       <ProjectActivity key={workspaceId} workspaceId={workspaceId} />
       <BranchMapSync workspaceId={workspaceId} />
       <MapSwitchVeil />
-      <FloorBranchLabel />
+      {!codeOpen && <FloorBranchLabel />}
       <BranchMapNotices />
       <ProposalDraftProgress key={`draft:${workspaceId}`} workspaceId={workspaceId} />
       <div className="ambio-workbench-sidebars" ref={stackRef} data-code-view={codeOpen || undefined} data-drawer-closed={!mapDrawer || undefined}>
