@@ -41,6 +41,7 @@ import { Button } from './Button'
 import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
 import { BackgroundTasksButton, taskEndWords, useBackgroundTasks } from './BackgroundTasks'
+import { ContextGauge } from './ContextGauge'
 import { isTaskWake, taskRunning } from '@shared/backgroundTasks.ts'
 import { TeamTasks } from './TeamTasks'
 import { type, usePalette } from './theme'
@@ -347,7 +348,8 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
 
   return (
     <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
-      <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined} />
+      <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined}
+        beside={state?.summary.context && <ContextGauge context={state.summary.context} agent={agentName(state.summary.client)} />} />
       {isNew ? (
         <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
           <ConnectionBanner status={status} />
@@ -393,7 +395,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
             {state && <>
-              {turns.map(turn => <TurnView key={turn.id} turn={turn} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} compacting={!turn.ended && state.summary.context?.compacting} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}

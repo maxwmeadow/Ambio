@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
+import type { Compaction } from '../src/shared/agentContext.ts'
 import type { AgentAccess, MappingBinding } from '../src/shared/agentDelivery.ts'
 import { followCodexTranscript } from './codexTranscript.ts'
 import { attachedImagesNote } from './attachments.ts'
@@ -105,6 +106,10 @@ export interface DriverOutput {
   partialThinking?: string
   /** What this turn used, as the host reports it at the end. */
   usage?: DeliveryUsage
+  /** The host began compacting the conversation, or is done. */
+  compacting?: boolean
+  /** The host compacted the conversation. */
+  compacted?: Compaction & { id?: string }
   /** The host said why it is stopping (a rate-limit event with its reset), ahead of the error itself. */
   failure?: import('../src/shared/agentFailure.ts').AgentFailure
   /** A launch requirement failed even if the agent process is still running. */
@@ -438,6 +443,11 @@ export function readClaudeMessage(message: any): DriverOutput {
         return []
       }),
     }
+  }
+  if (message.type === 'system' && message.subtype === 'status') return { sessionId, compacting: message.status === 'compacting', events: [] }
+  if (message.type === 'system' && message.subtype === 'compact_boundary') {
+    const { pre_tokens: before, post_tokens: after } = message.compact_metadata ?? {}
+    return { sessionId, compacting: false, compacted: { id: `claude:compact:${message.uuid}`, before, after }, events: [] }
   }
   // Claude's own word that the plan is spent, with when it resets; the
   // result that follows only says the turn failed (AGENT_TEAMS_PLAN §6.1).

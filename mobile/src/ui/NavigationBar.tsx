@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { router } from 'expo-router'
 import { Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -92,8 +92,10 @@ export function ActionMenu({ actions, anchor, onDismiss }: {
   )
 }
 
-export function NavigationBar({ title, subtitle, actions, back = true }: {
+export function NavigationBar({ title, subtitle, actions, beside, back = true }: {
   title: string; subtitle?: string; actions?: MenuAction[]; back?: boolean
+  /** Beside the actions button. */
+  beside?: ReactNode
 }) {
   const palette = usePalette()
   const insets = useSafeAreaInsets()
@@ -105,6 +107,7 @@ export function NavigationBar({ title, subtitle, actions, back = true }: {
         <Text numberOfLines={1} style={[styles.name, { color: palette.ink }]}>{title}</Text>
         {!!subtitle && <Text numberOfLines={1} style={[styles.subtitle, { color: palette.muted }]}>{subtitle}</Text>}
       </View>
+      {beside}
       {actions?.length ? <NavigationButton more open={menu} onPress={() => setMenu(true)} /> : <View style={styles.target} />}
       {menu && !!actions?.length && <ActionMenu actions={actions} onDismiss={action => { setMenu(false); action?.onPress() }} />}
     </View>

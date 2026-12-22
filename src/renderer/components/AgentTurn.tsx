@@ -11,7 +11,7 @@ import { hasConnectorLogo, isAmbioClientId } from './connectorMarks'
 import { InboxIcon } from './InboxIcon'
 import { MessageTools } from './MessageTools'
 import { activityBlocks, isLiveStep } from '../../shared/agentActivity'
-import { deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import { compactionNotes, deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
 
@@ -58,6 +58,7 @@ function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; 
       return <div className="ambio-turn__update"><AgentMessageContent text={item.text} mapLinks={mapLinks} /></div>
     }
     case 'sent': return <p><small>You</small>{item.text}</p>
+    case 'compacted': return <p>{item.text}</p>
     case 'error': return <p>{errorLine(item.text, rootPath)}</p>
   }
 }
@@ -167,8 +168,10 @@ export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientI
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork, background }: {
+export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork, background, compacting }: {
   agent: string
+  /** The agent is summarizing the conversation to free its context. */
+  compacting?: boolean
   /** What this turn left running after its reply: the folded work says so and keeps moving. */
   background?: { count: number; steps: ReadonlySet<string> }
   /** The client, shown by its logo. */
@@ -251,6 +254,7 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
   const hasWork = work.length > 0 || !!footer
   const still = !working && !!background?.count
   const showDisclosure = working || still || (hasWork || hasAnswer && answerMode === 'pending') && (hasAnswer || answerMode === 'pending')
+  const notes = compactionNotes(items)
   const signIn = !working ? items.find(item => item.signIn)?.signIn : undefined
   return <section className={`${bare ? 'ambio-turn ambio-turn--bare' : 'ambio-inbox__reply ambio-turn'}${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
     {!bare && <div className="ambio-inbox__reply-heading">
@@ -270,6 +274,8 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
         {footer && <div className="ambio-turn__footer">{footer}</div>}
       </div>
     </details> : !hasAnswer && <AgentWork items={work} rootPath={rootPath} mapLinks={mapLinks} />}
+    {notes.map((note, index) => <p key={index} className="ambio-inbox__notice">{note}</p>)}
+    {working && compacting && <p className="ambio-turn__starting" role="status" data-live="true">Compacting the conversation…</p>}
     {(status || ending) && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended" data-tone={ending?.tone}>{status ?? ending?.text}</p>}
     {(actions || footer && !showDisclosure) && <div className="ambio-turn__footer">{actions}{!showDisclosure && footer}</div>}
     {signIn && <AgentSignIn hostId={signIn} surface="turn" />}
@@ -309,10 +315,12 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   // Stopped is said by the heading; anything else that ended without an answer says how, as the phone does.
   const ending = run && !wasStopped ? turnEnding({ agent: label, outcome: run.state, answered: !!reply, failure: run.failure, items, detail: run.detail, resume: plan }) : undefined
   const usage = outOfUsage && <UsageLimitNotice agent={label} failure={outOfUsage} entry={plan} />
-  const retry = onRetry && !outOfUsage && <button type="button" className="ambio-inbox__turn-action" disabled={retryDisabled} onClick={onRetry}>Try again</button>
+  // A turn that only compacted did what it was asked.
+  const compactedOnly = run?.state === 'completed' && compactionNotes(items).length > 0
+  const retry = onRetry && !outOfUsage && !compactedOnly && <button type="button" className="ambio-inbox__turn-action" disabled={retryDisabled} onClick={onRetry}>Try again</button>
   const steps = background?.flatMap(task => task.step ? [task.step] : [])
   const still = background?.length ? { count: background.length, steps: new Set(steps) } : undefined
-  return <AgentTurnCard background={still} agent={label} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={items} rootPath={run?.rootPath}
+  return <AgentTurnCard background={still} compacting={run?.context?.compacting} agent={label} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={items} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body } : undefined} answeredAt={reply?.createdAt} onFork={reply ? onFork : undefined} ending={ending} status={usage || undefined} footer={details || undefined}
     actions={!working && !reply && !wasStopped ? retry : undefined} />
 }

@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
-import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
+import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, agentName, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
 import { commandOf, ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
@@ -21,6 +21,7 @@ import { classifyFailure, failureFrom, mergeFailure, resetWords, type AgentFailu
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { scopedFileTargets } from './agentFileTargets.ts'
 import { taskRunning } from '../src/shared/backgroundTasks.ts'
+import { compactionNote, type Compaction, type ContextReading } from '../src/shared/agentContext.ts'
 import { cleanTitle, hideTitle, type ConversationTitleSource } from '../src/shared/conversationTitle.ts'
 
 /** A name for a conversation, from its agent's reply or its agent's own app. */
@@ -299,6 +300,7 @@ interface Turn {
   message(message: SDKMessage): { ended?: boolean; failed?: boolean }
   event(event: Omit<DeliveryEvent, 'at'>): void
   error(error: unknown): void
+  context(reading: ContextReading): void
   /** The reply is over; true when the process stays for its background tasks. */
   over(): boolean
   closed(): void
@@ -610,7 +612,12 @@ export class DeliveryRunner {
       try { process.kill(previous.pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') continue }
       throw new Error('An earlier agent process may still be running after Ambio restarted. Stop that agent before launching another in this project.')
     }
+    // What the conversation's last turn left in the window, until this one says.
+    const earlier = input.resumed && input.threadId
+      ? this.list(input.workspaceId).filter(item => item.threadId === input.threadId && item.hostId === input.hostId && item.context).sort((a, b) => b.startedAt - a.startedAt)[0]?.context : undefined
+    const { compacting: _compacting, ...context } = earlier ?? {} as Partial<ContextReading>
     const run: DeliveryRun = {
+      ...(earlier ? { context: context as ContextReading } : {}),
       ...(input.codexTransport ? { codexTransport: input.codexTransport } : {}),
       ...(input.command ? { command: input.command } : {}),
       ...(input.codex ? { codexApproval: input.codex.approval ?? 'never', canSteer: false } : {}),
@@ -935,6 +942,17 @@ export class DeliveryRunner {
         }
         if (input.codex) this.onRunUpdate?.(run.workspaceId, key)
       }
+      const inContext = (reading: ContextReading) => { run.context = reading; this.save(run) }
+      const compacting = (on: boolean) => {
+        if (!run.context || !!run.context.compacting === on) return
+        const { compacting: _, ...reading } = run.context
+        inContext(on ? { ...reading, compacting: true } : reading)
+      }
+      const compacted = ({ id, ...change }: Compaction & { id?: string }) => {
+        // The gauge falls at once; the agent's next reading replaces this one, breakdown and all.
+        if (change.after && run.context && run.context.used > change.after) inContext({ used: change.after, window: run.context.window, ...(run.context.compactsAt ? { compactsAt: run.context.compactsAt } : {}) })
+        report({ ...(id ? { id } : {}), kind: 'compacted', text: compactionNote(agentName(run.hostId), change) })
+      }
       // What the host records outside its output, followed once the session is known.
       const since = Date.now()
       let unfollow: (() => void) | undefined
@@ -974,7 +992,7 @@ export class DeliveryRunner {
       const acpTurn: AcpTurn | undefined = !(attempt.acp && input.acp) ? undefined : {
         ...protocolTurn, ...input.acp, authentication: input.driver?.acpAuthentication,
         mapping: !!input.mapping,
-        onUsage: usage => { run.usage = usage; this.save(run) },
+        onUsage: usage => { run.usage = usage; this.save(run) }, onContext: inContext,
         onSteering: ready => {
           if (!input.acp?.steering) return
           run.canSteer = ready && run.state === 'running' && agent.turn === turn
@@ -1011,7 +1029,7 @@ export class DeliveryRunner {
         onReady: ready => { run.canSteer = ready && run.state === 'running'; this.save(run) },
         onServer: version => { run.serverVersion = version; this.save(run) },
         onThreadName: name => titled(cleanTitle(name), 'native'),
-        onUsage: usage => { run.usage = usage; this.save(run) },
+        onUsage: usage => { run.usage = usage; this.save(run) }, onContext: inContext, inContext: run.context?.used, onCompacting: compacting, onCompacted: compacted,
         approve: askPermission,
       } : undefined
       const protocol = agent.protocol ??= codexTurn ? new CodexAppServer(codexTurn) : museTurn ? new MuseClient(museTurn) : acpTurn ? new AcpClient(acpTurn) : undefined
@@ -1063,6 +1081,8 @@ export class DeliveryRunner {
         if (read.events.some(event => event.signIn)) signInRequired = true
         if (read.sessionId) session(read.sessionId)
         if (read.usage) { run.usage = read.usage; this.save(run) }
+        if (read.compacting !== undefined) compacting(read.compacting)
+        if (read.compacted) compacted(read.compacted)
         if (read.partialThinking && !superseded) {
           thinkingId ||= `live-think:${++thinkings}`
           thinking = `${thinking}${read.partialThinking}`.slice(0, PROSE_MAX)
@@ -1224,7 +1244,7 @@ export class DeliveryRunner {
         return true
       }
       const turn: Turn = {
-        stdout: stdout.take, stderr: stderr.take, read: readOutput, message: sdkOutput, event: report, error: sdkError, over, closed: sdkClosed,
+        stdout: stdout.take, stderr: stderr.take, read: readOutput, message: sdkOutput, event: report, error: sdkError, context: inContext, over, closed: sdkClosed,
         close: (code, signal) => { void end(code, signal) }, ask: askPermission,
       }
       agent.turn = turn
@@ -1400,7 +1420,7 @@ export class DeliveryRunner {
           this.forgetSession(run)
           const fresh = input.fresh()
           superseded = true
-          run.resumed = false; run.sessionId = fresh.sessionId; run.state = 'starting'; run.detail = 'The earlier session could not be continued. Starting fresh…'
+          run.resumed = false; delete run.context; run.sessionId = fresh.sessionId; run.state = 'starting'; run.detail = 'The earlier session could not be continued. Starting fresh…'
           this.save(run); this.rememberSession(run)
           fs.writeFileSync(this.eventsFile(key), '', { mode: 0o600 })
           fs.appendFileSync(run.logPath, '\n[Ambio] The earlier session could not be continued; starting this turn fresh.\n')
@@ -1411,7 +1431,7 @@ export class DeliveryRunner {
           // a preview turned off). Its print mode still can run the turn.
           const fresh = input.fresh()
           superseded = true
-          run.resumed = false; run.sessionId = fresh.sessionId; run.transport = 'print'; run.state = 'starting'; run.detail = 'Starting the agent in print mode…'
+          run.resumed = false; delete run.context; run.sessionId = fresh.sessionId; run.transport = 'print'; run.state = 'starting'; run.detail = 'Starting the agent in print mode…'
           this.save(run)
           fs.writeFileSync(this.eventsFile(key), '', { mode: 0o600 })
           fs.appendFileSync(run.logPath, `\n[Ambio] The agent session could not start${acpError ? ` (${acpError})` : ''}; running this turn in print mode.\n`)
@@ -1497,6 +1517,7 @@ export class DeliveryRunner {
         },
         onMessage: message => agent ? this.claudeSaid(agent, message) : {},
         onCommands: commands => (agent?.input ?? input).onCommands?.(commands),
+        onContext: reading => agent?.turn?.context(reading),
         onEnded: () => {
           asked = agent?.turn ?? asked
           return agent?.turn?.over() ?? false

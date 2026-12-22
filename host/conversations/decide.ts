@@ -8,6 +8,7 @@
 import { CHAT_DELIVERY, type AgentAccess } from '../../src/shared/agentDelivery.ts'
 import { failureFrom, type AgentFailure } from '../../src/shared/agentFailure.ts'
 import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
+import type { ContextReading } from '../../src/shared/agentContext.ts'
 import { QUEUE_LIMIT, STEER_MAX, type Attention, type ConversationChange, type ConversationSummary, type EffectiveCapability, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
 import type { SentAttachment } from '../../src/shared/remote/attachments.ts'
 import { route } from '../../src/shared/remote/routes.ts'
@@ -76,6 +77,8 @@ export type EngineReport =
   | { kind: 'engine.attention'; conversationId: string; attention: Attention }
   /** The conversation's name, as the desktop keeps it. */
   | { kind: 'engine.titled'; conversationId: string; title: string }
+  /** How full the agent's context window is. */
+  | { kind: 'engine.context'; conversationId: string; context: ContextReading }
   | { kind: 'engine.attention-closed'; conversationId: string; attentionId: string; outcome: 'allowed' | 'denied' | 'answered' | 'expired' | 'cancelled' }
   | {
     kind: 'engine.ended'; conversationId: string; turnId: string; outcome: TurnOutcome
@@ -301,6 +304,8 @@ function reportDecision(state: DecisionState | undefined, report: EngineReport, 
       return { changes: [{ kind: 'item.settled', turnId: report.turnId, item: report.item }], effects: [] }
     case 'engine.titled':
       return { changes: summary.title === report.title ? [] : [{ kind: 'conversation.updated', patch: { title: report.title } }], effects: [] }
+    case 'engine.context':
+      return { changes: JSON.stringify(summary.context) === JSON.stringify(report.context) ? [] : [{ kind: 'conversation.updated', patch: { context: report.context } }], effects: [] }
     case 'engine.attention':
       if (!summary.activeTurnId || summary.status === 'idle') return { changes: [], effects: [] }
       return { changes: [{ kind: 'attention.opened', attention: report.attention }], effects: [] }

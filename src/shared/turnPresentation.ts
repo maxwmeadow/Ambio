@@ -16,7 +16,7 @@ import type { TurnItem, TurnOutcome } from './remote/changes.ts'
 /** One thing an agent said or did, whichever kind of agent it was and wherever it is shown. */
 export interface WorkItem {
   key: string
-  kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent'
+  kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent' | 'compacted'
   text: string
   status?: string
   exitCode?: number | null
@@ -118,6 +118,8 @@ export function turnEnding({ agent, outcome, answered, failure, items, detail, r
 }): TurnEnding | undefined {
   if (answered || !outcome || outcome === 'starting' || outcome === 'running' || outcome === 'stopping') return undefined
   if (outcome === 'stopped') return { tone: 'quiet', text: 'Stopped.' }
+  // A turn that only compacted (/compact) has its note to say so.
+  if (outcome === 'completed' && items.some(item => item.kind === 'compacted')) return undefined
   if (outcome === 'completed') return { tone: 'quiet', text: `${agent} finished without replying.` }
   if (failure?.class === 'usage_limit') return { tone: 'usage', text: usageLimitWords(agent, failure, resume) }
   const lastError = items.findLast(item => item.kind === 'error' && !!item.text.trim())?.text.trim()
@@ -148,10 +150,14 @@ function withoutEchoes<T extends WorkItem>(items: T[]): T[] {
  * still become the answer, without trailing prose.
  */
 export function turnWork<T extends WorkItem>(items: T[], { answer, ending, settling }: { answer?: string; ending?: TurnEnding; settling: boolean }): T[] {
-  const said = withoutEchoes(items).filter(item => !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
+  // Compactions are notes beside the work, not steps in it (compactionNotes).
+  const said = withoutEchoes(items).filter(item => item.kind !== 'compacted' && !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
   const work = activityBeforeAnswer(said, answer)
   return settling ? activityWhileWorking(work) : work
 }
+
+/** Each time the agent compacted during a turn, said outside its folded work. */
+export const compactionNotes = (items: readonly WorkItem[]): string[] => items.filter(item => item.kind === 'compacted').map(item => item.text)
 
 /** "Worked for 3 min, 12 steps": a finished turn's folded work. */
 export function workSummary(work: readonly WorkItem[], startedAt?: number, lastAt?: number): string {
