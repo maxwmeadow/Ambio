@@ -1,5 +1,5 @@
 import { CodeBlock } from './CodeBlock'
-import { memo, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Image as ImageNode, Nodes, Parents, Root, RootContent, PhrasingContent, Table } from 'mdast'
@@ -9,6 +9,8 @@ import { gfm } from 'micromark-extension-gfm'
 import { fileLinkTarget, messageMediaSource, normalizeAgentText, remarkCodeReferences, safeMessageUrl } from '@shared/agentMessageFormat.ts'
 import { useReplyImage } from '../remote/replyImages'
 import { Icon } from './Icon'
+import { MarkedRuns, MatchPlace } from './Marks'
+import { markPieces, type MarkedRun, type Marks } from '@shared/remote/turnMatches.ts'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '@shared/codeReference.ts'
 import { mono, usePalette, type Palette } from './theme'
 
@@ -24,12 +26,13 @@ import { mono, usePalette, type Palette } from './theme'
  * (`image.read`). A video shows as a card: it plays on the computer and no
  * video data comes to the phone.
  */
-export const Markdown = memo(function Markdown({ text, rootPath, size = 'body', files, images, selectable = true }: { selectable?: boolean; text: string; rootPath?: string; size?: 'body' | 'small'; files?: FileLinks; images?: ReplyImages }) {
+export const Markdown = memo(function Markdown({ text, rootPath, size = 'body', files, images, marks, selectable = true }: { marks?: Marks; selectable?: boolean; text: string; rootPath?: string; size?: 'body' | 'small'; files?: FileLinks; images?: ReplyImages }) {
   const palette = usePalette()
   const paths = files?.paths
   const tree = useMemo(() => parse(text, rootPath, paths), [text, rootPath, paths])
+  const found = useMemo(() => marks && markTree(tree, marks.query), [tree, marks?.query])
   const base: TextStyle = size === 'body' ? { fontSize: 17, lineHeight: 24 } : { fontSize: 14, lineHeight: 20 }
-  const context: Context = { palette, selectable, base: { ...base, color: palette.ink }, rootPath, files, images }
+  const context: Context = { palette, selectable, base: { ...base, color: palette.ink }, rootPath, files, images, ...(found ? { marks: found, at: marks?.at, start: startOf(found, marks?.at) } : {}) }
   return <View style={styles.root}>{tree.children.map((node, index) => block(node, `${index}`, context))}</View>
 })
 
@@ -39,7 +42,7 @@ export interface FileLinks { paths: ReadonlySet<string>; opens: (relPath: string
 /** Which turn a reply belongs to, so the computer can check the images it names. */
 export interface ReplyImages { conversationId: string; turnId: string }
 
-interface Context { selectable: boolean; palette: Palette; base: TextStyle; rootPath?: string; files?: FileLinks; images?: ReplyImages }
+interface Context { selectable: boolean; palette: Palette; base: TextStyle; rootPath?: string; files?: FileLinks; images?: ReplyImages; marks?: Map<Nodes, MarkedRun[]>; at?: number; /** The text the current match starts in. */ start?: Nodes }
 
 function parse(text: string, rootPath?: string, paths?: ReadonlySet<string>): Root {
   try {
@@ -55,7 +58,44 @@ function parse(text: string, rootPath?: string, paths?: ReadonlySet<string>): Ro
 
 const textOf = (node: Nodes): string => 'value' in node ? node.value : 'children' in node ? (node as Parents).children.map(child => textOf(child as Nodes)).join('') : ''
 
+const BLOCKS = new Set(['paragraph', 'heading', 'code', 'html', 'tableCell'])
+
+/** The text a message shows, in the pieces it is drawn in, a line break after each block. */
+function piecesOf(node: Nodes, pieces: { node?: Nodes; text: string }[] = []) {
+  if (node.type === 'text' || node.type === 'inlineCode' || node.type === 'code' || node.type === 'html') pieces.push({ node, text: node.value })
+  else if (node.type === 'break') pieces.push({ text: '\n' })
+  else if ('children' in node) for (const child of node.children) piecesOf(child, pieces)
+  if (BLOCKS.has(node.type)) pieces.push({ text: '\n' })
+  return pieces
+}
+
+function markTree(tree: Root, query: string): Map<Nodes, MarkedRun[]> {
+  const pieces = piecesOf(tree)
+  const runs = markPieces(pieces.map(piece => piece.text), query)
+  return new Map(pieces.flatMap(({ node }, index) => node && runs[index].some(run => run.nth !== undefined) ? [[node, runs[index]] as const] : []))
+}
+
+const startOf = (marks: Map<Nodes, MarkedRun[]>, at?: number) => at === undefined ? undefined : [...marks].find(([, runs]) => runs.some(run => run.nth === at))?.[0]
+
+/** An answer as it reads, without its markup, for search. */
+export const readableMarkdown = (text: string, rootPath?: string) => piecesOf(parse(text, rootPath)).map(piece => piece.text).join('')
+
+/** A piece of text with its matches lit. */
+const lit = (node: Nodes & { value: string }, { marks, at }: Context): ReactNode => {
+  const runs = marks?.get(node)
+  return runs ? <MarkedRuns runs={runs} at={at} /> : node.value
+}
+
+/** A block, which the transcript scrolls to when the current match starts in it. */
 function block(node: RootContent, key: string, context: Context): ReactNode {
+  const { marks, at, start } = context
+  const drawn = draw(node, key, context)
+  if (!marks || !(BLOCKS.has(node.type) || node.type === 'table')) return drawn
+  const holds = !!start && piecesOf(node).some(piece => piece.node === start)
+  return <MatchPlace key={key} at={holds ? at : undefined}>{drawn}</MatchPlace>
+}
+
+function draw(node: RootContent, key: string, context: Context): ReactNode {
   const { palette, base } = context
   switch (node.type) {
     case 'paragraph': {
@@ -93,13 +133,13 @@ function block(node: RootContent, key: string, context: Context): ReactNode {
         </View>
       )
     case 'code':
-      return <CodeBlock key={key} language={node.lang} code={node.value} />
+      return <CodeBlock key={key} language={node.lang} code={node.value} marked={context.marks?.has(node) ? lit(node, context) : undefined} />
     case 'table':
       return <TableView key={key} table={node} context={context} />
     case 'thematicBreak':
       return <View key={key} style={[styles.rule, { backgroundColor: palette.line }]} />
     case 'html':
-      return <Text key={key} selectable={context.selectable} style={base}>{node.value}</Text>
+      return <Text key={key} selectable={context.selectable} style={base}>{lit(node, context)}</Text>
     case 'definition':
     case 'footnoteDefinition':
       return null
@@ -113,11 +153,11 @@ function inline(nodes: PhrasingContent[], key: string, context: Context): ReactN
   return nodes.map((node, index) => {
     const id = `${key}.${index}`
     switch (node.type) {
-      case 'text': return node.value
+      case 'text': return context.marks?.has(node) ? <Fragment key={id}>{lit(node, context)}</Fragment> : node.value
       case 'strong': return <Text key={id} style={styles.strong}>{inline(node.children, id, context)}</Text>
       case 'emphasis': return <Text key={id} style={styles.emphasis}>{inline(node.children, id, context)}</Text>
       case 'delete': return <Text key={id} style={styles.delete}>{inline(node.children, id, context)}</Text>
-      case 'inlineCode': return <Text key={id} style={[styles.inlineCode, { backgroundColor: palette.code }]}>{node.value}</Text>
+      case 'inlineCode': return <Text key={id} style={[styles.inlineCode, { backgroundColor: palette.code }]}>{lit(node, context)}</Text>
       case 'break': return '\n'
       case 'link': return <LinkText key={id} url={node.url} context={context}>{inline(node.children, id, context)}</LinkText>
       case 'image': return node.alt ? `[${node.alt}]` : ''

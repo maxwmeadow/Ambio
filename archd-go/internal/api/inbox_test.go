@@ -580,3 +580,71 @@ func TestConversationDeleteRefusesActiveAndKeepsOtherMessages(t *testing.T) {
 		t.Fatal(history.Body.String())
 	}
 }
+
+func TestSaidReadsLateAnswersAndProjectsThatAreNotOpen(t *testing.T) {
+	s, mux, _ := inboxServer(t)
+	for _, statement := range []string{
+		`INSERT INTO canvas_outbox(id,workspace_id,thread_id,note,selection,status,created_at) VALUES('old','ws','old','First question','[]','answered',10)`,
+		`INSERT INTO canvas_outbox(id,workspace_id,thread_id,note,selection,status,created_at) VALUES('new','ws','new','Second question','[]','queued',20)`,
+		`INSERT INTO canvas_replies(message_id,body,agent,token,created_at) VALUES('old','Late answer','codex','t',30)`,
+	} {
+		d, _ := s.dbFor("ws")
+		if _, err := d.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(path string) []db.SaidMessage {
+		t.Helper()
+		r := inboxHTTP(t, mux, "GET", path, nil)
+		var result struct {
+			Messages []db.SaidMessage `json:"messages"`
+		}
+		if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil || r.Code != 200 {
+			t.Fatal(r.Code, r.Body.String(), err)
+		}
+		return result.Messages
+	}
+	all := read("/api/canvas/said?workspace=ws")
+	if len(all) != 2 || all[0].ID != "new" || all[1].ID != "old" || all[1].ChangedAt != 30 || all[1].Replies[0].Body != "Late answer" {
+		t.Fatalf("said %+v", all)
+	}
+	if rest := read("/api/canvas/said?workspace=ws&after=20&afterId=new"); len(rest) != 1 || rest[0].ID != "old" {
+		t.Fatalf("after the first %+v", rest)
+	}
+	if rest := read("/api/canvas/said?workspace=ws&after=30&afterId=old"); len(rest) != 0 {
+		t.Fatalf("after the last %+v", rest)
+	}
+	// Closed, it is read without being opened.
+	s.closeDB("ws")
+	if closed := read("/api/canvas/said?workspace=ws"); len(closed) != 2 {
+		t.Fatalf("closed project %+v", closed)
+	}
+	s.mu.RLock()
+	_, opened := s.dbs["ws"]
+	s.mu.RUnlock()
+	if opened {
+		t.Fatal("reading a closed project opened it")
+	}
+	if r := inboxHTTP(t, mux, "GET", "/api/canvas/said?workspace=missing", nil); r.Code != 404 {
+		t.Fatal(r.Code)
+	}
+}
+
+func TestInboxHistoryOfOneConversation(t *testing.T) {
+	s, mux, _ := inboxServer(t)
+	d, _ := s.dbFor("ws")
+	for _, item := range []struct{ id, thread string }{{"a1", "a"}, {"b1", "b"}, {"a2", "a"}, {"alone", ""}} {
+		if _, err := d.Exec(`INSERT INTO canvas_outbox(id,workspace_id,thread_id,note,selection,status,created_at) VALUES(?,'ws',?,'x','[]','queued',1)`, item.id, item.thread); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for thread, want := range map[string]int{"a": 2, "alone": 1, "none": 0} {
+		r := inboxHTTP(t, mux, "GET", "/api/canvas/history?workspace=ws&thread="+thread, nil)
+		var result struct {
+			Messages []db.InboxItem `json:"messages"`
+		}
+		if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil || len(result.Messages) != want {
+			t.Fatal(thread, r.Body.String(), err)
+		}
+	}
+}

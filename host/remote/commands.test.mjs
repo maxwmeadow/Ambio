@@ -259,6 +259,30 @@ test('Explorer pages one indexed project, finds literal code and hands the verif
   assert.equal(opened.length, 2)
 })
 
+test('a phone searches the conversations of its own projects, and a computer without search says so', async t => {
+  const asked = []
+  const hit = { workspaceId: 'ws1', conversationId: 'c1', title: 'Limits', client: 'codex', at: 1, turnId: 't1', part: 'reply', snippet: 'the usage reset' }
+  const { remote } = setup(t, undefined, { search: async (projects, query, limit) => { asked.push([projects, query, limit]); return [hit] } })
+  // The projects come from the grant; naming others in the request changes nothing.
+  assert.deepEqual((await remote.run(phone, 'r1', 'conversation.search', { query: 'usage reset', workspaceIds: ['ws2'] })).result, { hits: [hit] })
+  assert.deepEqual(asked, [[['ws1'], 'usage reset', 40]])
+  assert.equal((await remote.run(phone, 'r2', 'conversation.search', { query: 'x'.repeat(500) })).error.code, 'invalid')
+  assert.equal((await remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'r3', 'conversation.search', { query: 'usage' })).error.code, 'forbidden')
+  assert.equal((await setup(t).remote.run(phone, 'r4', 'conversation.search', { query: 'usage' })).error.code, 'unavailable')
+  assert.equal(asked.length, 1)
+})
+
+test('an old conversation is read back only for a phone that may see its project', async t => {
+  const read = []
+  const { remote, current } = setup(t, undefined, { recall: id => id === 'old' ? { workspaceId: 'ws1', read: async () => { read.push(id) } } : undefined })
+  await remote.recall(phone, 'old')
+  assert.deepEqual(read, ['old'])
+  assert.equal(remote.recall(phone, 'unknown'), undefined)
+  current.grants = { ...current.grants, projects: ['ws2'] }
+  assert.equal(remote.recall(phone, 'old'), undefined)
+  assert.deepEqual(read, ['old'])
+})
+
 test('batched reply links only look up turns in the authorized conversation', async t => {
   const files = ['src/a.ts', 'src/b.ts'].map(relPath => ({ relPath }))
   const { remote, service } = setup(t, undefined, { archd: async () => ({ status: 200, body: { files } }) })

@@ -196,12 +196,18 @@ export class ChatEngine {
     }
   }
 
+  /** Reads back a conversation from before the host kept them, as of when it happened. */
+  recall(conversationId: string) {
+    const snapshot = this.options.chat.cached(chatIdOf(conversationId))
+    this.ingest(snapshot, false, snapshot.conversation.updatedAt)
+  }
+
   /**
    * Commits what a snapshot says that the store does not have. `live`: the
    * snapshot came from the harness, so its approvals and questions are
    * current; a cached one leaves attention alone.
    */
-  private ingest(snapshot: ChatSnapshot, live: boolean) {
+  private ingest(snapshot: ChatSnapshot, live: boolean, at?: number) {
     const { conversation, messages } = snapshot
     if (conversation.mappingAttemptId) return
     const conversationId = chatConversationId(conversation.id)
@@ -252,6 +258,8 @@ export class ChatEngine {
         })
       }
     })
+    // Only while it is new: reading an old conversation again must not make it look recent.
+    if (conversation.context && (working || reports.some(report => report.kind === 'engine.ended'))) reports.push({ kind: 'engine.context', conversationId, context: conversation.context })
     const title = this.titleOf(conversation)
     if (title && turns.length) reports.push({ kind: 'engine.titled', conversationId, title })
     if (live) {
@@ -260,7 +268,7 @@ export class ChatEngine {
       reports.unshift(...attention.filter(report => report.kind === 'engine.attention-closed'))
       if (working) reports.push(...attention.filter(report => report.kind !== 'engine.attention-closed'))
     }
-    this.service.reportAll(reports)
+    this.service.reportAll(reports, at)
   }
 
   private takeSender(chatId: string): Principal | undefined {

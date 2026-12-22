@@ -59,6 +59,9 @@ lines.on('line', async line => {
   if (method === 'session/set_mode') { mode = params.modeId; return send({ id, result: {} }) }
   if (method === 'session/prompt') {
     const sessionId = params.sessionId
+    // As Antigravity: nothing in the window when the session opens, then the turn's own size.
+    update(sessionId, { sessionUpdate: 'usage_update', used: 0, size: 1048576 })
+    update(sessionId, { sessionUpdate: 'usage_update', used: 9931, size: 1048576 })
     update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '**Reading** the ' } })
     update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'request.' } })
     update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Mode ' + mode + '. ' } })
@@ -120,6 +123,7 @@ test('an ACP turn hands the agent Ambio\'s tools, records what it does and remem
   const run = await settled(runner, 'ws', started.key)
   assert.equal(run.state, 'completed', run.detail)
   assert.equal(run.sessionId, 'fresh-session')
+  assert.deepEqual(run.context, { used: 9931, window: 1048576 })
   assert.equal(runner.session('ws', 'thread', 'devin-cli'), 'fresh-session')
   assert.deepEqual(runner.events('ws', run.key).map(event => [event.kind, event.text]), [
     // What it thought arrives in pieces and is said once, before what it said.

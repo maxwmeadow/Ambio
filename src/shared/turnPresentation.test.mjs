@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
+import { compactionNotes, deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
 import { classifyFailure, failureFrom } from './agentFailure.ts'
 
 const agent = 'Claude Code'
@@ -72,4 +72,12 @@ test('the answer is not repeated in the work, and a finished turn sums its work 
   assert.equal(workSummary(work, 0, 125_000), 'Worked for 2 min, 1 step')
   // While the turn may still answer, trailing prose waits.
   assert.deepEqual(turnWork(items, { settling: true }).map(item => item.kind), ['text', 'tool'])
+})
+
+test('a compaction is a note beside the work, not a step, and is all a /compact turn has to say', () => {
+  const compacted = { at: 2, kind: 'compacted', text: 'Claude Code compacted the conversation: 171K to 22K tokens' }
+  const items = deliveryWorkItems([{ at: 1, id: 't', kind: 'tool', text: 'Bash', input: 'npm test', status: 'completed' }, compacted])
+  assert.deepEqual(turnWork(items, { settling: false }).map(item => item.kind), ['tool'])
+  assert.deepEqual(compactionNotes(items), [compacted.text])
+  assert.equal(turnEnding({ outcome: 'completed', items: deliveryWorkItems([compacted]), agent }), undefined)
 })

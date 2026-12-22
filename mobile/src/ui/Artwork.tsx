@@ -1,5 +1,5 @@
 import { Image, StyleSheet, useColorScheme, View, type ImageSourcePropType } from 'react-native'
-import { CHAT_DELIVERY, clientLabel } from '@shared/agentDelivery.ts'
+import { CHAT_DELIVERY, agentName } from '@shared/agentDelivery.ts'
 import { AMBIO_CHAT_CLIENT } from '@shared/agentTeams.ts'
 import { BADGE_SIZE, MAX_VISUAL_SLICES, clientBadge } from '@shared/clientBadge.ts'
 import { Icon } from './Icon'
@@ -18,7 +18,7 @@ const marks: Record<string, ImageSourcePropType> = {
   [CHAT_DELIVERY]: require('../../assets/icon.png'),
 }
 
-export const agentName = (client: string) => clientLabel(client).replace(/ CLI$/, '')
+export { agentName }
 
 export function AgentMark({ client, size = 22 }: { client: string; size?: number }) {
   const palette = usePalette()

@@ -91,12 +91,21 @@ test('a conversation started on the desktop is ingested with its title, standing
   assert.equal(state.turns[0].items[0].tool.input, 'npm test')
   assert.deepEqual(store.listConversations('ws1').map(item => item.id), ['m1'], 'the phone lists it')
 
+  // How full its context is follows the run, and is committed only when it changes.
+  run.context = { used: 171000, window: 200000, compacting: true }
+  engine.runUpdated('ws1', run.key)
+  assert.deepEqual(store.snapshot('m1').summary.context, run.context)
+  const read = store.rev('m1')
+  engine.runUpdated('ws1', run.key)
+  assert.equal(store.rev('m1'), read)
+
   w.events.get(run.key).push({ at: 2, kind: 'text', text: 'All green.' })
   run.state = 'completed'
   engine.runUpdated('ws1', run.key)
   const ended = store.snapshot('m1')
   assert.equal(ended.summary.status, 'idle')
   assert.equal(ended.summary.lastOutcome, 'completed')
+  assert.deepEqual(ended.summary.context, { used: 171000, window: 200000 }, 'nothing compacts once the turn is over')
   assert.equal(ended.turns[0].ended.answer, 'All green.')
   // A reader folding the change log reaches the same state as the store.
   const folded = foldChanges(store.open('m1', 0).changes)

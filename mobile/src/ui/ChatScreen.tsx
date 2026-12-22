@@ -9,9 +9,11 @@ import { useDraft } from '../remote/useDraft'
 import { messageKey, withReply, type Fork, type Message } from '@shared/remote/messages.ts'
 import { ConversationSearch, MessageMenu, type MessageAction, type MessageSelection } from './MessageTools'
 import { useTranscript } from './useTranscript'
+import { MatchStepper, RevealMatch } from './Marks'
+import { useMatches, type WantedMatch } from './useMatches'
 import { tap } from './feedback'
 import { useFollowAction } from '../remote/lookout'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated'
 import { router } from 'expo-router'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native'
@@ -42,6 +44,7 @@ import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
 import { type SavedNoteActions, useMayEdit, useReloadOnReturn, useSavedNotes } from './Memory'
 import { BackgroundTasksButton, taskEndWords, useBackgroundTasks } from './BackgroundTasks'
+import { ContextGauge } from './ContextGauge'
 import { isTaskWake, taskRunning } from '@shared/backgroundTasks.ts'
 import { TeamTasks } from './TeamTasks'
 import { type, usePalette } from './theme'
@@ -75,7 +78,9 @@ function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | unde
  * on, what it changed, and the composer. A new conversation is the same
  * screen with no turns yet; its first message creates it on the computer.
  */
-export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversationId: initialConversation, client: wantedClient, initialModel, fork: initialFork }: {
+export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversationId: initialConversation, client: wantedClient, initialModel, fork: initialFork, match }: {
+  /** The match a search result opened this conversation for. */
+  match?: WantedMatch
   answerId?: string
   fork?: Fork & { source: string; title?: string }
   workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
@@ -159,6 +164,11 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     if (answering && state && !stale && !custom) setAnswering(undefined)
   }, [answering, state, stale, custom])
   const turns = state?.turns ?? []
+  const goToTurn = useCallback((id: string) => {
+    // Its place is known once the transcript is laid out.
+    setTimeout(() => transcript.jump({ id, side: 'prompt', author: '', text: '' }), 300)
+  }, [])
+  const matches = useMatches(match, turns, !!state && !stale, goToTurn)
   const last = turns.at(-1)
   const opening = !last ? first : undefined
   useEffect(() => {
@@ -358,7 +368,8 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
 
   return (
     <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
-      <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined} />
+      <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined}
+        beside={state?.summary.context && <ContextGauge context={state.summary.context} agent={agentName(state.summary.client)} />} />
       {isNew ? (
         <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
           <ConnectionBanner status={status} />
@@ -400,11 +411,12 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
         <View style={styles.screen}>
           <ScrollView {...transcript.props} style={styles.screen} contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.content}>
+            <View ref={transcript.origin} collapsable={false} style={styles.top} />
             <ConnectionBanner status={status} stale={!!state && stale} />
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
-            {state && <>
-              {turns.map(turn => <TurnView key={turn.id} turn={turn} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
+            {state && <RevealMatch.Provider value={transcript.reveal}>
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
@@ -426,8 +438,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                   onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
                   onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
               ))}
-            </>}
+            </RevealMatch.Provider>}
           </ScrollView>
+          {matches.total > 0 && <MatchStepper index={matches.index} total={matches.total} step={matches.step} onClose={matches.close} />}
           {transcript.away && <Pressable accessibilityRole="button" accessibilityLabel="Jump to latest" onPress={() => { tap(); transcript.latest() }}
             style={({ pressed }) => [styles.latest, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
             <Icon name="latest" color={palette.accent} size={19} />
@@ -507,6 +520,7 @@ const styles = StyleSheet.create({
   excerpt: { width: '100%', maxWidth: 360, paddingLeft: 25, marginTop: 6 },
   resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   screen: { flex: 1 },
+  top: { position: 'absolute', top: 0 },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 },
   empty: { flex: 1, paddingHorizontal: 20 },
   balance: { flex: 0.24 },

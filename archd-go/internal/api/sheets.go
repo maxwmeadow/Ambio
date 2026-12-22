@@ -75,6 +75,7 @@ func (s *Server) registerSheetRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/canvas/outbox", s.handleCanvasOutbox)
 	mux.HandleFunc("/api/canvas/reply", s.handleCanvasReply)
 	mux.HandleFunc("/api/canvas/history", s.handleInboxHistory)
+	mux.HandleFunc("/api/canvas/said", s.handleInboxSaid)
 	mux.HandleFunc("/api/canvas/conversation", s.handleDeleteConversation)
 	mux.HandleFunc("/api/canvas/message", s.handleInboxMessage)
 	mux.HandleFunc("/api/canvas/snapshot", s.handleInboxSnapshot)

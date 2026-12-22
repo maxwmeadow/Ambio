@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -57,7 +58,7 @@ func (s *Server) handleInboxHistory(w http.ResponseWriter, r *http.Request) {
 	if limit < 1 || limit > 100 {
 		limit = 50
 	}
-	items, err := db.InboxHistory(d, r.URL.Query().Get("workspace"), r.URL.Query().Get("before"), limit, time.Now().UnixMilli())
+	items, err := db.InboxThreadHistory(d, r.URL.Query().Get("workspace"), r.URL.Query().Get("thread"), r.URL.Query().Get("before"), limit, time.Now().UnixMilli())
 	if err != nil {
 		inboxError(w, err)
 		return
@@ -73,6 +74,47 @@ func (s *Server) handleInboxHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonOK(w, map[string]any{"messages": items, "nextCursor": next, "availableCount": available})
+}
+
+// handleInboxSaid returns what was said in a project's conversations since a
+// point, for the search index. A project that is not open is read without
+// opening it: that would start watching and indexing its files.
+func (s *Server) handleInboxSaid(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.NotFound(w, r)
+		return
+	}
+	query := r.URL.Query()
+	workspace := query.Get("workspace")
+	path, err := s.workspaceDataPath(workspace)
+	if err != nil {
+		jsonError(w, err.Error(), 404)
+		return
+	}
+	s.mu.RLock()
+	d, open := s.dbs[workspace]
+	s.mu.RUnlock()
+	if !open {
+		var version int
+		d, version, err = db.OpenMetadata(filepath.Join(path, "ambio.db"))
+		if err != nil {
+			jsonError(w, "this project has no saved conversations to read", 404)
+			return
+		}
+		defer d.Close()
+		if version != db.SchemaVersion {
+			jsonError(w, "this project is updated when it is next opened", 409)
+			return
+		}
+	}
+	after, _ := strconv.ParseInt(query.Get("after"), 10, 64)
+	limit, _ := strconv.Atoi(query.Get("limit"))
+	said, err := db.SaidSince(d, workspace, after, query.Get("afterId"), limit)
+	if err != nil {
+		inboxError(w, err)
+		return
+	}
+	jsonOK(w, map[string]any{"messages": said})
 }
 
 // Delivery inspects exactly one request without taking an agent's lease.

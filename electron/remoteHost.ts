@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { HostRuntime, type HostRuntimeOptions } from '../host/hostRuntime'
 import type { KeyVault } from '../host/remote/identity'
 import { ACCOUNTS_ORIGIN } from '../src/shared/remote/accounts'
+import { SEARCH_QUERY_MAX } from '../src/shared/conversationSearch'
 import { CAPABILITY_ORDER } from '../src/shared/remote/routes'
 import type { EffectiveCapability } from '../src/shared/remote/changes'
 import type { RemoteGrantChange, RemoteStatus } from '../src/shared/remote/settings'
@@ -91,6 +92,15 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
     return runtime
   })
   // Registered at once: a call made while the host opens waits for it.
+  ipcMain.handle('conversations:search', async (_event, workspaceIds: unknown, query: unknown, limit: unknown) => {
+    if (typeof query !== 'string' || query.length > SEARCH_QUERY_MAX || !Array.isArray(workspaceIds)) throw new Error('Invalid search.')
+    const known = workspaceIds.filter((id): id is string => typeof id === 'string' && options.knownProject(id))
+    return (await ready).search(known, query, typeof limit === 'number' ? Math.min(Math.max(1, Math.floor(limit)), 50) : 8)
+  })
+  ipcMain.handle('conversations:forget', async (_event, conversationId: unknown) => {
+    if (typeof conversationId !== 'string' || !conversationId) throw new Error('Invalid conversation.')
+    ;(await ready).indexer.forget(conversationId)
+  })
   ipcMain.handle('remote:status', async () => (await ready).status())
   ipcMain.handle('remote:set-enabled', async (_event, enabled: unknown) => {
     const status = await (await ready).setEnabled(enabled === true)
