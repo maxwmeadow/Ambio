@@ -22,7 +22,7 @@ function Memory() {
           <Group>
             {data.clients.map((memory, index) => (
               <MemoryRow key={memory.clientId} client={memory.clientId} label={name(memory.clientId)} value={clientMemoryState(memory)} last={index === data.clients.length - 1}
-                onPress={() => memory.state === 'elsewhere' ? void Linking.openURL(memory.url!) : router.push({ pathname: '/memory/[workspaceId]/client', params: { ...host, workspaceId, clientId: memory.clientId } })} />
+                onPress={() => memory.state === 'elsewhere' ? void Linking.openURL(memory.url!) : router.push({ pathname: '/memory/[workspaceId]/client', params: { ...host, workspaceId, clientId: memory.clientId, ...(conversationId ? { conversationId } : {}) } })} />
             ))}
           </Group>
         </Section>}
@@ -30,7 +30,7 @@ function Memory() {
           <Group>
             {data.files.map((file, index) => (
               <MemoryRow key={file.path} code label={file.id} detail={memoryFileScope(file)} readers={file.readers} readerNames={file.readers.map(name).join(', ')} last={index === data.files.length - 1}
-                onPress={() => router.push({ pathname: '/memory/[workspaceId]/file', params: { ...host, workspaceId, fileId: file.id } })} />
+                onPress={() => router.push({ pathname: '/memory/[workspaceId]/file', params: { ...host, workspaceId, fileId: file.id, ...(conversationId ? { conversationId } : {}) } })} />
             ))}
           </Group>
         </Section>}

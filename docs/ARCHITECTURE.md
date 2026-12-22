@@ -1876,7 +1876,8 @@ file between Ambio's markers cannot be edited: the code editor locks them
 (`lockAmbioText`) and `saveInstructionFile` refuses a changed one. A phone uses
 `memory.list`, `memory.saved`, `memory.note` and `memory.file` to read;
 `memory.save`, `create`, `delete`, `undo` and `saveFile` need the converse grant
-and a ceiling of at least edits.
+and a ceiling of at least edits. The desktop's panel describes the checkout on the
+map; a phone sends its conversation and gets the checkout that one works in.
 
 **Client discovery and executable selection** (`src/shared/agentDelivery.ts`,
 `electron/agentClientDiscovery.ts`, `agentExecutableOverrides.ts`): a stable

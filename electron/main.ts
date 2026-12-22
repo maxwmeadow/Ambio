@@ -1424,30 +1424,34 @@ function setupIPC(): void {
   }
   /** What each client remembers and which files instruct it, for the Memory panel and phones. */
   const memory = (() => {
-    const place = async (workspaceId: string) => ({ root: await focusedCheckout(workspaceId), home: os.homedir(), env: process.env })
+    // The panel describes the checkout on the map. A phone has no map: it asks for the one its conversation works in.
+    const place = async (workspaceId: string, working?: string) => ({
+      root: working ? checkoutForThread(chatProject(workspaceId).rootPath, deliveryRunner.list(workspaceId).filter(run => run.threadId === working)) : await focusedCheckout(workspaceId),
+      home: os.homedir(), env: process.env,
+    })
     const installed = () => {
       const found = new Set(availableTargets().filter(target => target.route === 'run' && target.available).map(target => target.id))
       return CLI_CLIENTS.map(client => client.id as string).filter(id => found.has(id))
     }
-    const files = async (workspaceId: string, conversationId?: string) => instructionFiles(await place(workspaceId), chatProject(workspaceId).rootPath, [...installed(), ...(chatProviders.list().some(chatProviderUsable) ? [CHAT_DELIVERY] : [])],
+    const files = async (workspaceId: string, conversationId?: string, working?: string) => instructionFiles(await place(workspaceId, working), chatProject(workspaceId).rootPath, [...installed(), ...(chatProviders.list().some(chatProviderUsable) ? [CHAT_DELIVERY] : [])],
       conversationId ? deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId).flatMap(run => run.instructionFiles ?? []) : [])
-    const file = async (workspaceId: string, id: string) => {
-      const found = (await files(workspaceId)).find(item => item.id === id)
+    const file = async (workspaceId: string, id: string, working?: string) => {
+      const found = (await files(workspaceId, undefined, working)).find(item => item.id === id)
       if (!found) throw new Error('That file is no longer there.')
       return found
     }
     return {
-      list: async (workspaceId: string, conversationId?: string): Promise<MemoryView> =>
-        ({ clients: clientMemories(await place(workspaceId), installed(), { codex: codexMemoryOn(), grok: grokMemoryOn() }), files: await files(workspaceId, conversationId) }),
+      list: async (workspaceId: string, conversationId?: string, working?: string): Promise<MemoryView> =>
+        ({ clients: clientMemories(await place(workspaceId, working), installed(), { codex: codexMemoryOn(), grok: grokMemoryOn() }), files: await files(workspaceId, conversationId, working) }),
       saved: (workspaceId: string, conversationId: string) => deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId && run.memory?.length)
         .map(run => ({ turnId: run.messageId, run: run.key, clientId: run.hostId, client: memoryClientName(clientLabel(run.hostId)), notes: run.memory! })),
-      note: async (workspaceId: string, clientId: string, id: string) => readNote(await place(workspaceId), clientId, id),
-      create: async (workspaceId: string, clientId: string, title: string, text: string) => createNote(await place(workspaceId), clientId, title, text),
-      save: async (workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string) => saveNote(await place(workspaceId), clientId, id, title, text, hash),
-      remove: async (workspaceId: string, clientId: string, id: string) => deleteNote(await place(workspaceId), clientId, id),
+      note: async (workspaceId: string, clientId: string, id: string, working?: string) => readNote(await place(workspaceId, working), clientId, id),
+      create: async (workspaceId: string, clientId: string, title: string, text: string, working?: string) => createNote(await place(workspaceId, working), clientId, title, text),
+      save: async (workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string, working?: string) => saveNote(await place(workspaceId, working), clientId, id, title, text, hash),
+      remove: async (workspaceId: string, clientId: string, id: string, working?: string) => deleteNote(await place(workspaceId, working), clientId, id),
       undo: async (workspaceId: string, run: string, id: string) => deliveryRunner.undoNote(workspaceId, run, id),
-      file: async (workspaceId: string, id: string) => readInstructionFile(await file(workspaceId, id)),
-      saveFile: async (workspaceId: string, id: string, text: string, hash: string) => saveInstructionFile(await file(workspaceId, id), text, hash),
+      file: async (workspaceId: string, id: string, working?: string) => readInstructionFile(await file(workspaceId, id, working)),
+      saveFile: async (workspaceId: string, id: string, text: string, hash: string, working?: string) => saveInstructionFile(await file(workspaceId, id, working), text, hash),
       /** The file as Ambio's editor opens it: a project's own, or one of the person's outside it. */
       open: async (workspaceId: string, id: string): Promise<EditorFile> => {
         const found = await file(workspaceId, id)
@@ -3058,7 +3062,7 @@ function setupIPC(): void {
         if (run) await deliveryRunner.stopTask(workspaceId, run.key, taskId)
       },
     },
-    memory,
+    memory: { ...memory, list: (workspaceId, conversationId) => memory.list(workspaceId, conversationId, conversationId) },
     // As the desktop's chat:send: not while ChatGPT's connection changes, and a planned resume gives way to the person.
     chatSending: id => { ensureChatReady(); if (id) resumeScheduler?.cancelThread(`chat:${id}`) },
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,

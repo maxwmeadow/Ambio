@@ -519,13 +519,15 @@ test('a phone reads its projects’ memory, and changes it only where it may edi
   }
   const { remote, current } = setup(t, undefined, { memory })
   let n = 0
-  const ask = (op, args) => remote.run(phone, `m${++n}`, op, { workspaceId: 'ws1', ...args })
+  const ask = (op, args) => remote.run(phone, `m${++n}`, op, { workspaceId: 'ws1', conversationId: 'c1', ...args })
   const reads = [['memory.list', { conversationId: 'c1' }], ['memory.saved', { conversationId: 'c1' }], ['memory.note', { clientId: 'claude-code', noteId: 'a.md' }], ['memory.file', { fileId: '~/.claude/CLAUDE.md' }]]
   const writes = [['memory.save', { clientId: 'claude-code', noteId: 'a.md', title: 'A', text: '', hash: 'h1' }], ['memory.create', { clientId: 'claude-code', title: 'B', text: 'two' }],
     ['memory.delete', { clientId: 'claude-code', noteId: 'a.md' }], ['memory.saveFile', { fileId: 'AGENTS.md', text: 'y', hash: 'h' }]]
   for (const [op, args] of [...reads, ...writes]) assert.equal((await ask(op, args)).ok, true, op)
   assert.deepEqual(calls.map(call => call[0]), ['list', 'saved', 'note', 'file', 'save', 'create', 'remove', 'saveFile'])
-  assert.deepEqual(calls[4], ['save', 'ws1', 'claude-code', 'a.md', 'A', '', 'h1'])
+  assert.deepEqual(calls[4], ['save', 'ws1', 'claude-code', 'a.md', 'A', '', 'h1', 'c1'])
+  // Each is about the checkout that conversation works in.
+  assert.ok(calls.every(call => call.at(-1) === 'c1'))
   // Why an undo was refused reaches the phone.
   const undo = await ask('memory.undo', { run: 'r', noteId: 'a.md' })
   assert.match(undo.error.message, /changed after the agent saved it/)

@@ -92,6 +92,13 @@ test('Codex’s own summaries are read only; notes added for it can be edited', 
   assert.throws(() => saveNote(at, 'codex', 'memory_summary.md', 'a', 'b', readNote(at, 'codex', 'memory_summary.md').hash))
   assert.throws(() => deleteNote(at, 'codex', 'memory_summary.md'))
   assert.equal(saveNote(at, 'codex', made.id, 'Use bun', 'Not npm.', made.hash).note.title, 'Use bun')
+  // What Codex wrote above a note's heading stays there.
+  const own = 'extensions/ad_hoc/notes/2026-12-22T10-00-00-tests.md'
+  write(path.join(codexMemoryFolder(at), own), '---\nsource: chat\n---\n\n# Tests\n\nRun make test.\n')
+  const note = readNote(at, 'codex', own)
+  assert.deepEqual([note.title, note.text], ['Tests', 'Run make test.'])
+  saveNote(at, 'codex', own, 'Tests', 'Run make check.', note.hash)
+  assert.equal(fs.readFileSync(path.join(codexMemoryFolder(at), own), 'utf8'), '---\nsource: chat\n---\n\n# Tests\n\nRun make check.\n')
   fs.mkdirSync(path.join(at.home, '.codex', 'memories'))
   assert.equal(path.basename(codexMemoryFolder(at)), 'memories')
 })

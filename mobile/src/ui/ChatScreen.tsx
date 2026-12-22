@@ -244,7 +244,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   // Stable, so completed turns do not draw again.
   const savedActions = useMemo<SavedNoteActions>(() => ({
     busy,
-    open: (turn, note) => router.push({ pathname: '/memory/[workspaceId]/note', params: { ...hostParam, workspaceId: workspaceId!, clientId: turn.clientId, noteId: note.id } }),
+    open: (turn, note) => router.push({ pathname: '/memory/[workspaceId]/note', params: { ...hostParam, workspaceId: workspaceId!, clientId: turn.clientId, noteId: note.id, ...(conversationId ? { conversationId } : {}) } }),
     ...(mayEdit && online ? { undo: (turn, note) => { tap(); void run('memory.undo', { workspaceId, run: turn.run, noteId: note.id }).then(done => { if (done) reloadSaved() }) } } : {}),
   }), [busy, mayEdit, online, run, reloadSaved, workspaceId, paired?.host.id])
   const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: conversationId! } })

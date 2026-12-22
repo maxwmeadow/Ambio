@@ -15,11 +15,12 @@ interface Draft { title: string; text: string; base?: MemoryNoteText; theirs?: M
 
 /** A client's note, to read and to change; without a note id, a new one. */
 function Note() {
-  const { workspaceId, clientId, noteId } = useLocalSearchParams<{ workspaceId: string; clientId: string; noteId?: string }>()
+  const { workspaceId, clientId, noteId, conversationId } = useLocalSearchParams<{ workspaceId: string; clientId: string; noteId?: string; conversationId?: string }>()
+  const at = { workspaceId, clientId, ...(conversationId ? { conversationId } : {}) }
   const palette = usePalette()
   const { paired, status } = useConnection()
   const mayEdit = useMayEdit()
-  const read = useRead<MemoryNoteText>('memory.note', { workspaceId, clientId, noteId }, `${workspaceId}:${clientId}:${noteId}`, !!noteId)
+  const read = useRead<MemoryNoteText>('memory.note', { ...at, noteId }, `${workspaceId}:${conversationId ?? ''}:${clientId}:${noteId}`, !!noteId)
   const { run, busy, error } = useRequest()
   const [saved, setSaved] = useState<MemoryNoteText>()
   const [draft, setDraft] = useDraft<Draft>(`${paired?.host.id}:${workspaceId}:${clientId}:${noteId ?? ''}`)
@@ -33,18 +34,18 @@ function Note() {
     tap()
     // A note deleted meanwhile is made again.
     if (!editing.base || editing.theirs === null) {
-      const made = await run<MemoryNoteText>('memory.create', { workspaceId, clientId, title: editing.title.trim(), text: editing.text })
+      const made = await run<MemoryNoteText>('memory.create', { ...at, title: editing.title.trim(), text: editing.text })
       if (made) { setSaved(made); setDraft(undefined) }
       return
     }
     const hash = editing.theirs?.hash ?? editing.base.hash
-    const result = await run<MemorySaveResult>('memory.save', { workspaceId, clientId, noteId: editing.base.id, title: editing.title.trim(), text: editing.text, hash })
+    const result = await run<MemorySaveResult>('memory.save', { ...at, noteId: editing.base.id, title: editing.title.trim(), text: editing.text, hash })
     if (result?.status === 'saved') { setSaved(result.note); setDraft(undefined) }
     else if (result) setDraft({ ...editing, theirs: result.current })
   }
   const remove = () => Alert.alert('Delete this note?', note!.title, [
     { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: () => { void run('memory.delete', { workspaceId, clientId, noteId: note!.id }).then(done => { if (done) leave() }) } },
+    { text: 'Delete', style: 'destructive', onPress: () => { void run('memory.delete', { ...at, noteId: note!.id }).then(done => { if (done) leave() }) } },
   ])
   const problem = !!error && <Text accessibilityRole="alert" style={[type.small, { color: palette.danger, paddingHorizontal: 4 }]}>{error}</Text>
 

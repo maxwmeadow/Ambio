@@ -18,14 +18,15 @@ function withCurrentParts(text: string, current: string): string {
 
 /** One file that instructs the clients, to read and to change. */
 function File() {
-  const { workspaceId, fileId } = useLocalSearchParams<{ workspaceId: string; fileId: string }>()
+  const { workspaceId, fileId, conversationId } = useLocalSearchParams<{ workspaceId: string; fileId: string; conversationId?: string }>()
+  const at = { workspaceId, fileId, ...(conversationId ? { conversationId } : {}) }
   const palette = usePalette()
   const { paired, status } = useConnection()
   const mayEdit = useMayEdit()
-  const read = useRead<InstructionFileText>('memory.file', { workspaceId, fileId }, `${workspaceId}:${fileId}`)
+  const read = useRead<InstructionFileText>('memory.file', at, `${workspaceId}:${conversationId ?? ''}:${fileId}`)
   const { run, busy, error } = useRequest()
   const [saved, setSaved] = useState<InstructionFileText>()
-  const [draft, setDraft] = useDraft<Draft>(`${paired?.host.id}:${workspaceId}:file:${fileId}`)
+  const [draft, setDraft] = useDraft<Draft>(`${paired?.host.id}:${workspaceId}:${conversationId ?? ''}:file:${fileId}`)
   const file = saved ?? read.data
   const editing = mayEdit ? draft : undefined
   const online = status.kind === 'online'
@@ -34,7 +35,7 @@ function File() {
     if (!editing) return
     tap()
     const { theirs } = editing
-    const result = await run<InstructionSaveResult>('memory.saveFile', { workspaceId, fileId, text: theirs ? withCurrentParts(editing.text, theirs.text) : editing.text, hash: (theirs ?? editing.base).hash })
+    const result = await run<InstructionSaveResult>('memory.saveFile', { ...at, text: theirs ? withCurrentParts(editing.text, theirs.text) : editing.text, hash: (theirs ?? editing.base).hash })
     if (result?.status === 'saved') { setSaved(result.file); setDraft(undefined) }
     else if (result) setDraft({ ...editing, theirs: result.current })
   }

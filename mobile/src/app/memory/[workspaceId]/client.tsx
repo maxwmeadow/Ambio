@@ -10,13 +10,13 @@ import { usePalette } from '../../../ui/theme'
 
 /** One client's notes about a project. */
 function ClientNotes() {
-  const { workspaceId, clientId } = useLocalSearchParams<{ workspaceId: string; clientId: string }>()
+  const { workspaceId, clientId, conversationId } = useLocalSearchParams<{ workspaceId: string; clientId: string; conversationId?: string }>()
   const host = useHostParam()
   const palette = usePalette()
   const mayEdit = useMayEdit()
-  const { data, error, loading, reload } = useMemory(workspaceId)
+  const { data, error, loading, reload } = useMemory(workspaceId, conversationId)
   const memory = data?.clients.find(item => item.clientId === clientId)
-  const open = (noteId?: string) => router.push({ pathname: '/memory/[workspaceId]/note', params: { ...host, workspaceId, clientId, ...(noteId ? { noteId } : {}) } })
+  const open = (noteId?: string) => router.push({ pathname: '/memory/[workspaceId]/note', params: { ...host, workspaceId, clientId, ...(conversationId ? { conversationId } : {}), ...(noteId ? { noteId } : {}) } })
   return (
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={!!data && loading} onRefresh={reload} tintColor={palette.muted} />}>
       <Stack.Screen options={{ title: memoryClientName(clientLabel(clientId)) }} />

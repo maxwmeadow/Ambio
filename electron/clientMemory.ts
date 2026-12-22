@@ -223,7 +223,7 @@ function codexStore(place: MemoryPlace): Store {
   const learned = new Map(CODEX_LEARNED)
   const own = (id: string) => id.startsWith(`${CODEX_NOTES}/`)
   const parse = (id: string, source: string) => learned.has(id) ? { title: learned.get(id)!, text: source.trimEnd() }
-    : headed(source) ?? { title: titleFromFile(id), text: splitFrontmatter(source).body.trim() }
+    : headed(splitFrontmatter(source).body) ?? { title: titleFromFile(id), text: splitFrontmatter(source).body.trim() }
   return {
     folder, indexed: false, parse,
     readOnly: id => !own(id),
@@ -231,7 +231,7 @@ function codexStore(place: MemoryPlace): Store {
       ...CODEX_LEARNED.map(([id]) => id).filter(id => (readText(join(folder, id)) ?? '').trim()),
       ...markdownFiles(folder, CODEX_NOTES),
     ].map(id => ({ id, title: parse(id, readText(join(folder, id)) ?? '').title, updatedAt: updatedAt(join(folder, id)), ...(own(id) ? {} : { readOnly: true }) })),
-    compose: (_source, title, text) => `# ${title}\n\n${text}\n`,
+    compose: (source, title, text, id) => composeHeaded(source, title, text, titleFromFile(id)),
     newId: title => {
       // The name Codex requires of a note added for it.
       const at = new Date().toISOString().slice(0, 19).replace(/:/g, '-')
