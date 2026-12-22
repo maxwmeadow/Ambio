@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Search now finds what was said in your conversations, however old and with any agent. Press Ctrl+K (⌘K on a Mac), type a few words, and open a result to land on them, with arrows to step through the other matches. **Search all projects** looks beyond the open one. On iPhone, **Search sessions** does the same once the desktop app is updated.
+
 - In a team conversation, a task you opened stays open when it finishes.
 
 - Agents can leave commands and subagents running in the background. The reply ends and you can keep chatting; the turn that started them keeps shimmering and says how many still run. A Background tasks button beside the client, there only while something runs, lists each task with its output and its own Stop. When a task ends, a one-line note says so, and agents that report back do so as a new reply. Your phone shows the same, with the button beside the agent.
