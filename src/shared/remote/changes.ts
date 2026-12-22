@@ -95,6 +95,10 @@ export interface Attention {
   deadline?: number
   /** It belongs to the conversation, not to the turn that raised it, and waits on when that turn ends. */
   standing?: boolean
+  /** For a standing request: what an agent could do once it is allowed. A device's limit must cover it. */
+  allows?: EffectiveCapability
+  /** Another project an agent could read once it is allowed. A device must have that project. */
+  reads?: string
 }
 
 /** The review a finished turn points at (plan §7.9). */

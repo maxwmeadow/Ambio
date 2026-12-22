@@ -36,7 +36,11 @@ type AgentPermissionRequest struct {
 	// ConversationID is set instead for a request that belongs to the
 	// conversation, not to one turn: it waits on after the turn ends.
 	ConversationID string `json:"conversationId,omitempty"`
-	HostID         string `json:"hostId"`
+	// Allows is what an agent could do once this is allowed, and Reads another
+	// project it could then read, for a device whose own limits must cover both.
+	Allows string `json:"allows,omitempty"`
+	Reads  string `json:"reads,omitempty"`
+	HostID string `json:"hostId"`
 	// Title is what the agent wants to do, in a few words; Detail is the
 	// command, path or input in full.
 	Title  string `json:"title"`
@@ -243,6 +247,8 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 			WorkspaceID    string          `json:"workspaceId"`
 			MessageID      string          `json:"messageId"`
 			ConversationID string          `json:"conversationId"`
+			Allows         string          `json:"allows"`
+			Reads          string          `json:"reads"`
 			HostID         string          `json:"hostId"`
 			Title          string          `json:"title"`
 			Detail         string          `json:"detail"`
@@ -257,7 +263,7 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		}
 		body.Title = strings.TrimSpace(body.Title)
 		if body.WorkspaceID == "" || body.Title == "" || len(body.Title) > 400 || len(body.Detail) > 8000 ||
-			len(body.MessageID) > 128 || len(body.ConversationID) > 128 || len(body.HostID) > 128 || len(body.Kind) > 64 {
+			len(body.MessageID) > 128 || len(body.ConversationID) > 128 || len(body.Allows) > 64 || len(body.Reads) > 128 || len(body.HostID) > 128 || len(body.Kind) > 64 {
 			jsonError(w, "workspaceId and a short title are required", http.StatusBadRequest)
 			return
 		}
@@ -283,6 +289,7 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		entry := &pendingPermission{
 			request: AgentPermissionRequest{
 				ID: uuid.NewString(), WorkspaceID: body.WorkspaceID, MessageID: body.MessageID, ConversationID: body.ConversationID, HostID: body.HostID,
+				Allows: body.Allows, Reads: body.Reads,
 				Title: body.Title, Detail: body.Detail, Kind: body.Kind, Questions: body.Questions,
 				AskedAt: now.UnixMilli(),
 			},

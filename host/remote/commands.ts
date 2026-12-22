@@ -655,7 +655,16 @@ export class RemoteCommands {
             : operation === 'decide'
               ? { op: 'decide', conversationId, attentionId: text(input.attentionId, 'attentionId'), allow: input.allow === true, ...(input.requestHash !== undefined ? { requestHash: text(input.requestHash, 'requestHash') } : {}) }
               : { op: 'answer', conversationId, attentionId: text(input.attentionId, 'attentionId'), answers: answers(input.answers) }
-          return this.command(principal, requestId, command, summary.workspaceId, this.turnCapability(summary))
+          // A request that belongs to the conversation waits on after its turn, and says itself what allowing it opens.
+          const asked = command.op === 'decide' ? this.service.store.openAttention(conversationId).find(item => item.id === command.attentionId) : undefined
+          if (asked?.reads) {
+            const other = authorize(principal, this.grantsFor(principal), 'conversation.open', asked.reads)
+            if (!other.ok) {
+              this.record(principal, operation, summary.workspaceId, conversationId, asked.id, 'refused', other.message)
+              return refused(other.code, 'This would let the agent read a project this device may not use. Answer it on your computer.')
+            }
+          }
+          return this.command(principal, requestId, command, summary.workspaceId, asked?.standing ? asked.allows : this.turnCapability(summary))
         }
       }
     } catch (error) {

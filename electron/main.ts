@@ -4,7 +4,7 @@ import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
 import { ResumeScheduler } from './resumeScheduler'
 import { TeamEngine, TeamEndpoint, type EndedTurn } from './agentTeams'
-import { AgentSessions, type SessionCaller } from './agentSessions'
+import { AgentSessions, cardAllows, type SessionCaller } from './agentSessions'
 import { saidRequest } from '../src/shared/agentSessions'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
@@ -3028,7 +3028,8 @@ function setupIPC(): void {
       const waiting = { workspaceId }
       sessionCards.add(waiting)
       try {
-        const { status, body } = await archdJson('/api/agent/permission', { method: 'POST', signal, body: JSON.stringify({ workspaceId, conversationId, hostId: card.client, kind: 'session', title: card.title, detail: card.detail }) })
+        const { status, body } = await archdJson('/api/agent/permission', { method: 'POST', signal, body: JSON.stringify({ workspaceId, conversationId, hostId: card.client, kind: 'session', title: card.title, detail: card.detail,
+          allows: cardAllows(card), ...(card.reads ? { reads: card.reads } : {}) }) })
         if (status !== 200 || !body?.answered) return 'gone'
         return body.decision === 'allow' ? 'allow' : 'deny'
       } finally { sessionCards.delete(waiting) }

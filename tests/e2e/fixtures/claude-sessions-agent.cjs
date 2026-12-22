@@ -38,6 +38,12 @@ async function turn(prompt) {
     const found = await sessions('list', { project: 'Site' })
     return say(found.sessions ? `Site has ${found.sessions.length} sessions.` : `No: ${found.error ?? found.waiting}`)
   }
+  if (prompt.includes('while I am out')) {
+    // Its turn ends with the card still waiting, as when a client gives up on a call.
+    void sessions('start', { title: 'Write the tests', message: 'Write the tests for the widget.' })
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    return say('A card is waiting for you.')
+  }
   const started = await sessions('start', { title: 'Write the tests', message: 'Write the tests for the widget.' })
   say(started.session ? 'I started a session for the tests.' : `No session: ${started.error ?? started.waiting}`)
 }

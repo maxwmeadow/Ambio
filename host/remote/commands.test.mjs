@@ -109,6 +109,23 @@ test('a device may answer or stop a turn only if it could have started it', t =>
   assert.equal(remote.run(phone, 'a3', 'decide', { conversationId, attentionId: 'p1', allow: true }).ok, true)
 })
 
+test('a request that outlives its turn is answered within what it allows, not what the turn could do', t => {
+  const { remote, service, store, current } = setup(t)
+  const { conversationId, turnId } = remote.run(desktop, 'd1', 'send', sendArgs({ access: 'edits' })).result
+  service.report({ kind: 'engine.started', conversationId, turnId })
+  const ask = (id, extra) => service.report({ kind: 'engine.attention', conversationId, attention: { id, kind: 'permission', workspaceId: 'ws1', title: id, askedAt: 1, standing: true, ...extra } })
+  ask('start', { allows: 'edits' }); ask('more', { allows: 'full' }); ask('unsaid', {}); ask('elsewhere', { allows: 'edits', reads: 'ws2' })
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  assert.equal(store.summary(conversationId).activeTurnId ?? null, null)
+  const decide = (id, attentionId) => remote.run(phone, id, 'decide', { conversationId, attentionId, allow: true })
+  assert.equal(decide('a1', 'start').ok, true)
+  assert.equal(decide('a2', 'more').error.code, 'ceiling')
+  assert.equal(decide('a3', 'unsaid').error.code, 'ceiling')
+  assert.equal(decide('a4', 'elsewhere').error.code, 'forbidden')
+  current.grants = { ...current.grants, projects: ['ws1', 'ws2'] }
+  assert.equal(decide('a5', 'elsewhere').ok, true)
+})
+
 test('remote commands, refusals included, are audited; reads and the desktop are not', t => {
   const { remote, audit } = setup(t)
   remote.run(phone, 'r1', 'send', sendArgs())

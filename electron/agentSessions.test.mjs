@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { AgentSessions, MAX_RUNNING } from './agentSessions.ts'
+import { AgentSessions, cardAllows, MAX_RUNNING } from './agentSessions.ts'
 import { isSessionNews, sessionMessage, sessionNews, sessionNewsLine, sessionRequest } from '../src/shared/agentSessions.ts'
 
 const LEVELS = ['confirm', 'edits', 'auto', 'full']
@@ -143,6 +143,26 @@ test('a client that always runs with full access is asked about below it', async
   await assert.rejects(start, /said no/)
   await w.call('start', { message: 'Go', client: 'ambio-chat' })
   assert.equal(w.cards.length, 1, 'Ambio chat asks for itself')
+})
+
+test('a card says what allowing it opens, for a phone with limits of its own', async t => {
+  const w = world(t)
+  w.callers.set('me', { access: 'confirm' })
+  const asked = async (op, args) => {
+    const count = w.cards.length, call = w.call(op, args)
+    await until(() => w.cards.length > count, 'a card')
+    const { runs, reads, answer } = w.cards.at(-1)
+    answer('deny'); await assert.rejects(call, /said no/)
+    return [cardAllows({ runs }), reads]
+  }
+  assert.deepEqual(await asked('start', { message: 'a', client: 'claude-code' }), ['read-only', undefined])
+  assert.deepEqual(await asked('start', { message: 'b', client: 'cursor-cli' }), ['full', undefined], 'one with no levels has full access')
+  assert.deepEqual(await asked('list', { project: 'Site' }), ['read-only', 'p2'])
+  w.add('high', { last: { client: 'claude-code', access: 'full' } }); w.working.add('high')
+  assert.deepEqual(await asked('send', { session: 'high', message: 'c' }), ['full', undefined], 'into its running turn')
+  // The asking session goes on too, at its own level.
+  w.callers.set('me', { access: 'edits' })
+  assert.deepEqual(await asked('list', { project: 'Site' }), ['edits', 'p2'])
 })
 
 test('a late answer comes back as a message, and the card outlives the turn', async t => {

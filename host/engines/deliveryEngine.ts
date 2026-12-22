@@ -20,7 +20,7 @@
 import type { DeliveryEvent, DeliveryRequest, DeliveryRun } from '../../src/shared/agentDelivery.ts'
 import { currentClientId } from '../../src/shared/agentDelivery.ts'
 import { isChatConversation, turnItemId, type AgentQuestion, type Attention, type Principal, type TurnItem } from '../../src/shared/remote/changes.ts'
-import { effectiveCapability } from '../../src/shared/remote/routes.ts'
+import { CAPABILITY_ORDER, effectiveCapability } from '../../src/shared/remote/routes.ts'
 import { eventKind } from '../../src/shared/turnPresentation.ts'
 import { attachmentReference, type Attachment } from '../../src/shared/attachments.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
@@ -68,6 +68,7 @@ export const INGESTED_SINCE = 'ingest.delivery.since'
 
 interface DeskRequest {
   id: string; workspaceId: string; messageId?: string; conversationId?: string; hostId: string
+  allows?: string; reads?: string
   title: string; detail?: string; kind?: string; questions?: AgentQuestion[]
   askedAt: number; expiresAt?: number
 }
@@ -395,11 +396,12 @@ export class DeliveryEngine {
 
   private attentionOf(request: DeskRequest, conversationId: string): Attention {
     const question = !!request.questions?.length
+    const allows = CAPABILITY_ORDER.find(item => item === request.allows)
     return {
       id: request.id, kind: question ? 'question' : 'permission', workspaceId: request.workspaceId, conversationId,
       title: request.title, ...(request.detail ? { detail: request.detail } : {}),
       requestHash: deskRequestHash(request), ...(question ? { questions: request.questions } : {}),
-      askedAt: request.askedAt, ...(request.expiresAt ? { deadline: request.expiresAt } : {}), ...(request.conversationId ? { standing: true } : {}),
+      askedAt: request.askedAt, ...(request.expiresAt ? { deadline: request.expiresAt } : {}), ...(request.conversationId ? { standing: true, ...(allows ? { allows } : {}), ...(request.reads ? { reads: request.reads } : {}) } : {}),
     }
   }
 

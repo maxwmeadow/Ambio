@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { AGENT_ACCESS, CHAT_DELIVERY, accessAtMost, type AgentAccess, type ModelOption } from '../src/shared/agentDelivery.ts'
 import { sessionMessage, sessionNews, sessionRequest, type SessionLink, type SessionNews } from '../src/shared/agentSessions.ts'
 import type { ConversationHit } from '../src/shared/conversationSearch.ts'
-import type { ConversationSummary } from '../src/shared/remote/changes.ts'
+import type { ConversationSummary, EffectiveCapability } from '../src/shared/remote/changes.ts'
+import { effectiveCapability, within } from '../src/shared/remote/routes.ts'
 import type { ConversationState, TurnState } from '../src/shared/remote/projection.ts'
 import { AMBIO_CHAT_CLIENT } from '../src/shared/agentTeams.ts'
 import type { EndedTurn } from './agentTeams.ts'
@@ -36,6 +37,19 @@ export interface SessionCaller {
   model?: string
   thinking?: string
 }
+
+/** What allowing a card opens, which a phone's own limits must cover. */
+export interface CardReach {
+  /** The agents that go on once it is allowed, each at its level; none for a client's own. */
+  runs: { client: string; access?: AgentAccess }[]
+  /** Another project the session may then read. */
+  reads?: string
+}
+
+/** The most any of a card's agents could do without asking. */
+export const cardAllows = ({ runs }: CardReach): EffectiveCapability =>
+  runs.map(run => run.client === AMBIO_CHAT_CLIENT ? effectiveCapability(CHAT_DELIVERY) : effectiveCapability(run.client, run.access))
+    .reduce((most, one) => within(one, most) ? most : one, 'read-only')
 
 export interface SessionClient {
   id: string
@@ -81,7 +95,7 @@ export interface SessionHost {
   working(workspaceId: string, threadId: string): boolean
   stop(workspaceId: string, threadId: string): Promise<void>
   /** A card in the session; `gone` when it went away unanswered. */
-  ask(workspaceId: string, threadId: string, card: { client: string; title: string; detail: string }, signal: AbortSignal): Promise<'allow' | 'deny' | 'gone'>
+  ask(workspaceId: string, threadId: string, card: { client: string; title: string; detail: string } & CardReach, signal: AbortSignal): Promise<'allow' | 'deny' | 'gone'>
   changed?(workspaceId: string, links: SessionLink[]): void
   now?(): number
 }
@@ -189,6 +203,7 @@ export class AgentSessions {
     const answer = await this.approve(me, `read ${project.id}`, {
       title: `Read your sessions in ${project.name}`,
       detail: 'It could list, search and read every session there until Ambio closes. It cannot change them.',
+      reads: project.id,
     }, async () => { this.readable.add(key); return undefined }, `You can read sessions in ${project.name} now.`)
     return answer.done ? project : { waiting: answer.waiting }
   }
@@ -308,6 +323,7 @@ export class AgentSessions {
     const answer = await this.approve(me, `start ${title}`, {
       title: `Start a session: ${title}`,
       detail: cut([`With ${client.label}${chosen.model ? `, ${chosen.model}` : ''}${where === 'worktree' ? ', in its own worktree' : ''}.`, runs, '', body].filter((line, index) => index !== 1 || line).join('\n'), 7000),
+      runs: { client: client.id, ...(access ?? client.levels?.[0] ? { access: access ?? client.levels![0] } : {}) },
     }, begin)
     return answer.done ? answer.result : answer.waiting
   }
@@ -349,6 +365,8 @@ export class AgentSessions {
     const answer = await this.approve(me, `send ${target.id} ${message}`, {
       title: `Message the session ${title}`,
       detail: cut([...(more ? [`That session has more access than this one: ${client.levels ? AGENT_ACCESS.find(item => item.id === theirs)!.label : `${client.label} runs with full access`}.`, ''] : []), message].join('\n'), 7000),
+      // Into a running turn, or at its own level when it has none low enough.
+      runs: { client: client.id, ...(client.levels ? { access: working || !access ? theirs : access } : {}) },
     }, deliver)
     return answer.done ? answer.result : answer.waiting
   }
@@ -410,13 +428,13 @@ export class AgentSessions {
    * the call. A later one arrives as a message, since clients give a tool about
    * a minute; the card stays when the turn ends.
    */
-  private async approve<T>(me: Me, what: string, card: { title: string; detail: string }, run: () => Promise<T>, allowed?: string): Promise<{ done: true; result: T } | { done: false; waiting: unknown }> {
+  private async approve<T>(me: Me, what: string, card: { title: string; detail: string; runs?: CardReach['runs'][number]; reads?: string }, run: () => Promise<T>, allowed?: string): Promise<{ done: true; result: T } | { done: false; waiting: unknown }> {
     const waiting = { waiting: 'The person has a card to allow this and has not answered yet. Do not ask again: you get a message when they do. Carry on with something else, or end your turn.' }
     const key = `${me.threadId}\0${what}`
     if (this.asking.has(key)) return { done: false, waiting }
     const stop = new AbortController()
     this.asking.set(key, { thread: me.threadId, stop })
-    const answered = this.host.ask(me.workspaceId, me.threadId, { client: me.caller.client, title: card.title.slice(0, 390), detail: card.detail }, stop.signal)
+    const answered = this.host.ask(me.workspaceId, me.threadId, { client: me.caller.client, title: card.title.slice(0, 390), detail: card.detail, runs: [{ client: me.caller.client, access: me.caller.access }, ...(card.runs ? [card.runs] : [])], ...(card.reads ? { reads: card.reads } : {}) }, stop.signal)
       .catch(() => 'gone' as const).finally(() => this.asking.delete(key))
     let timer: ReturnType<typeof setTimeout> | undefined
     const quick = await Promise.race([answered, new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), this.askWait) })])

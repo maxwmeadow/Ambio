@@ -1,18 +1,17 @@
 import { _electron as electron, expect, test } from '@playwright/test'
+import { createHmac, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { ConversationSummary } from '../../src/shared/remote/changes'
+import { pairWithHost, RemoteClient } from '../../src/shared/remote/client/remoteClient'
+import type { ConversationState } from '../../src/shared/remote/projection'
+import { parsePairingUrl } from '../../src/shared/remote/protocol'
 import { agentMenu, setAgentAccess, skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
 
-/**
- * An agent starts a session of the person's own: at Ask me the person allows
- * it on a card, it nests under the one that started it, and its answer wakes
- * that one. Another project's sessions are read only when the person allows
- * it. A stand-in Claude Code plays every agent; archd is the real one.
- */
-test('an agent starts a session the person allows, which nests under it and answers back', async () => {
-  test.setTimeout(150_000)
+/** Two projects, Shop open, and a stand-in Claude Code that plays every agent; archd is the real one. */
+async function launchShop(extra: Record<string, string> = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-sessions-ui-'))
   const root = path.join(home, 'shop'), site = path.join(home, 'site'), bin = path.join(home, 'bin')
   for (const dir of [root, site, bin, path.join(home, '.ambio')]) fs.mkdirSync(dir, { recursive: true })
@@ -30,8 +29,20 @@ test('an agent starts a session the person allows, which nests under it and answ
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
   const app = await electron.launch({
     args: ['.', path.join(root, 'index.ts'), ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
-    env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, PATH: launchPath, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_OPEN_PATHS: '1', AMBIO_E2E_AGENTS: '1' },
+    env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, PATH: launchPath, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_OPEN_PATHS: '1', AMBIO_E2E_AGENTS: '1', ...extra },
   })
+  return { app, home }
+}
+
+/**
+ * An agent starts a session of the person's own: at Ask me the person allows
+ * it on a card, it nests under the one that started it, and its answer wakes
+ * that one. Another project's sessions are read only when the person allows
+ * it.
+ */
+test('an agent starts a session the person allows, which nests under it and answers back', async () => {
+  test.setTimeout(150_000)
+  const { app, home } = await launchShop()
   try {
     const page = await appWindow(app)
     await page.evaluate(() => window.ambio.waitForArchdPorts())
@@ -89,6 +100,66 @@ test('an agent starts a session the person allows, which nests under it and answ
     if (app.windows()[0]) await app.windows()[0].screenshot({ path: 'test-results/session-failure.png' }).catch(() => {})
     throw error
   } finally {
+    await app.close()
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 })
+  }
+})
+
+/**
+ * The same from a phone, which is where the person is when an agent has
+ * stopped to wait: the card is answered after the turn that raised it ended,
+ * within the phone's own limits. Loopback stands in for Tailscale.
+ */
+test('a phone answers a session card after the turn ended, and follows the session it allowed', async () => {
+  test.setTimeout(150_000)
+  const { app, home } = await launchShop({ AMBIO_E2E_REMOTE_LOOPBACK: '1' })
+  let phone: RemoteClient | undefined
+  try {
+    const page = await appWindow(app)
+    await page.evaluate(() => window.ambio.waitForArchdPorts())
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Devices', exact: true }).click()
+    await settings.getByText('Other ways to connect').click()
+    await settings.getByRole('button', { name: 'Use Tailscale only' }).click()
+    await expect(settings).toContainText(/On, at 127\.0\.0\.1:\d+ on Tailscale\./)
+    // One project, and agents that only read without asking.
+    const { url } = await page.evaluate(() => window.ambio.remote.pair(['shop'], 'read-only'))
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+    const platform = {
+      WebSocket: globalThis.WebSocket as never,
+      devicePublicKey: publicKey.export({ format: 'jwk' }).x as string,
+      sign: async (message: string) => sign(null, Buffer.from(message), privateKey).toString('base64url'),
+      verify: async (key: string, message: string, signature: string) => verify(null, Buffer.from(message), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: key }, format: 'jwk' }), Buffer.from(signature, 'base64url')),
+      hmacSha256: async (key: string, message: string) => createHmac('sha256', key).update(message).digest('base64url'),
+      newId: () => randomUUID(),
+    }
+    phone = new RemoteClient(platform, await pairWithHost(platform, parsePairingUrl(url)!, 'Test iPhone'))
+    phone.connect()
+    await expect.poll(() => phone!.connection.kind).toBe('online')
+    let feed: ConversationSummary[] = [], chat: ConversationState | undefined
+    phone.followFeed(view => { feed = view.conversations })
+    const { conversationId } = await phone.request<{ conversationId: string }>('send', { workspaceId: 'shop', client: 'claude-code', access: 'confirm', text: 'Split the tests off while I am out.' })
+    phone.followConversation('shop', conversationId, view => { chat = view.state })
+    const row = () => feed.find(item => item.id === conversationId)
+    const decide = (allow: boolean) => phone!.request('decide', { conversationId, attentionId: chat!.attention[0].id, allow, requestHash: chat!.attention[0].requestHash })
+
+    // The turn is over, and the card is still there for the phone.
+    await expect.poll(() => row()?.status === 'idle' && row()?.waiting, { timeout: 40_000 }).toBe(1)
+    await expect.poll(() => chat?.attention.map(item => item.title)).toEqual(['Start a session: Write the tests'])
+    await decide(true)
+
+    // The new session comes to the phone under the one that started it, which hears its answer.
+    await expect.poll(() => feed.find(item => item.parentId === conversationId)?.title, { timeout: 30_000 }).toBe('Write the tests')
+    await expect.poll(() => JSON.stringify(chat?.turns), { timeout: 40_000 }).toContain('The tests are in.')
+    expect(row()?.waiting ?? 0).toBe(0)
+
+    // A project this phone does not have is not its to open, even through an agent.
+    await phone.request('send', { workspaceId: 'shop', conversationId, client: 'claude-code', access: 'confirm', text: 'Look in Site for me.' })
+    await expect.poll(() => chat?.attention.map(item => item.title), { timeout: 30_000 }).toEqual(['Read your sessions in Site'])
+    await expect(decide(true)).rejects.toThrow(/may not use/)
+  } finally {
+    phone?.close()
     await app.close()
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 })
   }
