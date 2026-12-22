@@ -16,6 +16,7 @@
 import { chatRequest } from '../../src/shared/agentChat.ts'
 import { CHAT_DELIVERY, currentClientId } from '../../src/shared/agentDelivery.ts'
 import { isTeamWake } from '../../src/shared/agentTeams.ts'
+import { isSessionNews, sessionRequest } from '../../src/shared/agentSessions.ts'
 import { isTaskWake } from '../../src/shared/backgroundTasks.ts'
 import { forkedRequest } from '../../src/shared/conversationFork.ts'
 import type { ConversationHit } from '../../src/shared/conversationSearch.ts'
@@ -44,8 +45,8 @@ interface SaidMessage { id: string; threadId?: string; note: string; mapping?: b
 
 /** What the person wrote in a request, without what Ambio added for the agent. A turn Ambio began itself has none. */
 export function saidRequest(text: string): string {
-  const said = forkedRequest(chatRequest(text).text).text
-  return isTeamWake(said) || isTaskWake(said) ? '' : said
+  const said = sessionRequest(forkedRequest(chatRequest(text).text).text).text
+  return isTeamWake(said) || isTaskWake(said) || isSessionNews(said) ? '' : said
 }
 
 /** What a step did, as its row says it: a command or a file, without the tool's name. */
@@ -111,6 +112,9 @@ export class ConversationIndexer {
   recallable(conversationId: string): string | undefined {
     return this.index.meta(`opens:${conversationId}`) === undefined ? undefined : this.index.workspaceOf(conversationId)
   }
+
+  /** The person deleted it; the host may still hold what was said. */
+  isForgotten(conversationId: string): boolean { return this.index.isForgotten(conversationId) }
 
   /** The person deleted a conversation, by its desktop or its host id. */
   forget(conversationId: string) { this.index.forget(conversationId) }

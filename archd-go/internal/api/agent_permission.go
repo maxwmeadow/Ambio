@@ -33,7 +33,10 @@ type AgentPermissionRequest struct {
 	WorkspaceID string `json:"workspaceId"`
 	// MessageID is the turn the agent is working on, when known.
 	MessageID string `json:"messageId,omitempty"`
-	HostID    string `json:"hostId"`
+	// ConversationID is set instead for a request that belongs to the
+	// conversation, not to one turn: it waits on after the turn ends.
+	ConversationID string `json:"conversationId,omitempty"`
+	HostID         string `json:"hostId"`
 	// Title is what the agent wants to do, in a few words; Detail is the
 	// command, path or input in full.
 	Title  string `json:"title"`
@@ -237,14 +240,15 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		var body struct {
-			WorkspaceID string          `json:"workspaceId"`
-			MessageID   string          `json:"messageId"`
-			HostID      string          `json:"hostId"`
-			Title       string          `json:"title"`
-			Detail      string          `json:"detail"`
-			Kind        string          `json:"kind"`
-			Questions   []AgentQuestion `json:"questions"`
-			WaitMs      int64           `json:"waitMs"`
+			WorkspaceID    string          `json:"workspaceId"`
+			MessageID      string          `json:"messageId"`
+			ConversationID string          `json:"conversationId"`
+			HostID         string          `json:"hostId"`
+			Title          string          `json:"title"`
+			Detail         string          `json:"detail"`
+			Kind           string          `json:"kind"`
+			Questions      []AgentQuestion `json:"questions"`
+			WaitMs         int64           `json:"waitMs"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -253,7 +257,7 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		}
 		body.Title = strings.TrimSpace(body.Title)
 		if body.WorkspaceID == "" || body.Title == "" || len(body.Title) > 400 || len(body.Detail) > 8000 ||
-			len(body.MessageID) > 128 || len(body.HostID) > 128 || len(body.Kind) > 64 {
+			len(body.MessageID) > 128 || len(body.ConversationID) > 128 || len(body.HostID) > 128 || len(body.Kind) > 64 {
 			jsonError(w, "workspaceId and a short title are required", http.StatusBadRequest)
 			return
 		}
@@ -278,7 +282,7 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		entry := &pendingPermission{
 			request: AgentPermissionRequest{
-				ID: uuid.NewString(), WorkspaceID: body.WorkspaceID, MessageID: body.MessageID, HostID: body.HostID,
+				ID: uuid.NewString(), WorkspaceID: body.WorkspaceID, MessageID: body.MessageID, ConversationID: body.ConversationID, HostID: body.HostID,
 				Title: body.Title, Detail: body.Detail, Kind: body.Kind, Questions: body.Questions,
 				AskedAt: now.UnixMilli(),
 			},

@@ -124,14 +124,16 @@ test('docs/MCP_SURFACE.md lists the real core tools and their ops', () => {
   }
 })
 
-test('the team tool is offered only to a lead, and costs little', () => {
-  const block = sliceBetween('const TEAM_TOOL = {', 'async function teamCall(')
+test('the team and sessions tools are offered only to those who can use them, and cost little', () => {
+  const block = sliceBetween('const TEAM_TOOL = {', '// Every session Ambio runs can find')
   const tokens = Math.round(block.length / 3.6)
   assert.ok(tokens < 400, `the team tool's schema is ~${tokens} tokens, budget is 400`)
-  // Listed only with a team endpoint, and never during mapping.
-  assert.match(source, /mappingAttemptId \? CORE_TOOLS[\s\S]*?: TEAM_URL && TEAM_TOKEN \? \[\.\.\.CORE_TOOLS, TEAM_TOOL\] : CORE_TOOLS/)
+  const sessions = Math.round(sliceBetween('const SESSIONS_TOOL = {', 'const sessionsCall = ').length / 3.6)
+  assert.ok(sessions < 650, `the sessions tool's schema is ~${sessions} tokens, budget is 650`)
+  // Each is listed only with its endpoint, and never during mapping.
+  assert.match(source, /mappingAttemptId \? CORE_TOOLS[\s\S]*?: \[\.\.\.CORE_TOOLS, \.\.\.\(TEAM_URL && TEAM_TOKEN \? \[TEAM_TOOL\] : \[\]\), \.\.\.\(SESSIONS_URL && SESSIONS_TOKEN \? \[SESSIONS_TOOL\] : \[\]\)\]/)
   // Its calls never carry the daemon's token: the module's fetch adds it.
-  const call = sliceBetween('async function teamCall(', 'server.setRequestHandler(ListToolsRequestSchema')
+  const call = sliceBetween('async function endpointCall(', 'server.setRequestHandler(ListToolsRequestSchema')
   assert.match(call, /globalThis\.fetch\(/)
   assert.doesNotMatch(call, /[^.]\bfetch\(/)
 })

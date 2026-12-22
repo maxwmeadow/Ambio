@@ -1,5 +1,4 @@
-import { isTaskWake } from '@shared/backgroundTasks.ts'
-import { forkedRequest } from '@shared/conversationFork.ts'
+import { saidRequest, turnNotice } from '@shared/agentSessions.ts'
 import { messagesOf, messageKey, splitReply } from '@shared/remote/messages.ts'
 import { MessageAttachments } from './MessageAttachments'
 import { MessageBody, type MessageActions } from './MessageTools'
@@ -49,7 +48,7 @@ function PromptBubble({ request, origin, source, menu, marks, children }: {
   children?: ReactNode
 }) {
   const palette = usePalette()
-  const { text, forked } = forkedRequest(request.text)
+  const { text, forked, from } = saidRequest(request.text)
   const { body, quote } = splitReply(text)
   return (
     <View style={[styles.request, { backgroundColor: palette.accent }]}>
@@ -58,6 +57,7 @@ function PromptBubble({ request, origin, source, menu, marks, children }: {
           <Icon name={origin === 'desktop' ? 'computer' : 'phone'} color={palette.faint} size={15} />
         </View>
       )}
+      {from && <Text numberOfLines={1} style={{ color: palette.onAccent, fontWeight: '600', fontSize: 13 }}>{from.title}</Text>}
       {quote && <View style={[styles.quote, { borderColor: palette.onAccent }]}>
         <Text style={{ color: palette.onAccent, fontWeight: '600', fontSize: 13 }}>{quote.author}</Text>
         <Text numberOfLines={3} style={{ color: palette.onAccent, fontSize: 14 }}>{quote.text}</Text>
@@ -152,8 +152,8 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
     <Motion.View layout={finishing ? settle : undefined} style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
       {marker === 'prompt' && <NewMarker />}
       <MessageBody message={prompt} actions={actions}>
-        {/* A turn the agent began itself when a background task ended is not something the person said. */}
-        {isTaskWake(turn.request.text) ? <Text style={[type.caption, { color: palette.muted }]}>{turn.request.text}</Text>
+        {/* A turn nobody wrote (a background task ended, or a session has news) is not something the person said. */}
+        {turnNotice(turn.request.text) ? <Text style={[type.caption, { color: palette.muted }]}>{turnNotice(turn.request.text)}</Text>
           : <MatchPlace at={marksIn('request')?.at}><PromptBubble marks={marksIn('request')} request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
           {!!turn.request.attachments?.length && (
             <MessageAttachments conversationId={conversationId ?? ''} turnId={turn.id} items={turn.request.attachments} />

@@ -48,6 +48,8 @@ export interface DeliveryEngineOptions {
   runs: RunSource
   /** A conversation's name as the desktop keeps it (the person's, the agent app's, or the one the agent gave). */
   title?: (workspaceId: string, conversationId: string) => string | undefined
+  /** Projects where a session has a card of its own up (electron/agentSessions.ts). */
+  asking?: () => Array<{ workspaceId: string }>
   /** How often the permission desk is read while a host turn runs. */
   deskIntervalMs?: number
   /** The projects whose runs are ingested (the desktop's recent projects). Default: none. */
@@ -65,7 +67,7 @@ const DAY = 24 * 60 * 60 * 1000
 export const INGESTED_SINCE = 'ingest.delivery.since'
 
 interface DeskRequest {
-  id: string; workspaceId: string; messageId?: string; hostId: string
+  id: string; workspaceId: string; messageId?: string; conversationId?: string; hostId: string
   title: string; detail?: string; kind?: string; questions?: AgentQuestion[]
   askedAt: number; expiresAt?: number
 }
@@ -135,6 +137,8 @@ export class DeliveryEngine {
   private backfill: Promise<void> | undefined
   private closed = false
   private deskReading = false
+  /** Open cards that belong to a conversation rather than a turn, by id: read even while nothing runs. */
+  private readonly standing = new Map<string, { workspaceId: string; conversationId: string }>()
 
   constructor(service: ConversationService, options: DeliveryEngineOptions) {
     this.service = service
@@ -175,6 +179,10 @@ export class DeliveryEngine {
   /** Reads the permission desk while turns run, and ingests the runs of recent days. */
   start() {
     if (this.deskTimer) return
+    // Cards open when Ambio last closed are gone from the desk: the first read closes them.
+    for (const workspaceId of this.options.workspaces?.() ?? []) for (const summary of this.service.store.listConversations(workspaceId)) {
+      if (summary.waiting) for (const item of this.service.store.openAttention(summary.id)) if (item.standing) this.standing.set(item.id, { workspaceId, conversationId: summary.id })
+    }
     this.deskTimer = setInterval(() => { void this.readDesk() }, this.options.deskIntervalMs ?? 1000)
     this.deskTimer.unref?.()
     this.backfill ??= this.ingestRecent().catch(error => console.error('[host] could not read recent agent runs', error))
@@ -343,6 +351,9 @@ export class DeliveryEngine {
         turns.set(summary.activeTurnId, summary.id)
         byWorkspace.set(summary.workspaceId, turns)
       }
+      for (const { workspaceId } of [...this.standing.values(), ...(this.options.asking?.() ?? [])]) {
+        if (!byWorkspace.has(workspaceId)) byWorkspace.set(workspaceId, new Map())
+      }
       for (const [workspaceId, turns] of byWorkspace) {
         let listed: { requests?: DeskRequest[]; resolved?: DeskResolution[] }
         try {
@@ -352,16 +363,21 @@ export class DeliveryEngine {
         } catch { continue }
         const waiting = new Set<string>()
         for (const request of listed.requests ?? []) {
-          const conversationId = request.messageId ? turns.get(request.messageId) : undefined
+          const own = request.conversationId && store.summary(request.conversationId)?.workspaceId === workspaceId ? request.conversationId : undefined
+          const conversationId = own ?? (request.messageId ? turns.get(request.messageId) : undefined)
           if (!conversationId) continue
           waiting.add(request.id)
+          if (own) this.standing.set(request.id, { workspaceId, conversationId })
           if (store.openAttention(conversationId).some(item => item.id === request.id)) continue
           this.service.report({ kind: 'engine.attention', conversationId, attention: this.attentionOf(request, conversationId) })
         }
         const resolved = new Map((listed.resolved ?? []).map(item => [item.id, item]))
-        for (const conversationId of turns.values()) {
+        const standing = [...this.standing].filter(([, item]) => item.workspaceId === workspaceId)
+        for (const conversationId of new Set([...turns.values(), ...standing.map(([, item]) => item.conversationId)])) {
           for (const attention of store.openAttention(conversationId)) {
             if ((attention.kind !== 'permission' && attention.kind !== 'question') || waiting.has(attention.id)) continue
+            // Ambio chat closes its own (chatEngine.ts).
+            if (isChatConversation(conversationId) && !attention.standing) continue
             const ending = resolved.get(attention.id)
             const outcome = ending?.decision === 'allow' ? 'allowed' as const
               : ending?.decision === 'deny' ? 'denied' as const
@@ -370,6 +386,7 @@ export class DeliveryEngine {
             this.service.report({ kind: 'engine.attention-closed', conversationId, attentionId: attention.id, outcome })
           }
         }
+        for (const [id] of standing) if (!waiting.has(id)) this.standing.delete(id)
       }
     } finally {
       this.deskReading = false
@@ -382,7 +399,7 @@ export class DeliveryEngine {
       id: request.id, kind: question ? 'question' : 'permission', workspaceId: request.workspaceId, conversationId,
       title: request.title, ...(request.detail ? { detail: request.detail } : {}),
       requestHash: deskRequestHash(request), ...(question ? { questions: request.questions } : {}),
-      askedAt: request.askedAt, ...(request.expiresAt ? { deadline: request.expiresAt } : {}),
+      askedAt: request.askedAt, ...(request.expiresAt ? { deadline: request.expiresAt } : {}), ...(request.conversationId ? { standing: true } : {}),
     }
   }
 

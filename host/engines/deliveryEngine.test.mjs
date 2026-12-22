@@ -59,7 +59,7 @@ function setup(t, options = {}) {
   let ids = 0
   const service = new ConversationService(store, { newId: prefix => `${prefix}_${++ids}` })
   const world = fakes()
-  const engine = new DeliveryEngine(service, { archd: world.archd, deliver: options.deliver ?? world.deliver, runs: world.source, deskIntervalMs: 60_000, ...(options.title ? { title: options.title } : {}) })
+  const engine = new DeliveryEngine(service, { archd: world.archd, deliver: options.deliver ?? world.deliver, runs: world.source, deskIntervalMs: 60_000, ...(options.title ? { title: options.title } : {}), ...(options.asking ? { asking: options.asking } : {}) })
   const worker = new EffectWorker(service, engine.handlers())
   t.after(() => { engine.close(); worker.close(); store.close() })
   return { store, service, engine, worker, ...world }
@@ -246,4 +246,32 @@ test('an error that offers a sign-in says so on its item, for clients that canno
   const item = turnItem('run-key-0123456789', 3, { at: 1, kind: 'error', text: 'Not logged in', signIn: { id: 'claude-code' } })
   assert.equal(item.signIn, true)
   assert.equal(turnItem('run-key-0123456789', 4, { at: 1, kind: 'error', text: 'Boom' }).signIn, undefined)
+})
+
+test('a card of the conversation\u2019s own opens while it is idle, outlives its turns and is answered at the desk', async t => {
+  const { service, worker, engine, desk, calls, store, runs } = setup(t, { asking: () => [{ workspaceId: 'ws1' }] })
+  const { conversationId } = service.execute(desktop, 'r1', send()).result
+  await worker.drain()
+  const card = { id: 'card1', workspaceId: 'ws1', conversationId, hostId: 'claude-code', title: 'Start a session', detail: 'Codex', kind: 'session', askedAt: 5 }
+  desk.requests.push(card, { ...card, id: 'elsewhere', conversationId: 'unknown' })
+  await engine.readDesk()
+  assert.deepEqual(store.openAttention(conversationId).map(item => [item.id, item.standing]), [['card1', true]])
+  runs[0].state = 'exited'
+  engine.settle()
+  assert.equal(store.summary(conversationId).status, 'idle')
+  await engine.readDesk()
+  assert.equal(store.openAttention(conversationId).length, 1, 'the end of the turn leaves it up')
+  assert.equal(store.summary(conversationId).waiting, 1)
+  const decided = service.execute(phone, 'r2', { op: 'decide', conversationId, attentionId: 'card1', allow: true, requestHash: store.openAttention(conversationId)[0].requestHash })
+  assert.equal(decided.outcome, 'accepted')
+  await worker.drain()
+  assert.equal(calls.find(item => item[1] === '/api/agent/permission/decide')[2].decision, 'allow')
+  assert.equal(store.openAttention(conversationId).length, 0)
+  // Taken down at the desk while nothing runs, it closes too.
+  desk.requests = [{ ...card, id: 'card2' }]
+  await engine.readDesk()
+  assert.equal(store.openAttention(conversationId).length, 1)
+  desk.requests = []
+  await engine.readDesk()
+  assert.equal(store.openAttention(conversationId).length, 0)
 })

@@ -347,6 +347,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const marker = useReadMarker(conversationId, state, stale, !!explorer || handoff || search || renaming || !!selected, transcript.away)
 
   const summary = state?.summary ?? (conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined)
+  // Only the list says which session started one.
+  const parentId = conversationId ? remote?.feedSummary(workspaceId, conversationId)?.parentId : undefined
+  const parent = parentId ? remote?.feedSummary(workspaceId, parentId) : undefined
   const title = isNew && fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
   const loading = !!conversationId && !state && !opening && online
   const loadingAgents = online && !routesLoaded && !agents.length && !agentsProblem
@@ -371,6 +374,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   return (
     <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
       <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined}
+        parent={parent && { title: parent.title || 'Conversation', onPress: () => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: parent.id } }) }}
         beside={state?.summary.context && <ContextGauge context={state.summary.context} agent={agentName(state.summary.client)} />} />
       {isNew ? (
         <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>

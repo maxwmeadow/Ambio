@@ -15,7 +15,7 @@ import { ChatEngine, chatConversationId, type ChatEngineOptions, type ChatSource
 import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
 import type { EffectHandler } from './effects/effectWorker.ts'
 import type { EffectKind } from './store/hostStore.ts'
-import { isChatConversation } from '../src/shared/remote/changes.ts'
+import { isChatConversation, type ConversationSummary } from '../src/shared/remote/changes.ts'
 import { AuditLog } from './remote/audit.ts'
 import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
 import { DeviceRegistry } from './remote/devices.ts'
@@ -65,7 +65,8 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
 function byConversation(delivery: Partial<Record<EffectKind, EffectHandler>>, chat: Partial<Record<EffectKind, EffectHandler>>): Partial<Record<EffectKind, EffectHandler>> {
   const kinds = new Set([...Object.keys(delivery), ...Object.keys(chat)] as EffectKind[])
   return Object.fromEntries([...kinds].map(kind => [kind, (effect: Parameters<EffectHandler>[0]) => {
-    const handler = (isChatConversation(effect.lane) ? chat : delivery)[kind]
+    // A card of the conversation's own waits on archd's desk, whoever runs the conversation.
+    const handler = (isChatConversation(effect.lane) && !(effect.input as { standing?: boolean }).standing ? chat : delivery)[kind]
     return handler ? handler(effect) : Promise.resolve({ status: 'failed' as const, error: `This conversation's agent cannot carry out ${kind}` })
   }]))
 }
@@ -126,6 +127,12 @@ export class HostRuntime {
   /** Conversations in these projects that match, for the desktop. */
   search(workspaceIds: string[], query: string, limit: number): Promise<ConversationHit[]> {
     return this.indexer.search(workspaceIds, query, limit)
+  }
+
+  /** A conversation as the host has it, read back from its saved run when it is older than the host's own record. */
+  async find(conversationId: string): Promise<ConversationSummary | undefined> {
+    if (!this.store.summary(conversationId)) await this.recall(conversationId)?.read()
+    return this.store.summary(conversationId)
   }
 
   /** How to read back a conversation from before the host kept them, when it can be. */

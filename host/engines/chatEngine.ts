@@ -300,7 +300,7 @@ export class ChatEngine {
     const reports: EngineReport[] = waiting.filter(item => !open.has(item.id)).map(attention => ({ kind: 'engine.attention', conversationId, attention }))
     const still = new Set(waiting.map(item => item.id))
     for (const item of open.values()) {
-      if ((item.kind !== 'permission' && item.kind !== 'question') || still.has(item.id)) continue
+      if (item.standing || (item.kind !== 'permission' && item.kind !== 'question') || still.has(item.id)) continue
       // Answered on the computer: as AgentChat answered it; one it did not answer (it ended, or the harness gave up) is cancelled.
       const decided = this.options.chat.decision?.(item.id)
       reports.push({ kind: 'engine.attention-closed', conversationId, attentionId: item.id, outcome: decided ?? (item.kind === 'question' ? 'answered' : 'cancelled') })

@@ -108,6 +108,7 @@ export default function Home() {
   const [projectId, setProjectId] = useState('')
   const { placement, file } = useFiling(computers.map(entry => entry.paired.host.id))
   const [revealed, setRevealed] = useState('')
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const [menu, setMenu] = useState<Session>()
   const [undo, setUndo] = useState<{ item: Session; pinned: boolean }>()
   const [inView, setInView] = useState(new Set<string>())
@@ -144,7 +145,7 @@ export default function Home() {
     return inboxSections(view.conversations, granted).flatMap(section => section.conversations.map(item => ({ ...item, hostId })))
   })
   const all = visible.filter(item => !project || project.id === keyOf(item.hostId, item.workspaceId)).sort((a, b) => b.updatedAt - a.updatedAt)
-  const { sections: sessions, archived } = homeSections(all, placement)
+  const { sections: sessions, archived, nesting } = homeSections(all, placement, item => folded.has(sessionKey(item)))
   const pin = (item: Session) => {
     tick()
     file(item, placement(item) === 'pinned' ? undefined : 'pinned')
@@ -193,6 +194,7 @@ export default function Home() {
     const id = sessionKey(item)
     const row = {
       summary: item, project: nameOf(item), now, first: key === 'needs' || index === 0, last: key === 'needs' || index === count - 1,
+      nesting: nesting.get(id), onFold: () => setFolded(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next }),
       onPress: () => { if (revealed) setRevealed(''); else openConversation(item) },
       actions: key === 'needs' ? undefined : {
         placement: placement(item), revealed: revealed === id, reveal: (show: boolean) => setRevealed(show ? id : ''),

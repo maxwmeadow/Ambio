@@ -104,6 +104,8 @@ export interface ComputerReads {
     undo(workspaceId: string, run: string, noteId: string): Promise<void>
     saveFile(workspaceId: string, fileId: string, text: string, hash: string, conversationId?: string): Promise<InstructionSaveResult>
   }
+  /** The session that started a conversation, by host ids. */
+  startedBy?: (workspaceId: string, conversationId: string) => string | undefined
   teams?: {
     list(): TeamOffer[]
     /** The team a conversation (by its desktop id) leads. */
@@ -792,7 +794,8 @@ export class RemoteCommands {
       const ended = summary.lastEndedAt
       const unread = !!ended && summary.status === 'idle' && ended > Math.max(floor, seen.get(summary.id) ?? 0)
       const teamWaiting = tasksOf(summary).reduce((sum, task) => sum + (this.service.store.summary(task)?.waiting ?? 0), 0)
-      return unread || teamWaiting ? { ...summary, ...(unread ? { unread } : {}), ...(teamWaiting ? { teamWaiting } : {}) } : summary
+      const parentId = this.computer.startedBy?.(summary.workspaceId, summary.id)
+      return unread || teamWaiting || parentId ? { ...summary, ...(unread ? { unread } : {}), ...(teamWaiting ? { teamWaiting } : {}), ...(parentId ? { parentId } : {}) } : summary
     })
   }
 

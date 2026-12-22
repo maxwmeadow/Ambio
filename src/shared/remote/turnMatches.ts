@@ -3,7 +3,7 @@
  * requests, its answers and the rows of its activity, in reading order.
  */
 import { clientLabel } from '../agentDelivery.ts'
-import { forkedRequest } from '../conversationFork.ts'
+import { saidRequest } from '../agentSessions.ts'
 import { findMatches, type SearchPart } from '../conversationSearch.ts'
 import { remoteWorkItems, turnEnding, turnWork } from '../turnPresentation.ts'
 import { activityRows, type ActivityRow } from './activity.ts'
@@ -38,7 +38,7 @@ export function turnMatches(turn: TurnState, query: string, readable: (text: str
   const ending = turnEnding({ agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer, failure: turn.ended?.failure, items, detail: turn.ended?.detail })
   const rows = activityRows(turnWork(items, { answer, ending, settling: !turn.ended }), turn.rootPath, !turn.ended)
   return [
-    ...found('request', splitReply(forkedRequest(turn.request.text).text).body),
+    ...found('request', splitReply(saidRequest(turn.request.text).text).body),
     ...rows.flatMap((row): TurnMatch[] => findMatches(rowText(row), query).length ? [{ turnId: turn.id, part: 'step', nth: 0, row: row.key }] : []),
     ...(answer ? found('reply', readable(answer, turn.rootPath)) : []),
   ]

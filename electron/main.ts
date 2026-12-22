@@ -3,7 +3,8 @@ import { pathToFileURL } from 'node:url'
 import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
 import { ResumeScheduler } from './resumeScheduler'
-import { TeamEngine, TeamEndpoint } from './agentTeams'
+import { TeamEngine, TeamEndpoint, type EndedTurn } from './agentTeams'
+import { AgentSessions, type SessionCaller } from './agentSessions'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
@@ -35,7 +36,7 @@ import type { AgentSignInPhase } from '../src/shared/agentSignIn'
 import { AgentChat } from './agentChat'
 import { ChatProviders } from './chatProviders'
 import { ChatProviderProxy } from './chatProviderProxy'
-import { chatProviderUsable, chatRouteModels, type ChatProviderInput, type ChatSendInput } from '../src/shared/agentChat'
+import { chatProviderUsable, chatRouteModel, chatRouteModelParts, chatRouteModels, type ChatProviderInput, type ChatSendInput } from '../src/shared/agentChat'
 import { readWindowState, restorableBounds, writeWindowState } from './windowState'
 import { initUpdates } from './updates'
 import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './fileAccess'
@@ -67,7 +68,7 @@ import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/sh
 import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
-import { CHAT_DELIVERY, CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
+import { CHAT_DELIVERY, CLI_CLIENTS, currentClientId, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { mediaResponse } from './mediaProtocol'
 import { BrowserPages } from './browserPages'
@@ -144,6 +145,7 @@ let resumeScheduler: ResumeScheduler | undefined
 let teamEngine: TeamEngine | undefined
 let teamEndpoint: TeamEndpoint | undefined
 let teamEndpointUrl = ''
+let agentSessions: AgentSessions | undefined
 /** Set by the team engine: resumes a team's lead or task its own way; undefined leaves it to the conversation. */
 let teamResume: ((entry: ResumeEntry) => Promise<void> | undefined) | undefined
 let agentSignIn: AgentSignIn | undefined
@@ -1477,6 +1479,7 @@ function setupIPC(): void {
   })
   agentChat = new AgentChat({
     teamEndpoint: workspaceId => teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.projectToken(workspaceId) } : undefined,
+    sessionsEndpoint: workspaceId => teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.conversationToken(workspaceId) } : undefined,
     teamLead: conversation => {
       const found = teamEngine?.ofThread(conversation.workspaceId, `chat:${conversation.id}`)
       return found && !found.task ? teamEngine!.leadBrief(found.session, { sessionArgument: true }) : undefined
@@ -1497,9 +1500,10 @@ function setupIPC(): void {
     turnEnded: (conversation, outcome, answer) => {
       const teamThread = `chat:${conversation.id}`
       const inTeam = !conversation.mappingAttemptId && !!teamEngine?.ofThread(conversation.workspaceId, teamThread)
-      if (inTeam) void teamEngine!.turnEnded(conversation.workspaceId, teamThread, {
-        state: outcome, ...(conversation.failure ? { failure: conversation.failure } : {}), ...(answer ? { answer } : {}), rootPath: conversation.rootPath,
-      }).then(handled => {
+      const ended: EndedTurn = { state: outcome, ...(conversation.failure ? { failure: conversation.failure } : {}), ...(answer ? { answer } : {}), rootPath: conversation.rootPath }
+      const teamEnded = inTeam ? teamEngine!.turnEnded(conversation.workspaceId, teamThread, ended) : undefined
+      if (!conversation.mappingAttemptId) tellSessions(conversation.workspaceId, teamThread, ended, teamEnded)
+      if (teamEnded) void teamEnded.then(handled => {
         if (!handled && outcome === 'failed' && conversation.failure?.class === 'usage_limit') resumeScheduler?.schedule({ workspaceId: conversation.workspaceId, kind: 'team-lead', threadId: teamThread, client: 'ambio-chat', clientLabel: 'Ambio chat', model: conversation.model, failure: conversation.failure, failedTurn: `${conversation.id}:${conversation.updatedAt}` })
       }).catch(() => {})
       if (!inTeam && outcome === 'failed' && conversation.failure?.class === 'usage_limit' && !conversation.mappingAttemptId) {
@@ -2568,6 +2572,16 @@ function setupIPC(): void {
   })
   // One bootstrap per attempt: retries must not rotate a live agent's credential.
   const mappingLaunches = new Map<string, Promise<unknown>>()
+  /** A turn ended: the session that waits for its answer hears it, unless its team goes on with it. */
+  const tellSessions = (workspaceId: string, threadId: string, ended: EndedTurn, teamEnded?: Promise<boolean>) => {
+    void Promise.resolve(teamEnded).catch(() => false).then(handled => {
+      const led = teamEngine?.ofThread(workspaceId, threadId)
+      const busy = !!led && !led.task && led.session.tasks.some(task => ['starting', 'working', 'waiting-reset'].includes(task.state))
+      agentSessions?.turnEnded(workspaceId, threadId, ended, !!handled || busy)
+    }).catch(error => console.warn('[sessions]', error instanceof Error ? error.message : error))
+  }
+  /** What each conversation's latest turn may do, for its `sessions` calls. */
+  const turnFacts = new Map<string, Omit<SessionCaller, 'teamTask'>>()
   const deliver = async (request: DeliveryRequest, origin: { resume?: boolean; wake?: boolean; team?: { sessionId: string; taskId?: string } } = {}) => {
     if (!request || ![request.workspaceId, request.messageId, request.hostId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 256)) throw new Error('Invalid work-order destination.')
     const project = loadRecentProjects().find(item => item.id === request.workspaceId)
@@ -2621,6 +2635,7 @@ function setupIPC(): void {
       const leadSession = teamOf && !teamOf.task ? teamOf.session : undefined
       const teamLink = origin.team ?? (teamOf ? { sessionId: teamOf.session.id, ...(teamOf.task ? { taskId: teamOf.task.id } : {}) } : undefined)
       const teamAccess = leadSession && teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.tokenFor(leadSession) } : undefined
+      const sessionsAccess = !mapping && teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.conversationToken(project.id, conversation) } : undefined
       const antigravity = request.hostId === 'antigravity-cli'
       const prior = antigravity ? deliveryRunner.list(project.id).filter(run => run.threadId === conversation && run.hostId === request.hostId).sort((a, b) => b.startedAt - a.startedAt)[0] : undefined
       const selected = validModel(request.model) ? request.model : prior?.model
@@ -2702,7 +2717,7 @@ function setupIPC(): void {
       if (workRequest) prompt = resume && freshPrompt ? directTurnPrompt(workRequest, { withConversation: false, title }) : freshPrompt
       // A /plan turn, and Codex's /review, may not change files.
       const readOnly = planTurn || review
-      const turn = { readOnly, ...(request.hostId === 'codex' ? { codexMemory: codexMemoryOn() } : {}), messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
+      const turn = { readOnly, ...(request.hostId === 'codex' ? { codexMemory: codexMemoryOn() } : {}), messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(sessionsAccess ? { sessions: sessionsAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.hostId === 'codex' && !nativeCodex && request.access !== undefined) throw new Error('Codex exec conversations offer no access level. Start a native conversation to choose one.')
       const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, freshPrompt, turn)
       // An ACP agent is given Ambio's tools for the session and continues or
@@ -2723,7 +2738,7 @@ function setupIPC(): void {
         ...(attachments.length ? { attachments } : {}),
         ...(command ? { command } : {}),
         mcpServers: [
-          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, threadId, mapping, teamAccess)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
+          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, threadId, mapping, teamAccess, sessionsAccess)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
           // An ACP agent is given each server for its session, whatever its own
           // settings name, so Ambio tools goes in too. Mapping uses only Ambio.
           ...((tools => tools ? [{ name: TOOLS_SERVER_NAME, command: tools.command, args: tools.args, env: Object.entries(tools.env).map(([name, value]) => ({ name, value })) }] : [])(toolsServer({ ...turn, hostId: request.hostId }))),
@@ -2745,6 +2760,7 @@ function setupIPC(): void {
         void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
       }
       if (isAgentSignInHost(request.hostId) && signIn.isSigningOut(request.hostId)) throw new Error('Wait for sign-out to finish before starting a turn.')
+      if (!mapping) turnFacts.set(`${project.id}\0${threadId}`, { client: request.hostId, access: isAgentAccess(level) ? level : 'full', planning: readOnly, ...(turn.model ? { model: turn.model } : {}), ...(chosen?.thinking ?? effort ? { thinking: chosen?.thinking ?? effort } : {}) })
       const run = await deliveryRunner.start({
         ...request, ...(origin.wake ? { wake: true } : {}), rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
@@ -2765,13 +2781,15 @@ function setupIPC(): void {
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
           const answer = ended.state === 'completed' ? turnAnswer(events) || (command?.standalone ? `/${command.name} finished.` : '') : undefined
           // A team's turn: the engine moves the task on, wakes the lead, or hands the lead to a backup.
-          const teamEnded = teamLink ? teamEngine?.turnEnded(project.id, threadId, {
+          const turnEnded: EndedTurn = {
             state: ended.state === 'interrupted' ? 'interrupted' : ended.state === 'launch-failed' ? 'launch-failed' : ended.state === 'completed' ? 'completed' : ended.state === 'stopped' ? 'stopped' : 'failed',
             ...(command || review ? { nativeCommand: true } : {}),
             ...(ended.failure ? { failure: ended.failure } : {}), answer: answer ?? turnAnswer(events),
             filesChanged: [...new Set(events.flatMap(event => (event.fileTargets ?? []).filter(target => target.operation !== 'read').map(target => target.path)))],
-            rootPath: workPath,
-          }).catch(() => false) : undefined
+            rootPath: workPath, ...(workPath !== project.rootPath ? { worktree: true } : {}),
+          }
+          const teamEnded = teamLink ? teamEngine?.turnEnded(project.id, threadId, turnEnded).catch(() => false) : undefined
+          if (!mapping) tellSessions(project.id, threadId, turnEnded, teamEnded)
           if (teamEnded) void teamEnded.then(handled => {
             if (!handled && ended.state === 'failed' && ended.failure?.class === 'usage_limit' && !teamLink?.taskId) {
               resumeScheduler?.schedule({ workspaceId: project.id, kind: 'team-lead', threadId, client: request.hostId, clientLabel: target.label, ...(turn.model ? { model: turn.model } : {}), ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })
@@ -2872,8 +2890,11 @@ function setupIPC(): void {
   const teamMemberAvailable = (member: TeamMember) => member.client === AMBIO_CHAT_CLIENT
     ? chatProviders.list().some(item => item.id === member.connection)
     : availableTargets().some(host => host.id === member.client && host.route === 'run' && host.available)
-  teamEngine = new TeamEngine(CONFIG_DIR, {
-    startTurn: async input => {
+  /** A turn Ambio starts for a team or for another session, in a new conversation or one that exists. */
+  const startAgentTurn = async (input: {
+    workspaceId: string; threadId?: string; member: TeamMember; text: string; where?: 'here' | 'worktree'; access?: string
+    team?: { sessionId: string; taskId?: string }; title?: string; created?: (threadId: string) => void
+  }): Promise<{ threadId: string; runKey?: string; access?: string }> => {
       const member = input.member
       if (member.client === AMBIO_CHAT_CLIENT) {
         ensureChatReady()
@@ -2881,7 +2902,8 @@ function setupIPC(): void {
         if (!id) {
           if (!member.connection) throw new Error('This team member uses Ambio chat without a connection.')
           id = (await agentChat!.create(input.workspaceId, member.connection, member.model)).id
-          nameConversation({ workspaceId: input.workspaceId, threadId: id, title: input.text.split(/\r?\n/).find(line => line.trim())?.slice(0, 70) ?? 'Team task', source: 'agent' })
+          nameConversation({ workspaceId: input.workspaceId, threadId: id, title: input.title ?? input.text.split(/\r?\n/).find(line => line.trim())?.slice(0, 70) ?? 'Team task', source: 'agent' })
+          input.created?.(`chat:${id}`)
         }
         await agentChat!.send({ conversationId: id, text: input.text, ...(member.model ? { model: member.model } : {}), ...(member.model && member.thinking ? { thinking: member.thinking } : {}) })
         return { threadId: `chat:${id}` }
@@ -2890,6 +2912,10 @@ function setupIPC(): void {
       // on another thread only when that thread already exists.
       const messageId = resumeId()
       const threadId = input.threadId ?? messageId
+      if (!input.threadId) {
+        if (input.title) nameConversation({ workspaceId: input.workspaceId, threadId, title: input.title, source: 'agent' })
+        input.created?.(threadId)
+      }
       const sent = await archdJson('/api/canvas/send', { method: 'POST', body: JSON.stringify({ id: messageId, workspaceId: input.workspaceId, note: input.text, selection: '[]', threadId, deliveryMode: 'addressed' }) })
       if (sent.status !== 200 && sent.status !== 201) throw failure('Could not start the task', sent.body)
       try {
@@ -2897,31 +2923,37 @@ function setupIPC(): void {
           workspaceId: input.workspaceId, messageId, hostId: member.client,
           ...(member.model ? { model: member.model } : {}), ...(member.thinking ? { thinking: member.thinking } : {}),
           ...(input.access ? { access: input.access as DeliveryRequest['access'] } : {}), ...(input.where ? { where: input.where } : {}),
-        }, { resume: true, team: input.team })
+        }, { resume: true, ...(input.team ? { team: input.team } : {}) })
+        if (!input.team && result.run.state === 'launch-failed') throw new Error(result.run.detail || 'The agent did not start.')
         return { threadId, runKey: result.run.key, ...('access' in result && result.access ? { access: result.access } : {}) }
       } catch (error) {
         // A request no agent took is withdrawn, so it does not wait in the conversations as if someone were on it.
         await archdJson('/api/canvas/cancel', { method: 'POST', body: JSON.stringify({ workspaceId: input.workspaceId, msgId: messageId }) }).catch(() => {})
         throw error
       }
-    },
-    steer: async (workspaceId, threadId, text) => {
+  }
+  const agentTurns = {
+    steer: async (workspaceId: string, threadId: string, text: string) => {
       if (chatIdOf(threadId)) return false
       const run = activeRuns(workspaceId, threadId).find(item => item.canSteer)
       if (!run) return false
       await deliveryRunner.steer(workspaceId, run.key, text)
       return true
     },
-    working: (workspaceId, threadId) => {
+    working: (workspaceId: string, threadId: string) => {
       const chatId = chatIdOf(threadId)
       if (chatId) { try { return ['working', 'waiting'].includes(agentChat!.cached(chatId).conversation.state) } catch { return false } }
       return activeRuns(workspaceId, threadId).length > 0
     },
-    stop: async (workspaceId, threadId) => {
+    stop: async (workspaceId: string, threadId: string) => {
       const chatId = chatIdOf(threadId)
       if (chatId) { await agentChat!.stop(chatId).catch(() => {}); return }
       for (const run of activeRuns(workspaceId, threadId)) await deliveryRunner.stop(workspaceId, run.key).catch(() => {})
     },
+  }
+  teamEngine = new TeamEngine(CONFIG_DIR, {
+    startTurn: startAgentTurn,
+    ...agentTurns,
     available: teamMemberAvailable,
     usage: client => {
       if (client === AMBIO_CHAT_CLIENT) return Promise.resolve(undefined)
@@ -2937,6 +2969,62 @@ function setupIPC(): void {
     changed: (workspaceId, sessions) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('team-sessions:changed', { workspaceId, sessions }) },
     teamsChanged: teams => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('teams:changed', teams) },
   }, () => new Set([...CLI_CLIENTS.map(client => client.id), AMBIO_CHAT_CLIENT]))
+  // ─── Sessions agents start and message (electron/agentSessions.ts) ─────────
+  const chatOf = (workspaceId: string, threadId: string) => {
+    const id = chatIdOf(threadId)
+    try { const conversation = id ? agentChat!.cached(id).conversation : undefined; return conversation?.workspaceId === workspaceId ? conversation : undefined } catch { return undefined }
+  }
+  const sessionCards = new Set<{ workspaceId: string }>()
+  const sessionList = (workspaceId: string) => (hostRuntime?.store.listConversations(workspaceId) ?? [])
+    .filter(item => !hostRuntime!.indexer.isForgotten(item.id) && !hostRuntime!.indexer.isForgotten(deskConversationId(item.id)) && !teamEngine?.ofThread(workspaceId, item.id)?.task)
+  agentSessions = new AgentSessions(CONFIG_DIR, {
+    projects: () => loadRecentProjects().map(project => ({ id: project.id, name: project.name })),
+    list: sessionList,
+    summary: id => hostRuntime?.store.summary(id),
+    find: async id => hostRuntime?.find(id),
+    search: async (workspaceId, query, limit) => await hostRuntime?.indexer.search([workspaceId], query, limit, true) ?? [],
+    read: async id => hostRuntime?.store.snapshot(id),
+    caller: (workspaceId, threadId) => {
+      if (!agentTurns.working(workspaceId, threadId)) return undefined
+      const teamTask = !!teamEngine?.ofThread(workspaceId, threadId)?.task
+      const chat = chatOf(workspaceId, threadId)
+      if (chat) return chat.mappingAttemptId ? undefined : { client: AMBIO_CHAT_CLIENT, access: 'confirm', planning: !!chat.plan, teamTask, ...(chat.model ? { model: chatRouteModel(chat.providerId, chat.model) } : {}), ...(chat.thinking ? { thinking: chat.thinking } : {}) }
+      const facts = turnFacts.get(`${workspaceId}\0${threadId}`)
+      return facts && { ...facts, teamTask }
+    },
+    last: (workspaceId, threadId) => {
+      const chat = chatOf(workspaceId, threadId)
+      if (chat) return { client: AMBIO_CHAT_CLIENT, ...(chat.model ? { model: chatRouteModel(chat.providerId, chat.model) } : {}), ...(chat.thinking ? { thinking: chat.thinking } : {}) }
+      const run = deliveryRunner.list(workspaceId).filter(item => item.threadId === threadId && item.state !== 'launch-failed').sort((a, b) => b.startedAt - a.startedAt)[0]
+      return run && { client: currentClientId(run.hostId), ...(run.model ? { model: run.model } : {}), ...(run.thinking ? { thinking: run.thinking } : {}), ...(run.access ? { access: run.access } : {}) }
+    },
+    clients: () => [
+      ...availableTargets().filter(host => host.route === 'run' && host.available).map(host => ({ id: host.id, label: clientLabel(host.id), ...(host.access?.length ? { levels: host.access } : {}) })),
+      ...(chatProviders.list().some(chatProviderUsable) ? [{ id: AMBIO_CHAT_CLIENT, label: 'Ambio chat', asks: true }] : []),
+    ],
+    models: client => client === AMBIO_CHAT_CLIENT ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
+    startTurn: input => {
+      const chat = input.client === AMBIO_CHAT_CLIENT ? chatRouteModelParts(input.model ?? '') ?? undefined : undefined
+      const connection = chat?.providerId ?? chatProviders.list().find(chatProviderUsable)?.id
+      const model = input.client === AMBIO_CHAT_CLIENT ? chat?.model : input.model
+      return startAgentTurn({
+        ...input, member: { client: input.client, ...(input.client === AMBIO_CHAT_CLIENT && connection ? { connection } : {}), ...(model ? { model } : {}), ...(model && input.thinking ? { thinking: input.thinking } : {}) },
+      })
+    },
+    ...agentTurns,
+    ask: async (workspaceId, conversationId, card, signal) => {
+      const waiting = { workspaceId }
+      sessionCards.add(waiting)
+      try {
+        const { status, body } = await archdJson('/api/agent/permission', { method: 'POST', signal, body: JSON.stringify({ workspaceId, conversationId, hostId: card.client, kind: 'session', title: card.title, detail: card.detail }) })
+        if (status !== 200 || !body?.answered) return 'gone'
+        return body.decision === 'allow' ? 'allow' : 'deny'
+      } finally { sessionCards.delete(waiting) }
+    },
+    changed: (workspaceId, links) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('session-links:changed', { workspaceId, links }) },
+  })
+  app.on('will-quit', () => agentSessions?.dispose())
+  ipcMain.handle('session-links:list', (_event, workspaceId: unknown) => typeof workspaceId === 'string' ? agentSessions!.links(workspaceId) : [])
   // A lead whose Ambio server comes from its client's own settings finds the
   // endpoint through a file and is matched to its running turn by client and folder.
   const within = (child: string, parent: string) => {
@@ -2955,6 +3043,12 @@ function setupIPC(): void {
       const found = running[0].threadId ? teamEngine!.ofThread(running[0].workspaceId, running[0].threadId) : undefined
       return found && !found.task ? found.session : undefined
     },
+    findSession: (host, cwd) => {
+      const running = loadRecentProjects().flatMap(project => deliveryRunner.list(project.id))
+        .filter(run => run.hostId === host && !run.mappingAttemptId && ['starting', 'running', 'stopping'].includes(run.state) && within(cwd, run.rootPath))
+      return running.length === 1 && running[0].threadId ? { workspaceId: running[0].workspaceId, threadId: running[0].threadId } : undefined
+    },
+    sessions: (workspaceId, threadId, op, args) => agentSessions!.call(workspaceId, threadId, op, args),
   })
   app.on('will-quit', () => teamEndpoint?.stop())
   void teamEndpoint.start().then(url => { teamEndpointUrl = url }).catch(() => {})
@@ -2987,6 +3081,8 @@ function setupIPC(): void {
     archd: archdJson,
     deliver: request => deliver(request),
     runs: deliveryRunner,
+    asking: () => [...sessionCards],
+    startedBy: (workspaceId, conversationId) => agentSessions?.parentOf(workspaceId, conversationId),
     // Ambio chat's models are its connections' ("provider::model"), so a phone chooses the connection too.
     models: client => client === CHAT_DELIVERY ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
     attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),

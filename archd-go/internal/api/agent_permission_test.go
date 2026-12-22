@@ -280,7 +280,7 @@ func TestAgentPermissionWithoutABoundWaitsUntilAnswered(t *testing.T) {
 	asked := make(chan reply, 1)
 	go func() {
 		response, err := http.Post(server.URL+"/api/agent/permission", "application/json",
-			strings.NewReader(`{"workspaceId":"ws","hostId":"claude-code","title":"Run the migration"}`))
+			strings.NewReader(`{"workspaceId":"ws","conversationId":"thread-1","hostId":"claude-code","title":"Run the migration"}`))
 		if err != nil {
 			asked <- reply{err: err}
 			return
@@ -303,6 +303,9 @@ func TestAgentPermissionWithoutABoundWaitsUntilAnswered(t *testing.T) {
 	}
 	if pending.ID == "" || pending.ExpiresAt != 0 {
 		t.Fatalf("pending = %#v, want a request with no deadline", pending)
+	}
+	if pending.ConversationID != "thread-1" {
+		t.Fatalf("conversation = %q, want the one that asked", pending.ConversationID)
 	}
 	time.Sleep(60 * time.Millisecond) // several heartbeats
 	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission/decide", map[string]string{"workspaceId": "ws", "id": pending.ID, "decision": "allow"}); r.Code != 200 {

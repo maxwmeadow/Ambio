@@ -274,12 +274,12 @@ export function selectedDeliveryCli(hostId: string, file: string, platform = pro
 }
 
 /** How one turn is started in a host: its arguments, stdin and session. */
-export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; codexMemory?: boolean; tools?: DeliveryLauncher; team?: { url: string; token: string } } = {}): DriverPlan {
+export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; codexMemory?: boolean; tools?: DeliveryLauncher; team?: { url: string; token: string }; sessions?: { url: string; token: string } } = {}): DriverPlan {
   const driver = agentDriver(hostId)
   if (!driver) throw new Error('This host has no direct delivery route.')
   return driver.plan({ hostId, mcp, workspaceId, prompt, readOnly: !!turn.readOnly, resume: turn.resume, messageId: turn.messageId, cwd: turn.cwd, model: turn.model, effort: turn.effort, mapping: turn.mapping, access: turn.access, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}), ...(turn.command ? { command: turn.command } : {}), ...(turn.tools ? { tools: turn.tools } : {}),
     // A team's lead: its Ambio server offers the team tool (AGENT_TEAMS_PLAN §7.2).
-    ...(turn.team ? { team: turn.team } : {}), ...(turn.codexMemory === undefined ? {} : { codexMemory: turn.codexMemory }) })
+    ...(turn.team ? { team: turn.team } : {}), ...(turn.sessions ? { sessions: turn.sessions } : {}), ...(turn.codexMemory === undefined ? {} : { codexMemory: turn.codexMemory }) })
 }
 
 export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess } = {}): string[] {

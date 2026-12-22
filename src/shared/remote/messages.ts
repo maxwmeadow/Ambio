@@ -1,4 +1,5 @@
-import { forkedRequest, forkTranscript } from '../conversationFork.ts'
+import { saidRequest } from '../agentSessions.ts'
+import { forkTranscript } from '../conversationFork.ts'
 import type { TurnState } from './projection.ts'
 
 export type Side = 'prompt' | 'answer'
@@ -8,7 +9,7 @@ export interface Fork { transcript: string; point: Message; initial: string }
 export const messageKey = (message: Pick<Message, 'id' | 'side'>) => message.side + ':' + message.id
 
 export function messagesOf(turn: TurnState, author: string): Message[] {
-  const text = forkedRequest(turn.request.text).text
+  const text = saidRequest(turn.request.text).text
   const answer = turn.ended?.answer?.trim()
   const result: Message[] = [{ id: turn.id, side: 'prompt', text, author: 'You' }]
   if (answer) result.push({ id: turn.id, side: 'answer', text: answer, author })
@@ -21,7 +22,7 @@ export function forkAt(turns: TurnState[], point: Message, label: (id: string) =
   if (index < 0) return
   const prompt = point.side === 'prompt'
   const transcript = forkTranscript(turns.slice(0, prompt ? index : index + 1).map(turn => ({
-    you: forkedRequest(turn.request.text).text, agent: label(turn.route.client), reply: turn.ended?.answer?.trim(),
+    you: saidRequest(turn.request.text).text, agent: label(turn.route.client), reply: turn.ended?.answer?.trim(),
   })))
   return { transcript, point, initial: prompt ? point.text : '' }
 }

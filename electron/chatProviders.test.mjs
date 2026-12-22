@@ -120,10 +120,11 @@ test('every Ambio tool the chat agents pre-allow is one the MCP server advertise
   const core = source.slice(source.indexOf('const CORE_TOOLS = ['), source.indexOf('const MAPPING_EDIT_SYSTEMS = {'))
   const advertised = new Set([...core.matchAll(/^    name: '([^']+)',$/gm)].map(match => `ambio_${match[1]}`))
   assert.ok(advertised.size > 0)
-  // A team's lead gets one more tool, advertised only with a team endpoint.
-  const team = source.match(/const TEAM_TOOL = \{\n  name: '([^']+)',/)
-  assert.ok(team, 'the team tool is defined')
-  advertised.add(`ambio_${team[1]}`)
+  // Two more are advertised only with their endpoints: a team lead's, and every conversation's sessions.
+  for (const found of [source.match(/const TEAM_TOOL = \{\n  name: '([^']+)',/), source.match(/const SESSIONS_TOOL = \{\n  name: '([^']+)',/)]) {
+    assert.ok(found, 'the tool is defined')
+    advertised.add(`ambio_${found[1]}`)
+  }
   for (const plan of [true, false]) for (const name of Object.keys(chatAgentConfig(plan).permission).filter(key => key.startsWith('ambio_'))) assert.ok(advertised.has(name), `${chatAgentName(plan)}: ${name} is not an advertised tool`)
 })
 

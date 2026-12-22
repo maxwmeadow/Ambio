@@ -13,6 +13,7 @@ import type { EffectiveCapability } from '../src/shared/remote/changes'
 import type { MemoryNoteText, MemorySaveResult, MemoryView } from '../src/shared/memory'
 import type { AgentPreferences, PreferencesPatch } from '../src/shared/remote/preferences'
 import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
+import type { SessionLink } from '../src/shared/agentSessions'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
@@ -315,6 +316,13 @@ contextBridge.exposeInMainWorld('ambio', {
     const listener = (_event: Electron.IpcRendererEvent, change: { workspaceId: string; sessions: TeamSession[] }) => callback(change)
     ipcRenderer.on('team-sessions:changed', listener)
     return () => { ipcRenderer.removeListener('team-sessions:changed', listener) }
+  },
+  /** Which session started which (src/shared/agentSessions.ts). */
+  sessionLinks: (workspaceId: string): Promise<SessionLink[]> => ipcRenderer.invoke('session-links:list', workspaceId),
+  onSessionLinksChanged: (callback: (change: { workspaceId: string; links: SessionLink[] }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, change: { workspaceId: string; links: SessionLink[] }) => callback(change)
+    ipcRenderer.on('session-links:changed', listener)
+    return () => { ipcRenderer.removeListener('session-links:changed', listener) }
   },
   cancelTeamTask: (sessionId: string, taskId: string): Promise<unknown> => ipcRenderer.invoke('team-task:cancel', sessionId, taskId),
   sendTeamTask: (sessionId: string, taskId: string, message: string): Promise<unknown> => ipcRenderer.invoke('team-task:send', sessionId, taskId, message),
@@ -733,6 +741,8 @@ declare global {
       onTeamsChanged: (callback: (teams: AgentTeam[]) => void) => () => void
       teamSessions: (workspaceId: string) => Promise<TeamSession[]>
       onTeamSessionsChanged: (callback: (change: { workspaceId: string; sessions: TeamSession[] }) => void) => () => void
+      sessionLinks: (workspaceId: string) => Promise<SessionLink[]>
+      onSessionLinksChanged: (callback: (change: { workspaceId: string; links: SessionLink[] }) => void) => () => void
       cancelTeamTask: (sessionId: string, taskId: string) => Promise<unknown>
       sendTeamTask: (sessionId: string, taskId: string, message: string) => Promise<unknown>
       stopDeliveryRun: (workspaceId: string, key: string) => Promise<void>

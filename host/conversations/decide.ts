@@ -137,7 +137,7 @@ const refuse = (code: ErrorCode, message: string, outcome: 'rejected' | 'conflic
   ({ changes: [], effects: [], error: { code, message, outcome } })
 
 const ended = (turnId: string, now: number, outcome: TurnOutcome, extra: Partial<Extract<ConversationChange, { kind: 'turn.ended' }>> = {}, attention: Attention[] = []): ConversationChange[] => [
-  ...attention.map(item => ({ kind: 'attention.closed' as const, id: item.id, outcome: 'cancelled' as const, delivered: true })),
+  ...attention.filter(item => !item.standing).map(item => ({ kind: 'attention.closed' as const, id: item.id, outcome: 'cancelled' as const, delivered: true })),
   { kind: 'turn.ended', turnId, at: now, outcome, ...extra },
   { kind: 'conversation.updated', patch: { status: 'idle', activeTurnId: null, lastOutcome: outcome, lastEndedAt: now } },
 ]
@@ -281,7 +281,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
         changes: [{ kind: 'attention.closed', id: attention.id, outcome, by: ctx.by, delivered: false }],
         effects: [{
           kind: 'decide',
-          input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId: state.summary.activeTurnId ?? undefined, attentionId: attention.id, by: ctx.by, ...decision },
+          input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId: state.summary.activeTurnId ?? undefined, attentionId: attention.id, by: ctx.by, ...(attention.standing ? { standing: true } : {}), ...decision },
           idempotencyKey: `${attention.id}:decide`,
         }],
         result: { outcome },
@@ -307,7 +307,7 @@ function reportDecision(state: DecisionState | undefined, report: EngineReport, 
     case 'engine.context':
       return { changes: JSON.stringify(summary.context) === JSON.stringify(report.context) ? [] : [{ kind: 'conversation.updated', patch: { context: report.context } }], effects: [] }
     case 'engine.attention':
-      if (!summary.activeTurnId || summary.status === 'idle') return { changes: [], effects: [] }
+      if (!report.attention.standing && (!summary.activeTurnId || summary.status === 'idle')) return { changes: [], effects: [] }
       return { changes: [{ kind: 'attention.opened', attention: report.attention }], effects: [] }
     case 'engine.attention-closed':
       if (!state.attention.some(item => item.id === report.attentionId)) return { changes: [], effects: [] }

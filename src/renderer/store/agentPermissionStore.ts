@@ -18,6 +18,8 @@ export interface AgentPermissionRequest {
   workspaceId: string
   /** The turn the agent is working on, when it said. */
   messageId?: string
+  /** Set when it belongs to the conversation, by the host's id, and outlives the turn that asked. */
+  conversationId?: string
   hostId: string
   title: string
   detail?: string

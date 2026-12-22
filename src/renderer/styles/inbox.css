@@ -29,6 +29,8 @@
 .ambio-split-logo { position: relative; display: block; flex: none; overflow: hidden; }
 .ambio-inbox__heading { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .ambio-inbox__heading h2 { min-width: 0; overflow: hidden; margin: 0; font: 600 12px/1.25 var(--font-ui, sans-serif); letter-spacing: 0; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
+.ambio-inbox .ambio-inbox__parent { align-self: flex-start; max-width: 100%; overflow: hidden; padding: 0; border: 0; background: none; color: light-dark(#b8c9c0, var(--dark-ink-muted)); font: 500 10px/1.2 var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.ambio-inbox .ambio-inbox__parent:hover:not(:disabled) { color: #fff; text-decoration: underline; }
 .ambio-inbox .ambio-inbox__icon { width: 25px; height: 25px; flex: none; display: grid; place-items: center; color: light-dark(#496056, var(--dark-ink-muted)); }
 .ambio-inbox .ambio-inbox__icon:hover:not(:disabled) { background: light-dark(#d2ded2, var(--dark-surface-hover)); color: var(--inbox-accent); }
 .ambio-inbox__attach-anchor { position: relative; flex: none; }
@@ -458,6 +460,7 @@
 .ambio-inbox__turn-actions { display: flex; align-items: center; gap: 12px; }
 .ambio-inbox .ambio-inbox__turn-action { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid light-dark(#8ea99a, var(--dark-rule)); background: light-dark(#fbfaf5, var(--dark-surface)); color: light-dark(#2f5d50, var(--dark-accent)); font: 600 11px var(--font-ui, sans-serif); }
 .ambio-inbox .ambio-inbox__turn-link { padding: 0; color: light-dark(#5c6b63, var(--dark-ink-muted)); font: 11px var(--font-ui, sans-serif); text-decoration: underline; text-underline-offset: 2px; }
+.ambio-inbox__sender { min-width: 0; overflow: hidden; font: 600 11px var(--font-ui, sans-serif); letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-inbox__entry-label time { margin-left: auto; color: light-dark(#6c7b72, var(--dark-ink-muted)); font: 500 9.5px var(--font-mono, monospace); letter-spacing: 0; }
 @keyframes ambio-turn-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ambio-inbox__turn-status[data-state='working'] .ambio-inbox__turn-pulse { animation: none; } }

@@ -93,6 +93,8 @@ export interface Attention {
   questions?: AgentQuestion[]
   askedAt: number
   deadline?: number
+  /** It belongs to the conversation, not to the turn that raised it, and waits on when that turn ends. */
+  standing?: boolean
 }
 
 /** The review a finished turn points at (plan §7.9). */
@@ -143,6 +145,8 @@ export interface ConversationSummary {
   waiting?: number
   /** For a team's lead: those waiting in its tasks' own conversations (docs/AGENT_TEAMS_PLAN.md §7.1). */
   teamWaiting?: number
+  /** The session that started this one (src/shared/agentSessions.ts). Lists only. */
+  parentId?: string
   /** Messages waiting for the turn under way to end, oldest first (the host sends them). */
   queued?: QueuedMessage[]
   /** How full the agent's context window is, for a client that says. */

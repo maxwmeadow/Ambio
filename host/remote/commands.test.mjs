@@ -595,3 +595,12 @@ test('a phone reads its projects’ memory, and changes it only where it may edi
   current.grants = { ...DEFAULT_GRANTS, projects: ['ws2'] }
   assert.equal((await ask('memory.list', {})).error.code, 'forbidden')
 })
+
+test('a list says which session started each one', async t => {
+  const { remote, store, service } = setup(t, undefined, { startedBy: (workspaceId, id) => (workspaceId === 'ws1' && id !== parent ? parent : undefined) })
+  let parent = ''
+  parent = service.execute({ kind: 'desktop' }, 'r1', { op: 'send', effective: 'edits', ...sendArgs() }).result.conversationId
+  const child = service.execute({ kind: 'desktop' }, 'r2', { op: 'send', effective: 'edits', ...sendArgs() }).result.conversationId
+  const rows = remote.withUnread(phone, [store.summary(parent), store.summary(child)])
+  assert.deepEqual(rows.map(row => row.parentId), [undefined, parent])
+})
