@@ -5,6 +5,7 @@
  * the same state.
  */
 import type { AgentAccess, DeliveryEvent, DeliveryRun, DeliveryUsage } from '../agentDelivery.ts'
+import type { ContextReading } from '../agentContext.ts'
 import { taskRunning, type BackgroundTask } from '../backgroundTasks.ts'
 import type { AgentFailure } from '../agentFailure.ts'
 import type { AgentFileTarget } from '../agentFileActivity.ts'
@@ -63,7 +64,7 @@ export function remoteTasks(runs: readonly DeliveryRun[], eventsOf: (key: string
 
 export interface TurnItem {
   id: string
-  kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent'
+  kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent' | 'compacted'
   text: string
   tool?: { name: string; target?: string; input?: string; output?: string; diff?: string; exitCode?: number | null; status?: string }
   fileTargets?: AgentFileTarget[]
@@ -144,6 +145,8 @@ export interface ConversationSummary {
   teamWaiting?: number
   /** Messages waiting for the turn under way to end, oldest first (the host sends them). */
   queued?: QueuedMessage[]
+  /** How full the agent's context window is, for a client that says. */
+  context?: ContextReading
   createdAt: number
   updatedAt: number
 }

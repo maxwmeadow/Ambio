@@ -9,7 +9,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { TurnActivity } from './TurnActivity'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
-import { remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
+import { compactionNotes, remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
 import { AgentMark, agentName } from './Artwork'
 import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
@@ -100,9 +100,11 @@ function NewMarker() {
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, marks }: {
+export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, marks, compacting }: {
   /** The words a search lights up in this turn. */
   marks?: TurnMarks
+  /** The agent is summarizing the conversation to free its context. */
+  compacting?: boolean
   actions: MessageActions
   record: (id: string, y: number) => void
   turn: TurnState
@@ -169,6 +171,8 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
       ))}
       <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} rootPath={turn.rootPath} images={images}
         work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} marks={marks} />
+      {compactionNotes(items).map((note, index) => <Text key={index} style={[type.small, { color: palette.muted }]}>{note}</Text>)}
+      {compacting && <Text style={[type.small, { color: palette.muted }]}>Compacting the conversation…</Text>}
       {!working && (answer
         ? <Motion.View entering={finishing ? reveal : undefined} onLayout={event => record(messageKey(response), event.nativeEvent.layout.y)}>
             <MessageBody message={response} actions={actions}>

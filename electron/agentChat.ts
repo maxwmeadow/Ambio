@@ -7,6 +7,7 @@ import { randomBytes, createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { chatContextWindow, chatMessageAnswer, chatModels, chatThinking, normalizeThinkingText, type ChatConversation, type ChatProvider, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
+import { contextReading, type ContextReading } from '../src/shared/agentContext.ts'
 import { TOOLS_SERVER_NAME, isAmbioToolsPermission } from '../src/shared/toolServers.ts'
 import { IMAGE_INSTRUCTION } from '../src/shared/agentMessageFormat.ts'
 import type { ChatProviders } from './chatProviders.ts'
@@ -201,6 +202,16 @@ export function normalizeChatMessages(messages: Json[], root?: string): ChatMess
       return []
     }),
   }))
+}
+
+/** The window after the last finished model call, as the harness counts it before it compacts. */
+export function chatContext(messages: Json[], window: number): ContextReading | undefined {
+  const tokens = messages.findLast(item => item.info?.role === 'assistant' && item.info.tokens?.output > 0)?.info.tokens
+  if (!tokens) return undefined
+  const cached = tokens.cache?.read ?? 0
+  const input = (tokens.input ?? 0) + cached + (tokens.cache?.write ?? 0)
+  const output = tokens.output + (tokens.reasoning ?? 0)
+  return contextReading(input + output, window, { last: { input, cached, output } })
 }
 
 /** Keep the local transcript of a stopped turn when the harness history is fetched again. */
@@ -641,6 +652,9 @@ export class AgentChat {
       } else if (stalled) { nextError = 'The agent stopped without replying. Check your service settings, then send again.'; nextFailure = undefined }
       else if (completed && !busy) { nextError = undefined; nextFailure = undefined }
     }
+    const provider = this.options.providers.list().find(item => item.id === conversation.providerId)
+    const context = provider && chatContext(messages, chatContextWindow(provider))
+    if (context) conversation.context = context
     const ended = wasActive && !['working', 'waiting'].includes(nextState)
     conversation.state = nextState; conversation.error = nextError
     if (nextFailure) conversation.failure = nextFailure; else delete conversation.failure

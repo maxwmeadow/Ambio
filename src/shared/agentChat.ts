@@ -58,6 +58,8 @@ export interface ChatConversation {
   sendReceipts?: Record<string, 'submitted' | 'acknowledged'>
   /** Why the last turn stopped short (out of usage, a service error). */
   failure?: import('./agentFailure').AgentFailure
+  /** How full the model's context window is. */
+  context?: import('./agentContext').ContextReading
 }
 export interface ChatPart {
   id: string

@@ -258,6 +258,8 @@ export class ChatEngine {
         })
       }
     })
+    // Only while it is new: reading an old conversation again must not make it look recent.
+    if (conversation.context && (working || reports.some(report => report.kind === 'engine.ended'))) reports.push({ kind: 'engine.context', conversationId, context: conversation.context })
     const title = this.titleOf(conversation)
     if (title && turns.length) reports.push({ kind: 'engine.titled', conversationId, title })
     if (live) {

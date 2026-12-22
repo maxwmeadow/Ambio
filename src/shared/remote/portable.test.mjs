@@ -56,8 +56,8 @@ function sharedFilesTheAppUses() {
 }
 
 const nodeBuiltins = new Set(builtinModules)
-// A global, not a property: agy's usage JSON has a bucket.window.
-const domGlobals = /(?<![.\w$])(window|document|localStorage|sessionStorage|navigator\.clipboard)\b/
+// A global, not a property: agy's usage JSON has a bucket.window, a context reading a window: size.
+const domGlobals = /(?<![.\w$])(window|document|localStorage|sessionStorage|navigator\.clipboard)\b(?!\??:)/
 
 test('shared code the phone bundles is portable', () => {
   const files = sharedFilesTheAppUses()

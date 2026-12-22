@@ -312,6 +312,10 @@ export class DeliveryEngine {
     })
     const title = this.options.title?.(workspaceId, conversationId)
     if (title) reports.push({ kind: 'engine.titled', conversationId, title })
+    if (run.context && !this.ended.has(key)) {
+      const { compacting, ...context } = run.context
+      reports.push({ kind: 'engine.context', conversationId, context: compacting && ACTIVE.has(run.state) ? { ...context, compacting } : context })
+    }
     if (run.state === 'running') reports.push({ kind: 'engine.started', conversationId, turnId })
     if (!ACTIVE.has(run.state) && !this.ended.has(key)) {
       this.ended.add(key)

@@ -65,7 +65,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const message = JSON.parse(line)
   if (message.type === 'control_request') {
     const { subtype, task_id } = message.request
-    seen.push(subtype)
+    if (subtype !== 'get_context_usage') seen.push(subtype)
     const response = subtype === 'initialize' ? { commands: [], agents: [], models: [], account: {}, output_style: 'default', available_output_styles: [] } : subtype === 'get_task_output' ? { output: 'printed so far' } : {}
     out({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response } })
     if (subtype === 'stop_task') { end(task_id, 'stopped'); leave() }

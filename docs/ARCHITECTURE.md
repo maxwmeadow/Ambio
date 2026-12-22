@@ -1851,6 +1851,17 @@ uses `task.list` (with `all` for ended ones), `task.output` and `task.stop`;
 turn item id. Edits made by background agents between turns are not in Review
 Changes.
 
+**Context meter** (`src/shared/agentContext.ts`): a `ContextReading` (tokens used,
+window size and, where known, its parts and compaction point) is kept on the run
+(`DeliveryRun.context`) or the Ambio chat conversation, apart from `usage`, which
+counts spending. Claude Code is asked (`getContextUsage`) while it works, after a
+compaction and before its process closes; Codex reports its last call against its
+window; ACP agents send `usage_update`; Ambio chat uses its last model call. A
+resumed turn starts from the earlier turn's reading. A client that says nothing
+has no gauge. Compactions by Claude and Codex are `compacted` events, shown as notes
+outside the turn's folded work. The host copies the reading to
+`ConversationSummary.context` (`engine.context`) for the phone.
+
 **Client discovery and executable selection** (`src/shared/agentDelivery.ts`,
 `electron/agentClientDiscovery.ts`, `agentExecutableOverrides.ts`): a stable
 catalog lists every supported terminal and app route, independently of local

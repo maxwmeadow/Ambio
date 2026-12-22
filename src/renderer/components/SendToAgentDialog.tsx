@@ -25,9 +25,10 @@ import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentAct
 import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { focusedCheckout } from './checkoutModel'
-import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
+import { CHAT_DELIVERY, agentName, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { isTaskWake, taskEndNote, taskRunning } from '../../shared/backgroundTasks'
 import { BackgroundTasksButton } from './BackgroundTasks'
+import { ContextGauge } from './ContextGauge'
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, teamClientIds, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
 import { TeamTaskCard } from './TeamView'
@@ -420,6 +421,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const backgroundTasks = chatCurrent || !currentThreadId ? [] : delivery.runs.filter(run => run.threadId === currentThreadId)
     .flatMap(run => (run.tasks ?? []).filter(taskRunning).map(task => ({ run, task })))
   const threadRuns = delivery.runs.filter(run => (run.threadId ?? run.messageId) === currentThreadId).sort((a, b) => b.startedAt - a.startedAt)
+  // The latest reading, from whichever turn gave one; only a turn under way can be compacting.
+  const contextRun = threadRuns.find(run => run.context)
+  const context = chatCurrent ? chatCurrent.context : contextRun?.context && { ...contextRun.context, compacting: runWorking(contextRun) && contextRun.context.compacting }
   // Reopening a CLI thread uses its last client even when Ambio chat is
   // selected for new conversations.
   let hostId = delivery.hostId
@@ -1025,6 +1029,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         } finally { setSending(false) }
       }} entries={tutorial ? [] : entries} currentId={currentThreadId} disabled={tutorial || locked} onOpen={id => { setCaseTarget(null); setThreadId(id); textarea.current?.focus() }} />
       <div className="ambio-inbox__actions">
+        {context && currentThreadId && !tutorial && <ContextGauge key={currentThreadId} context={context} agent={chatCurrent ? 'Ambio chat' : agentName(contextRun!.hostId)} />}
         <button type="button" className="ambio-workbench-sidebar__action" disabled={locked || currentThreadId === null} onClick={() => { setCaseTarget(null); setThreadId(null); setError(null); textarea.current?.focus() }} aria-label="New conversation" title="Start a new conversation"><InboxIcon name="plus" /></button>
         <button type="button" className="ambio-workbench-sidebar__action" onClick={onClose} disabled={tutorial} aria-label="Close agent inbox"><InboxIcon name="close" /></button>
       </div>
