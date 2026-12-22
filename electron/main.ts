@@ -5,6 +5,7 @@ import { AgentSignIn } from './agentSignIn'
 import { ResumeScheduler } from './resumeScheduler'
 import { TeamEngine, TeamEndpoint, type EndedTurn } from './agentTeams'
 import { AgentSessions, type SessionCaller } from './agentSessions'
+import { saidRequest } from '../src/shared/agentSessions'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
@@ -91,7 +92,7 @@ import { TurnSessions } from './turnSessions'
 import type { HistorySource } from '../src/shared/changeHistory'
 import { agentDriver, mcpEnvironment, toolsServer } from './agentDrivers'
 import { directTurnPrompt, turnAnswer, type TurnRequest } from './directTurn'
-import type { DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding, ModelOption } from '../src/shared/agentDelivery'
+import type { AgentAccess, DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding, ModelOption } from '../src/shared/agentDelivery'
 import {
   createProjectId,
   exportManifest,
@@ -2475,11 +2476,15 @@ function setupIPC(): void {
     agentModelsChanged(hostId)
     return models
   })
-  // Each agent says which access levels it honours and whether it takes messages while it works.
-  ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(({ launcher, ...host }) => {
-    const driver = host.route === 'run' ? agentDriver(host.id) : undefined
-    if (host.id === 'codex') return { ...host, access: launcher && host.available ? codexAvailableAccess(launcher) : ['confirm', 'full'], ...(launcher && host.available && codexAccessPending(launcher) ? { accessPending: true } : {}) }
-    return { ...host, ...(driver?.access ? { access: driver.access } : {}) }
+  /** The access levels each agent says it honours. */
+  const accessLevels = ({ id, route, available, launcher }: ReturnType<typeof availableTargets>[number]): AgentAccess[] | undefined => {
+    if (id === 'codex') return launcher && available ? codexAvailableAccess(launcher) : ['confirm', 'full']
+    return route === 'run' ? agentDriver(id)?.access : undefined
+  }
+  ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(target => {
+    const { launcher, ...host } = target
+    const access = accessLevels(target)
+    return { ...host, ...(access ? { access } : {}), ...(host.id === 'codex' && launcher && host.available && codexAccessPending(launcher) ? { accessPending: true } : {}) }
   }))
   ipcMain.handle('agent:locate-executable', async (_event, hostId: string) => {
     const client = CLI_CLIENTS.find(client => client.id === hostId)
@@ -2975,13 +2980,20 @@ function setupIPC(): void {
     try { const conversation = id ? agentChat!.cached(id).conversation : undefined; return conversation?.workspaceId === workspaceId ? conversation : undefined } catch { return undefined }
   }
   const sessionCards = new Set<{ workspaceId: string }>()
+  // One no agent or person has named yet goes by its first message, as the lists show it.
+  const named = <T extends { id: string; title?: string }>(item: T): T => {
+    if (item.title) return item
+    const said = saidRequest(hostRuntime?.store.snapshot(item.id)?.turns[0]?.request.text ?? '').text
+    const title = said.split(/\r?\n/).find(line => line.trim())?.trim().slice(0, 70)
+    return title ? { ...item, title } : item
+  }
   const sessionList = (workspaceId: string) => (hostRuntime?.store.listConversations(workspaceId) ?? [])
-    .filter(item => !hostRuntime!.indexer.isForgotten(item.id) && !hostRuntime!.indexer.isForgotten(deskConversationId(item.id)) && !teamEngine?.ofThread(workspaceId, item.id)?.task)
+    .filter(item => !hostRuntime!.indexer.isForgotten(item.id) && !hostRuntime!.indexer.isForgotten(deskConversationId(item.id)) && !teamEngine?.ofThread(workspaceId, item.id)?.task).map(named)
   agentSessions = new AgentSessions(CONFIG_DIR, {
     projects: () => loadRecentProjects().map(project => ({ id: project.id, name: project.name })),
     list: sessionList,
-    summary: id => hostRuntime?.store.summary(id),
-    find: async id => hostRuntime?.find(id),
+    summary: id => { const found = hostRuntime?.store.summary(id); return found && named(found) },
+    find: async id => { const found = await hostRuntime?.find(id); return found && named(found) },
     search: async (workspaceId, query, limit) => await hostRuntime?.indexer.search([workspaceId], query, limit, true) ?? [],
     read: async id => hostRuntime?.store.snapshot(id),
     caller: (workspaceId, threadId) => {
@@ -2999,7 +3011,7 @@ function setupIPC(): void {
       return run && { client: currentClientId(run.hostId), ...(run.model ? { model: run.model } : {}), ...(run.thinking ? { thinking: run.thinking } : {}), ...(run.access ? { access: run.access } : {}) }
     },
     clients: () => [
-      ...availableTargets().filter(host => host.route === 'run' && host.available).map(host => ({ id: host.id, label: clientLabel(host.id), ...(host.access?.length ? { levels: host.access } : {}) })),
+      ...availableTargets().filter(host => host.route === 'run' && host.available).map(host => { const levels = accessLevels(host); return { id: host.id, label: clientLabel(host.id), ...(levels?.length ? { levels } : {}) } }),
       ...(chatProviders.list().some(chatProviderUsable) ? [{ id: AMBIO_CHAT_CLIENT, label: 'Ambio chat', asks: true }] : []),
     ],
     models: client => client === AMBIO_CHAT_CLIENT ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),

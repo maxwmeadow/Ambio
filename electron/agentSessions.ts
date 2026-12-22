@@ -307,7 +307,7 @@ export class AgentSessions {
     const runs = unbounded ? `${client.label} runs with full access.` : above ? `${client.label} runs at ${AGENT_ACCESS.find(item => item.id === client.levels![0])!.label}, its lowest level.` : ''
     const answer = await this.approve(me, `start ${title}`, {
       title: `Start a session: ${title}`,
-      detail: cut([`${client.label}${chosen.model ? `, ${chosen.model}` : ''}${where === 'worktree' ? ', in its own worktree' : ''}`, runs, '', body].filter((line, index) => index !== 1 || line).join('\n'), 7000),
+      detail: cut([`With ${client.label}${chosen.model ? `, ${chosen.model}` : ''}${where === 'worktree' ? ', in its own worktree' : ''}.`, runs, '', body].filter((line, index) => index !== 1 || line).join('\n'), 7000),
     }, begin)
     return answer.done ? answer.result : answer.waiting
   }

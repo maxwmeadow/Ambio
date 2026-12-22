@@ -123,7 +123,7 @@ test('at Ask me and Allow edits the person allows a session first', async t => {
     const start = w.call('start', { message: 'Write tests', client: 'codex' })
     await until(() => w.cards.length, 'a card')
     assert.equal(w.turns.length, 0)
-    assert.match(w.cards[0].detail, /^Codex\n[\s\S]*Write tests$/)
+    assert.match(w.cards[0].detail, /^With Codex\.\n[\s\S]*Write tests$/)
     w.cards[0].answer('allow')
     await start
     assert.equal(w.turns[0].access, 'confirm')

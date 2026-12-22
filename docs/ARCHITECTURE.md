@@ -705,6 +705,42 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 ```
 
 
+## Sessions agents start and read
+
+Every turn Ambio runs, except mapping, has the `sessions` tool (list, search,
+read, start, send, stop). It is apart from `team`: a team task reports to its
+lead, while a started session is the person's own, which they open and steer.
+
+- **Engine** (`electron/agentSessions.ts`, `AgentSessions`): who started which
+  session, whose answer is awaited and what is held for a busy client, per
+  project in `~/.ambio/sessions/<workspace>.json`. It names no client; main
+  implements `SessionHost`, and shares `startAgentTurn` with teams. Lists,
+  search and transcripts come from the host store and its search index.
+- **Who asks**: at Ask me and Allow edits the person allows each start, and each
+  message to a session the caller did not start. At Auto and Full access they
+  are not asked. A started session never gets more access than its starter; a
+  client that cannot go that low needs a card, and so does a message to a
+  session with more access. Another project is read only after a card, at any
+  level, once per session until Ambio closes. A /plan turn and a team's task may
+  only list, search and read.
+- **Cards** wait at the permission desk with a `conversationId`, not a turn:
+  clients give up on a tool call after about a minute, so after 30 seconds the
+  call returns and the answer comes as a message. The host keeps such a card
+  (`Attention.standing`) when the turn ends; stopping the turn takes it down.
+- **Waking**: a finished turn is reported to whoever awaits it, into a running
+  turn where the client takes corrections, else as a new turn, several at once.
+  A session waiting for its own sessions reports when they are done. One the
+  person stopped, or that is out of usage, hears its news when it next runs.
+- **Words** (`src/shared/agentSessions.ts`): a message carries who sent it; the
+  desktop and phone show the sender's title and the text, and news as one line.
+- **Endpoint**: `/sessions` on `TeamEndpoint`. Each conversation's server has its
+  own token (`AMBIO_SESSIONS_URL`/`AMBIO_SESSIONS_TOKEN`); Ambio chat's harness has
+  the project's and passes its id as `from`; a server from a client's own
+  settings claims one through `/team/claim`.
+- **Nesting**: `session-links:list` gives the desktop its parents
+  (`SessionLinks.tsx`, `sessionTree`), `ConversationSummary.parentId` the phone's
+  (`homeSections`).
+
 ## Agent teams and usage limits
 
 A team (`src/shared/agentTeams.ts`) is a lead and roles, each an ordered list

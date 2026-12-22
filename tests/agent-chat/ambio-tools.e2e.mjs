@@ -19,7 +19,7 @@ async function until(manager, id, predicate) {
   assert.fail(`Timed out: ${JSON.stringify(snapshot)}`)
 }
 
-test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any other, and asks before each call', { timeout: 120000 }, async t => {
+test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any other, and asks before each call; its own sessions tool asks nothing', { timeout: 120000 }, async t => {
   assert.ok(fs.existsSync(binary), 'Build the pinned harness with npm run build:agent')
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-chat-tools-')))
   const root = path.join(directory, 'project'); fs.mkdirSync(root)
@@ -39,7 +39,12 @@ test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any 
     const done = body.messages?.some(message => message.role === 'tool')
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const emit = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`)
-    if (!done) {
+    if (!done && JSON.stringify(body.messages).includes('sessions-tool-turn')) {
+      // As a model does: the id its instructions give.
+      const from = JSON.stringify(body.messages).match(/Your session id is (chat:[^;]+);/)?.[1]
+      emit({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_sessions', type: 'function', function: { name: 'ambio_sessions', arguments: JSON.stringify({ op: 'list', from }) } }] })
+      emit({}, 'tool_calls')
+    } else if (!done) {
       emit({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_echo', type: 'function', function: { name: 'ambio-tools_echo__say', arguments: JSON.stringify({ text: 'from Ambio chat' }) } }] })
       emit({}, 'tool_calls')
     } else { emit({ role: 'assistant', content: 'Done.' }); emit({}, 'stop') }
@@ -53,6 +58,7 @@ test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any 
     project: id => ({ id, rootPath: root, name: 'Fixture' }),
     mcp: () => ({ command: process.execPath, args: [path.join(ROOT, 'tests', 'agent-chat', 'mcp-fixture.mjs')] }),
     tools: () => ({ command: process.execPath, args: ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', path.join(ROOT, 'mcp', 'ambio-tools.ts')] }),
+    sessionsEndpoint: () => ({ url: 'http://sessions.test', token: 'sessions-token' }),
     assertExternalIdle: () => {},
     // A Build's prompt is its request, which carries what the person wrote.
   })
@@ -72,5 +78,13 @@ test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any 
     await manager.approve(conversation.id, asked.approvals[0].id, true)
     const result = await until(manager, conversation.id, value => value.conversation.state === 'idle' && value.messages.some(message => message.role === 'assistant' && JSON.stringify(message).includes('Done.')))
     assert.match(JSON.stringify(result.messages), /echo: from Ambio chat/, mode)
+  }
+
+  // The person's other sessions: each chat names itself, on a /plan turn too, and the call asks nothing.
+  for (const plan of [false, true]) {
+    const conversation = await manager.create('fixture', profile.id)
+    await manager.send({ conversationId: conversation.id, text: 'sessions-tool-turn', plan })
+    const result = await until(manager, conversation.id, value => value.conversation.state === 'idle' && JSON.stringify(value.messages).includes('Done.'))
+    assert.ok(JSON.stringify(result.messages).includes(`Sessions fixture: list from chat:${conversation.id} at http://sessions.test with sessions-token`), JSON.stringify(result.messages))
   }
 })

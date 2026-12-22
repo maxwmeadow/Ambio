@@ -22,6 +22,11 @@ fails the build when it passes its budget.
 other session pays for it, and never during mapping. It has its own budget of
 400 tokens in `mcp/toolSurface.test.mjs`, outside the core budget.
 
+`sessions` (list, search, read, start, send, stop) is listed for every
+conversation Ambio runs, except mapping, and not for an agent the person runs
+elsewhere. Its own budget is 650 tokens (Max, 2026-12-22: the limit may rise for
+new features). It is one tool because every op is about the person's sessions.
+
 ## The merge rule
 
 > **Merge when the question is identical and only the selector varies.

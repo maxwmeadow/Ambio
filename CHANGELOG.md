@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ask an agent to split work into its own session, with any client. The new session is yours to open and steer, and the agent hears back when it finishes. At **Ask me** and **Allow edits** you approve each one first. Sessions sit under the one that started them, on the desktop and your phone, and the starter's name above the title takes you back to it.
+
+- Agents can find and read what was said in your other sessions, with any client: "what did Codex say about the login bug?" They ask you before looking in another project.
+
 - Drawings, Sessions and Infrastructure now share one drawer on the left, with a button for each at the top. Click a button to open its list, and click it again to close the drawer. Code has the same drawer for Systems, Files and Sessions. **Sessions** lists every conversation in the project by name and shows which are working, asking you something or have a new reply. Right-click one to rename, pin or delete it. It replaces the Agents strip beside the map.
 - Start a conversation with the + above the Sessions list, or with **New Conversation** in the Agent menu (Ctrl+Shift+N, ⇧⌘N on a Mac).
 
