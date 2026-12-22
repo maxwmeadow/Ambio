@@ -38,6 +38,10 @@ actor is human. The command checks the current directory against the checkout
 on the Floor. You choose the source document and destination branch. There is
 no automatic repository matching yet.
 
+- If a checkout changed, wait for indexing or review its replacement in
+  Source Control and preview again. Ambio checks each repository in a
+  multi-repository project. A v1 file contains no source commit, so verify
+  that paths still refer to the intended code on the receiving machine.
 - Preview reports new system names, an assignment count, conflicts and missing
   files. Paths must match the local index exactly, including case. Import checks
   again in its transaction. Any conflict or missing file blocks the whole batch.
@@ -83,6 +87,12 @@ excluded. Export fails if an assignment or parent depends on such a frame.
 Requests are limited to 16 MiB.
 
 ## Proposed next steps for Pro
+
+The [two-device rehearsal](testing/GIT_MAP_READINESS.md#phase-7-two-local-devices)
+exercises a possible compatibility check on local clones. A visible map
+includes decisions inherited from parent branches. Future sync needs to
+carry the branch where a decision was made, even if several branches
+currently show it. The rehearsal runs only in tests.
 
 The same document can seed a new device after decryption. Automatic sync also
 needs a way to recognize a project, carry changes since the last shared state

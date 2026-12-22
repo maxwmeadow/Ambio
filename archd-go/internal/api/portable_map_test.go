@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,6 +25,36 @@ func TestPortableMapUsesOnlyTheFocusedBranch(t *testing.T) {
 	}
 }
 
+func assertPortableMapPaused(t *testing.T, s *Server, root string) {
+	t.Helper()
+	for _, op := range []string{"export", "preview", "import"} {
+		got := send(t, s, http.MethodPost, "/api/architecture/map", map[string]any{
+			"op": op, "workspaceId": "ws", "rootPath": root, "actor": auditHuman,
+			"map": db.PortableMap{Version: 1, Systems: []db.PortableSystem{{ID: "foreign", Name: "Foreign", Files: []string{}}}},
+		})
+		if got.Code != http.StatusConflict {
+			t.Errorf("%s accepted a stale checkout: %d %s", op, got.Code, got.Body.String())
+		}
+	}
+	if liveSystemName(t, s, "foreign") != "" {
+		t.Fatal("wrote an unreviewed system")
+	}
+}
+
+func TestPortableMapWaitsForNestedCheckout(t *testing.T) {
+	s, web := nestedFixture(t)
+	runWorktreeGit(t, web, "switch", "-c", "same-tip")
+	assertPortableMapPaused(t, s, filepath.Dir(web))
+}
+
+func TestPortableMapRefusesReusedNestedBranch(t *testing.T) {
+	s, web := nestedFixture(t)
+	runWorktreeGit(t, web, "switch", "--detach")
+	runWorktreeGit(t, web, "branch", "-D", "main")
+	runWorktreeGit(t, web, "switch", "-c", "main")
+	assertPortableMapPaused(t, s, filepath.Dir(web))
+}
+
 func TestPortableMapAPI(t *testing.T) {
 	const endpoint = "/api/architecture/map"
 	open := func() (*Server, string) {
@@ -31,6 +62,9 @@ func TestPortableMapAPI(t *testing.T) {
 		writeCheckoutFile(t, root, "api.go", "package shop\nfunc IndexOnly() {}\n")
 		s := openCheckoutServer(t, t.TempDir(), root)
 		t.Cleanup(func() { s.closeDB("ws") })
+		waitForWorktreeTest(t, "portable map ready", func() bool {
+			return send(t, s, http.MethodPost, endpoint, map[string]any{"workspaceId": "ws", "rootPath": root, "op": "export"}).Code == http.StatusOK
+		})
 		return s, root
 	}
 	source, from := open()

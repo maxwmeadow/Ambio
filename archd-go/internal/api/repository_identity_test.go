@@ -137,6 +137,7 @@ func TestRepositoryIdentityRootReplacement(t *testing.T) {
 	if _, _, err := next.sourceControlCheckout(database, "ws", "", true); err == nil {
 		t.Fatal("allowed writes to a replaced project")
 	}
+	assertPortableMapPaused(t, next, path)
 	snapshot, err := next.buildCheckouts(database, "ws", 0)
 	if err != nil || len(snapshot.RepositoryIssues) != 1 || !snapshot.RepositoryIssues[0].Replaced {
 		t.Fatalf("missing warning: %+v %v", snapshot.RepositoryIssues, err)

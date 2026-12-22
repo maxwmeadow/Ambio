@@ -12,6 +12,82 @@ The [Phase 4 desktop audit](MULTI_REPO.md) covers setup, the project
 switcher, Files, the Floor and Source Control. It also reproduces a
 wrong-file commit outside the original 13 map scenarios.
 
+## Phase 7 two local devices
+
+The 2026-12-22 Windows runs passed all nine two-device scenarios and
+the original 13 readiness cases. The portable map, repository identity,
+nested branch and branch identity regression tests also passed.
+
+The [scenarios](../../archd-go/internal/api/git_devices_test.go) run
+[two daemon instances](../../archd-go/internal/api/git_device_fixture_test.go)
+in one Go test process on Windows. Each has its own project folder, clone,
+workspace ID, data directory, SQLite database, index and journal. The tests
+exercise the normal map edit, export, preview and import handlers. A test
+can shut down the sender before delivery and reopen a receiver with its
+previous data. No installed desktop, user project or hosted service is involved.
+
+**What shipped locally.** Manual export, preview and import used to accept
+a replacement clone and a nested checkout whose old branch was still on
+the Floor. The [regression checks](../../archd-go/internal/api/portable_map_test.go)
+require HTTP 409 and no imported system in those cases. The endpoint also
+waits for an active index refresh, checks each nested repository against
+its completed index and detects a changed branch creation record when
+Git retains one. A previous indexing timestamp alone proved insufficient
+when a device reopened after a rename.
+
+**What the tests simulate.** The fixture explicitly pairs two clones at
+known tips and records a separate local creation record for each branch.
+It assigns a random link ID per repository pair. It uses local origin URLs
+and Git subdirectories as additional checks. The receiver checks its own
+Git history, compares the committed file versions and verifies the working
+files. A test fetches Git objects separately when needed. Map delivery
+never initiates a fetch, checkout or merge.
+
+| Situation | Expected result |
+| --- | --- |
+| Same code in different folders | Independent additions reach both maps. Retrying after a restart adds no journal rows. Competing names stay local for review. |
+| Laptop five commits behind | Without history evidence everything waits. After fetch, the unchanged system transfers. A new file, changed file, staged edit and uncommitted source wait. After setting aside local changes and updating code, only the uncommitted source waits. |
+| Exact rename, duplicate content or reused path | A unique unchanged blob moves to its new path. Multiple candidates or a replacement at the old path wait. |
+| Divergence and rebase | An old delivery cannot overwrite the laptop's map when the histories diverge or the source commit is rewritten. |
+| Three Pillars | Different repository branches can make progress independently. See the walkthrough below. |
+| Same branch recreated at the same commit | Changed local creation evidence stops the old delivery. |
+| Forks and subfolders | A fork with the same history, a different package or a different link ID stays separate. |
+| Forced rewind | A remote reset behind the original pairing commit waits even when the receiver still has the old Git objects. |
+| Hidden local edits | Git's assume-unchanged flag can hide edits on either device. Checking actual file contents keeps those assignments local. |
+
+### Three Pillars walkthrough
+
+The fixture starts with one system spanning both repositories on main.
+Desktop switches only AutoFInModel to `feature/calculations`. Laptop
+switches only AutoFInModelFrontEnd to `feature/dashboard`. Each adds
+a feature system and separately maps `api.go` in the other repository.
+Those two files have the same name and contents.
+
+1. With neither branch pair aligned, each keeps its own work.
+2. Laptop opens calculations. Only the backend decision can arrive.
+   Desktop opens dashboard and receives the frontend decision.
+3. Both now show the two features. They still inherit different main
+   decisions. The test replays each original main decision while its
+   repository is on main, leaving the other repository alone.
+4. Returning to both feature branches yields identical five-system maps.
+   Switching only the backend back to main hides Calculations and leaves
+   Dashboard, the shared system and both main decisions intact.
+
+**Implication for sync.** A v1 document describes what is visible. It
+cannot tell which branch authored an inherited decision. Copying the
+visible result onto a feature branch can hide later changes from main.
+Keep ownership, the branch lifetime and the last agreed revision with
+each future operation. The test retains the original deliveries in memory.
+
+**Limits.** The compatibility rules above are test code. The manual
+format still matches local paths. The fixture defers whole systems when
+any assignment lacks evidence, and leaves empty systems and hierarchies
+for review. The current importer blocks its entire eligible batch on a
+conflict. The test has no durable queue, cross-device undo or deletion
+protocol. Exact content is only a rename heuristic. Missing creation
+records, rewinds after the original pairing point, changes during delivery
+and different remote URL spellings still need work before automatic sync.
+
 ## Phase 6 Source Control under concurrent edits
 
 The 2026-12-21 Windows rerun passed all 13 readiness scenarios and
@@ -250,6 +326,7 @@ count does not estimate the percentage of everyday actions that fail.
 From the project root, with the repository's normal build prerequisites:
 
 ```sh
+npm run test:archd -- -count=1 -tags=gitreadiness -run "^Test(GitDevices|PortableMap|RepositoryIdentityRootReplacement)" -v
 npm run test:archd -- -count=1 -run "^Test(WriteAfterReview|DiscardAndCommit|SubmoduleWrites|FailedFetch|SwitchRefuses|CommitAllRefusal|DiscardRefuses|StaleCheckout)" -v
 npx playwright test tests/e2e/branches.spec.ts tests/e2e/multi-repo.spec.ts --workers=1
 npm run test:archd -- -count=1 -run "^Test(GitReadiness|BranchIdentity|BranchOrigin|ArchiveBranch|BranchMerge|BranchResolution|BranchChoice|BranchEdit|BranchDependencies|SplitMapLayer|AcceptIndexedFiles|CaptureLayer|WorkingBlobs)" -v

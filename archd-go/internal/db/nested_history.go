@@ -29,6 +29,20 @@ func readNestedMap(r Reader, rootID string) (*nestedMap, error) {
 	return &state, nil
 }
 
+// ActiveRepositoryBranches reads the branch identities represented on
+// the Floor. Preview and export must not capture or materialize edits.
+func ActiveRepositoryBranches(r Reader, rootID string) (map[string]RepositoryBranch, error) {
+	state, err := readNestedMap(r, rootID)
+	if err != nil || state == nil {
+		return nil, err
+	}
+	active := make(map[string]RepositoryBranch, len(state.Repos))
+	for folder, repo := range state.Repos {
+		active[folder] = RepositoryBranch{Branch: repo.Active, Origin: repo.Branches[repo.Active].Origin}
+	}
+	return active, nil
+}
+
 // A create precedes its file assignments. Resolve ownership after the whole
 // batch, inside its transaction, so the creation and its inverses agree.
 func (b *meaningBatch) recordNestedBranches() error {

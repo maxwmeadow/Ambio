@@ -1574,13 +1574,19 @@ to API-key billing or another account. Setup and live-account validation:
   `scripts/portable-map.mjs` handles the plaintext file. It sends the active
   workspace ID and working directory separately to the authenticated
   `POST /api/architecture/map` endpoint. Under the branch lock,
-  `api/portable_map.go` checks the focused checkout and live branch.
+  `api/portable_map.go` checks the focused checkout, saved local bindings,
+  current indexing work and live branch. For a folder of repositories it
+  also compares each Git HEAD with its completed index checkpoint and
+  active map layer. A conflicting creation record signals branch reuse.
+  These checks read the existing map without capturing or switching layers.
   `db/portable_map.go` exports a stable list of authored systems with assigned
   paths from one read transaction. Preview and import resolve paths against
   the local index. Import repeats the checks and runs additive edits in one
   `withMeaningBatch` transaction. Conflicts and missing files block the batch.
   Applied edits use the standard journal, undo, broadcasts and branch capture.
   No automatic file discovery, Git staging or hosted transport runs here.
+  The [two-device rehearsal](testing/GIT_MAP_READINESS.md#phase-7-two-local-devices)
+  tests additional Git compatibility rules outside the production endpoint.
 - **Review a branch** (`api/branch_review.go`, `GET /api/checkouts/review`):
   a branch's architecture against its base, from Git rather than the
   journal, so it covers work done anywhere. Another checkout is compared
