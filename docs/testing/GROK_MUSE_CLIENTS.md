@@ -13,7 +13,10 @@ authenticated trials.
 - `electron/grokMuseDrivers.test.mjs`: CLI discovery, Grok opening a session without asking it to authenticate,
   per-session MCP binding, Claude-only permission-hook environment, Muse MSP v1 start/resume/fresh
   fallback, model selection/discovery, events, Stop, unexpected exit,
-  interactive blocking and workspace mismatch. These use strict protocol peers.
+  unreadable approvals and workspace mismatch. These use strict protocol peers.
+- `electron/museTurns.test.mjs`: approvals, questions, corrections, skills,
+  images, thinking levels, streaming, plan limits and signed-out turns, against
+  a stand-in written from Meta's published schema and recorded sessions.
 - `electron/grokCorrections.test.mjs`, `electron/grokAccount.test.mjs`:
   corrections, thinking levels, models, plan limits, sign-in and sign-out, and
   finding 2.x, against stand-ins written from xAI's published 1.x source.
@@ -133,6 +136,12 @@ Also run the app locally and check:
    that the chosen one is used; `/usage`; and a correction during a command,
    while it writes, and just as the reply ends (it must be answered in the same
    turn). Repeat a correction from the phone.
+   For Muse check first that a reply can use Ambio's tools (ask it to read the
+   map): it must be granted `sessionMcp`. Then a question from Muse, a
+   correction as for Grok, an attached image, a skill typed as `/name`,
+   thinking levels, `/usage`, and that a signed-out turn says to run
+   `muse login`. Record what `muse login` prints and whether any command
+   reports the account, which sign-in from Ambio would need.
 4. To test your own terminal sessions, use Settings → Agents → Add Ambio.
    Test `/ambio-map`, inbox watching, Repair, Test and Disconnect. Other
    clients' configuration and authored instructions must survive. Muse's

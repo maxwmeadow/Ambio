@@ -7,7 +7,7 @@ import type { ModelOption } from '../src/shared/agentDelivery.ts'
 import type { DriverLauncher } from './agentDrivers.ts'
 import { askCopilot } from './copilotHeadless.ts'
 import { askGrok, grokAccountModels } from './grokHeadless.ts'
-import { MuseClient } from './museClient.ts'
+import { askMuse } from './museHeadless.ts'
 import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer.ts'
 
 /**
@@ -92,27 +92,17 @@ export function grokModels(output: string): ModelOption[] {
   })
 }
 
-/** Muse's published MSP model/list, without creating a session or a turn. */
-function museModels(launcher: DriverLauncher): Promise<ModelOption[]> {
-  return new Promise(resolve => {
-    const child = spawn(launcher.command, [...launcher.args, 'serve'], { cwd: tmpdir(), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
-    const client = new MuseClient({ cwd: tmpdir(), prompt: '', readOnly: true, mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {} })
-    let buffer = ''
-    let finished = false
-    const finish = (models: ModelOption[]) => {
-      if (finished) return
-      finished = true; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill(); resolve(models)
+/** Muse's own list of models, each with its thinking levels, without a session or a turn. */
+async function museModels(launcher: DriverLauncher): Promise<ModelOption[]> {
+  const models = await askMuse(launcher, client => client.models(), { timeoutMs: 30_000 }) ?? []
+  return models.filter(model => validModel(model?.modelId)).map(model => {
+    const tiers: unknown[] = Array.isArray(model.reasoningEffortVariants) ? model.reasoningEffortVariants.map((entry: any) => entry?.tier) : []
+    const levels = [...new Set(tiers.length ? tiers : Array.isArray(model.variants) ? model.variants : [])].filter((level): level is string => typeof level === 'string' && /^\w{1,40}$/.test(level))
+    return {
+      id: model.modelId, label: model.displayLabel || model.modelId,
+      ...(levels.length ? { thinkingLevels: levels.map(id => ({ id, label: effortLabel(id) })) } : {}),
+      ...(levels.includes(model.defaultReasoningEffort) ? { defaultThinking: model.defaultReasoningEffort } : {}),
     }
-    const timer = setTimeout(() => finish([]), 30000)
-    child.stdin?.on('error', () => {})
-    child.on('error', () => finish([])); child.on('close', () => finish([]))
-    child.stdout.on('data', chunk => {
-      buffer += chunk.toString('utf8')
-      const lines = buffer.split(/\r?\n/); buffer = lines.pop() ?? ''
-      if (buffer.length > 1 << 20) { finish([]); return }
-      for (const line of lines) client.receive(line)
-    })
-    child.once('spawn', () => { void client.models().then(models => finish(models.filter(model => validModel(model.modelId)).map(model => ({ id: model.modelId, label: model.displayLabel || model.modelId }))), () => finish([])) })
   })
 }
 

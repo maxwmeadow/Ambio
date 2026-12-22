@@ -125,10 +125,20 @@ export function parseGrokBilling(result: any): { windows: UsageWindow[]; plan?: 
   return { windows: [{ label: period ? grokPeriod(period.type) : 'Monthly', usedPercent: clamp(used), ...(typeof resetsAt === 'string' ? { resetsAt } : {}) }], ...grokPlan(tier) }
 }
 
+/** Muse's `usage/read`: its rolling window and its week. */
+export function parseMuseUsage(usage: any): { windows: UsageWindow[]; plan?: string } {
+  const windows = [usage?.window, usage?.weekly].flatMap((entry: any, index): UsageWindow[] => {
+    if (typeof entry?.usedPercent !== 'number') return []
+    const minutes = Number(entry.windowDurationMins)
+    return [{ label: index ? 'Weekly' : minutes ? `${Math.round(minutes / 60)}-hour` : 'Limit', usedPercent: clamp(entry.usedPercent), ...(entry.resetsAtMs > 0 ? { resetsAt: new Date(entry.resetsAtMs).toISOString() } : {}) }]
+  })
+  return { windows, ...(windows.length && typeof usage.tier === 'string' && usage.tier ? { plan: usage.tier } : {}) }
+}
+
 /** Where a client keeps its limits when it gives Ambio no numbers. */
 export const USAGE_ELSEWHERE: Record<string, string> = {
   grok: 'Grok Build gave no usage for this account. Your limits are in your xAI account’s usage and billing view.',
-  muse: 'Muse Code has no usage command; your plan’s prompts per 5 hours are shown in your Meta account.',
+  muse: 'Muse Code gave no usage here. Run muse usage in a terminal, or see your Meta account.',
   'cursor-cli': 'Cursor shows your plan meters with /usage in its own interactive session.',
   'devin-cli': 'Devin shows your ACU quota with /usage in its own session, and at app.devin.ai/settings/usage.',
 }

@@ -219,7 +219,8 @@ Ambio gives the agent its MCP server for the session (`session/new`
 system or terminal of its own. Grok opens a session with its saved
 sign-in and is asked to authenticate only with an API key. Handshake/session construction is bounded for ACP hosts. Antigravity additionally applies model/thinking config before prompting, supports qualified mid-turn corrections, retains structured bounded tool/diff detail, and uses abortable human permission requests. Its process stays alive through steered replacements even if the original prompt resolves first. See [the assessment](testing/AGENT_TRANSPORT_ASSESSMENT.md) for model access and validation. Muse uses its published
 Session Protocol instead (`electron/museClient.ts`), with the same runner,
-per-session MCP identity, saved conversations, events and stop behavior.
+per-session MCP identity, saved conversations, events and stop behavior,
+corrections, questions and approvals.
 Its /plan restriction is prompt-based. Any other turn uses `allowAll` approval
 mode while keeping Muse’s configured sandbox/profile and project trust.
 
@@ -270,7 +271,7 @@ review feedback. An editor launch is labelled **work has not started yet**.
 | Copilot CLI | `copilot -p`, per-session `--additional-mcp-config`, and named tool permissions | Start a new CLI run with per-run MCP config |
 | Codex (CLI, shared config with IDE extension/app) | `codex exec`, stdin prompts, workspace-write sandbox, `-c` MCP overrides; CLI worktree support varies by version | Start a new CLI run with per-run MCP config |
 | Grok Build CLI | `grok agent stdio` (ACP), vendor-owned login and `grok models` | Start/resume a CLI session with per-session MCP, events, model selection and Stop; signed-in live trial pending |
-| Muse Code CLI | `muse serve` (MSP v1), vendor-owned login and `model/list` | Start/resume a CLI session with per-session MCP, events, model selection and Stop; signed-in live trial pending |
+| Muse Code CLI | `muse serve` (MSP v1), vendor-owned login and `model/list` | Start/resume a CLI session with per-session MCP, events, model and thinking level, corrections, questions and Stop; signed-in live trial pending |
 | Cursor | Separate Agent CLI has headless mode; editor hooks are tied to user/agent activity. No verified public route to a particular existing editor chat | Copy + open this project in Cursor when its launcher is found |
 | Windsurf / Devin Local | Cascade hooks can observe activity; no verified external prompt route selecting a project and chat | Copy + open this project in Windsurf when its launcher is found |
 | Antigravity | Its IDE MCP setup is separate from Gemini CLI. Gemini's documented `-p` mode does not establish an Antigravity chat-delivery API | Copy + open this project when the `antigravity` launcher is found |
@@ -400,7 +401,8 @@ tools and is kept as history.
   agent gets every other attachment, and images it cannot take, as `resource_link`
   file URIs. Images over 5 MB, and SVGs, stay paths. Each such turn says one line
   that the images are included; get_inbox still lists every attachment by path.
-  Print-mode agents, Copilot, Cursor, Muse, Ambio chat and agents in other apps
+  Muse gets `image` input parts, up to about 8 MB of base64 in one message.
+  Print-mode agents, Copilot, Cursor, Ambio chat and agents in other apps
   read images by path.
 - A message that starts with one of the chosen agent's own commands (`/name args`,
   `src/shared/agentCommands.ts`) has the agent run it first, then take Ambio's
@@ -432,7 +434,7 @@ or protocol and covered by stand-in tests, not yet run against a real install.
 | Devin | ACP | ACP `image` if declared (docs: not documented) | `available_commands_update` (docs) | its `/usage` over ACP when listed (docs) |
 | Cursor | print, stream-json | by path (`--image` unconfirmed) | not run in print mode | its `/usage` over ACP when listed (docs) |
 | Grok | ACP (`grok agent stdio`) | ACP `image` if declared (docs: not documented) | asked over ACP; not documented | `grok usage --json` (2.x) or ACP `x.ai/billing` (1.x) (source; not run signed in) |
-| Muse | Muse Session Protocol | by path | not listed by its protocol | none: Meta account (docs) |
+| Muse | Muse Session Protocol | `image` input parts (schema) | `skill/list`, sent as a `skill` part (schema) | `usage/read`, else `muse usage` (schema, docs) |
 - `get_inbox({messageHandle, contextOffset: 0})` fetches original context in pages of at most
   12,000 Unicode characters. Continue from `nextOffset`; `-1` means complete. Fetching
   context does not claim another instruction. The handle must still own the message.

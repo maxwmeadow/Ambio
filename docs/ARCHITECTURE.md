@@ -464,8 +464,18 @@ mapping turn's MCP server also gets the attempt and its scoped credential
 Muse Code runs `muse serve` through `museClient.ts`, implementing Meta's
 published MSP v1: initialize, session start/resume with MCP overrides, model
 selection, item events, turn completion and interruption. A resumed session
-must match the project root. Interactive native requests fail visibly rather
-than hanging. A Muse /plan turn relies on the prompt's instruction; there is
+must match the project root. Muse takes a session's own MCP servers only from
+a client that requests `sessionMcp` when it connects. It sends each approval
+and question twice, as an event and as a request that wants only a receipt;
+Ambio asks once at the permission desk and answers with `approval/decide`
+(always one of the choices Muse offered, once rather than for the session) or
+`userInput/answer`. A command of several parts is asked about part by part.
+`userInput/engaged` stops Muse answering its own question. Approvals are rare,
+since turns run with `allowAll`, and go to the person when a Muse policy still
+asks. `turn/steer` carries corrections: one counts as sent when Muse shows it as
+a user message, and one too late for its turn begins another, which stays part
+of the same reply. A skill is an input part of its own, run before the message
+under it. A Muse /plan turn relies on the prompt's instruction; there is
 no claim of an enforced read-only sandbox for it.
 On Linux, a sandbox launch failure reports bubblewrap and user-namespace recovery.
 Grok's model and thinking level go together in `session/set_model`
@@ -1936,7 +1946,7 @@ left out of the app by `build.files` and skipped by the notices. Every host that
 message mid-turn goes through one `DeliveryRunner.steer`
 (`agent:delivery-steer`), allowed while the run's `canSteer` is set: a Claude
 Code message resolves when the SDK replays it (`delivered`),
-Codex sends `turn/steer` with the active turn as precondition, and an ACP agent
+Codex and Muse send `turn/steer` with the active turn as precondition, and an ACP agent
 steers its session. Each accepted message is recorded as a `sent` event in
 the transcript. Ambio chat and routes without live steering stop the active
 turn and send the correction as a new message in the same conversation.
@@ -2189,6 +2199,11 @@ and cannot be signed out of. Plan limits are `grok usage --json` on 2.x and
 `x.ai/billing` on 1.x. All of this follows xAI's published source and other
 apps' use of it; `grok-muse-live-validation` checks it signed in.
 
+**Muse** has no sign-in here: it documents no way to read whether it is signed
+in. A turn that ends with `authRequired` says to run `muse login`. Its limits
+are `usage/read`, which gives only what that process has seen, then
+`muse usage` in its own words on 1.4.13 and later (`electron/museHeadless.ts`).
+
 **Copilot sign-in** (`agentSignIn.ts`, `copilotSignIn.ts`) runs `copilot login
 --web-flow` on the profile the terminal shares. Copilot opens the browser and
 catches the answer itself; Ambio shows its link only when it is GitHub's own
@@ -2226,8 +2241,8 @@ desk, except for Ambio's own tools (`ambioToolCall`) and, for Grok at Allow
 edits, edits inside the project. Text is cut to the desk's byte limits first,
 because the desk refuses what is too long. Pending waits are cancelled on Stop
 and process exit. A /plan turn still refuses requested file edits; vendor
-permission rules may allow actions without a callback. Devin and Muse approve
-everything.
+permission rules may allow actions without a callback. Devin approves
+everything, and Muse runs with its approvals off.
 
 An agent's questions (`electron/acpQuestions.ts`) come as `elicitation/create`
 forms (Antigravity, Copilot) or Grok's `x.ai/ask_user_question`. They become the

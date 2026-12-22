@@ -8,7 +8,8 @@ import { AcpClient } from './acpClient.ts'
 import { CodexAppServer } from './codexAppServer.ts'
 import { askCopilot } from './copilotHeadless.ts'
 import { askGrok } from './grokHeadless.ts'
-import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, parseCopilotUsage, parseGrokBilling, parseGrokUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
+import { askMuse } from './museHeadless.ts'
+import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, parseCopilotUsage, parseGrokBilling, parseGrokUsage, parseMuseUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
 
 /**
  * Each client's plan limits for /usage, read the way it allows without
@@ -21,7 +22,8 @@ import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsa
  *    (documented by both; not run on a real install here).
  *  - Grok: `grok usage --json` on 2.x, or its account's billing over ACP on 1.x
  *    (no turn; from its published source, not run signed in here).
- *  - Muse gives no plan numbers headlessly; the panel says where to look.
+ *  - Muse: usage/read over its own protocol, else `muse usage` (no turn; from its
+ *    published protocol, not run on a real install here).
  */
 
 type Launcher = DriverLauncher & { bundledNode?: boolean }
@@ -115,6 +117,18 @@ async function grokUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId'
     : { state: 'none', windows: [], note: USAGE_ELSEWHERE.grok }
 }
 
+/** Muse's limits: its protocol gives what it last saw, and `muse usage` (1.4.13) reads them afresh in its own words. */
+async function museUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
+  let version = ''
+  const usage = parseMuseUsage(await askMuse(launcher, async client => { try { return await client.limits() } finally { version = client.serverVersion } }))
+  if (usage.windows.length) return { state: 'read', ...usage, note: 'From Muse Code’s plan limits, as it last saw them.' }
+  // An older Muse would take the word as a message to its model.
+  const [major, minor, patch] = version.split('.').map(part => parseInt(part, 10))
+  const current = major > 1 || major === 1 && (minor > 4 || minor === 4 && patch >= 13)
+  const text = current ? (await runOutput(launcher, ['usage'], 20_000)).stdout.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim().slice(0, 4000) : ''
+  return text ? { state: 'text', windows: [], text, note: 'From muse usage.' } : { state: 'none', windows: [], note: USAGE_ELSEWHERE.muse }
+}
+
 /** An ACP agent's own /usage, only when it lists the command: otherwise it would reach the model. */
 function acpUsage(launcher: Launcher, args: string[], name: string): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
   return new Promise(resolve => {
@@ -157,6 +171,7 @@ export async function clientUsage(hostId: string, label: string, launcher: Launc
       : hostId === 'codex' ? await codexUsage(launcher)
       : hostId === 'copilot-cli' ? await copilotUsage(launcher)
       : hostId === 'grok' ? await grokUsage(launcher)
+      : hostId === 'muse' ? await museUsage(launcher)
       : hostId === 'devin-cli' ? await acpUsage(launcher, ['acp'], hostId)
       : hostId === 'cursor-cli' ? await acpUsage(launcher, ['acp'], hostId)
       : elsewhere

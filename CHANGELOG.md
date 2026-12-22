@@ -7,6 +7,14 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Muse Code CLI can use Ambio's tools. Current versions could leave them out of the conversations Ambio starts.
+
+- When Muse Code CLI asks you a question or needs your approval, it appears as a card you can answer in the conversation, on the desktop or your phone. Before, it ended the reply.
+
+- Send Muse Code CLI a correction while it works, from the desktop or your phone. You can also choose a thinking level, attach images it sees directly, run your Muse skills by typing `/`, and see your plan's limits in `/usage`.
+
+- Muse Code CLI replies appear as they are written and are no longer cut short, and its steps show what they ran and what came back. If Muse is signed out, the reply says how to sign in.
+
 - Sign in to Grok Build CLI from Ambio, in Settings → Agents, the agent's guide or a reply that failed because you were signed out. It uses Grok's own sign-in, shared with your terminal. Sending a message while signed out no longer opens a browser page by itself.
 
 - Send Grok Build CLI a correction while it works, from the desktop or your phone.

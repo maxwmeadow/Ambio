@@ -783,7 +783,7 @@ const DRIVERS: Record<string, AgentDriver> = {
   muse: {
     resumable: true, muse: true,
     plan: () => ({ args: ['serve'] }),
-    readError: line => /not signed in|not logged in|authentication|credential/i.test(line) ? { events: [{ kind: 'error', text: 'Muse could not authenticate. Sign in to Muse in a terminal, then send again. See the run output for details.' }] } : NOTHING,
+    readError: line => /not signed in|not logged in|authentication|credential/i.test(line) ? { events: [{ kind: 'error', text: 'Muse could not authenticate. Run muse login in a terminal, then send again. See the run output for details.' }] } : NOTHING,
     read: () => NOTHING,
   },
   // Windsurf's local agent speaks ACP, with per-session MCP servers.

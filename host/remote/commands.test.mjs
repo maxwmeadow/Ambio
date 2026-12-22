@@ -324,8 +324,10 @@ test('a phone steers a running turn of an agent that takes messages, and only th
     const other = running(remote, service, { client, access: 'confirm' })
     assert.equal(remote.run(phone, `s-${client}`, 'steer', { conversationId: other.conversationId, text: 'x' }).ok, true, client)
   }
-  const grok = running(remote, service, { client: 'grok', access: 'full' })
-  assert.equal(remote.run(phone, 's-grok', 'steer', { conversationId: grok.conversationId, text: 'x' }).ok, true)
+  for (const client of ['grok', 'muse']) {
+    const other = running(remote, service, { client, access: client === 'grok' ? 'full' : undefined })
+    assert.equal(remote.run(phone, `s-${client}`, 'steer', { conversationId: other.conversationId, text: 'x' }).ok, true, client)
+  }
   // Cursor takes no message while it works.
   const cursor = running(remote, service, { client: 'cursor-cli', access: undefined })
   assert.equal(remote.run(phone, 's2', 'steer', { conversationId: cursor.conversationId, text: 'x' }).error.code, 'invalid')

@@ -96,10 +96,11 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const lines = require('node:readline').createInterface({ input: process.stdin })
 const send = msg => console.log(JSON.stringify({ jsonrpc:'2.0', ...msg }))
-let sessionId, turnId, initialized = false
+let sessionId, turnId, initialized = false, granted = false
 lines.on('line', line => {
   const {id, method, params} = JSON.parse(line)
   fs.appendFileSync('requests.jsonl', line+'\\n')
+  if (method === 'initialize') granted = params.capabilities?.requestedCapabilities?.includes('sessionMcp')
   if (method === 'initialize') return send({id,result:{schema:{version:1}}})
   if (method === 'initialized') { initialized = true; return }
   assert.ok(initialized)
@@ -109,10 +110,10 @@ lines.on('line', line => {
   if (method === 'session/start' || method === 'session/resume') {
     const server = params.config.mcpServers.ambio
     assert.equal(server.transport,'stdio'); assert.equal(server.env.AMBIO_RUN_MESSAGE_ID,undefined); assert.equal(server.env.AMBIO_WORKSPACE_ID,'ws')
-    assert.ok(server.args.includes('--ambio-host=muse'))
+    assert.ok(server.args.includes('--ambio-host=muse')); assert.ok(granted, 'Muse takes these only from a client that asked')
     sessionId = method === 'session/resume' ? params.sessionId : '0198f0aa-1111-7000-8000-0000000000aa'
     if (method === 'session/start') assert.equal(params.approvalMode,process.env.POLICY_PROBE ? 'denyUnmatched' : 'allowAll')
-    return send({id,result:{session:{sessionId,workspaceRoot:process.env.WRONG_ROOT ? '/different-project' : process.cwd()},pendingRequests:process.env.PENDING ? [{kind:'approval'}] : [],viewCursor:'v1:head'}})
+    return send({id,result:{session:{sessionId,workspaceRoot:process.env.WRONG_ROOT ? '/different-project' : process.cwd()},pendingRequests:[],viewCursor:'v1:head'}})
   }
   if (method === 'session/setModel') { assert.deepEqual(params.model,{modelId:'muse-model'}); return send({id,result:{status:'accepted'}}) }
   if (method === 'session/setApprovalMode') { assert.equal(params.mode,process.env.POLICY_PROBE ? 'denyUnmatched' : 'allowAll'); return send({id,result:{status:'accepted'}}) }
@@ -182,7 +183,7 @@ test('Muse waits for its compaction result without a model handoff', async t => 
   assert.ok(!methods.includes('turn/start'))
   assert.ok(runner.events('ws', run.key).some(event => event.text === 'Conversation context compacted.'))
 })
-for (const [setting, value, expected] of [['PENDING','1',/interactive request pending/], ['WRONG_ROOT','1',/different project/], ['EARLY_EXIT','1',/exited/], ['INTERACTIVE','1',/interactive approval/], ['TERMINAL','failed',/stopped early/]]) {
+for (const [setting, value, expected] of [['WRONG_ROOT','1',/different project/], ['EARLY_EXIT','1',/exited/], ['INTERACTIVE','1',/approval Ambio cannot read/], ['TERMINAL','failed',/stopped early/]]) {
   test(`Muse ${setting} cannot be mistaken for a successful turn`, async t => {
     const root = fixture(t)
     const runner = new DeliveryRunner(path.join(root, 'runs'), (command,args,options) => testSpawn(command,args,{...options,env:{...options.env,[setting]:value}}))

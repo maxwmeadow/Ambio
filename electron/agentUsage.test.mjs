@@ -55,7 +55,7 @@ test('an ACP agent that does not list /usage is never sent it (it would go to th
 })
 
 test('a client with no headless usage says where its limits are, without starting it', async () => {
-  const usage = await clientUsage('muse', 'muse', { command: 'never-started', args: [] })
+  const usage = await clientUsage('someone-new', 'New', { command: 'never-started', args: [] })
   assert.equal(usage.state, 'none')
   assert.ok(usage.note.length > 20)
 })

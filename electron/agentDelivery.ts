@@ -13,12 +13,12 @@ import { copilotSignInRequired } from './copilotHeadless.ts'
 import { grokSignInRequired } from './grokHeadless.ts'
 import { antigravityAcpSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
-import { MuseClient, type MuseTurn } from './museClient.ts'
+import { MuseClient, MuseError, type MuseTurn } from './museClient.ts'
 import { CodexAppServer, CodexAuthError, type CodexAppServerTurn } from './codexAppServer.ts'
 import { checkClaudeVersion, type AskPermission, type ClaudeSdkPlan, type ClaudeSdkStream } from './claudeAgentSdk.ts'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
-import type { MappingBinding } from '../src/shared/agentDelivery.ts'
+import type { DeliveryUsage, MappingBinding } from '../src/shared/agentDelivery.ts'
 import { classifyFailure, failureFrom, mergeFailure, resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { scopedFileTargets } from './agentFileTargets.ts'
@@ -310,7 +310,7 @@ export interface RunInput {
   thinking?: string
   /** The access level the person chose, recorded on the run for what reads it later (the host). */
   access?: AgentAccess
-  muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode' | 'freshPrompt' | 'command'>
+  muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'thinking' | 'steering' | 'approvalMode' | 'freshPrompt' | 'attachments' | 'command'>
   mapping?: MappingBinding
   /** The team this run belongs to (AGENT_TEAMS_PLAN): the lead's conversation or one of its tasks. */
   team?: DeliveryRun['team']
@@ -485,7 +485,7 @@ export class DeliveryRunner {
       return
     }
     const client = this.acp.get(key)
-    if (!(client instanceof AcpClient)) throw new Error('This run is not accepting input. Your draft is kept.')
+    if (!client) throw new Error('This run is not accepting input. Your draft is kept.')
     await client.steer(text)
   }
   /** Continue a paused prompt using the still-open agent and mapping draft. */
@@ -1015,7 +1015,6 @@ export class DeliveryRunner {
           else if (event.kind !== 'error') this.heard(agent, taker => taker.event(event))
         },
       }
-      const museTurn = input.muse ? { ...protocolTurn, ...input.muse } : undefined
       let released = false
       const releaseQuestions = () => { if (!released) { released = true; void this.releaseQuestions(run).catch(() => {}) } }
       // Messages sent into a streaming host's turn, until it takes each in.
@@ -1036,15 +1035,18 @@ export class DeliveryRunner {
           return result.decision === 'answer' && result.answers && typeof result.answers === 'object' ? { answers: result.answers } : false
         } catch { return false }
       }
-      const acpTurn: AcpTurn | undefined = !(attempt.acp && input.acp) ? undefined : {
-        ...protocolTurn, ...input.acp, authentication: input.driver?.acpAuthentication, copilot: input.driver?.acpCopilot, planModeRequired: input.driver?.acpPlanModeRequired,
-        mapping: !!input.mapping, ask: askPermission,
-        onUsage: usage => { run.usage = usage; this.save(run) },
-        onSteering: ready => {
-          if (!input.acp?.steering) return
+      const conversing = {
+        ...protocolTurn, mapping: !!input.mapping, ask: askPermission,
+        onUsage: (usage: DeliveryUsage) => { run.usage = usage; this.save(run) },
+        onSteering: (ready: boolean) => {
+          if (!(input.acp ?? input.muse)?.steering) return
           run.canSteer = ready && run.state === 'running' && agent.turn === turn
           this.save(run)
         },
+      }
+      const museTurn: MuseTurn | undefined = input.muse ? { ...conversing, ...input.muse } : undefined
+      const acpTurn: AcpTurn | undefined = !(attempt.acp && input.acp) ? undefined : {
+        ...conversing, ...input.acp, authentication: input.driver?.acpAuthentication, copilot: input.driver?.acpCopilot, planModeRequired: input.driver?.acpPlanModeRequired,
         onQuiet: () => {
           if (agent.turn !== turn) return
           acpStopReason = 'end_turn'
@@ -1298,7 +1300,9 @@ export class DeliveryRunner {
                 : input.hostId === 'copilot-cli' && copilotSignInRequired(error)
                   ? { kind: 'error', text: 'GitHub Copilot is signed out. Sign in, then send again.', signIn: 'copilot-cli' }
                 : input.hostId === 'grok' && grokSignInRequired(error)
-                  ? { kind: 'error', text: 'Grok Build is signed out. Sign in, then send again.', signIn: 'grok' } : { kind: 'error', text: error instanceof Error ? error.message : String(error) }
+                  ? { kind: 'error', text: 'Grok Build is signed out. Sign in, then send again.', signIn: 'grok' }
+                : error instanceof MuseError && error.failure ? { kind: 'error', text: error.message, failure: error.failure }
+                : { kind: 'error', text: error instanceof Error ? error.message : String(error) }
             acpError = event.text
             report(event)
             if (!pauseMapping()) void replyOver()

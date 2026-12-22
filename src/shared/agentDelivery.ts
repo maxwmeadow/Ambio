@@ -328,7 +328,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
   muse: {
     need: ['Muse Code CLI installed and signed in. Nothing needs to be open.'],
     how: STARTED('Muse Code CLI'),
-    can: ['Runs without approval prompts, within Muse’s configured sandbox and project trust settings; it works out from your message whether to answer, plan or make the change.', '/plan: is told to read and draw a plan without changing project files; Muse’s configured permissions still apply.'],
+    can: ['Edits files and runs commands as your message asks, within your Muse sandbox and project trust settings. What it still needs to ask, it asks in the conversation.', '/plan: is told to read and draw a plan without changing project files; Muse’s configured permissions still apply.'],
   },
   [CHAT_DELIVERY]: {
     need: ['A ChatGPT plan or API connection from Settings → Connections.'],

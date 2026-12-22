@@ -108,12 +108,12 @@ export const ROUTES: readonly RouteCapabilities[] = [
     approvalsSurviveRestart: false,
     approvalWait: 'open',
   },
-  // Cursor passes --force; Devin and Muse approve everything themselves. Grok
-  // offers levels, but none has been checked against a real Grok yet.
+  // Cursor passes --force; Devin approves everything itself and Muse
+  // runs with its approvals off. Grok offers levels, but none has been checked against a real Grok yet.
   unenforced('cursor-cli'),
   { ...unenforced('grok'), canSteer: true },
   unenforced('devin-cli'),
-  unenforced('muse'),
+  { ...unenforced('muse'), canSteer: true },
 ]
 
 /** Routes a device may start a new conversation on through the host: every one, Ambio chat included. */

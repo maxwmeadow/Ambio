@@ -105,6 +105,38 @@ export function elicitationForm(params: any): AgentForm | undefined {
   }
 }
 
+/** Muse's questions (`userInput/request`): answers are choice labels, or words of up to 500 characters. */
+export function museForm(params: any): AgentForm | undefined {
+  const asked: any[] = Array.isArray(params?.questions) ? params.questions.filter((item: any) => typeof item?.id === 'string' && (item.question || item.header)) : []
+  if (!asked.length) return undefined
+  const taken = new Set<string>()
+  const entries = asked.map((item, index) => ({
+    id: item.id as string, question: distinct(text(item.question || item.header, 900), `Question ${index + 1}`, taken),
+    header: item.question ? text(item.header, 120) : '', multiple: item.selection?.mode === 'multiple',
+    options: (Array.isArray(item.options) ? item.options : []).flatMap((option: any) => typeof option?.label === 'string' && option.label.trim()
+      ? [{ native: option.label as string, label: text(option.label, 200), ...(option.description ? { description: text(option.description, 1000) } : {}) }] : []) as Array<{ native: string; label: string; description?: string }>,
+  }))
+  return {
+    questions: entries.map(({ question, header, multiple, options }) => ({
+      question, ...(header ? { header } : {}), ...(multiple ? { multiSelect: true } : {}),
+      ...(options.length ? { options: options.map(({ label, description }) => ({ label, ...(description ? { description } : {}) })) } : {}),
+    })),
+    reply(answers) {
+      return { answers: entries.flatMap(({ id, question, multiple, options }): Array<Record<string, unknown>> => {
+        const answer = answers[question]?.trim()
+        if (!answer) return []
+        const labels = options.map(option => option.label)
+        const { picked, own } = multiple ? chosen(answer, labels) : labels.includes(answer) ? { picked: [answer], own: '' } : { picked: [], own: answer }
+        const native = picked.map(label => options.find(option => option.label === label)!.native)
+        const words = own.slice(0, 500)
+        if (!native.length) return [{ questionId: id, freeText: words }]
+        return [{ questionId: id, ...(multiple ? { selectedLabels: native } : { selectedLabel: native[0] }), ...(words ? { note: words } : {}) }]
+      }) }
+    },
+    declined: {},
+  }
+}
+
 /** Grok's own question request (`x.ai/ask_user_question`): answers are choice labels, with typed words as a note beside them. */
 export function grokForm(params: any): AgentForm | undefined {
   const asked: any[] = Array.isArray(params?.questions) ? params.questions.filter((item: any) => typeof item?.question === 'string' && item.question.trim()) : []

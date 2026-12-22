@@ -2381,9 +2381,8 @@ function setupIPC(): void {
     const key = commandsKey(workspaceId, threadId, hostId)
     const live = liveCommands.get(key)
     const session = deliveryRunner.session(workspaceId, threadId, hostId)
-    if (!scope.refresh && live?.root === fs.realpathSync(root) && live.session === session) return live.commands
+    if (!scope.refresh && live?.root === fs.realpathSync(root) && live.session === session) return connection === 'muse' ? [...nativeMaintenance(connection, !!session), ...live.commands] : live.commands
     if (scope.refresh) liveCommands.delete(key)
-    if (connection === 'muse') return nativeMaintenance(connection, !!session)
     const consoleLauncher = hostId === 'antigravity-cli' && process.platform === 'win32' ? archdBinaryPath() : undefined
     const launcher = consoleLauncher
       ? { ...target.launcher, command: consoleLauncher, args: ['agent-catalog', target.launcher.command, ...target.launcher.args] }
@@ -2626,7 +2625,7 @@ function setupIPC(): void {
       const connection = commandConnection(request.hostId, { codexTransport })
       const review = request.codexReview || (connection === 'codex' && command?.name === 'review' && !command.path)
       const compact = (connection === 'codex' || connection === 'muse') && command?.name === 'compact' && !command.path
-      if (command && (!connection || connection === 'codex' && !review && !compact && !command.path || connection === 'muse' && !compact)) {
+      if (command && (!connection || connection === 'codex' && !review && !compact && !command.path)) {
         throw new Error(`/${command.name} is unavailable on this connection. Open the command picker on a supported connection.`)
       }
       if (review && (!nativeCodex || mapping || planTurn)) throw new Error('/review needs Codex over its App Server connection, in an ordinary conversation.')
@@ -2657,7 +2656,7 @@ function setupIPC(): void {
         freshPrompt,
         ...(antigravity ? { model: turn.model, thinking: chosen?.thinking, steering: !mapping } : {}),
         ...(driver?.acpCopilot ? { steering: !mapping } : {}),
-        ...(request.hostId === 'grok' ? { model: turn.model, thinking: effort, steering: !mapping } : {}),
+        ...(request.hostId === 'grok' || driver?.muse ? { model: turn.model, thinking: effort, steering: !mapping } : {}),
         // Below full access the agent's requests go to the person. A mapping turn
         // always runs with full access: setup shows no permission cards. An
         // Antigravity turn sent with no level asks.
@@ -2692,7 +2691,7 @@ function setupIPC(): void {
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
         team: teamLink,
         codexTransport, command: command ?? (review ? { name: 'review', args: '', standalone: true, hostId: request.hostId } : undefined),
-        ...(!mapping && (connection === 'acp' || connection === 'claude') ? { onCommands: (commands: AgentCommand[]) => {
+        ...(!mapping && (connection === 'acp' || connection === 'claude' || connection === 'muse') ? { onCommands: (commands: AgentCommand[]) => {
           const key = commandsKey(project.id, threadId, request.hostId)
           if (liveCommands.size >= 100 && !liveCommands.has(key)) liveCommands.delete(liveCommands.keys().next().value!)
           liveCommands.set(key, { root: fs.realpathSync(workPath), session: deliveryRunner.session(project.id, threadId, request.hostId) ?? resume, commands })
@@ -2701,7 +2700,7 @@ function setupIPC(): void {
         } } : {}),
         ...(chosen ? { transport: 'acp' as const, model: turn.model, thinking: chosen.thinking } : driver?.acp || driver?.acpArgs ? { transport: 'acp' as const, thinking: effort } : effort ? { thinking: effort } : {}),
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'confirm' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review, compact } } : {}),
-        ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
+        ...(acp ? driver?.muse ? { muse: acp } : { acp } : {}),
         // Copilot's print mode cannot ask, so it stands in only at full access.
         ...(command || review || nativeCodex || driver?.acp || driver?.muse || acpAccess ? {} : { fresh: printPlan }),
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {

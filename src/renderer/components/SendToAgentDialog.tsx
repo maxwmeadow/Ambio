@@ -897,7 +897,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       if (outgoing.length || attachedSheetId || codeFitFileIds.length) return 'Remove attachments before sending this command.'
       return /[!@]/.test(parsed.args + parsed.remainder) ? 'This command takes plain text arguments. Remove file and shell references.' : null
     }
-    const maintenance = (hostId === 'codex' || hostId === 'muse') && !command.path && ['review', 'compact'].includes(command.name)
+    const maintenance = !command.path && (hostId === 'codex' ? ['review', 'compact'] : hostId === 'muse' ? ['compact'] : []).includes(command.name)
     if (maintenance && (command.args || parsed.remainder)) return 'Send this command on its own. Send any instructions in a separate message.'
     if (command.standalone && !command.path && (outgoing.length || attachedSheetId || codeFitFileIds.length)) {
       return maintenance ? 'Remove attachments before sending this command.' : 'Add instructions on a new line to send attachments after this command.'
