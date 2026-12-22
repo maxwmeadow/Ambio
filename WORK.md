@@ -314,6 +314,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `setup-antigravity-e2e` `canvas.spec.ts` "setup maps a codebase with an agent Ambio runs…" still expects "Ambio adds itself to Antigravity first", which went with print mode. Fails on main (3a5890ad) too. (2026-12-22)
 - ⬜ `context-meter-muse` Muse Code reports token counts but has no context gauge; Copilot's subagents are left out of its gauge. Check whether Muse reports its window. (2026-12-22)
 - ⬜ `background-tasks-live` Try background tasks with the real Codex CLI (a command open at the end of a turn, Stop, a follow-up), then Grok, Muse, Cursor and Devin where installed. (2026-12-19)
 - ⬜ `codex-memory-live` Codex's memory is turned on, but nobody has seen it write notes in a session Ambio starts: it does so only for conversations idle for hours, and a process that ends sooner may cut it off. Checked with codex-cli 0.171: `features.memories=true` makes `~/.codex/memories_v2` with `extensions/ad_hoc`, where Ambio looks; asked in that first turn to remember a project fact, Codex wrote it to the project's `AGENTS.md`. Still to see: a note or a summary appearing, and what it costs in plan usage. (2026-12-22)
