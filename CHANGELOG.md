@@ -7,6 +7,12 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- **Memory** shows what your agents remember about your project, and the instruction files each one reads, such as `AGENTS.md`, `CLAUDE.md` and Cursor's rules. Add, edit and delete the notes of Claude Code, Codex and Grok Build, and the ones Muse Code keeps in the project. GitHub Copilot and Devin keep theirs online, so Memory links to them. When an agent saves a note, it appears under the reply: click it to open it in Memory, or undo it. It is all on iPhone too, from the conversation menu.
+
+- Codex now remembers across conversations in the sessions Ambio starts. It writes its notes in the background, which uses some of your Codex plan, and uses them in all your projects. Turn it off in Memory, under Codex.
+
+- Grok Build now remembers between conversations in the sessions Ambio starts, unless you turned its memory off in Grok. Turn it off in Memory, under Grok Build.
+
 - Search now finds what was said in your conversations, however old and with any agent. Press Ctrl+K (⌘K on a Mac), type a few words, and open a result to land on them, with arrows to step through the other matches. **Search all projects** looks beyond the open one. On iPhone, **Search sessions** does the same once the desktop app is updated.
 
 - A conversation's top bar shows how full the agent's context is, on your computer and your phone. Open it to see what takes the space and when the agent compacts by itself. When an agent compacts the conversation, a note says so. Works with Claude Code, Codex, Antigravity, Copilot and Ambio chat.

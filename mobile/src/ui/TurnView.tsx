@@ -8,11 +8,13 @@ import Motion, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import { StyleSheet, Text, View } from 'react-native'
 import { TurnActivity } from './TurnActivity'
 import { clientLabel } from '@shared/agentDelivery.ts'
+import type { TurnSavedNotes } from '@shared/memory.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { compactionNotes, remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
 import { AgentMark, agentName } from './Artwork'
 import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
+import { SavedNotes, type SavedNoteActions } from './Memory'
 import { MarkedText, MatchPlace } from './Marks'
 import type { Marks } from '@shared/remote/turnMatches.ts'
 import type { TurnMarks } from './useMatches'
@@ -100,7 +102,7 @@ function NewMarker() {
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, marks, compacting }: {
+export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, saved, savedActions, marks, compacting }: {
   /** The words a search lights up in this turn. */
   marks?: TurnMarks
   /** The agent is summarizing the conversation to free its context. */
@@ -121,6 +123,9 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
   background?: { count: number; steps: ReadonlySet<string> }
   /** Tasks that ended after this turn, where the agent did not come back to them. */
   notes?: string[]
+  /** What this turn saved to its client's memory. */
+  saved?: TurnSavedNotes
+  savedActions?: SavedNoteActions
 }) {
   const palette = usePalette()
   const [prompt, response] = messagesOf(turn, agentName(turn.route.client))
@@ -190,6 +195,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
               </View>
             )}
           </>)}
+      {saved && savedActions && <SavedNotes turn={saved} actions={savedActions} />}
       {notes?.map((note, index) => <Text key={index} style={[type.caption, { color: palette.muted }]}>{note}</Text>)}
     </Motion.View>
   )

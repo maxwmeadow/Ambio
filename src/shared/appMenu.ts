@@ -85,6 +85,7 @@ export type CommandId =
   | 'investigation.browse'
   | 'agent.architectureDraft'
   | 'view.reviewChanges'
+  | 'view.memory'
   | 'view.checkouts'
   | 'view.zoomIn'
   | 'view.zoomOut'
@@ -178,6 +179,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.documents': { id: 'view.documents', label: 'Documents', accelerator: 'CmdOrCtrl+Shift+D', needsProject: true },
   'view.explorer': { id: 'view.explorer', label: 'Model Explorer', accelerator: 'CmdOrCtrl+Shift+O', needsProject: true },
   'view.reviewChanges': { id: 'view.reviewChanges', label: 'Review Changes', needsProject: true },
+  'view.memory': { id: 'view.memory', label: 'Memory', needsProject: true },
   // The branch chip's popover: every checkout of the project (GIT_AND_PROJECT_SHAPES).
   'view.checkouts': { id: 'view.checkouts', label: 'Branches and Worktrees…', accelerator: 'CmdOrCtrl+Shift+B', needsProject: true },
   'view.zoomIn': { id: 'view.zoomIn', label: 'Zoom In Interface', accelerator: 'CmdOrCtrl+Alt+=' },
@@ -329,7 +331,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'agent', label: 'Agent', entries: [
-      command('agent.message'), command('agent.architectureDraft'), separator, command('agent.connect'), command('agent.mcpServers'), command('agent.guidedSetup'),
+      command('agent.message'), command('agent.architectureDraft'), command('view.memory'), separator, command('agent.connect'), command('agent.mcpServers'), command('agent.guidedSetup'),
     ],
   })
 

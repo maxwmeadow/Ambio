@@ -10,6 +10,7 @@ import type { AgentToolSetup, DeliveryEvent, DeliveryHost, DeliveryRequest, Deli
 import type { ResumeState } from '../src/shared/agentResume'
 import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings'
 import type { EffectiveCapability } from '../src/shared/remote/changes'
+import type { MemoryNoteText, MemorySaveResult, MemoryView } from '../src/shared/memory'
 import type { AgentPreferences, PreferencesPatch } from '../src/shared/remote/preferences'
 import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
@@ -422,6 +423,16 @@ contextBridge.exposeInMainWorld('ambio', {
   openDroppedFiles: (files: File[]): Promise<void> => ipcRenderer.invoke('editor:open-dropped', files.map(file => webUtils.getPathForFile(file)).filter(Boolean)),
   listEditorDirectory: (workspaceId: string, directory: string): Promise<EditorDirectoryEntry[]> => ipcRenderer.invoke('editor:list', workspaceId, directory),
   readEditorFile: (workspaceId: string, file: EditorFile): Promise<FileSource> => ipcRenderer.invoke('editor:read', workspaceId, file),
+  memory: {
+    list: (workspaceId: string, conversationId?: string): Promise<MemoryView> => ipcRenderer.invoke('memory:list', workspaceId, conversationId),
+    note: (workspaceId: string, clientId: string, id: string): Promise<MemoryNoteText | null> => ipcRenderer.invoke('memory:note', workspaceId, clientId, id),
+    create: (workspaceId: string, clientId: string, title: string, text: string): Promise<MemoryNoteText> => ipcRenderer.invoke('memory:create', workspaceId, clientId, title, text),
+    save: (workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string): Promise<MemorySaveResult> => ipcRenderer.invoke('memory:save', workspaceId, clientId, id, title, text, hash),
+    remove: (workspaceId: string, clientId: string, id: string): Promise<{ restore: string }> => ipcRenderer.invoke('memory:delete', workspaceId, clientId, id),
+    restore: (token: string): Promise<void> => ipcRenderer.invoke('memory:restore', token),
+    undo: (workspaceId: string, run: string, id: string): Promise<void> => ipcRenderer.invoke('memory:undo', workspaceId, run, id),
+    openFile: (workspaceId: string, id: string): Promise<EditorFile> => ipcRenderer.invoke('memory:open-file', workspaceId, id),
+  },
   saveEditorFile: (workspaceId: string, file: EditorFile, content: string, hash: string): Promise<SaveSourceResult> => ipcRenderer.invoke('editor:save', workspaceId, file, content, hash),
   /** The filesystem path of a dropped File (Electron no longer puts it on File). */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
@@ -773,6 +784,16 @@ declare global {
       openDroppedFiles: (files: File[]) => Promise<void>
       listEditorDirectory: (workspaceId: string, directory: string) => Promise<EditorDirectoryEntry[]>
       readEditorFile: (workspaceId: string, file: EditorFile) => Promise<FileSource>
+      memory: {
+        list: (workspaceId: string, conversationId?: string) => Promise<MemoryView>
+        note: (workspaceId: string, clientId: string, id: string) => Promise<MemoryNoteText | null>
+        create: (workspaceId: string, clientId: string, title: string, text: string) => Promise<MemoryNoteText>
+        save: (workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string) => Promise<MemorySaveResult>
+        remove: (workspaceId: string, clientId: string, id: string) => Promise<{ restore: string }>
+        restore: (token: string) => Promise<void>
+        undo: (workspaceId: string, run: string, id: string) => Promise<void>
+        openFile: (workspaceId: string, id: string) => Promise<EditorFile>
+      }
       saveEditorFile: (workspaceId: string, file: EditorFile, content: string, hash: string) => Promise<SaveSourceResult>
       pathForFile: (file: File) => string
       saveAttachment: (workspaceId: string, input: { kind: 'text'; text: string } | { kind: 'image'; bytes: Uint8Array; type: string; name?: string }) => Promise<Attachment>

@@ -107,7 +107,10 @@ export class HostRuntime {
     this.audit = new AuditLog(options.auditDirectory)
     this.preferences = new AgentPreferenceStore(this.store)
     this.account = new AmbioAccount({ store: this.store, vault: options.vault, ...(options.openUrl ? { openUrl: options.openUrl } : {}), onChange: () => this.accountChanged() })
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(options.projectRoot ? { projectRoot: options.projectRoot } : {}), ...(options.handoff ? { handoff: options.handoff } : {}), ...(options.rename ? { rename: options.rename } : {}), ...(options.commands ? { commands: options.commands } : {}), ...(options.usage ? { usage: options.usage } : {}), ...(options.resume ? { resume: options.resume } : {}), ...(options.teams ? { teams: options.teams } : {}), ...(this.chat ? { chat: this.chat } : {}), search: (workspaceIds, query, limit) => this.indexer.search(workspaceIds, query, limit, true), recall: conversationId => this.recall(conversationId) }, this.preferences)
+    // Everything the computer can read goes through whole, so a new kind cannot be left out here; attachments and chat become the host's own.
+    const { chat: _source, ...reads } = options
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { ...reads, ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(this.chat ? { chat: this.chat } : {}),
+      search: (workspaceIds, query, limit) => this.indexer.search(workspaceIds, query, limit, true), recall: conversationId => this.recall(conversationId) }, this.preferences)
   }
 
   /**

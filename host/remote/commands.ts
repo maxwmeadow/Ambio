@@ -6,6 +6,7 @@
  * never taken from the client.
  */
 import { deskConversationId, type CommittedChange, type ConversationSummary, type Principal } from '../../src/shared/remote/changes.ts'
+import type { InstructionFileText, InstructionSaveResult, MemoryNoteText, MemorySaveResult, MemoryView, TurnSavedNotes } from '../../src/shared/memory.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
@@ -87,6 +88,18 @@ export interface ComputerReads {
     stop(workspaceId: string, conversationId: string, taskId: string): Promise<void>
     /** What a task has printed so far, or what a subagent is doing. */
     output?(workspaceId: string, conversationId: string, taskId: string): Promise<string>
+  }
+  /** What each client remembers and which files instruct it (electron/clientMemory.ts), in the checkout the conversation works in. */
+  memory?: {
+    list(workspaceId: string, conversationId?: string): Promise<MemoryView>
+    saved(workspaceId: string, conversationId: string): TurnSavedNotes[]
+    note(workspaceId: string, clientId: string, noteId: string, conversationId?: string): Promise<MemoryNoteText | null>
+    file(workspaceId: string, fileId: string, conversationId?: string): Promise<InstructionFileText>
+    save(workspaceId: string, clientId: string, noteId: string, title: string, text: string, hash: string, conversationId?: string): Promise<MemorySaveResult>
+    create(workspaceId: string, clientId: string, title: string, text: string, conversationId?: string): Promise<MemoryNoteText>
+    remove(workspaceId: string, clientId: string, noteId: string, conversationId?: string): Promise<unknown>
+    undo(workspaceId: string, run: string, noteId: string): Promise<void>
+    saveFile(workspaceId: string, fileId: string, text: string, hash: string, conversationId?: string): Promise<InstructionSaveResult>
   }
   teams?: {
     list(): TeamOffer[]
@@ -409,6 +422,47 @@ export class RemoteCommands {
           if (!tasks.list(workspaceId, conversationId).some(task => task.id === taskId)) return refused('not-found', 'That task has already ended')
           this.record(principal, operation, workspaceId, conversationId, undefined, 'accepted')
           return tasks.stop(workspaceId, conversationId, taskId).then(() => ({ ok: true as const, result: {} }), error => refused('conflict', error instanceof Error ? error.message : 'The task could not be stopped'))
+        }
+        case 'memory.list':
+        case 'memory.saved':
+        case 'memory.note':
+        case 'memory.file': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const memory = this.computer.memory
+          if (!memory) return refused('unavailable', 'This computer does not share its agents’ memory')
+          const conversationId = input.conversationId === undefined ? undefined : text(input.conversationId, 'conversationId')
+          const reading: Promise<unknown> = operation === 'memory.list' ? memory.list(workspaceId, conversationId)
+            : operation === 'memory.saved' ? Promise.resolve(memory.saved(workspaceId, text(input.conversationId, 'conversationId')))
+              : operation === 'memory.note' ? memory.note(workspaceId, text(input.clientId, 'clientId'), text(input.noteId, 'noteId', 1024), conversationId)
+                : memory.file(workspaceId, text(input.fileId, 'fileId', 4096), conversationId)
+          return reading.then(result => result === null ? refused('not-found', 'That note is gone') : { ok: true as const, result },
+            error => refused('unavailable', error instanceof Error ? error.message : 'The memory could not be read'))
+        }
+        case 'memory.save':
+        case 'memory.create':
+        case 'memory.delete':
+        case 'memory.undo':
+        case 'memory.saveFile': {
+          const memory = this.computer.memory
+          if (!memory) return refused('unavailable', 'This computer does not share its agents’ memory')
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId, 'edits')
+          if (!allowed.ok) {
+            this.record(principal, operation, workspaceId, undefined, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          const body = () => { if (typeof input.text !== 'string') throw new InvalidInput('text must be a string'); return input.text }
+          const note = () => [text(input.clientId, 'clientId'), text(input.noteId, 'noteId', 1024)] as const
+          const conversationId = input.conversationId === undefined ? undefined : text(input.conversationId, 'conversationId')
+          const writing: Promise<unknown> = operation === 'memory.save' ? memory.save(workspaceId, ...note(), text(input.title, 'title'), body(), text(input.hash, 'hash'), conversationId)
+            : operation === 'memory.create' ? memory.create(workspaceId, text(input.clientId, 'clientId'), text(input.title, 'title'), body(), conversationId)
+              : operation === 'memory.delete' ? memory.remove(workspaceId, ...note(), conversationId).then(() => ({}))
+                : operation === 'memory.undo' ? memory.undo(workspaceId, text(input.run, 'run'), text(input.noteId, 'noteId', 1024)).then(() => ({}))
+                  : memory.saveFile(workspaceId, text(input.fileId, 'fileId', 4096), body(), text(input.hash, 'hash'), conversationId)
+          this.record(principal, operation, workspaceId, undefined, undefined, 'accepted')
+          return writing.then(result => ({ ok: true as const, result }), error => refused('conflict', error instanceof Error ? error.message : 'The memory could not be changed'))
         }
         case 'team.save': {
           const teams = this.computer.teams

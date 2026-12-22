@@ -102,6 +102,8 @@ export interface CodexAppServerTurn {
   onServer?: (userAgent: string) => void
   /** Codex named the thread (thread/name/updated). */
   onThreadName?: (name: string) => void
+  /** The instruction files Codex loaded for the thread. */
+  onInstructions?: (paths: string[]) => void
   /** Commands Codex leaves running, across the turns of this process. */
   tasks?: TaskTracker
   approve?: (question: { title: string; detail: string; kind: string; questions?: Question[] }, signal: AbortSignal) => Promise<boolean | { answers: Record<string, string> }>
@@ -219,6 +221,7 @@ export class CodexAppServer {
       throw new Error('Codex did not confirm the requested sandbox and approval reviewer. No prompt was sent and access was not widened.')
     }
     this.threadId = result.thread.id
+    if (Array.isArray(result.instructionSources)) this.turn.onInstructions?.(result.instructionSources.filter((path: unknown): path is string => typeof path === 'string'))
     return this.current = this.take({})
   }
 
