@@ -12,6 +12,32 @@ The [Phase 4 desktop audit](MULTI_REPO.md) covers setup, the project
 switcher, Files, the Floor and Source Control. It also reproduces a
 wrong-file commit outside the original 13 map scenarios.
 
+## Phase 8 interruptions and recovery
+
+Windows, 2026-12-22 to 2026-12-23. [Cloud sync release checks](../CLOUD_MAP_SYNC.md#recovery-and-delivery-requirements)
+carry these findings into the client plan. All repositories, credentials
+challenges and databases in this run were disposable and local.
+
+| Test | Fault and required outcome |
+| --- | --- |
+| `TestGitRecoveryAfterProcessExit` | Stop a child running the actual handlers and SQLite database at a discard filter or post-commit hook. Reopen the same data. Expose retained originals or the new commit, block transfer and refuse stale approval. Keep Git locks and backups, then recover the map without repeating a commit. |
+| `TestGitFailurePushScope` | Two remotes, changed upstream or address, conflicting push destination, multiple push URLs, custom refspec and automatic tags. Refuse ambiguous destinations. Send only the reviewed commit to the tracked branch. |
+| `TestGitFailureRemote` | Use Git smart HTTP on loopback. Reject credentials, lose the response after receive-pack succeeds, interrupt an incoming pack and switch branches while fetching. Check remote uncertainty, unchanged local branches and explicit retries. |
+| `TestGitFailureShallow` | A depth-one clone lacks the ancestor. After unshallowing, the merge base resolves and the local system survives. |
+| `TestGitFailureSwitchBurst` | Index 1,001 source files, create a branch-only system, then make 15 external switches with no settling delay between them. Verify the final main map and the branch-only system on return. The larger fixture allows two minutes for initial indexing. |
+| `TestRecoveryIsPrivateToLinkedWorktree`, `TestRecoveryDamagedRecordStaysVisible` | Resolve a linked checkout from a subfolder, isolate the warning from the primary checkout, refuse approval after HEAD moves and preserve unreadable records. |
+| `branches.spec.ts` | With simulated responses, show the backup path and lock, recheck and resume only after explicit review. Hold a pre-review poll and release it last. Hide an unconfirmed push action until a remote check succeeds. |
+
+The real replacement-clone test exposed a stale warning alongside
+“Repository reconnected.” Source Control now requests a fresh snapshot
+after an action and ignores any response that it superseded.
+
+These tests exercise process termination. Power loss, installed builds,
+hosted providers, credential managers, network filesystems and races in
+the final Git invocation still need separate checks. The remote error
+flag is in memory. Never use its absence after restart to certify delivery.
+Run the same suite on macOS and Linux before closing the platform work.
+
 ## Phase 7 two local devices
 
 The 2026-12-22 Windows runs passed all nine two-device scenarios and
@@ -326,6 +352,7 @@ count does not estimate the percentage of everyday actions that fail.
 From the project root, with the repository's normal build prerequisites:
 
 ```sh
+npm run test:archd -- -count=1 -tags=gitreadiness -run "^Test(GitRecoveryAfterProcessExit|GitFailure)" -v
 npm run test:archd -- -count=1 -tags=gitreadiness -run "^Test(GitDevices|PortableMap|RepositoryIdentityRootReplacement)" -v
 npm run test:archd -- -count=1 -run "^Test(WriteAfterReview|DiscardAndCommit|SubmoduleWrites|FailedFetch|SwitchRefuses|CommitAllRefusal|DiscardRefuses|StaleCheckout)" -v
 npx playwright test tests/e2e/branches.spec.ts tests/e2e/multi-repo.spec.ts --workers=1

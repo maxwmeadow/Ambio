@@ -91,7 +91,7 @@ export function apiFinishRunWorktree(workspaceId: string, rootId: string, action
     '/api/checkouts/finish', { workspaceId, rootId, action }, 'Unable to finish that run')
 }
 
-type ReviewedCheckout = { branch: string; headCommit: string }
+type ReviewedCheckout = { branch: string; headCommit: string; upstream?: string; remoteRevision?: string }
 const expectedHead = (checkout?: ReviewedCheckout) => checkout && ({ branch: checkout.branch, commit: checkout.headCommit })
 
 /** Switch the Floor's checkout to another branch, or to a new one started
@@ -108,6 +108,10 @@ export function apiDeleteBranch(workspaceId: string, branch: string, repository?
 
 export function apiReconnectRepository(workspaceId: string, revision: string) {
   return postCheckout<{ reconnected: boolean }>('/api/checkouts/reconnect', { workspaceId, revision }, 'Unable to reconnect that repository')
+}
+
+export function apiReviewInterruptedWrite(workspaceId: string, revision: string) {
+  return postCheckout<{ reviewed: boolean }>('/api/checkouts/recovery', { workspaceId, revision }, 'Unable to finish Git recovery')
 }
 
 export type CheckoutSyncAction = 'fetch' | 'pull' | 'push' | 'publish'
@@ -129,7 +133,10 @@ export function apiManageRemote(
 
 /** Fetch, fast-forward pull, push or publish the Floor's branch (docs/GIT_WORKFLOW.md stage 1). */
 export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction, repository?: string, remote?: string, checkout?: ReviewedCheckout) {
-  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action, repository, expected: action === 'fetch' ? undefined : expectedHead(checkout), ...(remote ? { remote } : {}) }, 'Unable to reach the remote')
+  const review = action !== 'fetch' && checkout
+    ? { expected: expectedHead(checkout), expectedUpstream: checkout.upstream ?? '', remoteRevision: checkout.remoteRevision }
+    : {}
+  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action, repository, ...review, ...(remote ? { remote } : {}) }, 'Unable to reach the remote')
 }
 
 /** A changed file in the Floor's checkout, with Git's one-letter states

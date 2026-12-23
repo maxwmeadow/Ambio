@@ -161,7 +161,7 @@ func readIndex(path string) ([]byte, error) {
 	return data, err
 }
 
-func (w *ReviewedWrite) withIndex(ctx context.Context, paths []string, stage bool, message string) (string, error) {
+func (w *ReviewedWrite) withIndex(ctx context.Context, paths []string, stage bool, message string) (commit string, resultErr error) {
 	index := filepath.Join(w.checkout.GitDir, "index")
 	before, err := readIndex(index)
 	if err != nil {
@@ -221,6 +221,17 @@ func (w *ReviewedWrite) withIndex(ctx context.Context, paths []string, stage boo
 			return "", err
 		}
 	}
+	action := "stage"
+	if message != "" {
+		action = "commit"
+	} else if !stage {
+		action = "unstage"
+	}
+	finish, err := w.recordWrite(tmp, action)
+	if err != nil {
+		return "", err
+	}
+	defer func() { finish(errors.Is(resultErr, ErrCommitUncertain)) }()
 	if err := lock.write(prepared); err != nil {
 		return "", err
 	}

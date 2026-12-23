@@ -72,6 +72,12 @@ func verifyBindings(database *sql.DB, root db.Root) error {
 		if current, err := checkoutID(root, folder); err != nil || current != id {
 			return fmt.Errorf("the checkout at %s changed. Review the repository in Source Control before continuing", filepath.Join(root.Path, folder))
 		}
+		path := filepath.Join(root.Path, filepath.FromSlash(folder))
+		if pending, err := gitworktree.PendingWrite(path); err != nil {
+			return err
+		} else if pending != nil {
+			return pending
+		}
 	}
 	return nil
 }

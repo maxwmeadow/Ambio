@@ -370,9 +370,11 @@ export function buildSync(checkout: Pick<CheckoutStatus, 'branch' | 'headState' 
   }
   const { ahead, behind } = checkout
   const base = { ahead, behind, canCheck, checked, uncommitted, remotes }
-  if (checkout.remoteUnverified && upstream) {
+  if (checkout.remoteUnverified && hasRemote) {
     return { ...blank, state: 'unverified', canCheck, checked: 'Unverified', uncommitted, remotes, remote: upstream,
-      headline: 'Remote status unverified', detail: `Check for updates to confirm the status of ${upstream}.` }
+      headline: 'Remote status unverified', detail: upstream
+        ? `Check for updates to confirm the status of ${upstream}.`
+        : 'Check the remote for this branch before publishing again.' }
   }
   if (!upstream) {
     if (checkout.publishRemote) {

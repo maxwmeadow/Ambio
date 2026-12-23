@@ -7,7 +7,7 @@ import { GitIcon } from './GitIcon'
 import { SectionLabel, ToolButton } from './SourceControlParts'
 import { SourceControlChanges } from './SourceControlChanges'
 import { Chevron } from './ui/Chevron'
-import { apiDeleteBranch, apiFinishRunWorktree, apiFocusCheckout, apiGetBranchReview, apiInitGit, apiListBranches, apiManageRemote, apiReconnectRepository, apiSwitchBranch, apiSyncCheckout, type BranchListing, type CheckoutSyncAction } from '../canvas/arcdApi'
+import { apiDeleteBranch, apiFinishRunWorktree, apiFocusCheckout, apiGetBranchReview, apiInitGit, apiListBranches, apiManageRemote, apiReconnectRepository, apiReviewInterruptedWrite, apiSwitchBranch, apiSyncCheckout, type BranchListing, type CheckoutSyncAction } from '../canvas/arcdApi'
 import { useGraphStore } from '../store/graphStore'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import type { BranchReview } from '../../shared/types'
@@ -72,6 +72,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const [repository, setRepository] = useState<string>()
   const [confirmBinding, setConfirmBinding] = useState<string>()
   const issue = snapshot?.repositoryIssues?.[0]
+  const recovery = snapshot?.recovery
   const selectedRepository = snapshot?.repositories?.find(entry => entry.folder === repository)
   const systems = useGraphStore(state => state.systems)
   const frameIds = useMemo(() => new Set(systems.filter(system => system.kind === 'repository').map(system => system.id)), [systems])
@@ -157,7 +158,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   // changes only remote-tracking refs (docs/GIT_WORKFLOW.md principle 3).
   const checkRemote = useCallback(async (signal: AbortSignal) => {
     const fresh = useCheckoutStore.getState().snapshot
-    if (signal.aborted || fresh?.workspaceId !== workspaceId || fresh.repositoryIssues?.length) return
+    if (signal.aborted || fresh?.workspaceId !== workspaceId || fresh.repositoryIssues?.length || fresh.recovery) return
     const floor = repository ? fresh.repositories?.find(entry => entry.folder === repository) : focusedCheckout(fresh)
     if (!floor || ('submodule' in floor && floor.submodule) || (floor.headState !== 'commit' && floor.headState !== 'unborn') || !(floor.upstream || floor.publishRemote || floor.remotes?.length)) return
     if (!floor.remoteUnverified && floor.fetchedAt && Date.now() - floor.fetchedAt < FETCH_FRESH_MS) return
@@ -168,7 +169,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     } catch (error) {
       if (!signal.aborted) setCheckError(error instanceof Error ? error.message : 'Ambio could not reach the remote.')
     } finally {
-      if (!signal.aborted) await useCheckoutStore.getState().refresh(workspaceId)
+      if (!signal.aborted) await useCheckoutStore.getState().refresh(workspaceId, { fresh: true })
       if (!signal.aborted) setChecking(false)
     }
   }, [workspaceId, repository])
@@ -264,9 +265,9 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     setNotice(null)
     try {
       const done = await work()
+      await useCheckoutStore.getState().refresh(workspaceId, { fresh: true })
       setNotice(done)
       setNoticeDone(true)
-      await useCheckoutStore.getState().refresh(workspaceId)
     } catch (error) {
       setNoticeDone(false)
       setNotice(error instanceof Error ? error.message : 'Ambio could not do that.')
@@ -364,7 +365,6 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     try {
       await apiSyncCheckout(workspaceId, kind, repository, remote, floor)
     } catch (error) {
-      if (kind !== 'fetch' && kind !== 'pull') throw error
       setCheckError(error instanceof Error ? error.message : 'Ambio could not reach the remote.')
       return null
     }
@@ -497,7 +497,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               <path d="M6 7.2v9.6M18 10.2c0 4-6 3.4-11 7" />
             </svg>
           )}
-          <strong>{issue ? 'Review checkout' : chip.label}</strong>
+          <strong>{recovery ? 'Review Git operation' : issue ? 'Review checkout' : chip.label}</strong>
           {chip.dirty && <span className="ambio-branch-chip__dirty" aria-label="uncommitted changes" />}
           {chip.ahead > 0 && <span className="ambio-branch-chip__count">↑{chip.ahead}</span>}
           {chip.behind > 0 && <span className="ambio-branch-chip__count">↓{chip.behind}</span>}
@@ -516,7 +516,24 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
             aria-label="Branches and worktrees"
             style={{ '--ambio-checkouts-left': `${position.left}px`, '--ambio-checkouts-top': `${position.top}px` } as React.CSSProperties}
           >
-            {issue ? <>
+            {recovery ? <>
+              <header className="ambio-scm__titlebar">Source control</header>
+              <div className="ambio-checkouts__body ambio-reconnect">
+                <h2>Review interrupted {recovery.action}{recovery.branch && ` on ${recovery.branch}`}</h2>
+                <p>Indexing and Git writes are paused. Git directory <code>{recovery.gitDir}</code></p>
+                {recovery.problem && <p role="alert">{recovery.problem}</p>}
+                {recovery.action === 'commit' && <p>Git may have created the commit. Check <code>git log -1</code> before retrying. Previous commit {recovery.before.slice(0, 10) || 'none'}, current commit {recovery.current.slice(0, 10) || 'none'}.</p>}
+                {recovery.originals && <p>Compare the saved originals with your current files and copy back anything you need from <code>{recovery.originals}</code>.</p>}
+                <p>Review <code>git status</code> and <code>git diff --cached</code>. Resuming keeps your files, staging and any backups as they are.</p>
+                {recovery.locks.length > 0 && <p>Git locks found in the Git directory ({recovery.locks.join(', ')}). Wait for running commands to finish. Only remove a lock yourself if you’re sure it’s stale.</p>}
+                {recovery.revision && recovery.locks.length === 0 && <button className="ambio-sync__action" disabled={busy !== null} onClick={() => void act('review', async () => {
+                  await apiReviewInterruptedWrite(workspaceId, recovery.revision)
+                  return 'Git operation reviewed.'
+                })}>I’ve reviewed the checkout, resume</button>}
+                <button className="ambio-sync__action" data-secondary disabled={busy !== null} onClick={() => void act('refresh', async () => null)}>Check again</button>
+                {notice && <p className="ambio-checkouts__notice" data-done={noticeDone || undefined} role="status">{notice}</p>}
+              </div>
+            </> : issue ? <>
               <header className="ambio-scm__titlebar">Source control</header>
               <div className="ambio-checkouts__body ambio-reconnect">
                 <h2>{issue.replaced ? 'Different checkout' : 'Checkout missing'}</h2>
@@ -537,7 +554,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       onClick={() => setConfirmBinding(choice.revision)}>Review {choice.folder || 'this project folder'}…</button>}
                   </div>
                 ))}
-                {notice && <p className="ambio-checkouts__notice" role="status">{notice}</p>}
+                {notice && <p className="ambio-checkouts__notice" data-done={noticeDone || undefined} role="status">{notice}</p>}
               </div>
             </> : <>
             <header className="ambio-checkouts__header">
@@ -788,7 +805,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                           {syncTarget?.headState === 'unborn' && sync.remotes.length === 1 && (
                             <span className="ambio-sync__checked">{checking || busy === 'sync:fetch' ? 'Checking…' : checkError ? 'Check failed' : sync.checked}</span>
                           )}
-                          {syncTarget?.headState === 'commit' && !syncTarget.upstream && !sync.action && (
+                          {syncTarget?.headState === 'commit' && !syncTarget.upstream && !sync.action && sync.state !== 'unverified' && (
                             <button
                               type="button"
                               className="ambio-checkouts__back"

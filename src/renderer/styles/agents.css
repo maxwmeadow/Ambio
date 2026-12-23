@@ -311,6 +311,7 @@
 .ambio-checkouts__header { flex: 0 0 auto; }
 .ambio-checkouts .ambio-reconnect { padding: 14px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .ambio-reconnect h2 { margin: 0; font-size: 15px; }
+.ambio-reconnect code { user-select: text; }
 .ambio-reconnect p { margin: 6px 0 10px; }
 .ambio-reconnect .ambio-sync__action { margin-top: 6px; white-space: normal; height: auto; min-height: 30px; }
 

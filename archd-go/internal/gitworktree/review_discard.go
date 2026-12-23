@@ -54,6 +54,14 @@ func (w *ReviewedWrite) Discard(ctx context.Context, paths []string) (err error)
 		}
 	}
 
+	finish, err := w.recordWrite(tmp, "discard")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_, err := os.Stat(saved)
+		finish(!os.IsNotExist(err))
+	}()
 	var moved []string
 	defer func() {
 		if err == nil {

@@ -54,6 +54,11 @@ func openCheckoutServerIndexing(t *testing.T, dataDir, repo, indexed string) *Se
 
 func openIndexedProject(t *testing.T, dataDir, workspace, repo, indexed string) *Server {
 	t.Helper()
+	return openIndexedProjectWithin(t, dataDir, workspace, repo, indexed, 15*time.Second)
+}
+
+func openIndexedProjectWithin(t *testing.T, dataDir, workspace, repo, indexed string, timeout time.Duration) *Server {
+	t.Helper()
 	server := NewServer(dataDir, hub.New(), runtime.NewManager(hub.New()))
 	server.worktreeRefresh = time.Hour
 	payload, err := json.Marshal(openWorkspaceReq{WorkspaceID: workspace, Name: "checkout", RootPath: repo})
@@ -69,7 +74,7 @@ func openIndexedProject(t *testing.T, dataDir, workspace, repo, indexed string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitForWorktreeTest(t, "the checkout indexed", func() bool {
+	waitForWorktreeWithin(t, timeout, "the checkout indexed", func() bool {
 		roots, err := db.GetActiveRoots(sqlDB, workspace)
 		for _, root := range roots {
 			if err == nil && sameRootPath(root.Path, indexed) && root.IndexedAt != nil && *root.IndexedAt > 0 {

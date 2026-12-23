@@ -155,21 +155,27 @@ Git files and commits alone.
 
 - `POST /api/checkouts/sync {workspaceId, action}` with `fetch`, `pull`,
   `push`, `publish`, on the Floor's checkout. One Git network operation per
-  project at a time.
+  repository at a time.
 - Git runs with no terminal to prompt on (`GIT_TERMINAL_PROMPT=0`) and a time
   limit, so a missing credential is a clear error rather than a hang. Saved
   credentials (keychain, credential manager, ssh-agent) work as they do in a
   terminal.
-- Pull is `git pull --ff-only`. Push is `git push` to the upstream; Publish is
-  `git push -u <remote> <branch>`, offered when the branch has no upstream and
-  the repository has exactly one remote (or one named `origin`).
-- A failed fetch or pull marks the remote status unverified. Check for
+- Pull fetches the upstream, checks the destination and local HEAD again,
+  then fast-forwards to the verified commit. It never auto-stashes.
+- Push sends only the reviewed commit to the tracked branch. Ambio refuses
+  separate push destinations and multiple push URLs. Use Git directly
+  for these configurations. Publish sends the commit to the selected
+  remote, then links the local branch after Git confirms the push.
+- A failed remote command marks the remote status unverified. Check for
   updates retries it. While the status is unknown, Source Control hides
   cached upstream counts and actions. Each worktree has its own fetch time.
   An empty `FETCH_HEAD` gives no evidence of a successful check.
 - Desktop includes the displayed branch and commit in `expected` on switch,
   create, pull, push and publish. A mismatch pauses the action before Git
-  starts. A remote operation can still race a later external change.
+  starts. Remote writes and pulls also check the upstream and remote
+  addresses. A remote operation can still race a later external change.
+  If a push is unconfirmed, check the branch on the remote before retrying.
+  The remote may have accepted it even if the response never arrived.
 - Branches: `GET /api/checkouts/branches` lists each local branch with its
   upstream, ahead/behind, last commit and the checkout it is open in;
   `POST /api/checkouts/switch {create}` creates one at the Floor's HEAD;
@@ -195,6 +201,17 @@ Git files and commits alone.
   reviewable as claims like a pull; agents committing through MCP.
 
 #### Interrupted writes
+
+When Source Control shows **Review Git operation**, open it to see the
+affected checkout. Review the action in Git and compare any saved files
+before continuing. Choose **Check again** after resolving a stale lock.
+Resuming clears Ambio's recovery record and restarts indexing. It leaves
+your working files, staging, backups and Git history alone.
+
+If the recovery record itself is unreadable, Ambio cannot verify the
+operation. Review Git history, staging and any originals as described
+below. Keep a copy of `ambio-pending-write.json` outside the Git directory
+and move the damaged record aside only after verifying the checkout.
 
 If Ambio pauses a commit, check the branch, staged files and latest edits.
 The draft stays with its original branch. If Git may have committed before

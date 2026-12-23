@@ -787,6 +787,7 @@ export interface CheckoutStatus {
   publishRemote?: string
   /** Configured remotes for the Floor's checkout. */
   remotes?: CheckoutRemote[]
+  remoteRevision?: string
   agents: Array<{ sessionId: string; agent?: string; goal: string; startedAt: number }>
   touchedSystems: number
   collidingSystems: number
@@ -840,6 +841,7 @@ export interface RepositoryStatus {
   remoteUnverified?: boolean
   publishRemote?: string
   remotes?: CheckoutRemote[]
+  remoteRevision?: string
   submodule?: boolean
   worktrees?: CheckoutStatus[]
   error?: string
@@ -853,6 +855,17 @@ export interface CheckoutsSnapshot {
   /** Systems more than one checkout is changing. */
   collisions: BranchCollision[]
   repositories?: RepositoryStatus[]
+  recovery?: {
+    action: string
+    branch: string
+    before: string
+    current: string
+    originals?: string
+    problem?: string
+    gitDir: string
+    locks: string[]
+    revision: string
+  }
   repositoryIssues?: Array<{
     folder: string
     replaced: boolean

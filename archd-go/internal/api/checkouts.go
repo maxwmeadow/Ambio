@@ -1,8 +1,10 @@
 package api
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -51,6 +53,7 @@ type checkoutStatus struct {
 	RemoteUnverified bool                 `json:"remoteUnverified,omitempty"`
 	PublishRemote    string               `json:"publishRemote,omitempty"`
 	Remotes          []gitworktree.Remote `json:"remotes,omitempty"`
+	RemoteRevision   string               `json:"remoteRevision,omitempty"`
 	Agents           []collision.Agent    `json:"agents"`
 	// TouchedSystems counts systems this checkout changes against the others;
 	// CollidingSystems those another checkout changes too.
@@ -77,8 +80,9 @@ type checkoutsSnapshot struct {
 	Collisions []collision.BoundaryCollision `json:"collisions"`
 	// Repositories nested in the Floor's folder: one of several under a
 	// parent folder, or a submodule (docs/GIT_AND_PROJECT_SHAPES.md stage 6).
-	Repositories     []repositoryStatus `json:"repositories"`
-	RepositoryIssues []repositoryIssue  `json:"repositoryIssues,omitempty"`
+	Repositories     []repositoryStatus            `json:"repositories"`
+	RepositoryIssues []repositoryIssue             `json:"repositoryIssues,omitempty"`
+	Recovery         *gitworktree.InterruptedWrite `json:"recovery,omitempty"`
 }
 
 type repositoryStatus struct {
@@ -97,6 +101,7 @@ type repositoryStatus struct {
 	RemoteUnverified bool                 `json:"remoteUnverified,omitempty"`
 	PublishRemote    string               `json:"publishRemote,omitempty"`
 	Remotes          []gitworktree.Remote `json:"remotes,omitempty"`
+	RemoteRevision   string               `json:"remoteRevision,omitempty"`
 	Submodule        bool                 `json:"submodule,omitempty"`
 	Error            string               `json:"error,omitempty"`
 	Worktrees        []checkoutStatus     `json:"worktrees,omitempty"`
@@ -137,9 +142,16 @@ func repositoryState(folder string) repositoryStatus {
 	}
 	if remotes, err := gitworktree.ListRemotes(folder); err == nil {
 		status.Remotes = remotes
+		status.RemoteRevision = remoteRevision(remotes)
 		status.PublishRemote = gitworktree.PublishRemote(remoteNames(remotes))
 	}
 	return status
+}
+
+// A remote name can stay the same while its address changes.
+func remoteRevision(remotes []gitworktree.Remote) string {
+	data, _ := json.Marshal(remotes)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func remoteNames(remotes []gitworktree.Remote) []string {
@@ -334,6 +346,7 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 			}
 			if remotes, err := gitworktree.ListRemotes(checkout.Path); err == nil {
 				checkout.Remotes = remotes
+				checkout.RemoteRevision = remoteRevision(remotes)
 				checkout.PublishRemote = gitworktree.PublishRemote(remoteNames(remotes))
 			}
 		}
@@ -370,7 +383,7 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 		}
 	}
 	if focused != nil {
-		if err := verifyBindings(sqlDB, *focused); err != nil {
+		if err := verifyBindings(sqlDB, *focused); err != nil && !errors.As(err, &snapshot.Recovery) {
 			saved, err := db.RepositoryBindings(sqlDB, focused.ID)
 			if err != nil {
 				return checkoutsSnapshot{}, err

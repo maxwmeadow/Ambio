@@ -88,7 +88,7 @@ const CHANGES = () => [
 ]
 
 async function launch(checkouts: unknown) {
-  let snapshotState = structuredClone(checkouts) as typeof PARALLEL
+  let snapshotState = structuredClone(checkouts) as typeof PARALLEL & { recovery?: { locks: string[] } }
   focusRequests = []
   runRequests = []
   syncRequests = []
@@ -119,6 +119,10 @@ async function launch(checkouts: unknown) {
   await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
     const url = route.request().url()
     if (url.includes('/api/checkouts/focus')) focusRequests.push(route.request().postDataJSON())
+    if (url.includes('/api/checkouts/recovery')) {
+      runRequests.push({ path: '/api/checkouts/recovery', body: route.request().postDataJSON() })
+      delete snapshotState.recovery
+    }
     if (url.includes('/api/checkouts/sync')) {
       const request = route.request().postDataJSON()
       syncRequests.push(request)
@@ -214,11 +218,55 @@ async function launch(checkouts: unknown) {
   await skipAgentGuides(page)
   await expect(page.locator('.ambio-canvas-preparation')).toHaveCount(0)
   await expect(page.locator('.react-flow__node').first()).toBeAttached()
+  return snapshotState
 }
 
 test.afterEach(async () => {
   await app?.close()
-  if (e2eHome) rmSync(e2eHome, { recursive: true, force: true })
+  if (e2eHome) rmSync(e2eHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+})
+
+test('interrupted Git writes need a fresh lock check and explicit review', async () => {
+  const state = await launch({ ...PARALLEL, recovery: {
+    action: 'discard', branch: 'main', gitDir: '/repo/.git', originals: '/repo/.git/ambio-discard-test/original',
+    before: 'abc', current: 'abc', locks: ['index.lock'], revision: 'reviewed',
+  } })
+  const chip = page.locator('.ambio-branch-chip')
+  await expect(chip).toContainText('Review Git operation')
+  await chip.click()
+  const panel = page.locator('.ambio-reconnect')
+  await expect(panel).toContainText('/repo/.git/ambio-discard-test/original')
+  await expect(panel).toContainText('index.lock')
+  const resume = panel.getByRole('button', { name: /resume/ })
+  await expect(resume).toHaveCount(0)
+  state.recovery!.locks = []
+  await panel.getByRole('button', { name: 'Check again' }).click()
+  await expect(resume).toBeEnabled()
+  // Hold a poll that still sees the receipt. Review must start a new
+  // read even while this one is outstanding, and the old reply must lose.
+  const stale = structuredClone(state)
+  let release!: () => void
+  const barrier = new Promise<void>(resolve => { release = resolve })
+  let held = false
+  await page.route(url => url.pathname === '/api/checkouts', async route => {
+    held = true
+    await barrier
+    await route.fulfill({ json: stale, headers: { 'x-ambio-test': 'stale' } })
+  }, { times: 1 })
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:checkouts-changed')))
+  await expect.poll(() => held).toBe(true)
+  const oldReply = page.waitForResponse(response => response.headers()['x-ambio-test'] === 'stale')
+  try {
+    await resume.click()
+    await expect(chip).toContainText('main')
+  } finally {
+    release()
+  }
+  await (await oldReply).finished()
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await expect(chip).toContainText('main')
+  expect(runRequests).toEqual([{ path: '/api/checkouts/recovery', body: { workspaceId: 'demo', revision: 'reviewed' } }])
+  expect(commitRequests).toHaveLength(0)
 })
 
 test('the branch chip shows the Floor’s branch and opens every checkout', async () => {
@@ -254,7 +302,7 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   await expect.poll(() => syncRequests).toEqual([{ workspaceId: 'demo', action: 'fetch' }])
   await rows.first().getByRole('button', { name: 'Push 1 commit' }).click()
   await expect(popover).toContainText('Pushed 1 commit to origin/main.')
-  expect(syncRequests.at(-1)).toEqual({ workspaceId: 'demo', action: 'push', expected: { branch: 'main', commit: '9fc31ab4470e' } })
+  expect(syncRequests.at(-1)).toEqual({ workspaceId: 'demo', action: 'push', expected: { branch: 'main', commit: '9fc31ab4470e' }, expectedUpstream: 'origin/main' })
   await expect(rows.nth(1)).toContainText('codex/retry-checkout')
   await expect(rows.nth(1)).toContainText('Retry failed checkout payments')
   await expect(rows.nth(1)).toContainText('1 shared with another branch')
@@ -508,6 +556,30 @@ test('an Ambio run is applied or discarded, and the Floor switches branch, from 
   await switcher.click()
   await list.getByRole('button', { name: /codex\/retry-checkout/ }).click()
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
+})
+
+test('an unconfirmed push hides the retry action until a new remote check', async () => {
+  await launch({ workspaceId: 'demo', vcs: 'git', collisions: [], checkouts: [
+    checkout({ upstream: 'origin/main', ahead: 1, fetchedAt: Date.now(), remoteRevision: 'original' }),
+  ] })
+  const requests: unknown[] = []
+  await page.route(url => url.pathname === '/api/checkouts/sync', route => {
+    const request = route.request().postDataJSON()
+    requests.push(request)
+    return request.action === 'push'
+      ? route.fulfill({ status: 409, json: { error: 'Check the remote before retrying.' } })
+      : route.fulfill({ json: { action: 'fetch', branch: 'main' } })
+  })
+  await page.locator('.ambio-branch-chip').click()
+  const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  const push = panel.getByRole('button', { name: 'Push 1 commit' })
+  await push.click()
+  await expect(panel.getByText('Remote status unverified')).toBeVisible()
+  await expect(panel.getByText(/Check the remote before retrying/)).toBeVisible()
+  await expect(push).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Check for updates' }).click()
+  await expect(push).toBeVisible()
+  expect(requests).toEqual([expect.objectContaining({ action: 'push', remoteRevision: 'original', expectedUpstream: 'origin/main' }), expect.objectContaining({ action: 'fetch' })])
 })
 
 test('a failed remote check replaces Up to date until a retry succeeds', async () => {

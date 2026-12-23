@@ -1640,8 +1640,8 @@ to API-key billing or another account. Setup and live-account validation:
 - **Talking to the remote** (docs/GIT_WORKFLOW.md stage 1,
   `api/checkout_sync.go`, `gitworktree/sync.go`): `POST
   /api/checkouts/sync` fetches, pulls (`--ff-only`), pushes (never forced)
-  or publishes (`push --set-upstream` to the only remote or `origin`) the
-  Floor's checkout, one at a time per project, with `GIT_TERMINAL_PROMPT=0`
+  or publishes the reviewed commit and sets tracking after success.
+  Operations run one at a time per repository with `GIT_TERMINAL_PROMPT=0`
   and a 2-minute limit so a missing credential fails rather than hangs.
   `syncRefusal` turns Git's refusals (diverged, local changes in the way,
   rejected push, sign-in, network) into what to do. The snapshot's Floor
@@ -1747,10 +1747,22 @@ to API-key billing or another account. Setup and live-account validation:
   On success the prepared index replaces the live one by rename. Subfolder
   commits refuse staged changes elsewhere. Discard moves originals aside,
   checks their bytes and restores tracked files without forcing overwrite.
-  See [failure recovery](GIT_WORKFLOW.md#interrupted-writes).
+  Before publication or moving originals, `gitworktree/recovery.go` writes
+  a synced `ambio-pending-write.json` receipt in the private Git directory.
+  After interruption, binding checks pause indexing, portable map transfers
+  and Source Control writes. `POST /api/checkouts/recovery` verifies the
+  stored checkout, receipt and HEAD while holding its own Git locks.
+  It removes only that receipt. See [failure recovery](GIT_WORKFLOW.md#interrupted-writes).
+  The desktop checkout store shares reads between polls. After a Source
+  Control action it starts a new read and ignores older replies, so a
+  pending poll cannot restore a cleared recovery or reconnect warning.
 - **Remote status**. Desktop sends the displayed branch and commit with
   switch, create, pull, push and publish. The daemon checks the live checkout
-  before invoking Git. A failed fetch or pull marks the checkout path
+  before invoking Git. Pull, push and publish also check the upstream and
+  a revision of the configured remotes. Pull compares the fetched and
+  tracking commits, then checks HEAD again before fast-forwarding.
+  Push specifies the commit and tracked ref explicitly and disables
+  automatic tags and submodule pushes. A remote error marks the checkout path
   unverified in memory until a successful check. An upstream missing its
   tracking ref is also unverified. Each worktree uses its own `FETCH_HEAD`.
 - **Git moves files too** (`internal/indexer/checkout.go`): before a file

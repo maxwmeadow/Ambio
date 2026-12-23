@@ -594,6 +594,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/collisions", s.handleCollisions)
 	mux.HandleFunc("/api/checkouts", s.handleCheckouts)
 	mux.HandleFunc("/api/checkouts/reconnect", s.handleReconnectRepository)
+	mux.HandleFunc("/api/checkouts/recovery", s.handleReviewInterruptedWrite)
 	mux.HandleFunc("/api/checkouts/init", s.handleInitGit)
 	mux.HandleFunc("/api/checkouts/remotes", s.handleManageRemotes)
 	mux.HandleFunc("/api/checkouts/focus", s.handleCheckoutFocus)

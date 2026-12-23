@@ -20,11 +20,13 @@ import (
 // journals as one "Pulled N commits" entry like a pull made anywhere else.
 func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		WorkspaceID string            `json:"workspaceId"`
-		Repository  string            `json:"repository"`
-		Action      string            `json:"action"`
-		Expected    *gitworktree.Head `json:"expected"`
-		Remote      string            `json:"remote"`
+		WorkspaceID    string            `json:"workspaceId"`
+		Repository     string            `json:"repository"`
+		Action         string            `json:"action"`
+		Expected       *gitworktree.Head `json:"expected"`
+		Upstream       *string           `json:"expectedUpstream"`
+		RemoteRevision string            `json:"remoteRevision"`
+		Remote         string            `json:"remote"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -73,7 +75,19 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx := r.Context()
+	head := gitworktree.Head{Branch: branch, Commit: focused.HeadCommit}
 	if body.Action != "fetch" {
+		if body.RemoteRevision != "" {
+			remotes, err := gitworktree.ListRemotes(focused.Path)
+			if err != nil || body.RemoteRevision != remoteRevision(remotes) {
+				jsonError(w, "The remote changed. Review Source Control again.", http.StatusConflict)
+				return
+			}
+		}
+		if body.Upstream != nil && *body.Upstream != status.Upstream {
+			jsonError(w, "The upstream branch changed. Review Source Control again.", http.StatusConflict)
+			return
+		}
 		if err := gitworktree.CheckWriteTarget(focused.Path, focused.Branch, body.Expected); err != nil {
 			jsonError(w, err.Error(), http.StatusConflict)
 			return
@@ -87,13 +101,13 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, fmt.Sprintf("%s has no upstream branch to pull from. Publish it first.", branch), http.StatusConflict)
 			return
 		}
-		err = gitworktree.Pull(ctx, focused.Path)
+		err = gitworktree.Pull(ctx, focused.Path, head, status.Upstream)
 	case "push":
 		if status.Upstream == "" {
 			jsonError(w, fmt.Sprintf("%s has no upstream branch yet. Publish it instead.", branch), http.StatusConflict)
 			return
 		}
-		err = gitworktree.Push(ctx, focused.Path)
+		err = gitworktree.Push(ctx, focused.Path, head, status.Upstream, "")
 	case "publish":
 		if status.Upstream != "" {
 			jsonError(w, fmt.Sprintf("%s already tracks %s. Push instead.", branch, status.Upstream), http.StatusConflict)
@@ -121,14 +135,12 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		err = gitworktree.Publish(ctx, focused.Path, remote, branch)
+		err = gitworktree.Push(ctx, focused.Path, head, "", remote)
 	}
-	if body.Action == "fetch" || body.Action == "pull" {
-		if err != nil {
-			s.failedFetch.Store(focused.Path, true)
-		} else {
-			s.failedFetch.Delete(focused.Path)
-		}
+	if err != nil {
+		s.failedFetch.Store(focused.Path, true)
+	} else if body.Action == "fetch" || body.Action == "pull" {
+		s.failedFetch.Delete(focused.Path)
 	}
 	s.resyncWorktrees(body.WorkspaceID)
 	if body.Repository != "" && body.Action == "pull" {
@@ -138,7 +150,13 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		jsonError(w, syncRefusal(body.Action, branch, status.Upstream, err), http.StatusConflict)
+		message := syncRefusal(body.Action, branch, status.Upstream, err)
+		var failure *gitworktree.SyncError
+		if (body.Action == "push" || body.Action == "publish") && errors.As(err, &failure) &&
+			!strings.Contains(failure.Output, "[rejected]") && !strings.Contains(failure.Output, "[remote rejected]") {
+			message = "The push wasn’t confirmed. Check the remote before retrying. " + message
+		}
+		jsonError(w, message, http.StatusConflict)
 		return
 	}
 	jsonOK(w, map[string]any{"action": body.Action, "branch": branch})

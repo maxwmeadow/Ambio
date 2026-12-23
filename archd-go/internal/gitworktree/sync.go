@@ -79,27 +79,111 @@ func Fetch(ctx context.Context, path string) error {
 	return err
 }
 
-// Pull brings the upstream's commits in when that is a fast-forward, and
-// refuses otherwise; merging diverged branches is a separate, explicit step.
-func Pull(ctx context.Context, path string) error {
-	_, err := syncGit(ctx, path, "pull", "--ff-only", "--quiet")
-	return err
+type syncTarget struct {
+	remote, ref, tracking, url, pushRemote string
 }
 
-// Push sends the branch's commits to its upstream. Never forced.
-func Push(ctx context.Context, path string) error {
-	_, err := syncGit(ctx, path, "push", "--quiet")
-	return err
-}
-
-// Publish pushes a branch that has no upstream yet and makes remote/branch
-// its upstream.
-func Publish(ctx context.Context, path, remote, branch string) error {
-	if remote == "" || branch == "" || strings.HasPrefix(remote, "-") || strings.HasPrefix(branch, "-") {
-		return errors.New("a remote and a branch are required to publish")
+// Ask Git for the actual remote and source ref. Splitting "origin/main"
+// ourselves would get remote names containing slashes and custom fetch
+// mappings wrong. Never treat a local branch as a remote.
+func trackedTarget(path, branch, upstream string) (syncTarget, error) {
+	raw, err := gitOutput(path, "for-each-ref", "--format=%(upstream:short)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)%00%(push:remotename)", "refs/heads/"+branch)
+	if err != nil {
+		return syncTarget{}, err
 	}
-	_, err := syncGit(ctx, path, "push", "--quiet", "--set-upstream", remote, "HEAD:refs/heads/"+branch)
+	fields := strings.Split(strings.TrimRight(string(raw), "\r\n"), "\x00")
+	if len(fields) != 5 || fields[0] != upstream || !strings.HasPrefix(fields[2], "refs/heads/") || !strings.HasPrefix(fields[3], "refs/remotes/") {
+		return syncTarget{}, ErrReviewChanged
+	}
+	url, err := remoteURL(path, fields[1], false)
+	return syncTarget{remote: fields[1], ref: fields[2], tracking: fields[3], url: url, pushRemote: fields[4]}, err
+}
+
+func remoteURL(path, remote string, push bool) (string, error) {
+	if remote == "" || remote == "." || strings.HasPrefix(remote, "-") {
+		return "", errors.New("Choose a configured remote first.")
+	}
+	args := []string{"remote", "get-url", "--all"}
+	if push {
+		args = append(args, "--push")
+	}
+	raw, err := gitOutput(path, append(args, remote)...)
+	url := strings.TrimRight(string(raw), "\r\n")
+	if err != nil || url == "" || strings.ContainsAny(url, "\r\n") {
+		return "", errors.New("Ambio needs one address for this remote. Review the remote in Git.")
+	}
+	return url, nil
+}
+
+// Fetch first so a branch switch, upstream change or second fetch while
+// waiting on the network cannot silently retarget the fast-forward.
+func Pull(ctx context.Context, path string, head Head, upstream string) error {
+	target, err := trackedTarget(path, head.Branch, upstream)
+	if err != nil {
+		return err
+	}
+	if _, err := syncGit(ctx, path, "fetch", "--quiet", "--no-recurse-submodules", target.remote, target.ref); err != nil {
+		return err
+	}
+	current, err := trackedTarget(path, head.Branch, upstream)
+	if err != nil || current != target {
+		return ErrReviewChanged
+	}
+	raw, err := gitOutput(path, "rev-parse", "FETCH_HEAD^{commit}", target.tracking+"^{commit}")
+	oids := strings.Fields(string(raw))
+	if err != nil || len(oids) != 2 || oids[0] != oids[1] {
+		return ErrReviewChanged
+	}
+	if err := CheckWriteTarget(path, head.Branch, &head); err != nil {
+		return err
+	}
+	_, err = syncGit(ctx, path, "merge", "--ff-only", "--no-autostash", "--quiet", oids[0])
 	return err
+}
+
+// Pin the source object and destination. A bare 'git push' can also
+// publish other branches, tags or submodules according to local config.
+func Push(ctx context.Context, path string, head Head, upstream, publishRemote string) error {
+	var target syncTarget
+	var err error
+	if publishRemote != "" {
+		target.remote, target.ref = publishRemote, "refs/heads/"+head.Branch
+		target.url, err = remoteURL(path, publishRemote, false)
+	} else {
+		target, err = trackedTarget(path, head.Branch, upstream)
+	}
+	if err != nil {
+		return err
+	}
+	pushURL, err := remoteURL(path, target.remote, true)
+	if err != nil || pushURL != target.url || (target.pushRemote != "" && target.pushRemote != target.remote) {
+		return errors.New("This remote has a separate push destination. Review it and push in Git.")
+	}
+	if err := CheckWriteTarget(path, head.Branch, &head); err != nil {
+		return err
+	}
+	if head.Commit == "" {
+		return errors.New("Make a commit before publishing this branch.")
+	}
+	_, err = syncGit(ctx, path, "push", "--quiet", "--no-follow-tags", "--recurse-submodules=no", target.remote, head.Commit+":"+target.ref)
+	if err != nil {
+		return err
+	}
+	if publishRemote == "" {
+		if current, e := trackedTarget(path, head.Branch, upstream); e != nil || current != target {
+			return errors.New("Git reported a successful push, but the remote settings changed. Check the destination in Git.")
+		}
+		return nil
+	}
+	// An object-id refspec cannot use --set-upstream. Link the reviewed
+	// branch only after a confirmed push, even if HEAD switched meanwhile.
+	if url, e := remoteURL(path, target.remote, false); e != nil || url != target.url || CheckWriteTarget(path, head.Branch, &head) != nil {
+		return errors.New("Published the commit, but the checkout changed. Check tracking in Git.")
+	}
+	if _, err = gitOutput(path, "branch", "--set-upstream-to=refs/remotes/"+target.remote+"/"+head.Branch, head.Branch); err != nil {
+		return errors.New("Published the commit, but Git could not set its upstream. Check tracking in Git.")
+	}
+	return nil
 }
 
 // Remote is one configured remote repository (name and fetch URL).

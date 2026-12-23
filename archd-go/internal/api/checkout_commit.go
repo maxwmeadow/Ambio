@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"ambio.local/archd/internal/db"
@@ -214,4 +215,60 @@ func commitRefusal(err error) string {
 		return "Git did not finish in time; a commit hook may be waiting for input. Commit in a terminal to see it."
 	}
 	return firstLine(output)
+}
+
+// Resolve the affected checkout from the project's own bindings. The
+// renderer supplies only the revision shown in the recovery panel.
+func (s *Server) handleReviewInterruptedWrite(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	var body struct {
+		WorkspaceID string `json:"workspaceId"`
+		Revision    string `json:"revision"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	database, err := s.dbFor(body.WorkspaceID)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	unlock := s.branchLock(body.WorkspaceID)
+	defer unlock()
+	root, _, err := s.focusedRoot(database, body.WorkspaceID)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
+		return
+	}
+	saved, err := db.RepositoryBindings(database, root.ID)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
+		return
+	}
+	for folder, id := range saved {
+		if excludedBinding(root, folder) {
+			continue
+		}
+		if current, err := checkoutID(root, folder); err != nil || current != id {
+			continue
+		}
+		path := filepath.Join(root.Path, filepath.FromSlash(folder))
+		pending, err := gitworktree.PendingWrite(path)
+		if err != nil || pending == nil || pending.Revision != body.Revision {
+			continue
+		}
+		if err = gitworktree.AcknowledgeWrite(path, body.Revision); err != nil {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
+		s.launchRootSync(database, root, false)
+		s.resyncWorktrees(body.WorkspaceID)
+		s.hub.Broadcast("checkouts:changed", map[string]any{"workspaceId": body.WorkspaceID})
+		jsonOK(w, map[string]bool{"reviewed": true})
+		return
+	}
+	jsonError(w, gitworktree.ErrReviewChanged.Error(), http.StatusConflict)
 }

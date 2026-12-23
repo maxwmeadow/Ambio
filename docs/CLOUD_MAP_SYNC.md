@@ -86,6 +86,74 @@ invalid. A parent must be in the document. Derived repository frames are
 excluded. Export fails if an assignment or parent depends on such a frame.
 Requests are limited to 16 MiB.
 
+## Git requirements before automatic sync
+
+For Three Pillars, a device on a backend feature and frontend main still
+opens one map. It can receive a compatible frontend edit while a backend
+assignment waits for its file. A shared system appears once. Ambio should
+say which repository needs attention and why, leaving Git commands to the
+person using that checkout.
+
+### Local guarantees to preserve
+
+Run these regressions against the receiving client as well as the local
+map editor. An incoming operation must pass the same checks as a local
+edit, including after the app restarts.
+
+| Evidence | Required behavior when receiving map changes |
+| --- | --- |
+| [Phase 1](testing/GIT_MAP_READINESS.md#phase-1-results-on-windows) | Apply dependent changes atomically. On failure, keep both proposals and the previous checkpoint. Recheck both sides before accepting a conflict resolution. |
+| [Phase 2](testing/GIT_MAP_READINESS.md#phase-2-results-on-windows) | Separate branch lifetimes even when names or commits match. Keep detached edits local to their checkout and exact commit until explicitly assigned. Undo must never follow a reused name. |
+| [Phase 3](testing/GIT_MAP_READINESS.md#phase-3-results-on-windows) | Bind a file-dependent edit to the content it was made against. Keep an uncommitted assignment waiting even if different code later takes its path. Let unrelated edits through. |
+| [Phase 4](testing/GIT_MAP_READINESS.md#phase-4-results-on-windows) | Preserve one project, one map and independent branch choices. Use repository identity with relative paths, including when both repositories have the same branch and file names. |
+| [Phase 5](testing/GIT_MAP_READINESS.md#phase-5-local-checkout-identity) | Follow verified moves locally. Require fresh confirmation after replacement, including a clone at the same tip. A missing checkout must never redirect a delivery to the active one. |
+| [Phase 6](testing/GIT_MAP_READINESS.md#phase-6-source-control-under-concurrent-edits) | Revalidate the checkout, operation state and relevant file versions at application time. If an editor, agent or Git changes the target after preview, pause and preserve local work. |
+
+### Two-device acceptance checks
+
+Automatic sync remains on hold. Treat these as acceptance criteria for
+the local sync client before enabling hosted writes. Run the
+[Phase 7 scenarios](testing/GIT_MAP_READINESS.md#phase-7-two-local-devices)
+against the eventual client. The current rehearsal uses test-only pairing
+and keeps pending deliveries in memory.
+
+| Work item | Required behavior | Acceptance check |
+| --- | --- | --- |
+| `map-sync-link` | Confirm one project and a stable ID for each repository inside it. Keep clone IDs, paths, creation records and file IDs local. Scope each repository to its project subdirectory. | Pair clones in differently named folders. Refuse a fork, another package and a delivery from another pairing even when commits match. |
+| `map-sync-branch-provenance` | Record the originating repository, branch lifetime, parent and last agreed commit for each branch decision. Preserve project-wide decisions and dependencies on multiple repositories. Never infer authorship from a visible snapshot. | Replay Three Pillars on opposite branch combinations. Let each compatible repository progress independently. Both views must converge after the parent decisions arrive. Switching only the backend must preserve the frontend and shared systems. |
+| `map-sync-operations` | Classify each incoming decision locally as ready, waiting for code, or requiring review. Check ancestry and committed versions against the actual working files on both devices. Map delivery must never stage code, fetch, switch, pull or push. | Start five commits behind. Hold missing history, keep staged and uncommitted files local, and retry after the person updates Git. Include a clean status hiding modified bytes. |
+| `map-sync-operations` | Keep dependent creations and assignments together. Require evidence for a rename. Preserve both proposals on ambiguity. | Follow a unique unchanged move. Hold copies, reused paths, competing edits, partial hierarchies and systems with unresolved ownership. |
+| `map-sync-branch-provenance` | Recheck each local branch against its saved creation evidence and last verified checkpoint. Treat missing evidence, divergence and rewrites as uncertainty. | Delete and recreate a branch at the same tip, rebase, rewind before the last checkpoint and expire the reflog. Retain local edits and require review before rebinding. |
+
+The v1 manual file remains a useful seed. It lacks the history needed to
+meet these criteria by itself. An inherited name copied as a child override
+would hide a later rename on main. Test that subsequent parent edit too.
+
+### Recovery and delivery requirements
+
+The [Phase 8 fault tests](testing/GIT_MAP_READINESS.md#phase-8-interruptions-and-recovery)
+show why a failed request cannot tell us whether a write happened. A real
+Git server accepted a push, then the test dropped the response. In a
+separate test Git created a commit before the Ambio process stopped.
+Neither event authorizes another write.
+
+Before connecting hosted storage, implement `map-sync-recovery` locally
+alongside `map-sync-operations`. Run these cases on two independent
+databases, then repeat with encrypted storage.
+
+| Failure | Client behavior | Release check |
+| --- | --- | --- |
+| Ambio stops during a Git write | Keep the last verified map. Pause affected reads for export and application of incoming edits until checkout review and reindexing finish. Keep local pending edits durable. Never transfer recovery paths, private indexes, locks or saved files. | Kill the process during discard and after commit. Restart both clients. Preserve originals and staging, show the interrupted action and apply each eligible edit once after review. Never replay Git commands. |
+| Delivery succeeds but the reply is lost | Persist an operation ID and outgoing record with the originating edit. Retry the same ID. Store incoming IDs, edits and the contiguous delivery checkpoint in one transaction. Distinguish received from applied when waiting for code. | Drop the reply after storage accepts a batch. Crash before and after the receiving transaction. Retry out of order. Verify one attributed edit and one undo step, no echo and no skipped sequence. |
+| Remote, branch or checkout changes during a request | Recheck the paired repository, branch lifetime, indexed commit and relevant working files before applying. A remote address can change behind the same name. Cached ahead/behind counts and a push response prove neither pairing nor code compatibility. | Change the address of `origin`, reject authentication, switch just the backend during a fetch and drop the response to a push. Never retarget a pending edit. Preserve the frontend and shared decisions. |
+| Shallow or missing history | Keep unresolved edits waiting. Tell the person what history is missing. Retry compatibility after they update Git. | Use a depth-one clone, then restore history without changing its tip. Recheck ancestry and ownership before applying. Preserve intervening local edits. |
+| Rapid switches during indexing | Discard a stale calculation and recompute against the latest verified checkout. Never advance a checkpoint for work prepared against a different branch. | Repeat the 1,001-file, 15-switch test with a delivery in flight. Verify the final map and the original branch after switching back. |
+| A delayed read arrives after review | Read the state again after a reconnect, approval or delivery. Reject replies from before the change, even for the same project. | Hold an old checkout response, approve recovery and release the response after the fresh map appears. The resolved warning must stay closed and the checkpoint must stay current. |
+
+The current recovery record protects local Source Control operations.
+It is private to a checkout. The portable v1 format and the Phase 7
+in-memory rehearsal do not implement this delivery protocol.
+
 ## Proposed next steps for Pro
 
 The [two-device rehearsal](testing/GIT_MAP_READINESS.md#phase-7-two-local-devices)

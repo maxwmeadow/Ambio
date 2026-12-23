@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- After an interrupted Git operation, Source Control shows any saved originals and helps you check whether a commit went through. Resuming keeps backups and leaves existing Git locks alone.
+- Push sends only the reviewed commit to its tracked branch. If the remote doesn’t confirm the push, check for updates before retrying. Pull checks the branch again after fetching.
 - Manual map export, preview and import now pause while Ambio catches up with a branch switch or offline update. If a different clone took the project's place, review it in Source Control first.
 - Source Control checks the branch, staged files and edits again before applying a change. A rejected commit keeps your original staging. If a save interrupts a discard, Ambio tells you where to find any copy it couldn't restore.
 - When a remote check fails, Source Control shows “Remote status unverified” and hides the cached push and pull counts until a check succeeds.
