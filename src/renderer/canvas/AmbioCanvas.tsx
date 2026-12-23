@@ -3393,6 +3393,21 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     }
   }, [handleWheel, sceneProjectId])
 
+  // Any use of the map holds back the growth fit, not only moving the camera:
+  // the depth control, a node being dragged, a key. It would otherwise zoom the
+  // map out from under the gesture.
+  useEffect(() => {
+    const element = canvasRootRef.current
+    if (!element) return
+    const inUse = (event: Event) => {
+      if (event.type === 'pointermove' && !(event as PointerEvent).buttons) return
+      lastUserMoveAtRef.current = Date.now()
+    }
+    const events = ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'wheel'] as const
+    for (const type of events) element.addEventListener(type, inUse, { capture: true, passive: true })
+    return () => { for (const type of events) element.removeEventListener(type, inUse, { capture: true }) }
+  }, [])
+
   const scheduleVisibility = useCallback(() => {
     if (zoomRafRef.current !== null) return
     zoomRafRef.current = requestAnimationFrame(() => {

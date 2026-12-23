@@ -89,6 +89,27 @@ in the app as "What's New" after updating, so write it for users.
 
 - On iPhone, choose **Follow on Lock Screen** in a running conversation to see the agent, timer and status on the Lock Screen and Dynamic Island. Optional previews let you open a question or send a suggested answer through Ambio. Background updates require a relay with Apple push support.
 - Zooming out after selecting a connection on a sheet no longer snaps the camera back to it, and the map zoom shortcuts and Fit view are no longer undone by an automatic fit that was waiting.
+
+- Showing every connection on a large sheet is many times faster; on very large
+  maps it no longer hangs Ambio.
+- Zooming the map is smoother, most of all with every level open.
+- Ambio stays smooth while an agent works, and the map no longer zooms to fit
+  new files while you are using it.
+- The loading bar shown while switching branch maps moves again.
+- Every Settings page now shares one layout, saved teams show the lead
+  branching to every role, and MCP servers lists your servers first. Account
+  shows how much relay you have used, and dropdowns no longer cut off words.
+- Escape closes the New Project dialog, the menu bar keeps its font on the
+  Set Up Agent screen, and right-click menus match the other menus.
+- Menus, dropdowns, search and dialogs now ease into place like the side
+  panels, and still close instantly. They appear without motion when Reduce
+  motion is on.
+- Every dropdown now opens Ambio's own list, and the interface zoom slider
+  matches the map's depth control. On a planned class, each member shows
+  whether it is public or private again, and the list names each choice.
+- Agent buttons, connection cards and the account card in Settings and agent
+  setup now have the same crisp corners as the rest of Ambio, and the menu bar
+  and project switcher menus have the same solid shadow as panels on the map.
 - Images in a project's READMEs and other Markdown documents now show in the document reader instead of their alt text, when the image is a file in the project.
 - The document reader reads READMEs the way GitHub shows them. Links to other files work: documents open in the reader, code opens in the code view (at `#L10-L20` lines), folders in your file manager, and `#section` links jump to the heading. Nested and task lists, footnotes, `> [!NOTE]` callouts, math, `:emoji:` shortcodes, Mermaid diagrams and README HTML (centred logos, `<details>`, `<kbd>`, line breaks) all render. Badges and other images on the web show as their words and open in your browser, since Ambio loads nothing from the internet.
 - Fixed **Try again** on failed or unanswered agent turns so clicking it sends a fresh turn in the same conversation with your original attachments, sheet, and options while keeping the failed run in history. Expired Claude Code logins now also show Ambio's sign-in prompt and can be retried in place after signing in via Ambio or the terminal.

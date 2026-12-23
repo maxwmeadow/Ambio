@@ -140,6 +140,8 @@ body[data-detail-panel-state='closing'] {
   align-items: center;
   gap: 1px;
   margin-right: 10px;
+  /* Set here because the agent setup screen around it is monospace. */
+  font-family: var(--font-ui);
   -webkit-app-region: no-drag;
 }
 
@@ -168,7 +170,7 @@ body[data-detail-panel-state='closing'] {
   padding: 4px;
   border: 1px solid light-dark(#56635f, var(--dark-stroke));
   background: light-dark(#f1efe8, var(--dark-surface));
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-card);
   -webkit-app-region: no-drag;
 }
 
@@ -179,7 +181,7 @@ body[data-detail-panel-state='closing'] {
   gap: 28px;
   padding: 6px 10px;
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
   text-align: left;
 }
 
@@ -259,7 +261,7 @@ body[data-detail-panel-state='closing'] {
   border-bottom: 1px solid light-dark(#cfccc0, var(--dark-rule));
   background: transparent;
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 15px;
+  font-size: 14px;
   outline: none;
 }
 
@@ -277,7 +279,7 @@ body[data-detail-panel-state='closing'] {
   gap: 16px;
   padding: 8px 12px;
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 13.5px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -373,7 +375,7 @@ body[data-detail-panel-state='closing'] {
 .ambio-settings__panel {
   min-width: 0;
   min-height: 0;
-  padding: 6px 20px 16px;
+  padding: 6px 24px 20px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -390,6 +392,8 @@ body[data-detail-panel-state='closing'] {
   border-bottom: 1px solid light-dark(#dcd9ce, var(--dark-rule));
 }
 
+.ambio-settings__row:last-child { border-bottom: 0; }
+
 .ambio-settings__row > div:first-child {
   display: flex;
   min-width: 0;
@@ -398,7 +402,7 @@ body[data-detail-panel-state='closing'] {
 }
 
 .ambio-settings__row strong {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .ambio-settings__row small {
@@ -429,7 +433,7 @@ body[data-detail-panel-state='closing'] {
   background: light-dark(#dcd9ce, var(--dark-surface));
   cursor: pointer;
   appearance: none;
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color var(--motion-quick), border-color var(--motion-quick);
 }
 
 .ambio-settings__toggle input::before {
@@ -442,7 +446,7 @@ body[data-detail-panel-state='closing'] {
   background: light-dark(#f7f6f1, var(--dark-surface));
   box-shadow: 0 1px 1px rgb(0 0 0 / 18%);
   content: '';
-  transition: transform 120ms ease;
+  transition: transform var(--motion-quick);
 }
 
 .ambio-settings__toggle input:checked { border-color: light-dark(#2f5f56, var(--dark-accent)); background: light-dark(#2f5f56, var(--dark-action)); }
@@ -460,7 +464,7 @@ body[data-detail-panel-state='closing'] {
   border: 1px solid light-dark(#8a948f, var(--dark-stroke));
   background: light-dark(#f7f6f1, var(--dark-surface));
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-settings__button:hover:not(:disabled) {
@@ -477,18 +481,44 @@ body[data-detail-panel-state='closing'] {
   opacity: 0.5;
 }
 
-.ambio-settings__panel select {
-  padding: 5px 8px;
-  border: 1px solid light-dark(#8a948f, var(--dark-stroke));
-  background: light-dark(#f7f6f1, var(--dark-surface));
-  color: light-dark(#1f2a26, var(--dark-ink));
-}
-
 .ambio-settings__zoom {
   display: flex;
   align-items: center;
   gap: 10px;
 }
+
+/* The map's depth control laid on its side: a thin ruled rail, a mark at each
+   step and a solid badge to hold. --fill and --steps come from the component. */
+.ambio-settings__zoom input {
+  --rule: light-dark(#a9b0a6, var(--dark-stroke));
+  width: 148px;
+  height: 18px;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+}
+
+.ambio-settings__zoom input::-webkit-slider-runnable-track {
+  height: 18px;
+  background:
+    linear-gradient(light-dark(#2f6a5d, var(--dark-accent)) 0 0) left 6px center / calc((100% - 12px) * var(--fill)) 2px no-repeat,
+    linear-gradient(var(--rule) 0 0) center / calc(100% - 12px) 2px no-repeat,
+    repeating-linear-gradient(to right, var(--rule) 0 2px, transparent 2px calc((100% - 2px) / var(--steps))) center / calc(100% - 10px) 8px no-repeat;
+}
+
+.ambio-settings__zoom input::-webkit-slider-thumb {
+  width: 12px;
+  height: 18px;
+  appearance: none;
+  border: 1px solid light-dark(#345348, var(--dark-accent));
+  border-radius: 3px;
+  background: linear-gradient(light-dark(#537d6b, #3f7d70), light-dark(#36584b, #2b5a50));
+  box-shadow: inset 0 1px light-dark(#ffffff3d, rgb(7 12 9 / 0.29)), 0 1px 2px light-dark(#263c32a1, rgb(7 12 9 / 0.74));
+}
+
+.ambio-settings__zoom input:is(:hover, :active)::-webkit-slider-thumb { filter: brightness(1.11); }
+.ambio-settings__zoom input:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: 3px; }
 
 .ambio-settings__zoom output {
   width: 40px;
@@ -520,7 +550,6 @@ body[data-detail-panel-state='closing'] {
 
   .ambio-settings__panel { padding-inline: 12px; }
   .ambio-settings__row { flex-wrap: wrap; gap: 10px; }
-  .ambio-settings__panel select,
   .ambio-settings__button,
   .ambio-settings__zoom { max-width: 100%; }
   .ambio-settings__zoom input { min-width: 0; }
@@ -539,7 +568,7 @@ body[data-detail-panel-state='closing'] {
   margin: 0 0 6px;
   color: light-dark(#5f6b66, var(--dark-ink-muted));
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -603,7 +632,7 @@ body[data-detail-panel-state='closing'] {
   border: 1px solid light-dark(#46534f, var(--dark-stroke));
   background: light-dark(#26332f, var(--dark-surface));
   color: #f2f1eb;
-  font-size: 12.5px;
+  font-size: 12px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
 }
 
@@ -642,7 +671,7 @@ body[data-detail-panel-state='closing'] {
   gap: 12px;
   margin: 10px 0 0;
   color: light-dark(#5f6b66, var(--dark-ink-muted));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-project-settings__reindex button {
@@ -650,7 +679,7 @@ body[data-detail-panel-state='closing'] {
   border: 1px solid light-dark(#8a948f, var(--dark-stroke));
   background: light-dark(#f7f6f1, var(--dark-surface));
   color: light-dark(#1f2a26, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-project-settings__reindex button:hover {
@@ -660,7 +689,7 @@ body[data-detail-panel-state='closing'] {
 .ambio-project-settings__backups {
   margin: 12px 0 0;
   color: light-dark(#5f6b66, var(--dark-ink-muted));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-project-settings__backups summary {
@@ -712,7 +741,7 @@ body[data-detail-panel-state='closing'] {
   padding: 4px;
   border: 1px solid light-dark(#56635f, var(--dark-stroke));
   background: light-dark(#f1efe8, var(--dark-surface));
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-card);
 }
 
 .ambio-context-menu button {
@@ -860,5 +889,6 @@ body[data-detail-panel-state='closing'] {
 
 .ambio-settings__row .ambio-settings__theme-error { color: light-dark(#8b3c32, var(--dark-red)); }
 
-/* A choice whose labels are a few words long keeps them whole beside its description. */
-.ambio-select.ambio-settings__select-wide { flex: none; min-width: 172px; }
+/* A long description wraps; the choice beside it keeps its words whole. */
+.ambio-settings__row > .ambio-select { flex: none; }
+.ambio-select.ambio-settings__select-wide { min-width: 172px; }

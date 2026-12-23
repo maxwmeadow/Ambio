@@ -313,14 +313,17 @@ a { color: var(--accent); text-decoration: none; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.source-explorer__draft-where select {
-  max-width: 100%;
-  border: 1px solid light-dark(#3d4f48, var(--dark-rule));
+.source-explorer__draft-where .ambio-select {
+  height: 20px;
+  gap: 6px;
+  padding: 0 5px;
+  border-color: light-dark(#3d4f48, var(--dark-rule));
   border-radius: 3px;
   background: light-dark(#18211e, var(--dark-surface-inset));
   color: inherit;
   font: inherit;
 }
+.source-explorer__draft-where .ambio-select .ambio-chevron { color: inherit; }
 .source-explorer__draft-error { color: #f0938a; }
 
 .source-explorer__empty { margin: 8px 10px; color: light-dark(#a9b4af, var(--dark-ink-muted)); font-size: 12px; }
@@ -523,7 +526,7 @@ a { color: var(--accent); text-decoration: none; }
   background: light-dark(#1c2522, var(--dark-surface-inset));
   color: light-dark(#afbbb4, var(--dark-ink-muted));
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   white-space: nowrap;
 }
 .source-preview-statusline button {
@@ -1036,7 +1039,7 @@ a { color: var(--accent); text-decoration: none; }
   border-radius: 2px;
   background: light-dark(#fff, var(--dark-surface));
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   user-select: all;
 }
 
@@ -1059,7 +1062,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-investigations-menu__empty strong {
   color: light-dark(#26342f, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-investigations-menu__state--error {
@@ -1130,7 +1133,7 @@ a { color: var(--accent); text-decoration: none; }
   overflow: hidden;
   min-width: 0;
   color: light-dark(#1f2b27, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
   text-overflow: ellipsis;
@@ -1151,7 +1154,7 @@ a { color: var(--accent); text-decoration: none; }
   min-width: 0;
   color: light-dark(#2e675f, var(--dark-accent));
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   text-overflow: ellipsis;
 }
 
@@ -1288,7 +1291,7 @@ a { color: var(--accent); text-decoration: none; }
   border: 1px solid light-dark(#24574f, var(--dark-accent));
   background: light-dark(#4b8c83, var(--dark-action));
   box-shadow: 0 0 0 2px light-dark(rgba(60, 125, 118, 0.14), color-mix(in srgb, var(--dark-accent) 14%, transparent));
-  animation: pulse 2s ease-in-out infinite;
+  animation: pulse 2s steps(12) infinite;
 }
 
 .ambio-agent-connect__copy {
@@ -1302,7 +1305,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-agent-connect__copy strong {
   color: light-dark(#2a3934, var(--dark-ink));
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.3;
 }
@@ -1310,7 +1313,7 @@ a { color: var(--accent); text-decoration: none; }
 .ambio-agent-connect__copy span {
   margin-top: 2px;
   color: light-dark(#64706b, var(--dark-ink-muted));
-  font-size: 8.5px;
+  font-size: 8px;
   line-height: 1.4;
 }
 
@@ -1325,7 +1328,7 @@ a { color: var(--accent); text-decoration: none; }
   box-shadow: inset 1px 1px 0 light-dark(rgba(31, 43, 38, 0.14), rgb(0 0 0 / 14%));
   color: light-dark(#355f58, var(--dark-accent));
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 8px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1359,7 +1362,7 @@ a { color: var(--accent); text-decoration: none; }
   border-radius: 1px;
   background: linear-gradient(180deg, light-dark(#f5f3ec, var(--dark-surface)) 0%, light-dark(#d1cfc8, var(--dark-surface-raised)) 100%);
   color: light-dark(#596560, var(--dark-ink-muted));
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
 }
 
@@ -1388,6 +1391,10 @@ a { color: var(--accent); text-decoration: none; }
 .react-flow__node {
   transition: none;
 }
+
+/* While the zoom changes the map gets a drawing surface of its own, so a frame
+   does not repaint the whole window (canvasZoomChrome). */
+.react-flow__viewport[data-ambio-zooming] { will-change: transform; }
 
 /* ─── Canvas material ───────────────────────────────────────────────────────
    Light: the Floor reads as a parchment drafting board with cream cards and
@@ -1637,11 +1644,6 @@ a { color: var(--accent); text-decoration: none; }
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
 }
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
 /* ─── Side panels ────────────────────────────────────────────────────────────
    Every panel on the canvas's edges enters and leaves the same way: it slides
    from its own edge, quick to arrive and quicker to go, so opening one never
@@ -1650,6 +1652,10 @@ a { color: var(--accent); text-decoration: none; }
 :root {
   --panel-enter: 190ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --panel-exit: 150ms cubic-bezier(0.4, 0, 1, 1);
+  /* Menus and popovers arriving (motion.css), on the panels' curve. */
+  --motion-menu: 130ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Hover, press and toggle feedback. */
+  --motion-quick: 120ms ease;
 }
 @keyframes ambioPanelInRight { from { transform: translateX(100%); opacity: 0.4; } to { transform: none; opacity: 1; } }
 @keyframes ambioPanelOutRight { from { transform: none; opacity: 1; } to { transform: translateX(100%); opacity: 0.4; } }
@@ -1816,7 +1822,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .ambio-living-file-telemetry__border {
-  animation: ambioFileTelemetryBorderPulse 1.2s ease-in-out infinite;
+  animation: ambioFileTelemetryBorderPulse 1.2s steps(8) infinite;
 }
 
 @keyframes ambioLivingFileBadgeIn {
@@ -1842,7 +1848,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-living-file-signal__beacon {
   border-radius: 50%;
-  animation: ambioLivingFileBeacon 700ms ease-in-out infinite;
+  animation: ambioLivingFileBeacon 700ms steps(6) infinite;
 }
 
 @keyframes ambioLivingInspectionOpen {
@@ -1939,7 +1945,7 @@ a { color: var(--accent); text-decoration: none; }
   stroke: var(--trace-color) !important;
   stroke-width: 2 !important;
   stroke-dasharray: 8 4;
-  animation: traceFlow 0.6s linear infinite;
+  animation: traceFlow 0.6s steps(12) infinite;
   filter: drop-shadow(0 0 4px var(--trace-color));
 }
 /* ─── Runtime layer animations ────────────────────────────────────────────── */
@@ -2113,8 +2119,7 @@ a { color: var(--accent); text-decoration: none; }
   }
 }
 
-.animate-pulse { animation: pulse 2s ease-in-out infinite; }
-.animate-fade-in { animation: fadeIn 0.15s ease-out; }
+.animate-pulse { animation: pulse 2s steps(12) infinite; }
 /* Selection Box (Lasso) - square, hairline, drafting-marquee */
 .react-flow__selection {
   background: light-dark(rgba(91, 138, 154, 0.04), color-mix(in srgb, var(--dark-blue) 4%, transparent)) !important;
@@ -2389,7 +2394,7 @@ a { color: var(--accent); text-decoration: none; }
   border-radius: 2px;
   background: light-dark(#f6f4ed, var(--dark-surface));
   color: var(--workbench-ink);
-  box-shadow: 2px 4px 12px light-dark(#26332f32, rgb(7 12 9 / 0.24));
+  box-shadow: var(--shadow-card);
   -webkit-app-region: no-drag;
 }
 
@@ -2869,7 +2874,7 @@ a { color: var(--accent); text-decoration: none; }
   padding: 0;
   border: 1px solid transparent;
   color: light-dark(#d2ddda, var(--dark-ink));
-  font-size: 15px;
+  font-size: 14px;
   line-height: 19px;
   place-items: center;
 }
@@ -3116,7 +3121,7 @@ a { color: var(--accent); text-decoration: none; }
   box-shadow: inset 0 1px light-dark(#f7f7f2, var(--dark-rule));
   color: light-dark(#2f3b37, var(--dark-ink));
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -3226,7 +3231,7 @@ a { color: var(--accent); text-decoration: none; }
   padding: 5px 7px;
   color: light-dark(#46534e, var(--dark-ink-muted));
   font-family: var(--font-mono);
-  font-size: 8.5px;
+  font-size: 8px;
 }
 
 .ambio-color-wheel__preview-cell + .ambio-color-wheel__preview-cell {
@@ -3254,7 +3259,7 @@ a { color: var(--accent); text-decoration: none; }
 .ambio-color-wheel__field > span {
   color: light-dark(#59635f, var(--dark-ink-muted));
   font-family: var(--font-mono);
-  font-size: 7.5px;
+  font-size: 7px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -3385,10 +3390,6 @@ a { color: var(--accent); text-decoration: none; }
   color: light-dark(#1d2a26, var(--dark-ink));
   font-size: 11px;
   resize: vertical;
-}
-
-select.ambio-inspector-input {
-  appearance: auto;
 }
 
 .ambio-inspector-input:focus {
@@ -3655,7 +3656,7 @@ select.ambio-inspector-input {
   font-weight: 700;
   letter-spacing: 0.035em;
   text-transform: uppercase;
-  transition: border-color 0.1s ease, color 0.1s ease, background 0.1s ease;
+  transition: border-color var(--motion-quick), color var(--motion-quick), background var(--motion-quick);
 }
 
 .ambio-canvas-command:hover {
@@ -3861,7 +3862,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   font-size: 13px;
   font-family: var(--font-ui);
   outline: none;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  transition: border-color var(--motion-quick), box-shadow var(--motion-quick);
 }
 
 .glass-input:focus {
@@ -3979,7 +3980,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   font-family: var(--font-ui);
   font-size: 12px;
   line-height: 1.4;
-  transition: border-color 100ms ease, box-shadow 100ms ease;
+  transition: border-color var(--motion-quick), box-shadow var(--motion-quick);
 }
 
 .ambio-dialog-input::placeholder {
@@ -4161,7 +4162,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   background-position: 50% 0;
   background-size: 28% 100%;
   background-repeat: no-repeat;
-  animation: ambio-clone-progress 1.4s ease-in-out infinite alternate;
+  animation: ambio-clone-progress 1.4s steps(28) infinite alternate;
 }
 
 @keyframes ambio-clone-progress {
@@ -4731,7 +4732,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   background: transparent;
   color: light-dark(#c7d2ce, var(--dark-ink-muted));
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background var(--motion-quick), color var(--motion-quick);
 }
 
 .ambio-window-control:hover {
@@ -4907,7 +4908,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 }
 
 .ambio-launcher__open strong {
-  font-size: 15px;
+  font-size: 14px;
   letter-spacing: 0.015em;
 }
 
@@ -4962,7 +4963,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   border: 1px solid light-dark(#8c9691, var(--dark-stroke));
   background: light-dark(#fbfaf5, var(--dark-surface));
   box-shadow: inset 1px 1px light-dark(#d6d4c9, var(--dark-rule));
-  transition: border-color 0.15s ease, outline 0.15s ease;
+  transition: border-color var(--motion-quick), outline var(--motion-quick);
 }
 
 .ambio-launcher__search-box:focus-within {
@@ -4973,7 +4974,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 
 .ambio-launcher__search-icon {
   color: light-dark(#717b76, var(--dark-ink-muted));
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .ambio-launcher__search-box input {
@@ -5000,7 +5001,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   border: none;
   background: transparent;
   color: light-dark(#717b76, var(--dark-ink-muted));
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
 }
 
@@ -5078,7 +5079,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   align-items: center;
   border-bottom: 1px solid light-dark(#dbd8cc, var(--dark-rule));
   background: light-dark(#f5f3ec, var(--dark-surface));
-  transition: background 0.1s ease, box-shadow 0.1s ease;
+  transition: background var(--motion-quick), box-shadow var(--motion-quick);
 }
 
 .ambio-launcher__recent li:last-child {
@@ -5128,7 +5129,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 }
 
 .ambio-launcher__project-copy strong {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
 }
 
@@ -5144,7 +5145,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   flex-shrink: 0;
   gap: 6px;
   color: light-dark(#4c5a55, var(--dark-ink-muted));
-  font: 500 10.5px/1.2 var(--font-mono);
+  font: 500 10px/1.2 var(--font-mono);
 }
 
 .ambio-launcher__deck-signal {
@@ -5359,7 +5360,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   box-shadow: inset 0 1px light-dark(#fff, var(--dark-rule)), 4px 4px 0 light-dark(rgba(45, 61, 56, 0.24), rgb(7 12 9 / 0.29));
   color: var(--launcher-ink);
   text-align: left;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  transition: transform var(--motion-quick), box-shadow var(--motion-quick), border-color var(--motion-quick);
 }
 
 .ambio-launcher__fork:hover,
@@ -5400,7 +5401,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 
 .ambio-launcher__fork-copy strong {
   display: block;
-  font-size: 17px;
+  font-size: 16px;
   letter-spacing: 0.01em;
 }
 
@@ -5416,7 +5417,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   justify-self: end;
   color: var(--launcher-accent-dark);
   font-family: var(--font-mono);
-  font-size: 17px;
+  font-size: 16px;
 }
 
 /* ── New Project modal ────────────────────────────────────────────────────── */
@@ -5540,7 +5541,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   border: 1px solid light-dark(#b0554d, var(--dark-red));
   background: light-dark(rgba(179, 74, 67, 0.1), color-mix(in srgb, var(--dark-red) 10%, transparent));
   color: light-dark(#863029, var(--dark-red));
-  font-size: 10.5px;
+  font-size: 10px;
   line-height: 1.4;
 }
 
@@ -5611,7 +5612,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 
 .ambio-remove-modal__head h3 {
   margin: 6px 0 0;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: light-dark(#25312e, var(--dark-ink));
@@ -5851,7 +5852,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   max-width: 900px;
   margin: 0;
   color: var(--onboarding-muted);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.6;
 }
 
@@ -5905,7 +5906,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 }
 
 .ambio-onboarding__primary strong {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .ambio-onboarding__primary small {
@@ -6001,7 +6002,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   height: 10px;
   border: 1px solid light-dark(#9aa29e, var(--dark-rule));
   border-top-color: var(--onboarding-accent-dark);
-  animation: spin 0.8s linear infinite;
+  animation: spin 0.8s steps(12) infinite;
 }
 
 .ambio-setup-tree__row {
@@ -6541,7 +6542,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 
 .ambio-source-browser__tree .ambio-setup-tree__name {
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 560;
 }
 
@@ -6666,7 +6667,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 }
 
 .ambio-source-setup__submit strong {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .ambio-source-setup__submit small {
@@ -7955,7 +7956,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   height: 9px;
   border-radius: 50%;
   background: light-dark(#c0392b, var(--dark-action-red));
-  animation: ambio-recording-pulse 1.6s ease-in-out infinite;
+  animation: ambio-recording-pulse 1.6s steps(10) infinite;
 }
 
 @keyframes ambio-recording-pulse {
@@ -8025,7 +8026,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-dasharray: 7 5;
-  animation: ambioRunTraceFlow 0.9s linear infinite;
+  animation: ambioRunTraceFlow 0.9s steps(12) infinite;
 }
 
 .ambio-run-trace__line--focus .ambio-run-trace__casing { stroke-width: 7; }
@@ -8204,12 +8205,12 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 .ambio-inspector-list li:last-child { border-bottom: 0; }
 .ambio-inspector-list code {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   color: light-dark(#28332f, var(--dark-ink));
   overflow-wrap: anywhere;
 }
 .ambio-inspector-list__kind {
-  font-size: 9.5px;
+  font-size: 9px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: light-dark(#6b736e, var(--dark-ink-muted));
@@ -8218,7 +8219,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 .ambio-inspector-list__missing { margin-left: auto; font-size: 10px; color: light-dark(#9a6a12, var(--dark-gold)); }
 .ambio-inspector-list__proposed {
   margin-left: auto;
-  font-size: 9.5px;
+  font-size: 9px;
   color: light-dark(#9a6a12, var(--dark-gold));
   border: 1px dashed currentColor;
   padding: 0 4px;
@@ -8234,7 +8235,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   border: 0;
   background: none;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   color: light-dark(#2d625c, var(--dark-accent));
   text-align: left;
   cursor: pointer;
@@ -8326,9 +8327,9 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 
 /* Setup: an install the chosen agent cannot work without, said before Map. */
 .ambio-choose__required { display: flex; flex-direction: column; gap: 3px; color: light-dark(#34413d, var(--dark-ink)); font-size: 12px; line-height: 1.45; }
-.ambio-choose__required strong { font-size: 12.5px; }
+.ambio-choose__required strong { font-size: 12px; }
 .ambio-choose__required small { color: light-dark(#5b6863, var(--dark-ink-muted)); font-size: 11px; }
-.ambio-choose__required code { font-size: 10.5px; overflow-wrap: anywhere; }
+.ambio-choose__required code { font-size: 10px; overflow-wrap: anywhere; }
 .ambio-canvas-preparation {
   position: absolute;
   z-index: 8;

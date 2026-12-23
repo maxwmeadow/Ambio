@@ -52,14 +52,14 @@ export function AccountSettings({ onOpenDevices }: { onOpenDevices?: () => void 
   return (
     <div className="ambio-account">
       {!account.signedIn ? (
-        <section className="ambio-account__card ambio-account__welcome" aria-label="Sign in">
+        <section className="ambio-settings__card ambio-account__welcome" aria-label="Sign in">
           <h3>Sign in to Ambio</h3>
           <p>New here? Signing in creates your free account.</p>
           <SignIn status={status} busy={busy} act={act} />
         </section>
       ) : (
         <>
-          <section className="ambio-account__card ambio-account__profile" aria-label="Your account">
+          <section className="ambio-settings__card ambio-account__profile" aria-label="Your account">
             <span className="ambio-account__avatar" aria-hidden="true">{initial(account)}</span>
             <div className="ambio-account__who">
               <strong>{account.name || account.email || 'Ambio account'}</strong>
@@ -80,7 +80,8 @@ export function AccountSettings({ onOpenDevices }: { onOpenDevices?: () => void 
 
           <Plan status={status} busy={busy} act={act} />
 
-          <div className="ambio-account__footer">
+          <div className="ambio-settings__row">
+            <div><strong>Sign out</strong><small>Your projects and maps stay on this computer.</small></div>
             <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => void act(() => window.ambio.remote.signOut())}>Sign out</button>
           </div>
           <DeleteAccount status={status} busy={busy} act={act} />
@@ -155,7 +156,7 @@ function Plan({ status, busy, act }: { status: RemoteStatus; busy: boolean; act:
     : account.plan === 'pro' ? (account.billedBy === 'apple' ? 'Billed by the App Store' : account.billedBy === 'paddle' ? 'Billed by Paddle' : '')
     : ''
   return (
-    <section className="ambio-account__card ambio-account__plan" aria-label="Plan">
+    <section className="ambio-settings__card ambio-account__plan" aria-label="Plan">
       <div className="ambio-account__plan-head">
         <div>
           <span className="ambio-account__label">Plan</span>
@@ -207,7 +208,12 @@ function DeleteAccount({ status, busy, act }: { status: RemoteStatus; busy: bool
   const [confirming, setConfirming] = useState(false)
   const billedBy = status.account.plan === 'pro' && !status.account.trialEnds ? status.account.billedBy : undefined
   if (!confirming) {
-    return <button type="button" className="ambio-account__delete" disabled={busy} onClick={() => setConfirming(true)}>Delete account</button>
+    return (
+      <div className="ambio-settings__row">
+        <div><strong>Delete account</strong><small>Erases your sign-ins, plan and relay use for good.</small></div>
+        <button type="button" className="ambio-settings__button ambio-settings__button--danger" disabled={busy} onClick={() => setConfirming(true)}>Delete…</button>
+      </div>
+    )
   }
   return (
     <div className="ambio-account__confirm" role="group" aria-label="Delete your Ambio account">

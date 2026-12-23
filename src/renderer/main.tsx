@@ -18,6 +18,7 @@ import 'katex/dist/katex.min.css'
 import './styles/appearance.css'
 import './styles/global.css'
 import './styles/tour.css'
+import './styles/motion.css'
 // Per-track stylesheets. Loading them here keeps two long-running worktrees
 // out of global.css, which is the one file guaranteed to conflict.
 import './styles/agents.css'

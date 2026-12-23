@@ -14,6 +14,8 @@ test('ChatGPT settings handle consent, models, account switching and sign-out th
     env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' },
   })
   try {
+    // Find the main window first: it must not be mistaken for the foreign one.
+    const mainPage = await appWindow(app)
     // The actual main-process guard rejects a foreign window even before
     // network operations are disabled by AMBIO_E2E.
     const rejected = await app.evaluate(async ({ BrowserWindow }) => {
@@ -24,7 +26,6 @@ test('ChatGPT settings handle consent, models, account switching and sign-out th
       } finally { foreign.destroy() }
     })
     expect(rejected).toContain('Untrusted app request')
-    const mainPage = await appWindow(app)
     expect((await mainPage.evaluate(() => window.ambio.getChatGPTState())).signingIn).toBe(false)
     await app.evaluate(({ ipcMain }) => {
       const state: any = { profiles: [], secureStorage: true, signingIn: false }
@@ -65,14 +66,16 @@ test('ChatGPT settings handle consent, models, account switching and sign-out th
     await expect(connection).toContainText('Your ChatGPT plan powers')
     // The account and model choices sit under a disclosure.
     await connection.getByText('Account and model settings').click()
-    await connection.getByRole('combobox', { name: 'Default model' }).selectOption('model-two')
-    await expect(connection.getByRole('combobox', { name: 'Default model' })).toHaveValue('model-two')
+    await connection.getByRole('combobox', { name: 'Default model' }).click()
+    await page.getByRole('option', { name: 'model-two' }).click()
+    await expect(connection.getByRole('combobox', { name: 'Default model' })).toHaveAttribute('data-value', 'model-two')
     await connection.getByRole('button', { name: 'Add account or workspace' }).click()
     const accounts = connection.getByRole('combobox', { name: 'ChatGPT account' })
-    await expect(accounts.locator('option')).toHaveCount(2)
-    await expect(accounts).toHaveValue('connection-2')
-    await accounts.selectOption('connection-1')
-    await expect(accounts).toHaveValue('connection-1')
+    await expect(accounts).toHaveAttribute('data-value', 'connection-2')
+    await accounts.click()
+    await expect(page.getByRole('option')).toHaveCount(2)
+    await page.getByRole('option', { name: 'Connection 1' }).click()
+    await expect(accounts).toHaveAttribute('data-value', 'connection-1')
     await connection.getByRole('button', { name: 'Manage usage' }).click()
     await connection.getByRole('button', { name: 'Sign out', exact: true }).click()
     await expect(connection).toContainText('Remote revocation could not be confirmed')

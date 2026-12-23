@@ -12,4 +12,4 @@
 .ambio-access-choice__option small { color: light-dark(#4c5d53, var(--dark-ink-muted)); font-size: 12px; }
 .ambio-access-choice__note { margin: 0; padding: 6px 10px; color: light-dark(#6b4a1e, var(--dark-gold)); background: light-dark(#f5ead6, var(--dark-surface-gold)); border: 1px solid light-dark(#d9bf8f, var(--dark-rule)); font-size: 12px; }
 .ambio-access-choice--compact .ambio-access-choice__option { padding: 6px 8px; }
-.ambio-access-choice--compact .ambio-access-choice__option small { font-size: 11.5px; }
+.ambio-access-choice--compact .ambio-access-choice__option small { font-size: 11px; }

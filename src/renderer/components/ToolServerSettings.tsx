@@ -4,6 +4,7 @@ import {
   describeServer, parseServerInput, placeholders, serversToJson,
   type ConnectionState, type ToolServerConfig, type ToolServerList, type ToolServerScope, type ToolServerStatus,
 } from '../../shared/toolServers'
+import { SettingsHead } from './SettingsPage'
 import '../styles/toolServers.css'
 
 /**
@@ -88,6 +89,8 @@ function editableText(name: string, config: ToolServerConfig): string {
 
 export function ToolServerSettings({ projectRoot }: { projectRoot?: string; projectName?: string }) {
   const [list, setList] = useState<ToolServerList>({ servers: [], agents: [] })
+  const [loaded, setLoaded] = useState(false)
+  const [adding, setAdding] = useState(false)
   const [known, setKnown] = useState<ProjectChoice[]>([])
   const [text, setText] = useState('')
   const [description, setDescription] = useState('')
@@ -111,13 +114,20 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
   }, [text])
 
   useEffect(() => {
-    const refresh = () => { void window.ambio.listToolServers().then(setList) }
+    const refresh = () => { void window.ambio.listToolServers().then(next => { setList(next); setLoaded(true) }) }
     refresh()
     void window.ambio.listRecentProjects().then(projects => setKnown(projects.map(project => ({ root: project.rootPath, name: project.name }))))
     return window.ambio.onToolServersChanged(refresh)
   }, [])
 
   const rows = useMemo(() => groupRows(list.servers), [list.servers])
+  // With no servers yet, adding one is what the page is for.
+  const formOpen = adding || !!editing || (loaded && rows.length === 0)
+  useEffect(() => {
+    if (!adding && !editing) return
+    input.current?.focus({ preventScroll: true })
+    input.current?.closest('.ambio-tool-servers__form')?.scrollIntoView({ block: 'nearest' })
+  }, [adding, editing])
 
   // Every project Ambio knows, and any a server still names after its project was removed.
   const projects = useMemo(() => {
@@ -137,7 +147,7 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
   const unfilled = parsed ? Object.entries(parsed).flatMap(([name, config]) => placeholders(config).map(place => `${name} ${place}`)) : []
   const scopes: ToolServerScope[] = where === 'all' ? [{ kind: 'global' }] : chosen.map(root => ({ kind: 'project', root }))
 
-  const reset = () => { setText(''); setReformatted(false);setDescription(''); setEditing(null); setError(null); setWhere('all'); setChosen([]) }
+  const reset = () => { setAdding(false); setText(''); setReformatted(false); setDescription(''); setEditing(null); setError(null); setWhere('all'); setChosen([]) }
 
   const chooseProjects = () => {
     setWhere('projects')
@@ -200,17 +210,15 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
 
   return (
     <div className="ambio-tool-servers">
-      <header className="ambio-tool-servers__intro">
-        <p>Add an MCP server once and every agent you’ve connected to Ambio gets its tools.</p>
-        <small>
-          Agents get them as <strong>Ambio tools</strong> while Ambio is open: Ambio chat, every agent Ambio runs for you, and
-          {list.agents.length > 0
-            ? <> {list.agents.join(', ')} in {list.agents.length === 1 ? 'its own app' : 'their own apps'}.</>
-            : <> any agent you connect under Agents, in its own app.</>}
-        </small>
-      </header>
+      <SettingsHead title="MCP servers" action={rows.length > 0 && !formOpen
+        && <button type="button" className="ambio-settings__button ambio-tool-servers__primary" onClick={() => setAdding(true)}>Add server</button>}>
+        Add a server once and every agent gets its tools while Ambio is open: Ambio chat, every agent Ambio runs for you, and
+        {list.agents.length > 0
+          ? <> {list.agents.join(', ')} in {list.agents.length === 1 ? 'its own app' : 'their own apps'}.</>
+          : <> any agent you connect under Agents, in its own app.</>}
+      </SettingsHead>
 
-      <div className="ambio-tool-servers__form">
+      {formOpen && <div className="ambio-settings__card ambio-tool-servers__form">
         <div className="ambio-tool-servers__label-row">
           <label className="ambio-tool-servers__label" htmlFor="ambio-tool-server-config">
             {editing ? `Edit ${editing.name}` : 'Add a server'}
@@ -290,7 +298,7 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
         {error && <p className="ambio-tool-servers__problem" role="alert">{error}</p>}
 
         <div className="ambio-tool-servers__actions">
-          {editing && <button type="button" className="ambio-settings__button" onClick={reset}>Cancel</button>}
+          {rows.length > 0 && <button type="button" className="ambio-settings__button" onClick={reset}>Cancel</button>}
           <button
             type="button"
             className="ambio-settings__button ambio-tool-servers__primary"
@@ -300,9 +308,8 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
             {busy ? 'Starting…' : editing ? 'Save' : parsed && Object.keys(parsed).length > 1 ? `Add ${Object.keys(parsed).length} servers` : 'Add'}
           </button>
         </div>
-      </div>
+      </div>}
 
-      {rows.length === 0 && <p className="ambio-tool-servers__empty">No servers yet.</p>}
       {rows.length > 0 && (
         <ul className="ambio-tool-servers__list" aria-label="MCP servers">
           {rows.map(row => {

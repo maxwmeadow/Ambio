@@ -8,6 +8,7 @@ import { archdApi } from '../archdEndpoint'
 import { useGraphStore } from '../store/graphStore'
 import { InfraContents } from './InfraContents'
 import { InfraFieldInput } from './InfraFieldInput'
+import { Select } from './ui/Select'
 import { DisclosureSummary } from './ui/Chevron'
 
 interface Props {
@@ -112,6 +113,8 @@ export function InfraProfile({ infra, workspaceId, items, dependencies, nameOf, 
 
   const save = async (remove = false) => {
     if (!draft || busy || (!field && !remove)) return
+    // The browser checks the text fields; the dropdown has no such check.
+    if (!remove && field?.type === 'boolean' && !draft.value) { setError('Choose Yes or No.'); return }
     setError('')
     const environment = draft.environment.trim()
     const previous = record?.entries.find(entry => entry.field === draft.field && entry.environment === environment)
@@ -190,9 +193,9 @@ export function InfraProfile({ infra, workspaceId, items, dependencies, nameOf, 
                 </label>
                 <label className="ambio-inspector-field">
                   <span className="ambio-inspector-field__label">Status</span>
-                  <select className="ambio-inspector-input" value={draft.state} onChange={event => setDraft({ ...draft, state: event.target.value === 'confirmed' ? 'confirmed' : 'planned' })}>
-                    <option value="planned">Planned</option><option value="confirmed">Confirmed</option>
-                  </select>
+                  <Select<Draft['state']> label="Status" className="ambio-inspector-input" value={draft.state}
+                    options={[{ value: 'planned', label: 'Planned' }, { value: 'confirmed', label: 'Confirmed' }]}
+                    onChange={state => setDraft({ ...draft, state })} />
                 </label>
                 {error && <p className="ambio-inspector-error" role="alert">{error}</p>}
                 <div className="ambio-inspector-decide">

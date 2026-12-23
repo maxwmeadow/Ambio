@@ -827,7 +827,9 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   (`tasksOfTurn`), with the child's live turn (`AgentRunTurn` or the chat's
   `AgentTurnCard`); results going back to the lead are not shown again. Task
   conversations leave the conversation list (`childThreads`); the lead's row
-  speaks for them in the Sessions list. Settings → Teams is `AgentTeams.tsx`.
+  speaks for them in the Sessions list. Settings → Teams is `AgentTeams.tsx`. Every
+  Settings page starts with `SettingsHead` (`components/SettingsPage.tsx`) and
+  takes its cards and group headings from `styles/settingsPages.css`.
 
 ## External MCP clients
 
@@ -3164,7 +3166,11 @@ footer instruction block.
 sheet topology and caches routes by geometry/topology, independent of semantic
 visibility. Previously solved routes reserve gutters; unrelated cards and
 ancestor header tabs remain obstacles. Terminal leads approach their faces
-normally. `ClippedDashedEdge` rounds the painted corners within obstacle clearance
+normally. Each node array is prepared once per scene (absolute rects, shapes
+in a grid sized to the scene's area, lane edges sorted per axis), so a route
+checks nearby shapes only; candidates are tried cheapest first (length and
+bends) and stop once none left can beat the best, and the cache holds every
+connection on the sheet. `ClippedDashedEdge` rounds the painted corners within obstacle clearance
 after clipping, reserving straight terminal ink for the bounded screen-size
 arrowhead. Unfocused routes use charcoal ink with a narrow surface-colored halo
 to remain legible over amber proposal borders; arrowheads have the same pale

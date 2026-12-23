@@ -1,18 +1,14 @@
-.ambio-devices {
+/* Account shows the relay meter and these buttons too. */
+.ambio-devices,
+.ambio-account {
   --devices-ink-muted: light-dark(#5f6b66, var(--dark-ink-muted));
   --devices-rule: light-dark(#dcd9ce, var(--dark-rule));
   --devices-accent: light-dark(#2f5f56, var(--dark-accent));
-  padding-top: 8px;
 }
 
 .ambio-devices h3 {
   margin: 0;
-  font-size: 13.5px;
-}
-
-.ambio-devices h3.ambio-devices__title {
-  margin: 6px 0 4px;
-  font-size: 16px;
+  font-size: 13px;
 }
 
 .ambio-devices__sr {
@@ -130,7 +126,7 @@
 }
 
 .ambio-devices__step-body > strong {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .ambio-devices__step-body > small,
@@ -177,7 +173,7 @@
 }
 
 .ambio-devices__field > strong {
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ambio-devices__projects {
@@ -252,11 +248,7 @@
   grid-template-columns: 10px 1fr auto;
   gap: 12px;
   align-items: start;
-  margin: 6px 0 4px;
-  padding: 14px 16px;
-  border: 1px solid var(--devices-rule);
-  border-radius: 8px;
-  background: light-dark(#f7f6f1, var(--dark-surface-raised));
+  margin-top: 16px;
 }
 
 .ambio-devices__status > div {
@@ -364,7 +356,12 @@
 /* Other ways to connect */
 
 .ambio-devices__other {
-  margin-top: 26px;
+  margin-top: 18px;
+}
+
+.ambio-devices__other > summary {
+  color: light-dark(#34403c, var(--dark-ink));
+  font-size: 12px;
 }
 
 .ambio-devices__other > .ambio-settings__row:first-of-type {
@@ -399,20 +396,12 @@
 /* ---------- Settings, Account ---------- */
 
 .ambio-account {
-  display: grid;
-  gap: 14px;
-  max-width: 560px;
-  padding-top: 10px;
+  padding-top: 16px;
 }
 
-.ambio-account__card {
-  padding: 18px 20px;
-  border: 1px solid light-dark(#d6d3c8, var(--dark-rule));
-  border-radius: 12px;
-  background: light-dark(#fbfaf6, var(--dark-surface));
-}
+.ambio-account > .ambio-settings__card + .ambio-settings__card { margin-top: 12px; }
 
-.ambio-account__welcome h3 { margin: 0 0 4px; font-size: 17px; }
+.ambio-account__welcome h3 { margin: 0 0 4px; }
 .ambio-account__welcome p { margin: 0 0 14px; color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); font-size: 13px; }
 
 .ambio-account__profile {
@@ -425,12 +414,12 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 52px;
-  height: 52px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background: light-dark(#2f5f56, var(--dark-accent));
   color: light-dark(#fffef6, #12241e);
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 600;
 }
 
@@ -446,7 +435,7 @@
   min-width: 0;
 }
 
-.ambio-account__who strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-account__who strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-account__who > span { color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
 
 .ambio-account__methods {
@@ -462,7 +451,7 @@
   padding: 2px 9px;
   border: 1px solid light-dark(#d6d3c8, var(--dark-rule));
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 11px;
   color: light-dark(#34403c, var(--dark-ink));
 }
 
@@ -478,6 +467,7 @@
 .ambio-account__add button:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .ambio-account__plan { display: grid; gap: 14px; }
+.ambio-account__plan .ambio-devices__usage { padding: 0; border: 0; }
 
 .ambio-account__plan-head {
   display: flex;
@@ -487,10 +477,10 @@
 }
 
 .ambio-account__plan-head > div { display: grid; gap: 1px; }
-.ambio-account__plan-head strong { font-size: 16px; }
+.ambio-account__plan-head strong { font-size: 14px; }
 .ambio-account__label { font-size: 12px; color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); }
 .ambio-account__plan small,
-.ambio-account__plan-head small { color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); font-size: 12.5px; }
+.ambio-account__plan-head small { color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); font-size: 12px; }
 
 .ambio-account__upgrade {
   display: flex;
@@ -504,36 +494,13 @@
 
 .ambio-account__upgrade > div:first-child { display: grid; gap: 1px; }
 
-.ambio-account__footer {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-top: 4px;
-}
-
-.ambio-account__link,
-.ambio-account__delete {
-  justify-self: start;
-  border: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.ambio-account__link { color: light-dark(#2f5f56, var(--dark-accent)); }
-.ambio-account__delete { margin-top: 18px; color: light-dark(#9a3b2e, #e39a8f); }
-.ambio-account__link:hover,
-.ambio-account__delete:hover { text-decoration: underline; text-underline-offset: 3px; }
-
 .ambio-account__confirm {
   display: grid;
   gap: 8px;
-  margin-top: 18px;
-  padding: 14px 16px;
+  margin-top: 14px;
+  padding: 16px 18px;
   border: 1px solid light-dark(#e3b9b0, #6a3a33);
-  border-radius: 10px;
+  border-radius: 2px;
   background: light-dark(#fbf1ee, #2a1c1a);
 }
 
@@ -558,5 +525,5 @@
 .ambio-account__nav:hover { background: light-dark(rgba(47, 95, 86, 0.08), color-mix(in srgb, var(--dark-accent) 8%, transparent)); }
 .ambio-account__nav[data-active] { background: light-dark(#f1efe8, var(--dark-surface-selected)); }
 .ambio-account__nav-text { display: grid; min-width: 0; }
-.ambio-account__nav-text strong { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ambio-account__nav-text small { font-size: 11.5px; color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); }
+.ambio-account__nav-text strong { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-account__nav-text small { font-size: 11px; color: light-dark(#5b6762, var(--dark-ink-muted, #a4b4ad)); }

@@ -51,7 +51,7 @@ svg.ambio-session-row__logo { fill: none; stroke: currentColor; stroke-width: 1.
 .ambio-session-row:is(:hover, :focus-within) .ambio-session-row__more { position: static; opacity: 1; pointer-events: auto; }
 .ambio-session-row button:focus-visible { outline: 2px solid var(--session-selected-edge); outline-offset: -2px; }
 
-.ambio-session-row__working { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: var(--agent-ink); animation: ambioSessionWorking 1.6s ease-in-out infinite; }
+.ambio-session-row__working { flex: none; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: var(--agent-ink); animation: ambioSessionWorking 1.6s steps(12) infinite; }
 .ambio-session-row[data-selected] .ambio-session-row__working { background: #fff; }
 @keyframes ambioSessionWorking { 50% { opacity: 0.35; } }
 .ambio-session-row__asking { flex: none; min-width: 14px; padding: 0 2px; background: var(--session-alarm); color: var(--session-alarm-ink); font: 700 10px/14px var(--font-ui); text-align: center; }

@@ -84,6 +84,14 @@ test('zoom and selection reuse routes; moving a card invalidates them', () => {
 })
 
 
+test('a sheet with more than 512 connections reuses every route on the next render', () => {
+  const nodes = Array.from({ length: 40 }, (_, i) => file(`n${i}`, (i % 8) * 300, Math.floor(i / 8) * 200))
+  const edges = Array.from({ length: 600 }, (_, i) => ({ id: `e${i}`, source: `n${i % 40}`, target: `n${(i * 7 + 3) % 40}` }))
+  const router = createSheetRelationshipRouter()
+  const first = router(edges, nodes), second = router(edges, nodes)
+  assert.ok(first.every((edge, i) => edge.data.sheetRoute === second[i].data.sheetRoute))
+})
+
 test('replay connections use distinct ports, clear gutters and normal terminal approaches', () => {
   const nodes = [file('heuristics', 0, -180), file('fixtures', 0, 0), file('cli', 232, 0), file('tests', 0, 122)]
   const edges = [{ id: 'cli-eval', source: 'cli', target: 'heuristics' }, { id: 'test-cli', source: 'tests', target: 'cli' }, { id: 'test-eval', source: 'tests', target: 'heuristics' }, { id: 'test-fixtures', source: 'tests', target: 'fixtures' }]

@@ -166,7 +166,7 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     await expect(saved).toContainText(chosen)
     await expect(saved).toContainText('Architecture Reviewer')
     await expect(saved).toContainText(customName)
-    await expect(saved).toContainText('Out of usage?')
+    await expect(saved).toContainText('Backup')
     await expect(saved).toContainText('model-a')
     await expect(saved.locator('img').first()).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('teams-saved.png') })

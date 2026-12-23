@@ -50,7 +50,7 @@
   grid-column: 1 / -1;
   color: var(--accent);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 900;
   letter-spacing: 0.14em;
 }
@@ -59,7 +59,7 @@
   overflow: hidden;
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -67,13 +67,13 @@
 .ambio-map-switch__from {
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   white-space: nowrap;
 }
 .ambio-map-switch__error {
   grid-column: 1 / -1;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.35;
 }
 .ambio-map-switch button {
@@ -104,8 +104,9 @@
   bottom: 0;
   width: 30%;
   background: var(--accent);
-  animation: ambioSessionScan 1s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation: ambioSessionScan 1s steps(24) infinite;
 }
+@keyframes ambioSessionScan { from { left: -30%; } to { left: 100%; } }
 
 /* ─── Which map ──────────────────────────────────────────────────────────── */
 
@@ -188,7 +189,7 @@
 .ambio-branch-notice__label {
   color: var(--notice-ink, var(--accent));
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 900;
   letter-spacing: 0.14em;
 }
@@ -214,7 +215,7 @@
   border-bottom: 1.5px solid currentColor;
   rotate: 45deg;
   translate: 0 -2px;
-  transition: rotate 0.15s ease;
+  transition: rotate var(--motion-quick);
 }
 .ambio-branch-notice[data-open] .ambio-branch-notice__summary::after { rotate: 225deg; translate: 0 2px; }
 .ambio-branch-notice__clashes {
@@ -231,7 +232,7 @@
   display: block;
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
 }
 .ambio-branch-notice__subject strong { color: var(--text-primary); }
 .ambio-branch-notice__sides {
@@ -252,14 +253,14 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: translate 0.1s ease, box-shadow 0.1s ease;
+  transition: translate var(--motion-quick), box-shadow var(--motion-quick);
 }
 .ambio-branch-notice__sides button:hover:not(:disabled) { translate: -1px -1px; box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.28), rgb(0 0 0 / 28%)); }
 .ambio-branch-notice__sides button:disabled { cursor: wait; opacity: 0.6; }
 .ambio-branch-notice__sides em {
   color: var(--text-secondary);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 9px;
   font-style: normal;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -274,7 +275,7 @@
   border-radius: 2px;
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 11.5px;
+  font-size: 11px;
   cursor: pointer;
 }
 .ambio-branch-notice[data-kind='error'] > button { margin-top: 6px; }
@@ -310,12 +311,12 @@
   box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%));
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 9px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
   animation: ambioLivingWindowLabelIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
-  transition: translate 0.1s ease, box-shadow 0.1s ease;
+  transition: translate var(--motion-quick), box-shadow var(--motion-quick);
 }
 .ambio-branch-elsewhere__tab:hover,
 .ambio-branch-elsewhere__tab:focus-visible { translate: -1px -1px; box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.28), rgb(0 0 0 / 28%)); outline: none; }
@@ -335,7 +336,7 @@
   background: var(--branch-ink);
   transform: rotate(45deg);
 }
-.ambio-branch-elsewhere__tab[data-working='true'] .ambio-branch-elsewhere__mark { animation: ambioElsewherePulse 1.4s ease-in-out infinite; }
+.ambio-branch-elsewhere__tab[data-working='true'] .ambio-branch-elsewhere__mark { animation: ambioElsewherePulse 1.4s steps(10) infinite; }
 @keyframes ambioElsewherePulse { 50% { opacity: 0.35; } }
 .ambio-branch-elsewhere__branch {
   overflow: hidden;

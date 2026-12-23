@@ -702,7 +702,8 @@ test('a host an agent planned shows what to set up, and a developer corrects and
   await variables.locator('summary').getByText('MONGODB_URI', { exact: true }).click()
   await expect(variables.locator('dd').filter({ hasText: 'Connects the API to its database' })).toContainText('by codex')
   await variables.getByRole('button', { name: 'Edit MONGODB_URI' }).click()
-  await variables.getByRole('combobox', { name: 'Secret', exact: true }).selectOption('Yes')
+  await variables.getByRole('combobox', { name: 'Secret', exact: true }).click()
+  await page.getByRole('option', { name: 'Yes', exact: true }).click()
   await variables.getByRole('textbox', { name: 'Points to', exact: true }).fill('')
   await variables.getByRole('button', { name: 'Save', exact: true }).click()
   await expect.poll(() => itemWrites).toEqual([{
@@ -716,7 +717,8 @@ test('a host an agent planned shows what to set up, and a developer corrects and
   await expect(settings.getByRole('button', { name: 'Record Region' })).toBeVisible()
   await settings.getByRole('button', { name: 'Edit What triggers a deploy for staging' }).click()
   await expect(settings.getByRole('textbox', { name: 'What triggers a deploy', exact: true })).toHaveValue('Push to main')
-  await settings.getByRole('combobox', { name: 'Status', exact: true }).selectOption('confirmed')
+  await settings.getByRole('combobox', { name: 'Status', exact: true }).click()
+  await page.getByRole('option', { name: 'Confirmed', exact: true }).click()
   await settings.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(settings.getByText('staging, confirmed by you')).toBeVisible()
   expect(settingWrites).toEqual([{
@@ -1236,8 +1238,10 @@ test('a hidden file\'s card opens only once the cursor has landed, and the next 
   await step(3, 'edit', 'edit')
   await expect(fold).toHaveAttribute('data-open', 'true')
   // Open means landed: the cursor is still while its card is down. Measure
-  // once the camera has settled, so only the cursor's own movement counts.
+  // once the camera has settled, and its dot has popped in, so only the cursor's
+  // own movement counts.
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  await dot.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)))
   const first = (await dot.boundingBox())!
   await page.waitForTimeout(200)
   const second = (await dot.boundingBox())!
@@ -1840,7 +1844,7 @@ test('presents project navigation as a desktop workbench launcher', async () => 
     actionHeight: document.querySelector('.ambio-launcher__fork')!.getBoundingClientRect().height,
   }))
   expect(launcherType.wordmarkWidth).toBeGreaterThanOrEqual(260)
-  expect(launcherType.actionLabel).toBeGreaterThanOrEqual(17)
+  expect(launcherType.actionLabel).toBeGreaterThanOrEqual(16)
   expect(launcherType.actionHeight).toBeGreaterThanOrEqual(90)
   await expect.poll(() => openCodebase.evaluate(element => {
     const style = getComputedStyle(element)
@@ -1892,6 +1896,9 @@ test('navigates recent projects via search and keyboard flow', async () => {
   await page.locator('.ambio-launcher__fork--new').focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Create a model from scratch' })).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'Create a model from scratch' })).toHaveCount(0)
 })
 
 test('chooses project sources in a folder-first file browser', async () => {
@@ -1953,7 +1960,7 @@ test('chooses project sources in a folder-first file browser', async () => {
     primaryHeight: document.querySelector('.ambio-source-setup__submit')!.getBoundingClientRect().height,
   }))
   expect(setupScale.bodyCopy).toBeGreaterThanOrEqual(14)
-  expect(setupScale.treeLabel).toBeGreaterThanOrEqual(15)
+  expect(setupScale.treeLabel).toBeGreaterThanOrEqual(14)
   expect(setupScale.rowHeight).toBeGreaterThanOrEqual(52)
   expect(setupScale.checkboxSize).toBeGreaterThanOrEqual(18)
   expect(setupScale.primaryHeight).toBeGreaterThanOrEqual(58)
@@ -2310,7 +2317,7 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
   // own approve and send-back controls.
   expect(reviewScale.heading).toBeGreaterThanOrEqual(20)
   expect(reviewScale.purpose).toBeGreaterThanOrEqual(14)
-  expect(reviewScale.systemName).toBeGreaterThanOrEqual(15)
+  expect(reviewScale.systemName).toBeGreaterThanOrEqual(14)
   expect(reviewScale.decisionHeight).toBeGreaterThanOrEqual(28)
   await proposalPanel.getByRole('button', { name: 'Expand Living Canvas' }).click()
   await expect(proposalPanel.getByRole('button', { name: 'Approve Semantic Zoom' })).toBeVisible()
@@ -4806,7 +4813,8 @@ test('a pasted Markdown spec becomes a draft sheet, and a sheet copies out as Ma
 
   await runCommand('New Sheet from Markdown')
   const dialog = page.getByRole('dialog', { name: 'New Sheet from Markdown' })
-  await dialog.getByRole('combobox', { name: 'Start from' }).selectOption({ label: 'Add a queue consumer' })
+  await dialog.getByRole('combobox', { name: 'Start from' }).click()
+  await page.getByRole('option', { name: 'Add a queue consumer' }).click()
   await expect(dialog.getByRole('textbox', { name: 'Markdown spec' })).toHaveValue(/^# Consume <topic>/)
   await dialog.getByRole('textbox', { name: 'Markdown spec' }).fill('# Runtime Draft\n\n## Add\n- system `Queue`\n')
   await dialog.getByRole('button', { name: 'Draft Sheet' }).click()

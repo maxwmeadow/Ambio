@@ -182,7 +182,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   without moving the camera and later fits can proceed.
 - Automatic live-growth reframes are debounced through classification and
   animate pan and zoom as one camera move. A pending reframe yields while the
-  user is navigating instead of being discarded or fighting manual movement.
+  user is using the map - a press, drag, scroll or key on it, including the
+  depth control - instead of being discarded or fighting the gesture.
   Zoom In Map, Zoom Out Map, Fit view and Zoom to Selection are navigation
   too: they cancel any pending automatic fit, which never lands on top of them.
 - React Flow's wheel zoom is disabled. Ambio owns wheel zoom.
