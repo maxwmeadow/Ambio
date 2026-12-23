@@ -58,8 +58,15 @@ func (d *mapDevice) open() {
 	if err != nil {
 		d.t.Fatal(err)
 	}
+	var last *httptest.ResponseRecorder
+	defer func() {
+		if d.t.Failed() && last != nil {
+			d.t.Logf("%s last export: %d %s", d.id, last.Code, last.Body)
+		}
+	}()
 	waitForWorktreeTest(d.t, d.id+" branch and index ready", func() bool {
-		return d.request("export", nil).Code == http.StatusOK
+		last = d.request("export", nil)
+		return last.Code == http.StatusOK
 	})
 }
 
@@ -123,7 +130,7 @@ func (d *mapDevice) expect(want map[string][]string) {
 	}
 }
 
-// The test operator confirms each pair once, at a common commit. A matching
+// The test operator confirms each pair once, with related tips. A matching
 // URL alone never links projects. Keep each clone's origin evidence local.
 type deviceBinding struct {
 	dir, origin, prefix, checkout string
@@ -142,7 +149,7 @@ func observeDevice(t *testing.T, dir string, branches ...string) deviceBinding {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := deviceBinding{dir: dir, origin: runWorktreeGit(t, dir, "remote", "get-url", "origin"), prefix: c.Prefix, checkout: id, branches: map[string]string{}, base: map[string]string{}}
+	b := deviceBinding{dir: dir, origin: deviceOrigin(dir), prefix: c.Prefix, checkout: id, branches: map[string]string{}, base: map[string]string{}}
 	for _, name := range branches {
 		b.branches[name] = c.ReadBranchOrigin(name).ID
 	}
@@ -152,16 +159,26 @@ func observeDevice(t *testing.T, dir string, branches ...string) deviceBinding {
 func confirmDevices(t *testing.T, left, right string, branches ...string) (deviceBinding, deviceBinding, bool) {
 	t.Helper()
 	a, b := observeDevice(t, left, branches...), observeDevice(t, right, branches...)
-	if a.origin != b.origin || a.prefix != b.prefix || a.checkout == b.checkout {
+	if a.origin == "" || a.origin != b.origin || a.prefix != b.prefix || a.checkout == b.checkout || len(branches) == 0 {
 		return a, b, false
 	}
 	for _, name := range branches {
 		ref := "refs/heads/" + name
-		a.base[name] = runWorktreeGit(t, left, "rev-parse", ref)
-		b.base[name] = runWorktreeGit(t, right, "rev-parse", ref)
-		if a.branches[name] == "" || b.branches[name] == "" || a.base[name] != b.base[name] {
+		if a.branches[name] == "" || b.branches[name] == "" {
 			return a, b, false
 		}
+		x := runWorktreeGit(t, left, "rev-parse", ref)
+		y := runWorktreeGit(t, right, "rev-parse", ref)
+		root := deviceRoot(left, x)
+		if root == "" || root != deviceRoot(right, y) {
+			return a, b, false
+		}
+		if x != y && !gitworktree.IsAncestor(left, y, x) && !gitworktree.IsAncestor(right, x, y) {
+			return a, b, false
+		}
+		// Keep both high-water marks. Using the older tip for both would
+		// let the newer clone rewind behind its own point of confirmation.
+		a.base[name], b.base[name] = x, y
 	}
 	a.link = uuid.NewString()
 	b.link = a.link
@@ -206,21 +223,57 @@ type deviceDelivery struct {
 	repos map[string]deviceEvidence
 }
 
-func (d *mapDevice) capture(bindings map[string]deviceBinding) deviceDelivery {
-	packet := deviceDelivery{d.snapshot(), map[string]deviceEvidence{}}
-	for folder, b := range bindings {
-		if !sameRootPath(b.dir, filepath.Join(d.project, folder)) {
-			d.t.Fatal("wrong sender checkout")
-		}
-		source := b.observe(d.t)
-		var paths []string
-		for _, sys := range packet.doc.Systems {
-			for _, path := range sys.Files {
-				if folder == "" || strings.HasPrefix(path, folder+"/") {
-					paths = append(paths, strings.TrimPrefix(path, folder+"/"))
-				}
+// Resolve the confirmed local checkout IDs against this database on each
+// open. A verified directory move retains its link. A replacement clone
+// cannot inherit one just by appearing under the same name.
+func (d *mapDevice) resolve(bindings map[string]deviceBinding) map[string]deviceBinding {
+	d.t.Helper()
+	roots, err := db.GetActiveRoots(d.database, d.id)
+	if err != nil || len(roots) != 1 {
+		d.t.Fatalf("expected one project root: %v %v", roots, err)
+	}
+	saved, err := db.RepositoryBindings(d.database, roots[0].ID)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	local := map[string]deviceBinding{}
+	for folder, id := range saved {
+		for _, b := range bindings {
+			if id == b.checkout && b.link != "" {
+				b.dir = filepath.Join(d.project, folder)
+				local[folder] = b
 			}
 		}
+	}
+	return local
+}
+
+func (d *mapDevice) capture(bindings map[string]deviceBinding) deviceDelivery {
+	packet := deviceDelivery{d.snapshot(), map[string]deviceEvidence{}}
+	local := d.resolve(bindings)
+	// The rehearsal uses link/relative-path in transit. Never apply this
+	// intermediate document directly to the manual v1 import endpoint.
+	byLink := map[string][]string{}
+	for _, sys := range packet.doc.Systems {
+		for i, path := range sys.Files {
+			folder := ""
+			for candidate := range local {
+				if len(candidate) > len(folder) && strings.HasPrefix(path, candidate+"/") {
+					folder = candidate
+				}
+			}
+			link := local[folder].link
+			if link == "" {
+				d.t.Fatal("unpaired source file", path)
+			}
+			name := strings.TrimPrefix(path, folder+"/")
+			sys.Files[i] = link + "/" + name
+			byLink[link] = append(byLink[link], name)
+		}
+	}
+	for _, b := range local {
+		source := b.observe(d.t)
+		paths := byLink[b.link]
 		// Git status omits paths marked assume-unchanged. Check the actual
 		// bytes with Git's clean filters, and keep unrelated dirty paths local.
 		c, err := gitworktree.Locate(b.dir)
@@ -242,7 +295,7 @@ func (d *mapDevice) capture(bindings map[string]deviceBinding) deviceDelivery {
 			}
 		}
 		source.dirty = held
-		packet.repos[folder] = source
+		packet.repos[b.link] = source
 	}
 	return packet
 }
@@ -253,11 +306,11 @@ func (d *mapDevice) capture(bindings map[string]deviceBinding) deviceDelivery {
 func (d *mapDevice) receive(packet deviceDelivery, bindings map[string]deviceBinding) map[string]string {
 	d.t.Helper()
 	checks := map[string]deviceComparison{}
-	for folder, b := range bindings {
-		if !sameRootPath(b.dir, filepath.Join(d.project, folder)) {
-			continue
-		}
-		checks[folder] = compareDevice(d.t, packet.repos[folder], b)
+	local := d.resolve(bindings)
+	folders := map[string]string{}
+	for folder, b := range local {
+		folders[b.link] = folder
+		checks[b.link] = compareDevice(d.t, packet.repos[b.link], b)
 	}
 	wait := map[string]string{}
 	ready := db.PortableMap{Version: 1, Systems: []db.PortableSystem{}}
@@ -274,23 +327,19 @@ func (d *mapDevice) receive(packet deviceDelivery, bindings map[string]deviceBin
 		}
 		sys.Files = slices.Clone(sys.Files)
 		for i, path := range sys.Files {
-			folder := ""
-			for candidate := range checks {
-				if len(candidate) > len(folder) && strings.HasPrefix(path, candidate+"/") {
-					folder = candidate
-				}
-			}
-			check, ok := checks[folder]
-			if !ok {
+			link, rel, found := strings.Cut(path, "/")
+			check, ok := checks[link]
+			if !found || !ok {
 				wait[sys.ID] = "repository"
 				break
 			}
-			name, reason := check.match(strings.TrimPrefix(path, folder+"/"))
+			name, reason := check.match(rel)
 			if reason != "" {
 				wait[sys.ID] = reason
 				break
 			}
-			working, err := gitworktree.WorkingBlobs(bindings[folder].dir, []string{name})
+			folder := folders[link]
+			working, err := gitworktree.WorkingBlobs(local[folder].dir, []string{name})
 			if err != nil {
 				d.t.Fatal(err)
 			}

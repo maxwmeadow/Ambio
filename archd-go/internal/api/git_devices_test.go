@@ -75,7 +75,8 @@ func TestGitDevicesFiveCommitsBehind(t *testing.T) {
 	b.deliver(packet, right, map[string]string{"Stable": "history", "Changed": "history", "New": "history", "Local": "history", "Scratch": "history"})
 	b.expect(map[string][]string{})
 	runWorktreeGit(t, b.project, "fetch", "--no-tags", a.project, "main")
-	if n := gitworktree.CountCommits(b.project, tip, packet.repos[""].head.Commit); n != 5 {
+	sourceTip := packet.repos[left[""].link].head.Commit
+	if n := gitworktree.CountCommits(b.project, tip, sourceTip); n != 5 {
 		t.Fatalf("gap %d", n)
 	}
 	b.deliver(packet, right, map[string]string{"Changed": "file", "New": "file", "Local": "local", "Scratch": "source"})
@@ -85,7 +86,7 @@ func TestGitDevicesFiveCommitsBehind(t *testing.T) {
 	}
 	b.close()
 	runWorktreeGit(t, b.project, "stash", "push", "-u")
-	runWorktreeGit(t, b.project, "merge", "--ff-only", packet.repos[""].head.Commit)
+	runWorktreeGit(t, b.project, "merge", "--ff-only", sourceTip)
 	b.open()
 	b.deliver(packet, right, map[string]string{"Scratch": "source"})
 	b.expect(map[string][]string{"Stable": {"api.go"}, "New": {"added.go"}, "Changed": {"changed.go"}, "Local": {"local.go"}})
@@ -229,7 +230,7 @@ func TestGitDevicesRecreatedBranch(t *testing.T) {
 	runWorktreeGit(t, b.project, "branch", "-D", "main")
 	runWorktreeGit(t, b.project, "switch", "-c", "main")
 	b.open()
-	if runWorktreeGit(t, b.project, "rev-parse", "HEAD") != packet.repos[""].head.Commit {
+	if runWorktreeGit(t, b.project, "rev-parse", "HEAD") != packet.repos[left[""].link].head.Commit {
 		t.Fatal("tip changed")
 	}
 	b.deliver(packet, right, map[string]string{"API": "lifetime"})
@@ -250,7 +251,7 @@ func TestGitDevicesForkAndSubfolder(t *testing.T) {
 	cloneDeviceRepo(t, origin, fork)
 	other := filepath.Join(t.TempDir(), "checkout")
 	cloneDeviceRepo(t, fork, other)
-	if runWorktreeGit(t, other, "rev-parse", "HEAD") != packet.repos[""].head.Commit {
+	if runWorktreeGit(t, other, "rev-parse", "HEAD") != packet.repos[left[""].link].head.Commit {
 		t.Fatal("fixture history differs")
 	}
 	if _, _, ok := confirmDevices(t, a.project, other, "main"); ok {
@@ -284,7 +285,7 @@ func TestGitDevicesForcedRewind(t *testing.T) {
 	runWorktreeGit(t, origin, "reset", "--keep", "HEAD^")
 	runWorktreeGit(t, b.project, "fetch", "origin")
 	runWorktreeGit(t, b.project, "reset", "--keep", "origin/main")
-	if !gitworktree.IsAncestor(b.project, "HEAD", packet.repos[""].head.Commit) {
+	if !gitworktree.IsAncestor(b.project, "HEAD", packet.repos[left[""].link].head.Commit) {
 		t.Fatal("fixture must retain the old history")
 	}
 	b.open()

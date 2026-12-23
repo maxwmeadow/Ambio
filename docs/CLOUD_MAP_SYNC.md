@@ -109,18 +109,22 @@ edit, including after the app restarts.
 | [Phase 5](testing/GIT_MAP_READINESS.md#phase-5-local-checkout-identity) | Follow verified moves locally. Require fresh confirmation after replacement, including a clone at the same tip. A missing checkout must never redirect a delivery to the active one. |
 | [Phase 6](testing/GIT_MAP_READINESS.md#phase-6-source-control-under-concurrent-edits) | Revalidate the checkout, operation state and relevant file versions at application time. If an editor, agent or Git changes the target after preview, pause and preserve local work. |
 | [Phase 9](testing/GIT_MAP_READINESS.md#phase-9-regression-checks) | Restrict move matching to one paired repository before comparing names or content. Two identical files can appear and disappear independently when repositories switch branches. Never promote a branch system to project-wide ownership based on such a match. |
+| [Phase 10](testing/GIT_MAP_READINESS.md#phase-10-pairing-different-checkouts) | Resolve each file through the confirmed repository link and its path within that repository. Folder names and their sort order can differ on every device. Reconnecting a local replacement must not revive a previous pairing. |
 
 ### Two-device acceptance checks
 
 Automatic sync remains on hold. Treat these as acceptance criteria for
 the local sync client before enabling hosted writes. Run the
 [Phase 7 scenarios](testing/GIT_MAP_READINESS.md#phase-7-two-local-devices)
+and [Phase 10 identity checks](testing/GIT_MAP_READINESS.md#phase-10-pairing-different-checkouts)
 against the eventual client. The current rehearsal uses test-only pairing
-and keeps pending deliveries in memory.
+and keeps link confirmations and pending deliveries in memory.
 
 | Work item | Required behavior | Acceptance check |
 | --- | --- | --- |
 | `map-sync-link` | Confirm one project and a stable ID for each repository inside it. Keep clone IDs, paths, creation records and file IDs local. Scope each repository to its project subdirectory. | Pair clones in differently named folders. Refuse a fork, another package and a delivery from another pairing even when commits match. |
+| `map-sync-link` | Persist each confirmation locally against the verified checkout. Resolve the current folder from the local registry on every reopen. Keep the project together when one link is unavailable. | Swap the backend and frontend folder names between machines. Move one checkout while closed. Replay an earlier delivery without a second journal event. With one repository missing, hold the shared assignment as a unit and apply independent work. |
+| `map-sync-link` | Allow different starting tips when history proves a direct line of descent. Preserve each clone's own confirmed tip. Check code compatibility separately before each edit. | Pair an HTTPS clone with an SSH clone one commit behind. Require a separate Git update for missing code. Block an origin change to a fork and a rewind of the newer checkout to the older tip. |
 | `map-sync-branch-provenance` | Record the originating repository, branch lifetime, parent and last agreed commit for each branch decision. Preserve project-wide decisions and dependencies on multiple repositories. Never infer authorship from a visible snapshot. | Replay Three Pillars on opposite branch combinations. Let each compatible repository progress independently. Both views must converge after the parent decisions arrive. Switching only the backend must preserve the frontend and shared systems. |
 | `map-sync-operations` | Classify each incoming decision locally as ready, waiting for code, or requiring review. Check ancestry and committed versions against the actual working files on both devices. Map delivery must never stage code, fetch, switch, pull or push. | Start five commits behind. Hold missing history, keep staged and uncommitted files local, and retry after the person updates Git. Include a clean status hiding modified bytes. |
 | `map-sync-operations` | Keep dependent creations and assignments together. Require evidence for a rename. Preserve both proposals on ambiguity. | Follow a unique unchanged move. Hold copies, reused paths, competing edits, partial hierarchies and systems with unresolved ownership. |
@@ -198,6 +202,11 @@ and recover after disconnection. The following steps are planned.
    Confirm ambiguous matches and support manual linking for shallow clones,
    renamed remotes, multiple roots and folders without Git. Keep the local
    workspace ID and checkout paths on each device.
+   A Three Pillars assignment should identify the backend by its confirmed
+   link and a path such as `focus.go`. Each machine supplies the local
+   folder. Never copy the sender's folder into a receiver's file key.
+   Do not infer permission to replay previously held edits when replacing a
+   checkout. Require a fresh pairing and a decision about those edits.
 2. **Test offline edits on two local databases.** Record portable operations
    atomically with edits. Each needs an origin device, sequence, branch,
    actor, stable target, base value and intended change. Use relative paths

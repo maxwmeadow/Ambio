@@ -12,6 +12,42 @@ The [Phase 4 desktop audit](MULTI_REPO.md) covers setup, the project
 switcher, Files, the Floor and Source Control. It also reproduces a
 wrong-file commit outside the original 13 map scenarios.
 
+## Phase 10 pairing different checkouts
+
+On 2026-12-23, all 13 two-device scenarios passed on Windows across the
+suite and targeted reruns, including the four new cases. Tagged Go vet
+passed. To repeat from `archd-go` with the project toolchain, run
+`go test -count=1 -tags=gitreadiness -timeout=15m -run '^TestGitDevices' ./internal/api`.
+
+The [identity scenarios](../../archd-go/internal/api/git_device_identity_test.go)
+exercise two local Ambio instances with independent SQLite databases and
+real Git clones. Phase 7 assumed matching repository folder names inside
+both projects. Swapping those names initially made the receiver hold a valid
+backend assignment even though it had the correct checkout.
+
+The test operator now confirms a random link for each repository pair.
+The [fixture](../../archd-go/internal/api/git_device_fixture_test.go) looks
+up each checkout's current folder in that device's database. It translates
+an assignment to a link and a path inside the repository, then translates
+it back to a local project path before calling the existing preview and
+import handlers. The temporary representation stays inside the test.
+
+| Rehearsal | Expected result |
+| --- | --- |
+| Different layouts | Desktop's backend is in `api` and laptop's is in `web`. The frontend uses the opposite folders. With only the backend paired, its system arrives while the shared system waits. With both paired, the shared system appears once. |
+| Move and replay | With Ambio closed, move the laptop backend into `Apps/Server Ω`. Keep its file ID and undo a pre-move rename. Replaying the original delivery adds no journal events. The desktop layout stays unchanged. |
+| Independent branches | Both devices map identical `focus.go` files on branches called `topic` in opposite repositories. Wait for the correct branch in each repository. Compare all system IDs, metadata and assignments after translating the paths. Returning just the backend to main leaves the dashboard and shared system visible. |
+| Different starting commits | Accept a confirmed pair with related tips and matching HTTPS and SSH hints. Wait for missing history. A separate local fetch allows the unchanged file through while new code still waits. Reject a fork and a rewind of the newer checkout to the older tip. |
+| Uncertain identity | A shallow clone at the same tip needs history restored before pairing. Missing or multiple origin addresses, multiple roots and divergent tips provide insufficient evidence. |
+| Replacement | Reconnect a fresh clone locally at the original folder, branch, origin and commit. Refuse the prior pairing. After fresh confirmation, reject the old delivery and accept the new one. |
+
+**Limits.** These checks use one Windows host. The HTTPS and SSH addresses
+are example configuration strings. No hosted provider is contacted. The
+test retains confirmations and deliveries in memory across daemon restarts.
+It does not implement durable pairing, a manual recovery flow for ambiguous
+history, an operation log or automatic sync. The free v1 document still
+uses project-relative paths and requires review on the destination.
+
 ## Phase 9 regression checks
 
 ### Readiness assessment
@@ -37,7 +73,7 @@ cannot establish branch ownership or prove that a delivery was applied.
   `TestGitReadiness` scenarios, move detection, write safety and checkout
   identity tests. The existing CI scope rules still apply. Linux runs
   Electron journeys on app changes.
-- **Main and manual CI.** The same matrix adds all nine two-device
+- **Main and manual CI.** The same matrix adds all 13 two-device
   scenarios, process interruption, transport failures, shallow history
   and rapid switching. macOS and Windows also run the branch and
   multi-repository desktop specs. Linux runs them in its normal shards.
@@ -153,10 +189,11 @@ its completed index and detects a changed branch creation record when
 Git retains one. A previous indexing timestamp alone proved insufficient
 when a device reopened after a rename.
 
-**What the tests simulate.** The fixture explicitly pairs two clones at
-known tips and records a separate local creation record for each branch.
-It assigns a random link ID per repository pair. It uses local origin URLs
-and Git subdirectories as additional checks. The receiver checks its own
+**What the tests simulate.** The original fixture explicitly paired two clones at
+equal tips. [Phase 10](#phase-10-pairing-different-checkouts) also covers
+related tips. Each clone supplies its own creation record for each branch.
+The fixture assigns a random link ID per repository pair and uses origin
+URLs and Git subdirectories as additional checks. The receiver checks its own
 Git history, compares the committed file versions and verifies the working
 files. A test fetches Git objects separately when needed. Map delivery
 never initiates a fetch, checkout or merge.
