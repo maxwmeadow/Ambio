@@ -7,6 +7,7 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Setting up a project no longer freezes Ambio while it looks through your folders, and both setup and indexing show how far they are. The first index of a project is several times faster.
 - Agents can ask you something without stopping. The question sits on the system or sheet it is about while the agent carries on. Answer it there, in the conversation or on your phone, whenever you like, or press **You decide**. The conversation keeps your answer, with a check once the agent has it.
 
 - Agents can see what you have open. Select some lines or a system and ask "what does this do?", or ask "why did that fail?" about your Terminal panel, with nothing to paste. Ask to be shown a system, sheet, file or their changes and it opens in Ambio, without interrupting what you are typing.

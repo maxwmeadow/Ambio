@@ -1,0 +1,58 @@
+.ambio-progress-report {
+  display: grid;
+  width: min(360px, 100%);
+  gap: 8px;
+}
+
+.ambio-progress-report__text {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
+.ambio-progress-report__text strong {
+  flex: 0 0 auto;
+  color: light-dark(#22302b, var(--dark-ink));
+  font-weight: 600;
+}
+
+.ambio-progress-report__text span {
+  overflow: hidden;
+  color: light-dark(#5b6762, var(--dark-ink-muted));
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ambio-progress-bar {
+  height: 4px;
+  overflow: hidden;
+  background: light-dark(#c9cbc1, var(--dark-rule));
+}
+
+.ambio-progress-bar span {
+  display: block;
+  height: 100%;
+  background: light-dark(#39786d, var(--dark-accent));
+  transform-origin: left;
+  transition: transform 160ms linear;
+}
+
+.ambio-progress-bar[data-unknown] span {
+  width: 30%;
+  animation: ambio-progress-unknown 1.4s steps(24) infinite;
+}
+
+@keyframes ambio-progress-unknown {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(334%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-progress-bar span { transition: none; }
+  .ambio-progress-bar[data-unknown] span { width: 100%; opacity: 0.5; animation: none; }
+}

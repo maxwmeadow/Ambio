@@ -39,13 +39,15 @@ var (
 	csString      = regexp.MustCompile(`@?"(?:[^"\\\n]|\\.)*"`)
 )
 
-func buildCSharpIndex(files []db.File) *csharpIndex {
+// buildCSharpIndex reads every C# file, reusing the parses in parsed (by
+// absolute path; may be nil).
+func buildCSharpIndex(files []db.File, parsed map[string]*parser.Result) *csharpIndex {
 	idx := &csharpIndex{files: map[string]*csFile{}, types: map[string][]string{}}
 	for _, f := range files {
 		if !strings.HasSuffix(strings.ToLower(f.RelPath), ".cs") {
 			continue
 		}
-		cf := parseCSharpFile(f)
+		cf := parseCSharpFile(f, parsed[f.Path])
 		if cf == nil {
 			continue
 		}
@@ -54,10 +56,12 @@ func buildCSharpIndex(files []db.File) *csharpIndex {
 	return idx
 }
 
-func parseCSharpFile(f db.File) *csFile {
-	result, err := parser.ParseFile(f.Path, f.RelPath)
-	if err != nil || result == nil {
-		return nil
+func parseCSharpFile(f db.File, result *parser.Result) *csFile {
+	if result == nil {
+		var err error
+		if result, err = parser.ParseFile(f.Path, f.RelPath); err != nil || result == nil {
+			return nil
+		}
 	}
 	src, err := os.ReadFile(f.Path)
 	if err != nil {

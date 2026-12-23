@@ -1,7 +1,7 @@
 import fs from 'fs'
 import { join, relative } from 'path'
 import { classifyProjectFile, isAlwaysSkippedDir } from '../src/shared/fileKinds.ts'
-import { folderSkipReason, hasGeneratedHeader, isGitIgnored, projectContext } from './scopeDefaults.ts'
+import { folderSkipReason, hasGeneratedHeader, isGitIgnored, projectContext, type ScopeProgress } from './scopeDefaults.ts'
 
 // A quick count of what indexing a folder would read, so a project that is
 // far bigger than intended is caught on the setup screen instead of after ten
@@ -11,6 +11,18 @@ import { folderSkipReason, hasGeneratedHeader, isGitIgnored, projectContext } fr
 
 /** Folder counts are kept this many levels below the project root. */
 const FOLDER_COUNT_DEPTH = 4
+/** How often a count reports how far it is. */
+const PROGRESS_MS = 100
+/** The longest a count runs before letting other requests in. */
+const SLICE_MS = 20
+
+export interface ScopeLimits {
+  maxEntries?: number
+  maxMillis?: number
+  onProgress?: (progress: ScopeProgress) => void
+  /** Checked as it goes: a newer count replaces this one. */
+  cancelled?: () => boolean
+}
 
 export interface ScopeEstimate {
   sourceFiles: number
@@ -41,20 +53,21 @@ function excludedSet(ignored: readonly string[]): Set<string> {
  * With `included` (a new project's setup: every path shown checked), setup's
  * defaults apply to everything else (scopeDefaults.ts); without it, only
  * `ignored` and archd's own skips apply, as for a project already set up.
+ * Null when cancelled.
  */
-export function estimateScope(
+export async function estimateScope(
   rootPath: string,
   ignored: readonly string[],
-  limits: { maxEntries?: number; maxMillis?: number } = {},
+  limits: ScopeLimits = {},
   included?: readonly string[],
-): ScopeEstimate {
+): Promise<ScopeEstimate | null> {
   const maxEntries = limits.maxEntries ?? 250_000
   const excluded = excludedSet(ignored)
   const kept = new Set(included ?? [])
   // Reading the repositories (a few git calls each) is cached between
   // recounts, so it does not come out of the walk's time.
-  const context = included ? projectContext(rootPath) : null
-  const deadline = Date.now() + (limits.maxMillis ?? 3000)
+  const context = included ? await projectContext(rootPath, limits.onProgress) : null
+  const deadline = Date.now() + (limits.maxMillis ?? 60_000)
   const skippedFolders: string[] = []
   const skippedFiles: string[] = []
   const perTop = new Map<string, number>()
@@ -65,16 +78,28 @@ export function estimateScope(
   let visited = 0
   let truncated = false
   const stack: string[] = [rootPath]
+  let reportedAt = 0
+  let slice = Date.now()
 
   while (stack.length > 0) {
     if (visited >= maxEntries || Date.now() > deadline) { truncated = true; break }
+    if (Date.now() - slice > SLICE_MS) {
+      await new Promise(resolve => setImmediate(resolve))
+      slice = Date.now()
+    }
+    if (limits.cancelled?.()) return null
     const dir = stack.pop()!
+    if (limits.onProgress && Date.now() - reportedAt >= PROGRESS_MS) {
+      reportedAt = Date.now()
+      limits.onProgress({ phase: 'counting', sourceFiles, folder: relative(rootPath, dir) })
+    }
     let entries: fs.Dirent[]
     try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { continue }
     if (context && dir !== rootPath && !kept.has(dir) && folderSkipReason(context, dir, entries)) {
       skippedFolders.push(dir)
       continue
     }
+    const candidates: Array<{ name: string; path: string }> = []
     for (const entry of entries) {
       visited++
       const path = join(dir, entry.name)
@@ -91,14 +116,18 @@ export function estimateScope(
         skippedFiles.push(path)
         continue
       }
-      if (hasGeneratedHeader(path)) {
+      candidates.push({ name: entry.name, path })
+    }
+    const generated = await Promise.all(candidates.map(file => hasGeneratedHeader(file.path)))
+    for (const [index, { name, path }] of candidates.entries()) {
+      if (generated[index]) {
         generatedFiles++
         continue
       }
       sourceFiles++
       const parts = relative(rootPath, path).split(/[\\/]/)
       const top = parts[0]
-      if (top !== entry.name) perTop.set(top, (perTop.get(top) ?? 0) + 1)
+      if (top !== name) perTop.set(top, (perTop.get(top) ?? 0) + 1)
       let folder = rootPath
       for (const part of parts.slice(0, Math.min(parts.length - 1, FOLDER_COUNT_DEPTH))) {
         folder = join(folder, part)

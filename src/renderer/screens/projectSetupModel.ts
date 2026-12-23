@@ -1,4 +1,5 @@
 import { classifyProjectFile, DEFAULT_SKIPPED_DIRS, isAlwaysSkippedDir, isDefaultSkippedDir, type ProjectFileKind } from '../../shared/fileKinds.ts'
+import type { ScopeProgress } from '../../../electron/scopeDefaults.ts'
 
 export interface DirEntry {
   name: string
@@ -165,6 +166,18 @@ export function tuckedSummary(tucked: TreeNode[]): string {
 }
 
 /** What pressing Index will read, from a real count of the checked scope. */
+/** The setup scan in words: Git repositories first, then a running count. */
+export function describeScan(progress: ScopeProgress | null): { title: string; detail?: string; value?: number; max?: number } {
+  if (progress?.phase === 'repositories' && progress.total > 1) {
+    return { title: 'Reading Git repositories', detail: `${progress.read} of ${progress.total}`, value: progress.read, max: progress.total }
+  }
+  if (progress?.phase === 'counting') {
+    const count = progress.sourceFiles.toLocaleString('en-US')
+    return { title: `${count} source ${progress.sourceFiles === 1 ? 'file' : 'files'} so far`, detail: progress.folder || undefined }
+  }
+  return { title: 'Reading project folders' }
+}
+
 export function scopeHeadline(estimate: { sourceFiles: number; truncated: boolean } | null): string {
   if (!estimate) return 'Counting source files…'
   if (estimate.sourceFiles === 0 && !estimate.truncated) return 'No source files in what is checked'

@@ -21,7 +21,7 @@ func TestGeneratedAndOversizedFilesAreNotIndexed(t *testing.T) {
 	write("bundle.ts", MaxSourceFileBytes+1)
 	write("vendor.min.js", 100)
 
-	paths, err := collectSourcePaths(db.Root{Path: dir}, nil)
+	paths, err := collectSourcePaths(db.Root{Path: dir}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestFilesWithAGeneratorsHeaderAreNotIndexed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	paths, err := collectSourcePaths(db.Root{Path: dir}, nil)
+	paths, err := collectSourcePaths(db.Root{Path: dir}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestAnExcludedFileIsNotIndexed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	paths, err := collectSourcePaths(db.Root{Path: dir}, []string{filepath.Join(dir, "settings_local.py")})
+	paths, err := collectSourcePaths(db.Root{Path: dir}, []string{filepath.Join(dir, "settings_local.py")}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

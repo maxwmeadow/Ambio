@@ -43,7 +43,7 @@ func TestCollectSourcePathsIncludesMarkdown(t *testing.T) {
 		}
 	}
 
-	paths, err := collectSourcePaths(db.Root{Path: rootPath}, nil)
+	paths, err := collectSourcePaths(db.Root{Path: rootPath}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

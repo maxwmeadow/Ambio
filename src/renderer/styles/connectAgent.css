@@ -122,16 +122,6 @@
   letter-spacing: -0.02em;
 }
 
-.ambio-connect__indexed {
-  flex: 0 0 auto;
-  padding: 7px 10px;
-  border: 1px solid light-dark(#c9cbc1, var(--dark-rule));
-  background: light-dark(#e8e7df, var(--dark-surface));
-  color: light-dark(#63716b, var(--dark-ink-muted));
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
 .ambio-connect__step-nav {
   display: grid;
   grid-auto-flow: column;

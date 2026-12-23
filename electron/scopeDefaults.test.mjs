@@ -36,28 +36,28 @@ function project() {
   return { root, api }
 }
 
-test('setup names why it leaves things out: .gitignore, another checkout, a copy, generated code', () => {
+test('setup names why it leaves things out: .gitignore, another checkout, a copy, generated code', async () => {
   const { root, api } = project()
   clearProjectContexts()
   try {
-    assert.deepEqual(skipReasons(root, path.join(root, 'scenario')), { [path.join(root, 'scenario', 'api')]: 'Worktree of api (feature/x)' })
-    assert.deepEqual(skipReasons(root, path.join(root, 'backup')), { [path.join(root, 'backup', 'api')]: 'Copy of api' })
-    const inside = skipReasons(root, api)
+    assert.deepEqual(await skipReasons(root, path.join(root, 'scenario')), { [path.join(root, 'scenario', 'api')]: 'Worktree of api (feature/x)' })
+    assert.deepEqual(await skipReasons(root, path.join(root, 'backup')), { [path.join(root, 'backup', 'api')]: 'Copy of api' })
+    const inside = await skipReasons(root, api)
     assert.equal(inside[path.join(api, 'scratch')], 'In .gitignore')
     assert.equal(inside[path.join(api, 'settings_local.py')], 'In .gitignore')
     assert.equal(inside[path.join(api, 'ToDo.md')], undefined, 'gitignored markdown documents stay in Documents')
     assert.equal(inside[path.join(api, 'docs')], undefined, 'folders holding only gitignored documents stay in Documents')
-    assert.deepEqual(skipReasons(root, path.join(api, 'pb')), { [path.join(api, 'pb', 'user_pb2.py')]: 'Generated file' })
-    assert.deepEqual(skipReasons(root, root), {}, 'the repositories themselves are the project')
+    assert.deepEqual(await skipReasons(root, path.join(api, 'pb')), { [path.join(api, 'pb', 'user_pb2.py')]: 'Generated file' })
+    assert.deepEqual(await skipReasons(root, root), {}, 'the repositories themselves are the project')
 
     const top = ['api', 'backup', 'scenario', 'web'].map(name => path.join(root, name))
-    const fresh = estimateScope(root, [], {}, top)
+    const fresh = await estimateScope(root, [], {}, top)
     assert.equal(fresh.sourceFiles, 11, "api's ten modules and web's app.ts")
     assert.equal(fresh.generatedFiles, 1)
     assert.deepEqual(fresh.skippedFolders, [path.join(api, 'scratch'), path.join(root, 'backup', 'api'), path.join(root, 'scenario', 'api')].sort())
     assert.deepEqual(fresh.skippedFiles, [path.join(api, 'settings_local.py')])
 
-    const kept = estimateScope(root, [], {}, [...top, path.join(root, 'scenario', 'api')])
+    const kept = await estimateScope(root, [], {}, [...top, path.join(root, 'scenario', 'api')])
     assert.equal(kept.sourceFiles, 21, 'a worktree shown checked is read')
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
