@@ -7,6 +7,7 @@ import { TeamEngine, TeamEndpoint, type EndedTurn } from './agentTeams'
 import { AgentSessions, cardAllows, type SessionCaller } from './agentSessions'
 import { AgentScreen } from './agentScreen'
 import type { ScreenReply } from '../src/shared/agentScreen'
+import { AgentQuestions } from './agentQuestions'
 import { saidRequest } from '../src/shared/agentSessions'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
@@ -1411,6 +1412,7 @@ function setupIPC(): void {
       .catch(error => console.warn('[main] could not end turns cut off when Ambio closed:', error))
   })
   // Ambio chat's running turns, by conversation.
+  let forgetQuestions: ((threadId: string) => void) | undefined
   const chatTurns = new Map<string, { historyId?: string; sessionId?: string }>()
   /** The checkout the Floor shows, which is the one Review Changes describes. */
   const focusedCheckout = async (workspaceId: string): Promise<string> => {
@@ -1610,7 +1612,7 @@ function setupIPC(): void {
   ipcMain.handle('chat:provider-save', (_event, input: ChatProviderInput) => { ensureChatIdle(); return chatProviders.save(input) })
   ipcMain.handle('chat:provider-test', (_event, input: ChatProviderInput) => chatProviders.test(input))
   ipcMain.handle('chat:provider-remove', (_event, id: string) => { ensureChatIdle(); chatProviders.remove(id) })
-  ipcMain.handle('chat:delete', (_event, id: string) => { resumeScheduler?.cancelThread(`chat:${id}`); return agentChat!.remove(id) })
+  ipcMain.handle('chat:delete', (_event, id: string) => { resumeScheduler?.cancelThread(`chat:${id}`); forgetQuestions?.(`chat:${id}`); return agentChat!.remove(id) })
   ipcMain.handle('chat:list', async (_event, workspaceId: string, mappingAttemptId?: string) => { if (mappingAttemptId || agentChat!.needsMappingRecovery(workspaceId)) await recoverMappingAttempts(workspaceId); return agentChat!.list(workspaceId) })
   ipcMain.handle('chat:create', (_event, workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => { ensureChatReady(); return agentChat!.create(workspaceId, providerId, model, mappingAttemptId) })
   ipcMain.handle('chat:snapshot', (_event, id: string) => agentChat!.snapshot(id))
@@ -2997,6 +2999,14 @@ function setupIPC(): void {
   }
   const sessionList = (workspaceId: string) => (hostRuntime?.store.listConversations(workspaceId) ?? [])
     .filter(item => !hostRuntime!.indexer.isForgotten(item.id) && !hostRuntime!.indexer.isForgotten(deskConversationId(item.id)) && !teamEngine?.ofThread(workspaceId, item.id)?.task).map(named)
+  const sessionCaller = (workspaceId: string, threadId: string): SessionCaller | undefined => {
+    if (!agentTurns.working(workspaceId, threadId)) return undefined
+    const teamTask = !!teamEngine?.ofThread(workspaceId, threadId)?.task
+    const chat = chatOf(workspaceId, threadId)
+    if (chat) return chat.mappingAttemptId ? undefined : { client: AMBIO_CHAT_CLIENT, access: 'confirm', planning: !!chat.plan, teamTask, ...(chat.model ? { model: chatRouteModel(chat.providerId, chat.model) } : {}), ...(chat.thinking ? { thinking: chat.thinking } : {}) }
+    const facts = turnFacts.get(`${workspaceId}\0${threadId}`)
+    return facts && { ...facts, teamTask }
+  }
   agentSessions = new AgentSessions(CONFIG_DIR, {
     projects: () => loadRecentProjects().map(project => ({ id: project.id, name: project.name })),
     list: sessionList,
@@ -3004,14 +3014,7 @@ function setupIPC(): void {
     find: async id => { const found = await hostRuntime?.find(id); return found && named(found) },
     search: async (workspaceId, query, limit) => await hostRuntime?.indexer.search([workspaceId], query, limit, true) ?? [],
     read: async id => hostRuntime?.store.snapshot(id),
-    caller: (workspaceId, threadId) => {
-      if (!agentTurns.working(workspaceId, threadId)) return undefined
-      const teamTask = !!teamEngine?.ofThread(workspaceId, threadId)?.task
-      const chat = chatOf(workspaceId, threadId)
-      if (chat) return chat.mappingAttemptId ? undefined : { client: AMBIO_CHAT_CLIENT, access: 'confirm', planning: !!chat.plan, teamTask, ...(chat.model ? { model: chatRouteModel(chat.providerId, chat.model) } : {}), ...(chat.thinking ? { thinking: chat.thinking } : {}) }
-      const facts = turnFacts.get(`${workspaceId}\0${threadId}`)
-      return facts && { ...facts, teamTask }
-    },
+    caller: sessionCaller,
     last: (workspaceId, threadId) => {
       const chat = chatOf(workspaceId, threadId)
       if (chat) return { client: AMBIO_CHAT_CLIENT, ...(chat.model ? { model: chatRouteModel(chat.providerId, chat.model) } : {}), ...(chat.thinking ? { thinking: chat.thinking } : {}) }
@@ -3032,6 +3035,7 @@ function setupIPC(): void {
       })
     },
     ...agentTurns,
+    told: (workspaceId, ids, how) => agentQuestions.told(workspaceId, ids, how),
     ask: async (workspaceId, conversationId, card, signal) => {
       const waiting = { workspaceId }
       sessionCards.add(waiting)
@@ -3046,6 +3050,59 @@ function setupIPC(): void {
   })
   app.on('will-quit', () => agentSessions?.dispose())
   ipcMain.handle('session-links:list', (_event, workspaceId: unknown) => typeof workspaceId === 'string' ? agentSessions!.links(workspaceId) : [])
+  // ─── Questions agents pin and carry on from (electron/agentQuestions.ts) ──
+  const agentQuestions = new AgentQuestions(CONFIG_DIR, {
+    caller: (workspaceId, threadId) => {
+      const caller = sessionCaller(workspaceId, threadId)
+      const rootPath = chatOf(workspaceId, threadId)?.rootPath ?? activeRuns(workspaceId, threadId)[0]?.rootPath
+      return caller && {
+        client: caller.client, agent: caller.client === AMBIO_CHAT_CLIENT ? 'Ambio chat' : clientLabel(caller.client), teamTask: caller.teamTask,
+        allows: cardAllows({ runs: [{ client: caller.client, ...(caller.access ? { access: caller.access } : {}) }] }), ...(rootPath ? { rootPath } : {}),
+      }
+    },
+    places: async (workspaceId, kind) => {
+      const { status, body } = await archdJson(kind === 'sheet' ? `/api/sheets?workspace=${encodeURIComponent(workspaceId)}` : `/api/snapshot/${encodeURIComponent(workspaceId)}`, { signal: AbortSignal.timeout(15000) })
+      if (status !== 200) throw failure('Ambio could not read the map', body)
+      if (kind === 'sheet') return ((body ?? []) as { id: string; name: string }[]).map(({ id, name }) => ({ id, name }))
+      const systems = (body?.systems ?? []) as { id: string; name: string; parentId?: string | null }[]
+      const byId = new Map(systems.map(item => [item.id, item]))
+      const within = (id: string | null | undefined) => {
+        const names: string[] = []
+        for (let at = id ? byId.get(id) : undefined; at && names.length < 20; at = at.parentId ? byId.get(at.parentId) : undefined) names.unshift(at.name)
+        return names.join(' > ')
+      }
+      return systems.map(item => { const path = within(item.parentId); return { id: item.id, name: item.name, ...(path ? { within: path } : {}) } })
+    },
+    raise: async (question, signal) => {
+      const { status, body } = await archdJson('/api/agent/permission', { method: 'POST', signal, body: JSON.stringify({
+        id: question.id, workspaceId: question.workspaceId, conversationId: question.threadId, hostId: question.client, title: question.question,
+        questions: [{ question: question.question, ...(question.options.length ? { options: question.options } : {}) }],
+        pinned: { ...(question.about ? { about: question.about.name } : {}), ...(question.meanwhile ? { meanwhile: question.meanwhile } : {}) },
+        ...(question.allows ? { allows: question.allows } : {}),
+      }) })
+      if (status !== 200 || !body?.answered) return undefined
+      return { answer: body.decision === 'answer' ? body.answers?.[question.question] ?? '' : '' }
+    },
+    decide: async (question, answer) => {
+      const { status } = await archdJson('/api/agent/permission/decide', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({
+        workspaceId: question.workspaceId, id: question.id, ...(answer ? { decision: 'answer', answers: { [question.question]: answer } } : { decision: 'deny' }),
+      }) })
+      return status === 200
+    },
+    tell: (workspaceId, threadId, id, text) => agentSessions!.tell(workspaceId, threadId, id, text),
+    changed: (workspaceId, questions) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent-questions:changed', { workspaceId, questions }) },
+  })
+  agentQuestions.start()
+  forgetQuestions = threadId => {
+    agentQuestions.forget(threadId)
+    for (const project of loadRecentProjects()) agentSessions?.untell(project.id, threadId)
+  }
+  app.on('will-quit', () => agentQuestions.dispose())
+  ipcMain.handle('agent-questions:list', (_event, workspaceId: unknown) => typeof workspaceId === 'string' ? agentQuestions.list(workspaceId) : [])
+  ipcMain.handle('agent-questions:answer', (_event, workspaceId: unknown, id: unknown, answer: unknown) => {
+    if (typeof workspaceId !== 'string' || typeof id !== 'string' || typeof answer !== 'string') throw new Error('Invalid answer.')
+    return agentQuestions.answer(workspaceId, id, answer)
+  })
   // ─── What the person has open (electron/agentScreen.ts) ───────────────────
   const agentScreen = new AgentScreen({
     window: () => {
@@ -3089,7 +3146,7 @@ function setupIPC(): void {
       return running.length === 1 && running[0].threadId ? { workspaceId: running[0].workspaceId, threadId: running[0].threadId } : undefined
     },
     sessions: (workspaceId, threadId, op, args) => agentSessions!.call(workspaceId, threadId, op, args),
-    screen: (workspaceId, threadId, op, args) => agentScreen.call(workspaceId, threadId, op, args),
+    screen: (workspaceId, threadId, op, args) => op === 'ask' ? agentQuestions.ask(workspaceId, threadId, args) : agentScreen.call(workspaceId, threadId, op, args),
   })
   app.on('will-quit', () => teamEndpoint?.stop())
   void teamEndpoint.start().then(url => { teamEndpointUrl = url }).catch(() => {})
@@ -3122,7 +3179,8 @@ function setupIPC(): void {
     archd: archdJson,
     deliver: request => deliver(request),
     runs: deliveryRunner,
-    asking: () => [...sessionCards],
+    asking: () => [...sessionCards, ...agentQuestions.asking()],
+    forgotten: conversationId => forgetQuestions?.(conversationId),
     startedBy: (workspaceId, conversationId) => agentSessions?.parentOf(workspaceId, conversationId),
     // Ambio chat's models are its connections' ("provider::model"), so a phone chooses the connection too.
     models: client => client === CHAT_DELIVERY ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),

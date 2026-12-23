@@ -31,6 +31,7 @@ Ambio keeps a map of this project's architecture: its systems, how they depend o
  * they could not see the terminal (2026-12-23).
  */
 export const AGENT_IN_APP_GUIDE = `${AGENT_GUIDE.replace(AGENT_SUMMARY, AGENT_IN_APP_SUMMARY)}- The person has Ambio's window open beside this conversation. When they say "this", "here", "what I selected" or "my terminal" and the message does not say what they mean, call screen (look, or terminal) before you answer, ask or guess. When they ask you to show them a system, sheet, file or change, open it with screen as well as answering.
+- When a choice is theirs but you can carry on with a sensible default, pin the question where it belongs with screen (ask) and keep working, instead of stopping or deciding silently. Withdraw it if it stops mattering.
 `
 
 /** The whole project rule file: the guide itself comes over MCP (DECISIONS 2026-11-19). */

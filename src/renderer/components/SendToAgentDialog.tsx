@@ -1,3 +1,6 @@
+import { questionAnswers, type PinnedQuestion } from '../../shared/agentQuestions'
+import { openQuestionTag, useAgentQuestionStore } from '../store/agentQuestionStore'
+import { AnswerRecord, PendingAnswer, PinnedQuestionCard } from './PinnedQuestion'
 import { isDocumentationFile } from '../../shared/fileKinds'
 import { openFileCode } from '../canvas/openFileCode'
 import { useShowOnMap } from '../canvas/useShowOnMap'
@@ -133,6 +136,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   }
   // Questions from started agents; a project that opens mid-question still shows it.
   const permissions = useAgentPermissionStore(state => state.requests)
+  const pinnedQuestions = useAgentQuestionStore(state => state.questions)
   const startedBy = useSessionLinks(tutorial ? undefined : graph.workspaceId)
   useEffect(() => { void refreshAgentPermissions(graph.workspaceId) }, [graph.workspaceId, isOpen])
   // A worktree of its own needs a repository with a commit to start from.
@@ -356,6 +360,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   }
   // The Sessions list shows every conversation, panel open or folded away:
   // who works, on which checkout, and what waits for the person.
+  const asksOf = (id: string) => pinnedQuestions.filter(question => question.state === 'open' && question.threadId === id).length
   const ownSessions: SessionInput[] = entries.map(entry => {
     if (entry.chat) {
       const conversation = chat.conversations.find(item => item.id === entry.id)
@@ -363,7 +368,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       return {
         id: entry.id, title: entry.title, agent: 'ambio-chat', startedAt: conversation?.createdAt ?? entry.lastAt, lastAt: entry.lastAt,
         working: conversation?.state === 'working', failed: conversation?.state === 'failed', unread: !!entry.unread,
-        needs: (conversation?.state === 'waiting' ? 1 : 0) + cards.length, rootPath: conversation?.rootPath,
+        needs: (conversation?.state === 'waiting' ? 1 : 0) + cards.length, questions: asksOf(chatThreadId(entry.id)), rootPath: conversation?.rootPath,
         asking: cards[0]?.title, parentId: startedBy.get(entry.id),
       }
     }
@@ -377,7 +382,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       agent: run?.hostId || lastTurn?.reply?.agent || lastTurn?.agent || lastTurn?.sessions?.at(-1)?.agent || 'agent',
       startedAt: thread?.turns[0]?.createdAt ?? entry.lastAt, lastAt: Math.max(entry.lastAt, entry.replyAt),
       working: run ? runWorking(run) : entry.active, failed: !!run && !runWorking(run) && entry.active && (run.state === 'failed' || run.state === 'launch-failed'),
-      unread: !!entry.unread, needs: cards.length,
+      unread: !!entry.unread, needs: cards.length, questions: asksOf(entry.id),
       rootPath: run?.rootPath,
       asking: cards[0]?.title, parentId: startedBy.get(entry.id),
     }
@@ -454,6 +459,17 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const parentId = currentThreadId ? startedBy.get(currentThreadId) : undefined
   const parentEntry = parentId ? entries.find(entry => entry.id === parentId) : undefined
   const leadThread = chatCurrent ? chatThreadId(chatCurrent.id) : currentThreadId
+  const ownQuestions = pinnedQuestions.filter(question => question.threadId === leadThread)
+  // Answers the conversation already shows, in a turn or as the start of one.
+  const heardAnswers = new Set(ownQuestions.length ? [
+    ...shown.flatMap(message => [message.note, ...delivery.runs.filter(run => run.messageId === message.id).flatMap(run => (delivery.events[run.key] ?? []).flatMap(event => event.kind === 'sent' ? event.text : []))]),
+    ...(chatCurrent && chat.snapshot?.messages || []).flatMap(message => message.parts.flatMap(part => part.kind === 'text' ? part.text : [])),
+  ].flatMap(text => questionAnswers(text) ?? []).map(answer => answer.id) : [])
+  const showQuestion = ({ about, id }: PinnedQuestion) => {
+    if (about?.kind === 'system') showOnMap(about.id)
+    else if (about) { emitCommand('view.map'); void useSheetStore.getState().openSheet(graph.workspaceId, about.id) }
+    openQuestionTag(id)
+  }
   const ledSession = sessionLedBy(teamSessions, leadThread)
   const taskHere = leadThread ? teamSessions.flatMap(session => session.tasks.map(task => ({ session, task }))).find(item => item.task.attempts.some(attempt => attempt.threadId === leadThread)) : undefined
   const teamNames = (member: TeamMember) => memberWords(member, teamClients.clientName, teamClients.connectionName)
@@ -1082,8 +1098,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {/* Results going back to the lead show in their task rows, not again as the lead's prompt. */}
           {shownRows[index]?.before}
           {/* A turn nobody wrote: a background task ended, or a session it started has news. */}
+          {/* An answer that began this turn: a session idle when the person answered. */}
+          {questionAnswers(message.note) && <div className="ambio-turn__answered">{questionAnswers(message.note)!.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agentName(run?.hostId ?? message.reply?.agent ?? 'Your agent')} />)}</div>}
           {turnNotice(turnRequest(message).text) && <p className="ambio-inbox__notice">{turnNotice(turnRequest(message).text)}</p>}
-          {!isTeamWake(turnRequest(message).text) && !turnNotice(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={turnRequest(message).from} />{turnLabel(turnRequest(message).plan) && <span className="ambio-inbox__turn-plan">{turnLabel(turnRequest(message).plan)}</span>}{turnRequest(message).forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={turnRequest(message).text} what="message" onFork={() => forkAt(index, true)} />{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
+          {!questionAnswers(message.note) && !isTeamWake(turnRequest(message).text) && !turnNotice(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={turnRequest(message).from} />{turnLabel(turnRequest(message).plan) && <span className="ambio-inbox__turn-plan">{turnLabel(turnRequest(message).plan)}</span>}{turnRequest(message).forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={turnRequest(message).text} what="message" onFork={() => forkAt(index, true)} />{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
           </div>}
           {(() => {
@@ -1158,6 +1176,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           <small>You, Investigation</small><p>{message.text}</p>
           <small role="status">{message.deliveredAt ? 'Delivered to the investigating agent' : caseFile.status === 'live' ? 'Queued for the agent’s next investigation step' : 'Investigation ended before delivery'}</small>
         </article>)}
+        {/* Questions the agent carries on without; an answer shows here until the conversation holds it. */}
+        {!tutorial && !caseTarget && ownQuestions.filter(question => question.state === 'open' || !heardAnswers.has(question.id)).map(question => question.state === 'open'
+          ? <PinnedQuestionCard key={question.id} question={question} onShow={question.about ? () => showQuestion(question) : undefined} />
+          : <PendingAnswer key={question.id} question={question} />)}
         {/* A question that names no turn on screen is still a question. */}
         {permissions.filter(request => request.conversationId ? request.conversationId === leadThread : !shown.some(message => message.id === request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
         {/* Last, so it stays pinned to the bottom while its tasks work. */}

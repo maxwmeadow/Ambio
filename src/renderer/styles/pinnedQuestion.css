@@ -1,0 +1,81 @@
+/* Questions agents pin and carry on from: the ways to answer one
+   (components/PinnedQuestion.tsx) and its tag on the map
+   (canvas/QuestionTagLayer.tsx). An amber slip while it waits, teal once
+   answered. */
+
+:root {
+  --question-ink: light-dark(#3b3320, #ecdcb4);
+  --question-paper: light-dark(#f4ebd6, #2e2615);
+  --question-rule: light-dark(#b9a36c, #6b5524);
+  --question-edge: light-dark(#8a5a12, #e2b866);
+  --question-field: light-dark(#fbf7ea, #181818);
+  --answer-ink: light-dark(#26332f, #e4e4e4);
+  --answer-paper: light-dark(#dcebe4, #1a2e24);
+  --answer-rule: light-dark(#3c7d76, #6cc0ae);
+}
+
+.ambio-pinned__answers { display: grid; gap: 6px; margin: 0; color: var(--question-ink); font: 400 12.5px/1.35 var(--font-ui); }
+.ambio-pinned__answers :is(button, input) { box-sizing: border-box; border-radius: 0; color: inherit; font: inherit; }
+.ambio-pinned__answers .ambio-pinned__option { display: block; width: 100%; padding: 7px 10px; border: 1px solid var(--question-rule); background: var(--question-field); font-weight: 600; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ambio-pinned__option small { display: block; font-size: 11.5px; font-weight: 400; opacity: 0.85; }
+.ambio-pinned__answers .ambio-pinned__option:hover:not(:disabled) { border-color: var(--question-edge); }
+.ambio-pinned__own { display: flex; border: 1px solid var(--question-rule); background: var(--question-field); }
+.ambio-pinned__own:focus-within { border-color: var(--question-edge); }
+.ambio-pinned__own input { flex: 1; min-width: 0; padding: 7px 10px; border: 0; outline: 0; background: none; }
+.ambio-pinned__own input::placeholder { color: inherit; opacity: 0.75; }
+.ambio-pinned__own button { padding: 0 11px; border: 0; background: var(--question-edge); color: var(--question-paper); font-weight: 650; cursor: pointer; }
+.ambio-pinned__answers p { margin: 0; color: light-dark(#8a2f20, var(--dark-red)); font-size: 11.5px; }
+.ambio-pinned__meanwhile { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 3px; font-size: 11.5px; line-height: 1.4; }
+.ambio-pinned__meanwhile span { min-width: 0; overflow-wrap: anywhere; }
+.ambio-pinned__meanwhile button { flex: none; margin-left: auto; padding: 0; border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ambio-pinned__answers button:disabled { cursor: default; opacity: 0.6; }
+.ambio-pinned__answers button:focus-visible, .ambio-pinned header button:focus-visible { outline: 2px solid var(--question-edge); outline-offset: 1px; }
+
+/* In the conversation. */
+.ambio-pinned { display: grid; gap: 7px; padding: 9px 11px 10px; border: 1px solid var(--question-rule); border-left: 3px solid var(--question-edge); background: var(--question-paper); color: var(--question-ink); }
+.ambio-pinned header { font: 500 11.5px/1.35 var(--font-ui); }
+.ambio-pinned header button { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ambio-pinned > strong { font: 600 13px/1.4 var(--font-ui); overflow-wrap: anywhere; }
+
+.ambio-pinned-answer { display: grid; gap: 1px; padding: 1px 0 1px 10px; border-left: 2px solid var(--answer-rule); color: var(--answer-ink); font: 400 13px/1.45 var(--font-ui); text-align: left; overflow-wrap: anywhere; animation: ambioAnswerIn 0.24s ease-out; }
+.ambio-pinned-answer > span { font-size: 12px; opacity: 0.75; }
+.ambio-pinned-answer strong { font-weight: 600; white-space: pre-wrap; }
+.ambio-pinned-answer:not([data-received]) strong { opacity: 0.6; }
+.ambio-received { flex: none; color: var(--answer-rule); }
+.ambio-pinned-answer .ambio-received { margin-left: 6px; vertical-align: -2px; }
+@keyframes ambioAnswerIn { from { opacity: 0; transform: translateY(5px); } }
+
+/* On the map: above the agents' cursors, under every menu. The layer sets
+   each tag's place and size every frame it moves (questionTagMotion.ts). */
+.ambio-question-tags { position: absolute; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+.ambio-question-tag { position: absolute; left: 0; top: 0; visibility: hidden; will-change: transform; }
+.ambio-question-tag__paper { position: absolute; inset: 0; overflow: hidden; border: 1px solid var(--question-rule); border-left: 3px solid var(--question-edge); background: var(--question-paper); box-shadow: 2px 2px 0 light-dark(#28352f30, #0006); color: var(--question-ink); font: 500 12.5px/17px var(--font-ui); pointer-events: auto; transition: background 0.18s, border-color 0.18s, color 0.18s; }
+.ambio-question-tag[data-open] .ambio-question-tag__paper { overflow: hidden auto; scrollbar-width: thin; }
+.ambio-question-tag__paper img { position: absolute; left: 8px; top: 8px; width: 16px; height: 16px; object-fit: contain; }
+.ambio-question-tag__card { position: relative; width: 256px; }
+.ambio-question-tag__title { display: block; box-sizing: border-box; width: 100%; min-height: 50px; padding: 7px 28px 7px 32px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ambio-question-tag__title > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.ambio-question-tag[data-open] .ambio-question-tag__title > span { -webkit-line-clamp: none; }
+.ambio-question-tag__title:focus-visible { outline: 2px solid var(--question-edge); outline-offset: -4px; }
+.ambio-question-tag__more { position: absolute; right: 7px; bottom: 5px; font: 650 10.5px/12px var(--font-ui); pointer-events: none; }
+.ambio-question-tag__close { position: absolute; right: 3px; top: 3px; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: inherit; font: 400 17px/22px var(--font-ui); cursor: pointer; }
+.ambio-question-tag__body { padding: 0 10px 10px 8px; }
+.ambio-question-tag__answer { position: absolute; left: 32px; right: 9px; top: 7px; display: flex; align-items: center; gap: 6px; opacity: 0; transition: opacity 0.16s; pointer-events: none; }
+.ambio-question-tag__answer strong { overflow: hidden; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-question-tag[data-answered] .ambio-question-tag__paper { overflow: clip; border-color: var(--answer-rule); background: var(--answer-paper); color: var(--answer-ink); }
+.ambio-question-tag[data-answered] :is(.ambio-question-tag__title, .ambio-question-tag__close, .ambio-question-tag__more, .ambio-question-tag__body) { visibility: hidden; }
+.ambio-question-tag[data-answered] .ambio-question-tag__answer { opacity: 1; }
+
+/* A question waiting, on a row or a sidebar button. */
+.ambio-question-mark { flex: none; min-width: 14px; padding: 0 2px; border: 1px solid var(--question-rule); background: var(--question-paper); color: var(--question-ink); font: 700 10px/12px var(--font-ui); text-align: center; }
+.ambio-drawer-buttons .ambio-question-mark { position: absolute; top: -2px; right: -2px; min-width: 12px; padding: 0 1px; font-size: 9px; line-height: 11px; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-pinned-answer { animation: none; }
+  .ambio-question-tag__paper, .ambio-question-tag__answer { transition: none; }
+}
+.ambio-question-tag__title > span, .ambio-question-tag__more { opacity: var(--tag-words, 1); }
+.ambio-question-tag__body, .ambio-question-tag__close { opacity: var(--tag-card, 0); }
+.ambio-question-tag__paper img { left: 0; top: 0; translate: var(--tag-logo, 8px 8px); }
+.ambio-turn__answered { display: grid; gap: 7px; }
+.ambio-turn .ambio-turn__work.ambio-inbox__activity > li[data-kind='sent']:has(> .ambio-turn__answered) { justify-self: stretch; max-width: none; padding: 0; border: 0; background: none; font-weight: 400; }

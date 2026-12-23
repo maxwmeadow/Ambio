@@ -69,7 +69,7 @@ export const INGESTED_SINCE = 'ingest.delivery.since'
 interface DeskRequest {
   id: string; workspaceId: string; messageId?: string; conversationId?: string; hostId: string
   allows?: string; reads?: string
-  title: string; detail?: string; kind?: string; questions?: AgentQuestion[]
+  title: string; detail?: string; kind?: string; questions?: AgentQuestion[]; pinned?: { about?: string; meanwhile?: string }
   askedAt: number; expiresAt?: number
 }
 
@@ -400,7 +400,7 @@ export class DeliveryEngine {
     return {
       id: request.id, kind: question ? 'question' : 'permission', workspaceId: request.workspaceId, conversationId,
       title: request.title, ...(request.detail ? { detail: request.detail } : {}),
-      requestHash: deskRequestHash(request), ...(question ? { questions: request.questions } : {}),
+      requestHash: deskRequestHash(request), ...(question ? { questions: request.questions } : {}), ...(request.pinned ? { pinned: request.pinned } : {}),
       askedAt: request.askedAt, ...(request.expiresAt ? { deadline: request.expiresAt } : {}), ...(request.conversationId ? { standing: true, ...(allows ? { allows } : {}), ...(request.reads ? { reads: request.reads } : {}) } : {}),
     }
   }
@@ -476,12 +476,14 @@ export class DeliveryEngine {
   private async decide(effect: OutboxEffect): Promise<EffectOutcome> {
     const input = effect.input as EffectInput & { attentionId: string; allow?: boolean; answers?: Record<string, string>; by?: Principal }
     const decidedBy = decider(input.by)
+    // Blank answers leave it to the agent.
+    const answered = Object.values(input.answers ?? {}).some(answer => answer.trim())
     const response = await this.options.archd('/api/agent/permission/decide', {
       method: 'POST',
       body: JSON.stringify({
         workspaceId: input.workspaceId, id: input.attentionId,
-        decision: input.answers ? 'answer' : input.allow ? 'allow' : 'deny',
-        ...(input.answers ? { answers: input.answers } : {}), ...(decidedBy ? { decidedBy } : {}),
+        decision: answered ? 'answer' : input.allow ? 'allow' : 'deny',
+        ...(answered ? { answers: input.answers } : {}), ...(decidedBy ? { decidedBy } : {}),
       }),
     })
     if (response.status === 200) return { status: 'done' }

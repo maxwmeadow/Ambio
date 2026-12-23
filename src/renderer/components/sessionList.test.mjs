@@ -51,13 +51,13 @@ test('a session whose parent was deleted, or that loops, still has a row', () =>
 })
 
 test('a folded row shows what the sessions it hides need', () => {
-  const [root] = sessionTree(build([input('root', { working: true }), input('child', { parentId: 'root', unread: true }), input('deep', { parentId: 'child', needs: 2 })]))
-  assert.deepEqual(nodeMark(root, false), { state: 'working', needs: 0 })
-  assert.deepEqual(nodeMark(root, true), { state: 'needs-you', needs: 2 })
+  const [root] = sessionTree(build([input('root', { working: true }), input('child', { parentId: 'root', unread: true }), input('deep', { parentId: 'child', needs: 2, questions: 0 })]))
+  assert.deepEqual(nodeMark(root, false), { state: 'working', needs: 0, questions: 0 })
+  assert.deepEqual(nodeMark(root, true), { state: 'needs-you', needs: 2, questions: 0 })
 })
 
 test('the closed list counts what waits for the person, and a row says it in words', () => {
-  assert.deepEqual(sessionsNotice([input('a', { needs: 3 }), input('b', { unread: true }), input('c', { working: true })]), { asking: 1, unread: 1 })
+  assert.deepEqual(sessionsNotice([input('a', { needs: 3, questions: 0 }), input('b', { unread: true }), input('c', { working: true })]), { asking: 1, questions: 0, unread: 1 })
   const [asking] = build([input('a', { needs: 1, asking: 'Run npm run migrate' })])
   assert.equal(sessionSentence(asking), 'Waiting for you: Run npm run migrate')
   const [working] = build([input('a', { working: true, team: { tasks: 2, working: 1 } })])

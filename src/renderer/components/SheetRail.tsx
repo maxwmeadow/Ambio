@@ -1,3 +1,4 @@
+import { useAgentQuestionStore } from '../store/agentQuestionStore'
 import { Chevron } from './ui/Chevron'
 // SheetRail - the drafting-cabinet drawer labels: The Floor pinned on top,
 // sheets beneath (docs/history/UML_UX_PLAN.md "Navigation: the sheet rail").
@@ -173,6 +174,7 @@ function SheetConnectionsControl({ sheetId }: { sheetId: string }) {
 
 function SheetEntry({ sheet, workspaceId }: { sheet: Sheet; workspaceId: string }) {
   const active = useSheetStore(state => state.activeSheetId === sheet.id)
+  const asked = useAgentQuestionStore(state => state.questions.some(item => item.state === 'open' && item.about?.kind === 'sheet' && item.about.id === sheet.id))
   const visible = useSheetStore(state => state.visibleSheetIds.includes(sheet.id))
   const [expanded, setExpanded] = useState(false)
   const [renaming, setRenaming] = useState(false)
@@ -229,7 +231,7 @@ function SheetEntry({ sheet, workspaceId }: { sheet: Sheet; workspaceId: string 
         const store = useSheetStore.getState()
         if ((event.ctrlKey || event.metaKey) && store.activeSheetId) void store.toggleSheetVisibility(workspaceId, sheet.id)
         else { emitCommand('view.map'); void store.openSheet(workspaceId, sheet.id, { exclusive: true }) }
-      }}><span className="ambio-sheet-rail__name">{sheet.name}</span></button>
+      }}><span className="ambio-sheet-rail__name">{sheet.name}</span>{asked && <span className="ambio-question-mark" title="An agent has a question about this sheet" aria-label="has a question">?</span>}</button>
       <button ref={menuButton} type="button" className="ambio-sheet-rail__more" aria-label={`Actions for ${sheet.name}`} aria-haspopup="menu" aria-expanded={menuOpen} aria-controls={menuId} onClick={() => showMenu()}>⋯</button>
     </div>
     <div ref={menu} id={menuId} className="ambio-sheet-menu" role="menu" aria-label={`Actions for ${sheet.name}`} onKeyDown={event => {

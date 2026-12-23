@@ -656,7 +656,7 @@ export class RemoteCommands {
               ? { op: 'decide', conversationId, attentionId: text(input.attentionId, 'attentionId'), allow: input.allow === true, ...(input.requestHash !== undefined ? { requestHash: text(input.requestHash, 'requestHash') } : {}) }
               : { op: 'answer', conversationId, attentionId: text(input.attentionId, 'attentionId'), answers: answers(input.answers) }
           // A request that belongs to the conversation waits on after its turn, and says itself what allowing it opens.
-          const asked = command.op === 'decide' ? this.service.store.openAttention(conversationId).find(item => item.id === command.attentionId) : undefined
+          const asked = command.op === 'stop' ? undefined : this.service.store.openAttention(conversationId).find(item => item.id === command.attentionId)
           if (asked?.reads) {
             const other = authorize(principal, this.grantsFor(principal), 'conversation.open', asked.reads)
             if (!other.ok) {

@@ -1,3 +1,4 @@
+import { answersLine, questionAnswers } from '../agentQuestions.ts'
 import { normalizeThinkingText } from '../agentChat.ts'
 import { errorLine, stepView, type StepView, type WorkItem } from '../turnPresentation.ts'
 
@@ -48,9 +49,10 @@ export function activityRows(items: readonly WorkItem[], rootPath: string | unde
     if (item.kind !== 'tool') {
       const thinking = item.kind === 'thinking'
       const live = thinking && working && item === items.at(-1)
+      const answers = item.kind === 'sent' ? questionAnswers(item.text) : undefined
       const label = item.kind === 'error' ? errorLine(item.text, rootPath)
         : thinking ? (live ? 'Thinking…' : 'Thinking')
-        : item.kind === 'sent' ? 'You  ' + item.text : item.text
+        : item.kind === 'sent' ? answers ? answersLine(answers) : 'You  ' + item.text : item.text
       rows.push({ key, state: item.kind === 'error' ? 'failed' : live ? 'live' : 'done', label, steps: [],
         message: thinking ? { ...item, text: normalizeThinkingText(item.text) } : item })
       continue

@@ -9,7 +9,9 @@ import { TurnActivity } from './TurnActivity'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnSavedNotes } from '@shared/memory.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
-import { compactionNotes, remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
+import { questionAnswers } from '@shared/agentQuestions.ts'
+import { AnswerRecord } from './InboxQuestion'
+import { answeredInTurn, compactionNotes, remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
 import { AgentMark, agentName } from './Artwork'
 import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
@@ -144,16 +146,18 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
     agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer,
     failure: turn.ended?.failure, items, detail: turn.ended?.detail, ...(resume ? { resume } : {}),
   })
-  const work = turnWork(items, { answer, ending, settling: working })
+  const work = turnWork(items, { answer, ending, settling: working }).filter(item => item.kind !== 'sent' || !questionAnswers(item.text))
   // Signed out: only the computer can sign the agent in again.
   const signedOut = !working && !answer && (turn.ended?.failure?.class === 'auth' || turn.items.some(item => item.signIn))
+  const given = questionAnswers(turn.request.text)
   const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''
   return (
     <Motion.View layout={finishing ? settle : undefined} style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
       {marker === 'prompt' && <NewMarker />}
       <MessageBody message={prompt} actions={actions}>
         {/* A turn nobody wrote (a background task ended, or a session has news) is not something the person said. */}
-        {turnNotice(turn.request.text) ? <Text style={[type.small, { color: palette.muted }]}>{turnNotice(turn.request.text)}</Text>
+        {given ? <View style={{ gap: 8 }}>{given.map(entry => <AnswerRecord key={entry.id} answer={entry} agent={agentName(turn.route.client)} />)}</View>
+          : turnNotice(turn.request.text) ? <Text style={[type.small, { color: palette.muted }]}>{turnNotice(turn.request.text)}</Text>
           : <MatchPlace at={marksIn('request')?.at}><PromptBubble marks={marksIn('request')} request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
           {!!turn.request.attachments?.length && (
             <MessageAttachments conversationId={conversationId ?? ''} turnId={turn.id} items={turn.request.attachments} />
@@ -161,7 +165,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
         </PromptBubble></MatchPlace>}
       </MessageBody>
       {marker === 'answer' && <NewMarker />}
-      {receipts?.filter(entry => entry.turnId === turn.id && entry.conversationId === conversationId).map(entry => (
+      {receipts?.filter(entry => !entry.pinned && entry.turnId === turn.id && entry.conversationId === conversationId).map(entry => (
         <View key={entry.id} style={styles.turn}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <AgentMark client={turn.route.client} />
@@ -176,6 +180,11 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
       ))}
       <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} rootPath={turn.rootPath} images={images}
         work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} marks={marks} />
+      {/* What the person answered mid-turn, and what the agent said on hearing it. */}
+      {answeredInTurn(items, answer).map(({ answer: entry, said }) => <View key={entry.id} style={{ gap: 8 }}>
+        <AnswerRecord answer={entry} agent={agentName(turn.route.client)} />
+        {said && !working && <Markdown selectable={false} text={said} rootPath={turn.rootPath} files={files} />}
+      </View>)}
       {compactionNotes(items).map((note, index) => <Text key={index} style={[type.small, { color: palette.muted }]}>{note}</Text>)}
       {compacting && <Text style={[type.small, { color: palette.muted }]}>Compacting the conversation…</Text>}
       {!working && (answer

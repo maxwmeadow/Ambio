@@ -705,9 +705,26 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 ```
 
 
+## Questions that do not stop the agent
+
+`screen` op `ask` pins a question to a system or sheet and returns at once.
+
+- **Asking** (`electron/agentQuestions.ts`): opens an archd permission request
+  marked `pinned`, whose id is the question's. Desktop and phone therefore answer
+  through one path. Pinned requests never count as an agent waiting.
+- **Answering**: `AgentSessions.tell` delivers `answerMessage`
+  (`src/shared/agentQuestions.ts`) to the same session: into the running turn,
+  after it for a client that takes nothing mid-turn, or as a new turn when idle.
+  It counts as received only once the client has read it. A blank answer leaves
+  it to the agent.
+- **Showing**: `QuestionTagLayer` draws the tag (placement and motion in
+  `questionTagMotion.ts`). Conversations recognise the message with
+  `questionAnswers` and show the question, the answer and a check, never the
+  message itself; `answeredInTurn` keeps it in sight when the turn's work folds.
+
 ## What the person has open
 
-The `screen` tool (look, open, terminal) is offered with `sessions`, over the same
+The `screen` tool (look, open, ask, terminal) is offered with `sessions`, over the same
 endpoint and token (`/screen` on `TeamEndpoint`).
 
 - **Main** (`electron/agentScreen.ts`): checks the call and the caller's running

@@ -22,6 +22,8 @@ export const MAX_RUNNING = 10
 /** How long a call waits for the person: under the minute some clients give a tool. */
 const ASK_WAIT_MS = 30_000
 const WAKE_BATCH_MS = 1500
+/** How soon an answer is offered again to a turn that was not taking messages. */
+const ANSWER_AGAIN_MS = 3000
 const MESSAGE_CHARS = 24_000
 const RESULT_CHARS = 8000
 const READ_CHARS = 24_000
@@ -97,6 +99,8 @@ export interface SessionHost {
   /** A card in the session; `gone` when it went away unanswered. */
   ask(workspaceId: string, threadId: string, card: { client: string; title: string; detail: string } & CardReach, signal: AbortSignal): Promise<'allow' | 'deny' | 'gone'>
   changed?(workspaceId: string, links: SessionLink[]): void
+  /** The person's answers a session took in (`received`), or keeps for when its turn ends. */
+  told?(workspaceId: string, ids: string[], how: 'received' | 'later'): void
   now?(): number
 }
 
@@ -104,7 +108,9 @@ export interface SessionHost {
 interface Awaited { session: string; by: string; title: string; news?: SessionNews }
 /** A message that waits for its session's turn to end. */
 interface Held { to: string; from: string; text: string; access?: AgentAccess }
-interface Saved { links: SessionLink[]; awaited: Awaited[]; held: Held[]; notes: Array<{ to: string; news: SessionNews }> }
+/** What the person answered a question a session pinned (electron/agentQuestions.ts). */
+interface Answered { to: string; id: string; text: string }
+interface Saved { links: SessionLink[]; awaited: Awaited[]; held: Held[]; notes: Array<{ to: string; news: SessionNews }>; answers: Answered[] }
 
 /** The host's own name for Ambio chat is not one an agent can start. */
 const clientOf = (client: string) => client === CHAT_DELIVERY ? AMBIO_CHAT_CLIENT : client
@@ -118,6 +124,8 @@ export class AgentSessions {
   private readonly host: SessionHost
   private readonly saved = new Map<string, Saved>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Turns that would not start to hear an answer, by session. */
+  private readonly refused = new Map<string, number>()
   /** Cards on screen, by the session that raised them and what they are for. */
   private readonly asking = new Map<string, { thread: string; stop: AbortController }>()
   /** Projects the person let a session read, until Ambio closes. */
@@ -156,7 +164,7 @@ export class AgentSessions {
       let read: Partial<Saved> = {}
       try { read = JSON.parse(fs.readFileSync(this.file(workspaceId), 'utf8')) } catch { /* none yet */ }
       const list = <T>(value: unknown) => Array.isArray(value) ? value as T[] : []
-      saved = { links: list(read.links), awaited: list(read.awaited), held: list(read.held), notes: list(read.notes) }
+      saved = { links: list(read.links), awaited: list(read.awaited), held: list(read.held), notes: list(read.notes), answers: list(read.answers) }
       this.saved.set(workspaceId, saved)
     }
     return saved
@@ -491,7 +499,7 @@ export class AgentSessions {
     // What it owes waits while it does: for sessions of its own, a message already on its way, or its usage.
     const mine = saved.awaited.filter(item => item.by === threadId && !item.news && this.host.working(workspaceId, item.session))
     const more = ended.state === 'completed' && (continues || mine.length > 0 || saved.held.some(item => item.to === threadId)
-      || saved.awaited.some(item => item.by === threadId && item.news) || saved.notes.some(item => item.to === threadId))
+      || saved.awaited.some(item => item.by === threadId && item.news) || saved.notes.some(item => item.to === threadId) || saved.answers.some(item => item.to === threadId))
     if (!more) for (const item of saved.awaited.filter(entry => entry.session === threadId && !entry.news)) {
       const answer = (ended.answer ?? '').trim()
       const files = [...new Set(ended.filesChanged ?? [])]
@@ -543,13 +551,64 @@ export class AgentSessions {
     return true
   }
 
-  private schedule(workspaceId: string, threadId: string) {
+  /** Gives a session the person's answer to a question it pinned: at once into its turn, or as a new one. */
+  tell(workspaceId: string, threadId: string, id: string, body: string): void {
+    const saved = this.of(workspaceId)
+    if (!saved.answers.some(item => item.id === id)) saved.answers.push({ to: threadId, id, text: body })
+    // The person speaks to it, so one they had stopped goes on.
+    this.quiet.delete(`${workspaceId}\0${threadId}`)
+    this.persist(workspaceId)
+    this.schedule(workspaceId, threadId, 0)
+  }
+
+  /** The person deleted the conversation: nobody is left to tell. */
+  untell(workspaceId: string, threadId: string): void {
+    const saved = this.of(workspaceId)
+    if (!saved.answers.some(item => item.to === threadId)) return
+    saved.answers = saved.answers.filter(item => item.to !== threadId)
+    this.persist(workspaceId)
+  }
+
+  /** The person's answers go first and alone, so each reads as theirs. True when they went. */
+  private async tellAnswers(workspaceId: string, threadId: string): Promise<boolean> {
+    const saved = this.of(workspaceId)
+    const answers = saved.answers.filter(item => item.to === threadId)
+    if (!answers.length) return false
+    const ids = answers.map(item => item.id)
+    saved.answers = saved.answers.filter(item => !answers.includes(item))
+    this.persist(workspaceId)
+    const body = answers.map(item => item.text).join('\n\n')
+    const back = () => { this.of(workspaceId).answers.unshift(...answers); this.persist(workspaceId) }
+    if (this.host.working(workspaceId, threadId)) {
+      // Resolves once the agent has read it.
+      if (!await this.host.steer(workspaceId, threadId, body).catch(() => false)) {
+        back()
+        this.host.told?.(workspaceId, ids, 'later')
+        this.schedule(workspaceId, threadId, ANSWER_AGAIN_MS)
+        return true
+      }
+    } else try { await this.turn(workspaceId, threadId, body) } catch (error) {
+      back()
+      // The person answered, so it keeps trying: less often each time.
+      const key = `${workspaceId}\0${threadId}`
+      const tries = this.refused.get(key) ?? 0
+      this.refused.set(key, tries + 1)
+      this.schedule(workspaceId, threadId, Math.min(ANSWER_AGAIN_MS * 2 ** (tries + 1), 10 * 60_000))
+      throw error
+    }
+    this.refused.delete(`${workspaceId}\0${threadId}`)
+    this.host.told?.(workspaceId, ids, 'received')
+    this.schedule(workspaceId, threadId)
+    return true
+  }
+
+  private schedule(workspaceId: string, threadId: string, wait = this.wakeWait) {
     const key = `${workspaceId}\0${threadId}`
     clearTimeout(this.timers.get(key))
     const timer = setTimeout(() => {
       this.timers.delete(key)
-      this.deliverHeld(workspaceId, threadId).then(sent => sent ? undefined : this.wake(workspaceId, threadId)).catch(error => console.warn('[sessions] could not tell a session its news:', error instanceof Error ? error.message : error))
-    }, this.wakeWait)
+      this.tellAnswers(workspaceId, threadId).then(told => told || this.deliverHeld(workspaceId, threadId)).then(sent => sent ? undefined : this.wake(workspaceId, threadId)).catch(error => console.warn('[sessions] could not tell a session its news:', error instanceof Error ? error.message : error))
+    }, wait)
     timer.unref?.()
     this.timers.set(key, timer)
   }
@@ -588,7 +647,7 @@ interface Me { workspaceId: string; threadId: string; caller: SessionCaller }
 const asksPerson = (caller: SessionCaller) => caller.access === 'confirm' || caller.access === 'edits'
 
 function stateOf(item: ConversationSummary): string {
-  if (item.waiting) return 'waiting for the person'
+  if ((item.waiting ?? 0) > (item.pinned ?? 0)) return 'waiting for the person'
   if (item.status !== 'idle') return 'working'
   return item.lastOutcome === 'completed' || !item.lastOutcome ? 'idle' : item.lastOutcome
 }

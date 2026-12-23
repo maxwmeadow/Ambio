@@ -14,6 +14,7 @@ import { ContextMenu } from './ContextMenu'
 import { Chevron } from './ui/Chevron'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import '../styles/sessionList.css'
+import '../styles/pinnedQuestion.css'
 
 /**
  * Every conversation in this project, nested under the one that started it.
@@ -81,6 +82,7 @@ export function SessionList({ dark = false }: { /** On the editor's dark sidebar
               onClick={event => { const at = event.currentTarget.getBoundingClientRect(); setMenu({ id: session.id, x: at.left, y: at.bottom + 2 }) }}>⋯</button>
             {children.length > 0 && <button type="button" className="ambio-session-row__fold" aria-expanded={!isFolded}
               aria-label={`${isFolded ? 'Expand' : 'Collapse'} ${session.title}`} onClick={() => toggleFolded(session.id)}><Chevron size={11} expanded={!isFolded} /></button>}
+            {mark.questions > 0 && mark.state !== 'needs-you' && <span className="ambio-question-mark" aria-hidden="true">?</span>}
             {mark.state === 'working' && <span className="ambio-session-row__working" aria-hidden="true" />}
             {mark.state === 'needs-you' && <span className="ambio-session-row__asking" aria-hidden="true">{mark.needs > 9 ? '9+' : mark.needs}</span>}
             {mark.state === 'failed' && <span className="ambio-session-row__asking" aria-hidden="true">!</span>}

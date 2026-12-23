@@ -55,8 +55,8 @@ other session pays for it, and never during mapping.
 conversation Ambio runs, except mapping, and not for an agent the person runs
 elsewhere. It is one tool because every op is about the person's sessions.
 
-`screen` (look, open, terminal) is listed with it: what the person has open, and
-showing them something.
+`screen` (look, open, ask, terminal) is listed with it: what the person has open,
+showing them something, and pinning a question there that does not stop the agent.
 
 ## The merge rule
 

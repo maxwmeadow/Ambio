@@ -14,6 +14,7 @@ import type { MemoryNoteText, MemorySaveResult, MemoryView } from '../src/shared
 import type { AgentPreferences, PreferencesPatch } from '../src/shared/remote/preferences'
 import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
 import type { SessionLink } from '../src/shared/agentSessions'
+import type { PinnedQuestion } from '../src/shared/agentQuestions'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
@@ -329,6 +330,14 @@ contextBridge.exposeInMainWorld('ambio', {
     const listener = (_event: Electron.IpcRendererEvent, change: { workspaceId: string; links: SessionLink[] }) => callback(change)
     ipcRenderer.on('session-links:changed', listener)
     return () => { ipcRenderer.removeListener('session-links:changed', listener) }
+  },
+  /** Questions agents pinned and carry on from (src/shared/agentQuestions.ts). A blank answer leaves it to the agent. */
+  agentQuestions: (workspaceId: string): Promise<PinnedQuestion[]> => ipcRenderer.invoke('agent-questions:list', workspaceId),
+  answerAgentQuestion: (workspaceId: string, id: string, answer: string): Promise<void> => ipcRenderer.invoke('agent-questions:answer', workspaceId, id, answer),
+  onAgentQuestionsChanged: (callback: (change: { workspaceId: string; questions: PinnedQuestion[] }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, change: { workspaceId: string; questions: PinnedQuestion[] }) => callback(change)
+    ipcRenderer.on('agent-questions:changed', listener)
+    return () => { ipcRenderer.removeListener('agent-questions:changed', listener) }
   },
   cancelTeamTask: (sessionId: string, taskId: string): Promise<unknown> => ipcRenderer.invoke('team-task:cancel', sessionId, taskId),
   sendTeamTask: (sessionId: string, taskId: string, message: string): Promise<unknown> => ipcRenderer.invoke('team-task:send', sessionId, taskId, message),
@@ -756,6 +765,9 @@ declare global {
       teamSessions: (workspaceId: string) => Promise<TeamSession[]>
       onTeamSessionsChanged: (callback: (change: { workspaceId: string; sessions: TeamSession[] }) => void) => () => void
       sessionLinks: (workspaceId: string) => Promise<SessionLink[]>
+      agentQuestions: (workspaceId: string) => Promise<PinnedQuestion[]>
+      answerAgentQuestion: (workspaceId: string, id: string, answer: string) => Promise<void>
+      onAgentQuestionsChanged: (callback: (change: { workspaceId: string; questions: PinnedQuestion[] }) => void) => () => void
       onSessionLinksChanged: (callback: (change: { workspaceId: string; links: SessionLink[] }) => void) => () => void
       cancelTeamTask: (sessionId: string, taskId: string) => Promise<unknown>
       sendTeamTask: (sessionId: string, taskId: string, message: string) => Promise<unknown>

@@ -3,6 +3,8 @@ import { COMMANDS, formatAccelerator, type CommandId } from '../../../shared/app
 import { currentPlatform } from '../../app/commands'
 import { useAgentSessionStore } from '../../store/agentSessionStore'
 import { useGraphStore } from '../../store/graphStore'
+import { useAgentQuestionStore } from '../../store/agentQuestionStore'
+import '../../styles/pinnedQuestion.css'
 import { useDrawerStore, type CodeDrawer, type MapDrawer } from '../../store/drawerStore'
 import { sessionsNotice } from '../sessionListModel'
 import { useInfraNotice } from '../useInfraNotice'
@@ -40,14 +42,17 @@ function DrawerButtons<T extends Drawer>({ open, drawers, onClick, infra }: {
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const sessions = useAgentSessionStore(s => s.sessions)
   const mine = useAgentSessionStore(s => s.workspaceId === workspaceId)
-  const { asking, unread } = sessionsNotice(mine ? sessions : [])
+  const { asking, questions, unread } = sessionsNotice(mine ? sessions : [])
+  const onSheets = useAgentQuestionStore(s => s.questions.filter(item => item.state === 'open' && item.about?.kind === 'sheet').length)
+  const waiting = (count: number) => `, ${count === 1 ? '1 question' : `${count} questions`} to answer`
   return <div className="ambio-drawer-buttons" role="group" aria-label="Left sidebar" data-open={open !== null || undefined}>
     {drawers.map(drawer => {
       const { name, icon, command } = DRAWERS[drawer]
       const active = open === drawer
       const accelerator = command && COMMANDS[command].accelerator
       const notice = active ? '' : drawer === 'sessions'
-        ? asking ? `, ${asking} waiting for you` : unread ? `, ${unread} new ${unread === 1 ? 'reply' : 'replies'}` : ''
+        ? asking ? `, ${asking} waiting for you` : questions ? waiting(questions) : unread ? `, ${unread} new ${unread === 1 ? 'reply' : 'replies'}` : ''
+        : drawer === 'drawings' && onSheets ? waiting(onSheets)
         : drawer === 'infra' && infra ? `${infra.found ? `, ${infra.found} new` : ''}${infra.alert ? ', something looks wrong' : ''}` : ''
       return <button key={`${drawer}-${drawer === 'infra' ? infra?.pulse ?? 0 : 0}`} type="button" data-drawer={drawer}
         data-tutorial-target={drawer === 'infra' ? 'infrastructure' : undefined}
@@ -57,7 +62,8 @@ function DrawerButtons<T extends Drawer>({ open, drawers, onClick, infra }: {
         onClick={() => onClick(drawer)}>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">{icon}</svg>
         {!active && drawer === 'sessions' && asking > 0 && <span className="ambio-drawer-buttons__count" aria-hidden="true">{asking > 9 ? '9+' : asking}</span>}
-        {!active && drawer === 'sessions' && !asking && unread > 0 && <span className="ambio-drawer-buttons__dot" aria-hidden="true" />}
+        {!active && (drawer === 'sessions' ? !asking && questions > 0 : drawer === 'drawings' && onSheets > 0) && <span className="ambio-question-mark" aria-hidden="true">?</span>}
+        {!active && drawer === 'sessions' && !asking && !questions && unread > 0 && <span className="ambio-drawer-buttons__dot" aria-hidden="true" />}
         {drawer === 'infra' && infra && (infra.alert || infra.found > 0) && <span className="ambio-drawer-buttons__dot" data-kind={infra.alert ? 'alert' : undefined} aria-hidden="true" />}
       </button>
     })}
