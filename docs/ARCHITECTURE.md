@@ -1774,7 +1774,14 @@ to API-key billing or another account. Setup and live-account validation:
 **Indexing** (`internal/indexer`, `internal/parser`, `internal/watcher`):
 walk the root with ignore rules and the 1 MB / `*.min.*` limits → parse with
 tree-sitter → symbols, imports, calls, variable references, package imports
-and environment reads → call graph → infra detection. fsnotify
+and environment reads → call graph → infra detection. A first index
+(`IndexRoot`) parses each file once, in parallel, and stores many files to a
+commit (`storeInBatches`); imports and calls come from the same parses. It
+broadcasts `indexing:progress` with a `phase` (`finding`, `reading`,
+`linking`; `progress.go`) at most ten times a second. Before that, setup's own
+scan (`electron/scopeEstimate.ts`, `scopeDefaults.ts`) runs in a worker thread
+(`scopeWorker.ts`, owned by `scopeScanner.ts`), never on Electron's main
+thread, and reports over `fs:scope-progress`. fsnotify
 changes are gathered into bursts (150 ms quiet, at most 2 s) and a 1.5 s
 settle debounce; hitting the OS watch limit degrades loudly. A burst of
 fewer than 8 files is indexed file by file and animates; a larger one, or any

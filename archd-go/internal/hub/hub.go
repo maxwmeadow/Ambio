@@ -194,9 +194,11 @@ func (h *Hub) BroadcastPatch(payload any) {
 	h.Broadcast("graph:patch", payload)
 }
 
-// BroadcastIndexingProgress reports indexing progress to the UI.
-func (h *Hub) BroadcastIndexingProgress(indexed, total int, workspace ...string) {
+// BroadcastIndexingProgress reports indexing progress to the UI. phase is one
+// of the indexer's; total is 0 while it is not known.
+func (h *Hub) BroadcastIndexingProgress(phase string, indexed, total int, workspace ...string) {
 	payload := map[string]any{
+		"phase":   phase,
 		"indexed": indexed,
 		"total":   total,
 	}

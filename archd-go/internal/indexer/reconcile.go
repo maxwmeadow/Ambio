@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"ambio.local/archd/internal/db"
 	"ambio.local/archd/internal/hub"
@@ -16,7 +18,8 @@ import (
 
 // collectSourcePaths walks a root and returns every indexable source file,
 // honouring both the built-in skip list and the user's source boundaries.
-func collectSourcePaths(root db.Root, ignoredPaths []string) ([]string, error) {
+// found (may be nil) hears how many there are so far, from any goroutine.
+func collectSourcePaths(root db.Root, ignoredPaths []string, found func(int)) ([]string, error) {
 	ignoredAbsDirs := make(map[string]bool)
 	for _, p := range ignoredPaths {
 		native := filepath.FromSlash(p)
@@ -37,7 +40,7 @@ func collectSourcePaths(root db.Root, ignoredPaths []string) ([]string, error) {
 		return hit
 	}
 
-	var paths []string
+	var candidates []string
 	skipped := 0
 	err := filepath.WalkDir(root.Path, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -51,18 +54,56 @@ func collectSourcePaths(root db.Root, ignoredPaths []string) ([]string, error) {
 		}
 		// An excluded file is a boundary too: setup saves gitignored files.
 		if IsSupportedSourceFile(path) && !isIgnored(path) {
-			if tooLargeOrGenerated(path, d) {
+			if tooLargeOrMinified(d) {
 				skipped++
 				return nil
 			}
-			paths = append(paths, path)
+			candidates = append(candidates, path)
 		}
 		return nil
 	})
+	paths := withoutGenerated(candidates, found)
+	skipped += len(candidates) - len(paths)
 	if skipped > 0 {
 		log.Printf("[indexer] root %s - skipped %d generated or oversized (>%d KB) files", root.Path, skipped, MaxSourceFileBytes/1024)
 	}
 	return paths, err
+}
+
+// headerReaders is how many files are opened at once to read their headers.
+// Opening a file the disk or a virus scanner has not seen lately is nearly
+// all waiting, so this is well above the number of processors.
+const headerReaders = 32
+
+// withoutGenerated drops files whose header says a generator wrote them,
+// keeping the order. found (may be nil) hears the count as it grows.
+func withoutGenerated(candidates []string, found func(int)) []string {
+	generated := make([]bool, len(candidates))
+	var next, kept atomic.Int64
+	var wait sync.WaitGroup
+	for range min(headerReaders, len(candidates)) {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(candidates) {
+					return
+				}
+				if generated[i] = hasGeneratedHeader(candidates[i]); !generated[i] && found != nil {
+					found(int(kept.Add(1)))
+				}
+			}
+		}()
+	}
+	wait.Wait()
+	var paths []string
+	for i, path := range candidates {
+		if !generated[i] {
+			paths = append(paths, path)
+		}
+	}
+	return paths
 }
 
 // ReconcileRoot catches the graph up with the filesystem after Ambio was not
@@ -102,7 +143,7 @@ func ReindexRootInPlace(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []
 }
 
 func reconcileRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string, force bool) (changed int, err error) {
-	paths, err := collectSourcePaths(root, ignoredPaths)
+	paths, err := collectSourcePaths(root, ignoredPaths, nil)
 	if err != nil {
 		return 0, err
 	}

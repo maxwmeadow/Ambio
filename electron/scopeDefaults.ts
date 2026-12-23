@@ -1,4 +1,4 @@
-import { spawnSync } from 'child_process'
+import { execFile } from 'child_process'
 import fs from 'fs'
 import { basename, join, normalize, sep } from 'path'
 import { classifyProjectFile, isAlwaysSkippedDir } from '../src/shared/fileKinds.ts'
@@ -7,6 +7,7 @@ import { classifyProjectFile, isAlwaysSkippedDir } from '../src/shared/fileKinds
 // tools generated, what each repository's .gitignore says, and folders that
 // copy one of the project's repositories. The setup tree shows the reason on
 // each row; the scope count skips the same things below what the tree shows.
+// All of it runs in scopeWorker.ts, never on Electron's main thread.
 
 /**
  * What a generated folder holds, by its usual name. A name alone is not
@@ -34,11 +35,22 @@ const COPY_SAMPLE = 40
 const COPY_NAME_OVERLAP = 0.6
 /** Share of sampled files a copy must have at the same paths. */
 const COPY_FILE_OVERLAP = 0.75
-/** A context is reused while setup recounts on every click. */
-const CONTEXT_TTL_MS = 15_000
+/** What was read is reused while setup recounts on every click. */
+const CONTEXT_TTL_MS = 60_000
+/** Repositories read at once, a few git calls each. */
+const REPOSITORY_READERS = 4
+/** Header checks remembered before starting over. */
+const MAX_HEADERS = 300_000
+
+/** How a scan is going, for the setup screen. */
+export type ScopeProgress =
+  | { phase: 'repositories'; read: number; total: number }
+  | { phase: 'counting'; sourceFiles: number; folder: string }
 
 interface Repository {
   path: string
+  /** The path as compared (keyOf). */
+  key: string
   name: string
   branch: string
   /** Git's shared folder (`git rev-parse --git-common-dir`), by key: one per repository, whatever its worktrees. */
@@ -64,29 +76,37 @@ const keyOf = (path: string) => {
   return process.platform === 'win32' ? clean.toLowerCase() : clean
 }
 
-function git(cwd: string, args: string[]): string | null {
-  const result = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 10_000, windowsHide: true })
-  return result.status === 0 ? result.stdout : null
+function git(cwd: string, args: string[]): Promise<string | null> {
+  return new Promise(resolve => {
+    execFile('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: 10_000, windowsHide: true },
+      (error, stdout) => resolve(error ? null : stdout))
+  })
 }
 
-function readRepository(path: string): Repository {
+async function readRepository(path: string): Promise<Repository> {
+  const [untracked, files, names, roots] = await Promise.all([
+    git(path, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory']),
+    git(path, ['ls-files', '-z']),
+    // "feature/x" (or HEAD when detached), then the shared .git folder.
+    git(path, ['rev-parse', '--abbrev-ref', 'HEAD', '--path-format=absolute', '--git-common-dir']),
+    git(path, ['rev-list', '--max-parents=0', 'HEAD']),
+  ])
   const ignored = new Set<string>()
-  for (const rel of (git(path, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory']) ?? '').split('\0')) {
+  for (const rel of (untracked ?? '').split('\0')) {
     if (rel) ignored.add(keyOf(join(path, rel)))
   }
-  const tracked = (git(path, ['ls-files', '-z']) ?? '').split('\0')
+  const tracked = (files ?? '').split('\0')
     .filter(rel => rel && classifyProjectFile(basename(rel)) === 'source')
   const stride = Math.max(1, Math.floor(tracked.length / COPY_SAMPLE))
   const sample = tracked.filter((_, index) => index % stride === 0).slice(0, COPY_SAMPLE)
   let children = new Set<string>()
   try { children = new Set(fs.readdirSync(path).filter(name => name !== '.git')) } catch { /* unreadable */ }
-  // "feature/x" (or HEAD when detached), then the shared .git folder.
-  const [head = '', commonDir = ''] = (git(path, ['rev-parse', '--abbrev-ref', 'HEAD', '--path-format=absolute', '--git-common-dir']) ?? '').split('\n').map(line => line.trim())
+  const [head = '', commonDir = ''] = (names ?? '').split('\n').map(line => line.trim())
   return {
-    path, name: basename(path), ignored, children, sample,
+    path, key: keyOf(path), name: basename(path), ignored, children, sample,
     branch: head === 'HEAD' ? '' : head,
     commonDir: commonDir ? keyOf(commonDir) : '',
-    rootCommit: (git(path, ['rev-list', '--max-parents=0', 'HEAD']) ?? '').split('\n')[0].trim(),
+    rootCommit: (roots ?? '').split('\n')[0].trim(),
   }
 }
 
@@ -101,7 +121,7 @@ const primaryFirst = (left: Repository, right: Repository) =>
  * "One map, many checkouts").
  */
 function otherCheckoutReason(context: ProjectContext, dir: string): string | null {
-  const own = context.repositories.find(repo => keyOf(repo.path) === keyOf(dir))
+  const own = context.repositories.find(repo => repo.key === keyOf(dir))
   if (!own) return null
   const same = (repo: Repository) => (own.commonDir && repo.commonDir === own.commonDir) || (own.rootCommit && repo.rootCommit === own.rootCommit)
   const primary = context.repositories.filter(same).sort(primaryFirst)[0]
@@ -111,9 +131,9 @@ function otherCheckoutReason(context: ProjectContext, dir: string): string | nul
 }
 
 /** The repositories in a project, and the one around it when it is a folder of one. */
-function findRepositories(rootPath: string): string[] {
+async function findRepositories(rootPath: string): Promise<string[]> {
   const found: string[] = []
-  const top = git(rootPath, ['rev-parse', '--show-toplevel'])?.trim()
+  const top = (await git(rootPath, ['rev-parse', '--show-toplevel']))?.trim()
   if (top) found.push(normalize(top))
   const walk = (dir: string, depth: number) => {
     let entries: fs.Dirent[]
@@ -128,21 +148,37 @@ function findRepositories(rootPath: string): string[] {
   return [...new Set(found.map(path => normalize(path)))]
 }
 
-const contexts = new Map<string, { at: number; context: ProjectContext }>()
+async function readContext(rootPath: string, onProgress?: (progress: ScopeProgress) => void): Promise<ProjectContext> {
+  const paths = await findRepositories(rootPath)
+  const repositories: Repository[] = []
+  let next = 0
+  const report = () => onProgress?.({ phase: 'repositories', read: repositories.length, total: paths.length })
+  report()
+  await Promise.all(Array.from({ length: Math.min(REPOSITORY_READERS, paths.length) }, async () => {
+    while (next < paths.length) {
+      repositories.push(await readRepository(paths[next++]))
+      report()
+    }
+  }))
+  repositories.sort((left, right) => right.path.length - left.path.length || left.path.localeCompare(right.path))
+  return { rootPath, repositories }
+}
 
-export function projectContext(rootPath: string, now = Date.now()): ProjectContext {
+/** `at` is when the reading finished; until then everyone shares it. */
+const contexts = new Map<string, { at: number; context: Promise<ProjectContext> }>()
+
+export function projectContext(rootPath: string, onProgress?: (progress: ScopeProgress) => void): Promise<ProjectContext> {
   const cached = contexts.get(rootPath)
-  if (cached && now - cached.at < CONTEXT_TTL_MS) return cached.context
-  const repositories = findRepositories(rootPath).map(readRepository)
-    .sort((left, right) => right.path.length - left.path.length)
-  const context = { rootPath, repositories }
-  contexts.set(rootPath, { at: now, context })
-  return context
+  if (cached && Date.now() - cached.at < CONTEXT_TTL_MS) return cached.context
+  const entry = { at: Infinity, context: readContext(rootPath, onProgress) }
+  contexts.set(rootPath, entry)
+  entry.context.then(() => { entry.at = Date.now() }, () => { contexts.delete(rootPath) })
+  return entry.context
 }
 
 function repositoryOf(context: ProjectContext, path: string): Repository | undefined {
   const key = keyOf(path)
-  return context.repositories.find(repo => key === keyOf(repo.path) || key.startsWith(keyOf(repo.path) + sep))
+  return context.repositories.find(repo => key === repo.key || key.startsWith(repo.key + sep))
 }
 
 export function isGitIgnored(context: ProjectContext, path: string): boolean {
@@ -154,7 +190,7 @@ function copiedRepository(context: ProjectContext, dir: string, names: Set<strin
   if (names.has('.git')) return undefined // a clone or worktree is a checkout, not a copy
   const dirKey = keyOf(dir)
   for (const repo of context.repositories) {
-    const repoKey = keyOf(repo.path)
+    const repoKey = repo.key
     if (repoKey === dirKey || repoKey.startsWith(dirKey + sep) || repo.children.size < 4 || repo.sample.length < 5) continue
     let shared = 0
     for (const name of repo.children) if (names.has(name)) shared++
@@ -198,32 +234,44 @@ export function folderSkipReason(context: ProjectContext, dir: string, entries: 
   return copied ? `Copy of ${copied.name}` : null
 }
 
-/** Whether a source file starts with a code generator's notice. */
-export function hasGeneratedHeader(path: string): boolean {
-  let fd: number | undefined
+const headers = new Map<string, { at: number; generated: boolean }>()
+
+/**
+ * Whether a source file starts with a code generator's notice. Opening every
+ * file is most of a count's time, so the answer is kept between recounts.
+ */
+export async function hasGeneratedHeader(path: string): Promise<boolean> {
+  const known = headers.get(path)
+  if (known && Date.now() - known.at < CONTEXT_TTL_MS) return known.generated
+  let generated = false
+  let file: fs.promises.FileHandle | undefined
   try {
-    fd = fs.openSync(path, 'r')
-    const head = Buffer.alloc(GENERATED_HEADER_BYTES)
-    const read = fs.readSync(fd, head, 0, GENERATED_HEADER_BYTES, 0)
-    return GENERATED_HEADER.test(head.subarray(0, read).toString('utf8'))
-  } catch {
-    return false
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd)
+    file = await fs.promises.open(path, 'r')
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(GENERATED_HEADER_BYTES), 0, GENERATED_HEADER_BYTES, 0)
+    generated = GENERATED_HEADER.test(buffer.subarray(0, bytesRead).toString('utf8'))
+  } catch { /* unreadable: archd decides */ } finally {
+    await file?.close().catch(() => {})
   }
+  if (headers.size >= MAX_HEADERS) headers.clear()
+  headers.set(path, { at: Date.now(), generated })
+  return generated
 }
 
 /** Why setup leaves a file out by default, or null. Documents stay searchable even when gitignored. */
-export function fileSkipReason(context: ProjectContext, path: string): string | null {
+export async function fileSkipReason(context: ProjectContext, path: string): Promise<string | null> {
   if (classifyProjectFile(basename(path)) !== 'source') return null
   if (isGitIgnored(context, path)) return 'In .gitignore'
-  if (hasGeneratedHeader(path)) return 'Generated file'
+  if (await hasGeneratedHeader(path)) return 'Generated file'
   return null
 }
 
 /** Reasons for the entries of one folder in the setup tree, by path. */
-export function skipReasons(rootPath: string, dirPath: string): Record<string, string> {
-  const context = projectContext(rootPath)
+export async function skipReasons(
+  rootPath: string,
+  dirPath: string,
+  onProgress?: (progress: ScopeProgress) => void,
+): Promise<Record<string, string>> {
+  const context = await projectContext(rootPath, onProgress)
   const reasons: Record<string, string> = {}
   let entries: fs.Dirent[]
   try { entries = fs.readdirSync(dirPath, { withFileTypes: true }) } catch { return reasons }
@@ -236,14 +284,15 @@ export function skipReasons(rootPath: string, dirPath: string): Record<string, s
       try { inner = fs.readdirSync(path, { withFileTypes: true }) } catch { /* unreadable */ }
       reason = folderSkipReason(context, path, inner)
     } else if (entry.isFile()) {
-      reason = fileSkipReason(context, path)
+      reason = await fileSkipReason(context, path)
     }
     if (reason) reasons[path] = reason
   }
   return reasons
 }
 
-/** For tests: forget cached repositories. */
+/** For tests: forget what was read. */
 export function clearProjectContexts(): void {
   contexts.clear()
+  headers.clear()
 }

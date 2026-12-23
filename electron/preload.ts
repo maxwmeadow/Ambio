@@ -21,6 +21,7 @@ import type { AgentCommand, AgentCommandScope } from '../src/shared/agentCommand
 import type { DictationBridge } from '../src/shared/dictation'
 import type { ClientUsage } from '../src/shared/agentUsage'
 import type { EditorDirectoryEntry, EditorFile, EditorOpenRequest, FileSource, SaveSourceResult } from '../src/shared/editorFiles'
+import type { ScopeProgress } from './scopeDefaults'
 import type { DesktopIntegrationStatus } from './desktopIntegration'
 import type { ConnectionTestResult } from './agentConnectionTest'
 
@@ -230,6 +231,11 @@ contextBridge.exposeInMainWorld('ambio', {
     ipcRenderer.invoke('fs:estimate-scope', rootPath, ignored, included),
   skipReasons: (rootPath: string, dirPath: string): Promise<Record<string, string>> =>
     ipcRenderer.invoke('fs:skip-reasons', rootPath, dirPath),
+  onScopeProgress: (callback: (rootPath: string, progress: ScopeProgress) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, rootPath: string, progress: ScopeProgress) => callback(rootPath, progress)
+    ipcRenderer.on('fs:scope-progress', listener)
+    return () => { ipcRenderer.removeListener('fs:scope-progress', listener) }
+  },
 
   openFile: (filePath: string): Promise<{ ok: boolean; detail: string }> =>
     ipcRenderer.invoke('shell:open-file', filePath),
@@ -700,6 +706,7 @@ declare global {
       listEditors: () => Promise<Array<{ id: string; label: string }>>
       estimateScope: (rootPath: string, ignored: string[], included?: string[]) => Promise<ScopeEstimate | null>
       skipReasons: (rootPath: string, dirPath: string) => Promise<Record<string, string>>
+      onScopeProgress: (callback: (rootPath: string, progress: ScopeProgress) => void) => () => void
       getAppInfo: () => Promise<{ version: string; dataDir: string; platform: string; mcpPath: string; archdApiUrl: string; archdWsUrl: string; isPackaged: boolean }>
       getAgentConnection: () => Promise<AgentConnection>
       listAgentHosts: (projectRoot?: string) => Promise<AgentHostInfo[]>

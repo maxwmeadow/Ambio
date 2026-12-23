@@ -43,8 +43,8 @@ import { chatProviderUsable, chatRouteModel, chatRouteModelParts, chatRouteModel
 import { readWindowState, restorableBounds, writeWindowState } from './windowState'
 import { initUpdates } from './updates'
 import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './fileAccess'
-import { estimateScope } from './scopeEstimate'
-import { skipReasons } from './scopeDefaults'
+import { ScopeScanner } from './scopeScanner'
+import type { ScopeProgress } from './scopeDefaults'
 import { cloneCodebase } from './projectClone'
 import { parseAmbioUrl, parseLaunchRequests, resolvePathLaunch, type LaunchRequest } from './launchRequests'
 import { containsEditorPath, EditorFiles } from './editorFiles'
@@ -189,6 +189,8 @@ crashReporter.start({ uploadToServer: false })
 installProcessLogging(logs.main)
 
 let mainWindow: BrowserWindow | null = null
+/** Setup's folder scans, in a worker (scopeWorker.ts, built beside this file). */
+const scopeScanner = new ScopeScanner(join(__dirname, 'scopeWorker.js'))
 const dictation = new Dictation(app.isPackaged ? join(process.resourcesPath, 'dictation') : join(__dirname, '../dictation'))
 
 function isMainRenderer(contents: Electron.WebContents | null, url: string | undefined, isMainFrame: boolean): boolean {
@@ -2239,19 +2241,23 @@ function setupIPC(): void {
     }
   })
 
-  // Show item in Finder/Explorer
-  ipcMain.handle('fs:estimate-scope', (_event, rootPath: string, ignored: string[], included?: string[]) => {
+  // Setup's scans run in a worker (scopeScanner.ts), so no window freezes.
+  const scopeProgress = (event: Electron.IpcMainInvokeEvent, rootPath: string) => (progress: ScopeProgress) => {
+    if (!event.sender.isDestroyed()) event.sender.send('fs:scope-progress', rootPath, progress)
+  }
+  ipcMain.handle('fs:estimate-scope', (event, rootPath: string, ignored: string[], included?: string[]) => {
     if (typeof rootPath !== 'string' || !isInside(rootPath, projectRoots())) return null
     const strings = (list: unknown) => (Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [])
-    return estimateScope(rootPath, strings(ignored), {}, Array.isArray(included) ? strings(included) : undefined)
+    return scopeScanner.estimate(rootPath, strings(ignored), Array.isArray(included) ? strings(included) : undefined, scopeProgress(event, rootPath))
   })
 
   // Why setup leaves each entry of a folder out by default (scopeDefaults.ts).
-  ipcMain.handle('fs:skip-reasons', (_event, rootPath: string, dirPath: string) => {
+  ipcMain.handle('fs:skip-reasons', (event, rootPath: string, dirPath: string) => {
     if (typeof rootPath !== 'string' || typeof dirPath !== 'string' || !isInside(dirPath, projectRoots())) return {}
-    return skipReasons(rootPath, dirPath)
+    return scopeScanner.reasons(rootPath, dirPath, scopeProgress(event, rootPath))
   })
 
+  // Show item in Finder/Explorer
   ipcMain.handle('shell:show-item', (_event, filePath: string) => {
     if (typeof filePath !== 'string' || !isInside(filePath, [...projectRoots(), CONFIG_DIR])) return
     shell.showItemInFolder(filePath)

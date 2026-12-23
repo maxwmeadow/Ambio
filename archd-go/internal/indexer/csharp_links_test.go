@@ -46,7 +46,7 @@ public enum Currency { Usd }`,
 		}
 		files = append(files, db.File{ID: rel, Path: path, RelPath: rel, Language: "csharp"})
 	}
-	idx := buildCSharpIndex(files)
+	idx := buildCSharpIndex(files, nil)
 
 	for from, want := range map[string][]string{
 		// PriceCalculator by its own namespace; Order and Cart by the global using.

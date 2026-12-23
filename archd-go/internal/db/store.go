@@ -475,7 +475,7 @@ func UpdateSystemPosition(db *sql.DB, id string, x, y float64) error {
 
 // ─── Files ────────────────────────────────────────────────────────────────────
 
-func UpsertFile(db *sql.DB, f File) error {
+func UpsertFile(db Writer, f File) error {
 	if f.ID == "" {
 		f.ID = uuid.New().String()
 	}
@@ -503,7 +503,7 @@ func UpsertFile(db *sql.DB, f File) error {
 
 // SetFileContentHash records what a file held when it was indexed, so a later
 // re-read can tell a real edit from a file that was only touched.
-func SetFileContentHash(db *sql.DB, fileID, contentHash string) error {
+func SetFileContentHash(db Writer, fileID, contentHash string) error {
 	_, err := db.Exec(`UPDATE files SET content_hash=? WHERE id=?`, contentHash, fileID)
 	return err
 }
@@ -755,26 +755,32 @@ func scanFiles(rows *sql.Rows) ([]File, error) {
 // ─── Symbols ──────────────────────────────────────────────────────────────────
 
 func UpsertSymbols(db *sql.DB, fileID string, symbols []Symbol) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck
+	return inTx(db, func(tx *sql.Tx) error { return replaceSymbols(tx, fileID, symbols) })
+}
+
+func replaceSymbols(tx Writer, fileID string, symbols []Symbol) error {
 	if _, err := tx.Exec(`DELETE FROM symbols WHERE file_id=?`, fileID); err != nil {
 		return err
 	}
+	if len(symbols) == 0 {
+		return nil
+	}
+	stmt, err := tx.Prepare(`
+		INSERT INTO symbols (id, file_id, name, kind, line_start, line_end, body_hash)
+		VALUES (?,?,?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
 	for _, s := range symbols {
 		if s.ID == "" {
 			s.ID = uuid.New().String()
 		}
-		if _, err := tx.Exec(`
-			INSERT INTO symbols (id, file_id, name, kind, line_start, line_end, body_hash)
-			VALUES (?,?,?,?,?,?,?)`,
-			s.ID, fileID, s.Name, s.Kind, s.LineStart, s.LineEnd, s.BodyHash); err != nil {
+		if _, err := stmt.Exec(s.ID, fileID, s.Name, s.Kind, s.LineStart, s.LineEnd, s.BodyHash); err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // VarRefRow is a stored variable reference. For kind 'read', one row
@@ -793,11 +799,10 @@ type VarRefRow struct {
 // a count, since reads dominate and per-occurrence storage would explode the
 // table (the data-flow API re-parses for exact read lines on demand).
 func UpsertVarRefs(db *sql.DB, fileID string, refs []VarRefRow) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck
+	return inTx(db, func(tx *sql.Tx) error { return replaceVarRefs(tx, fileID, refs) })
+}
+
+func replaceVarRefs(tx Writer, fileID string, refs []VarRefRow) error {
 	if _, err := tx.Exec(`DELETE FROM variable_refs WHERE file_id=?`, fileID); err != nil {
 		return err
 	}
@@ -813,7 +818,7 @@ func UpsertVarRefs(db *sql.DB, fileID string, refs []VarRefRow) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // VariableFileHit summarizes one file's involvement with a variable.
@@ -972,7 +977,7 @@ func GetSymbolsByRoot(sqlDB *sql.DB, rootID string) (map[string][]Symbol, error)
 
 // ─── Dependencies ─────────────────────────────────────────────────────────────
 
-func UpsertDependency(db *sql.DB, d Dependency) error {
+func UpsertDependency(db Writer, d Dependency) error {
 	if d.ID == "" {
 		d.ID = uuid.New().String()
 	}
@@ -1102,7 +1107,7 @@ func DeleteDependency(db *sql.DB, id string) error {
 // DeleteOutgoingDependenciesByFile clears only relationships authored by the
 // file being reparsed. Inbound edges belong to their own source files and must
 // survive a target-file edit.
-func DeleteOutgoingDependenciesByFile(db *sql.DB, fileID string) error {
+func DeleteOutgoingDependenciesByFile(db Writer, fileID string) error {
 	// Only the parser's own file-to-file imports are rebuilt from a parse.
 	// Relationships to infra, and anything an agent or person recorded, are
 	// not derived from this file's text and must survive every save.
@@ -1378,11 +1383,10 @@ func GetCallEdgesByRoot(db *sql.DB, rootID string) ([]CallEdge, error) {
 }
 
 func UpsertCallEdges(db *sql.DB, fileID string, calls []CallEdge) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck
+	return inTx(db, func(tx *sql.Tx) error { return replaceCallEdges(tx, fileID, calls) })
+}
+
+func replaceCallEdges(tx Writer, fileID string, calls []CallEdge) error {
 	if _, err := tx.Exec(`DELETE FROM call_graph WHERE caller_file=?`, fileID); err != nil {
 		return err
 	}
@@ -1394,7 +1398,7 @@ func UpsertCallEdges(db *sql.DB, fileID string, calls []CallEdge) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // GetCallPath returns the symbol-level call path from callerFile to calleeFile.

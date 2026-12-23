@@ -17,18 +17,18 @@ import (
 // a person would call architecture.
 const MaxSourceFileBytes = 1 << 20
 
-// tooLargeOrGenerated reports files skipped by size, by the minified-file
-// naming convention, or by a generated-file header.
-func tooLargeOrGenerated(path string, entry fs.DirEntry) bool {
-	name := strings.ToLower(entry.Name())
-	if strings.Contains(name, ".min.") {
+// tooLargeOrMinified reports files skipped by size or by the minified-file
+// naming convention: what a folder listing alone can tell.
+func tooLargeOrMinified(entry fs.DirEntry) bool {
+	if strings.Contains(strings.ToLower(entry.Name()), ".min.") {
 		return true
 	}
 	info, err := entry.Info()
-	return (err == nil && info.Size() > MaxSourceFileBytes) || hasGeneratedHeader(path)
+	return err == nil && info.Size() > MaxSourceFileBytes
 }
 
-// skipsFile is tooLargeOrGenerated for a path the watcher or a batch names.
+// skipsFile is the walk's whole test (size, name and generated-file header)
+// for a path the watcher or a batch names.
 func skipsFile(path string) bool {
 	return fileTooLarge(path) || strings.Contains(strings.ToLower(filepath.Base(path)), ".min.") || hasGeneratedHeader(path)
 }

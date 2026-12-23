@@ -24,6 +24,7 @@ import type {
   FileUpdatePatch,
   LivingRelationshipChange,
   DeltaWorkSession,
+  IndexingProgress,
 } from '../../shared/types'
 import { apiGetActiveWork, apiGetAgentActions } from '../canvas/arcdApi.ts'
 import { HISTORY_REFRESH } from '../../shared/changeHistory.ts'
@@ -265,7 +266,7 @@ interface GraphState {
   selectedNodeId: string | null
   inspectedNodeId: string | null
   infraPickerNodeId: string | null
-  indexingProgress: { indexed: number; total: number } | null
+  indexingProgress: IndexingProgress | null
   isIndexing: boolean
   connectionStatus: 'disconnected' | 'connecting' | 'connected'
   selectionMode: boolean
@@ -405,7 +406,7 @@ interface GraphState {
   setSelectedNode: (id: string | null) => void
   setInspectedNode: (id: string | null) => void
   setInfraPickerNode: (id: string | null) => void
-  setIndexingProgress: (progress: { indexed: number; total: number } | null) => void
+  setIndexingProgress: (progress: IndexingProgress | null) => void
   beginIndexing: () => void
   setIndexingComplete: () => void
   setConnectionStatus: (s: 'disconnected' | 'connecting' | 'connected') => void
@@ -2015,7 +2016,7 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
         String((msg.payload as DbGraphPatch).type).startsWith('infra:')) scheduleInfraDetails()
       break
     case 'indexing:progress':
-      store.setIndexingProgress(msg.payload as { indexed: number; total: number })
+      store.setIndexingProgress(msg.payload as IndexingProgress)
       break
     case 'indexing:complete':
       store.setIndexingComplete()

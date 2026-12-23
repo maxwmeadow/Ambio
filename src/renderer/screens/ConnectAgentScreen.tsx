@@ -8,6 +8,9 @@ import { ChooseAgent } from './ChooseAgent'
 import { MappingReady } from './MappingReady'
 import { discoveryRequest } from '../components/agentDiscovery'
 import { WorkbenchTitleBar } from '../components/ui/WorkbenchTitleBar'
+import { ProgressReport } from '../components/ui/ProgressReport'
+import { useGraphStore } from '../store/graphStore'
+import { describeIndexing } from '../../shared/indexingProgress'
 import {
   connectionCheckPrompt,
   installOutcomeNote,
@@ -344,7 +347,7 @@ export function ConnectAgentScreen({
           <button type="button" className="ambio-connect__back" onClick={onBack}>{backLabel}</button>
           <div className="ambio-connect__identity">
             <h1>Bring an agent into Ambio</h1>
-            {indexing && <span className="ambio-connect__indexed">Reading source…</span>}
+            {indexing && <IndexingReport />}
           </div>
         </header>
 
@@ -575,4 +578,10 @@ function StepActions({
       {onNext && <button type="button" className="ambio-connect__primary" onClick={onNext} disabled={nextDisabled}>{nextLabel} →</button>}
     </div>
   )
+}
+
+/** On its own, so ten updates a second redraw only this. */
+function IndexingReport() {
+  const progress = useGraphStore(state => state.indexingProgress)
+  return <ProgressReport {...describeIndexing(progress)} />
 }

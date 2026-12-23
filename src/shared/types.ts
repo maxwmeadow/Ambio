@@ -92,7 +92,6 @@ export type WsMessage =
   | { type: 'indexing:complete'; payload: { totalNodes: number } }
   | { type: 'indexing:agent_ready'; payload: { totalFiles: number; totalNodes: number; mcpEndpoint: string } }
   // Go archd messages
-  | { type: 'indexing:progress'; payload: { indexed: number; total: number } }
   | { type: 'indexing:complete'; payload: { workspaceId: string } }
 
 export interface GraphPatch {
@@ -112,9 +111,10 @@ export interface AgentActivity {
 }
 
 export interface IndexingProgress {
-  filesProcessed: number
-  filesTotal: number
-  currentFile: string
+  /** Finding files (total still 0), reading them, then linking imports and calls. */
+  phase?: 'finding' | 'reading' | 'linking'
+  indexed: number
+  total: number
 }
 
 // ─── GQP Protocol Types ────────────────────────────────────────────────────
