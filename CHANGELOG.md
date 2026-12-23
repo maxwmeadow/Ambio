@@ -7,6 +7,13 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+- Showing a system from a review, a search or a link right after closing a side panel now goes all the way in and opens it. It could stop short and leave the system shut.
+- The map keeps its place again when a side panel opens or closes after you scroll during a camera move.
+- A session started by another agent shows who started it, instead of **Untitled**, when the computer is busy.
+- Project setup no longer suggests a linked worktree over the main checkout on Windows accounts with a shortened folder name.
+
 ## [0.2.0] - 2026-12-23
 
 - Setting up a project no longer freezes Ambio while it looks through your folders, and both setup and indexing show how far they are. The first index of a project is several times faster.
