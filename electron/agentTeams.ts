@@ -609,6 +609,8 @@ export interface TeamEndpointOptions {
   findSession?: (host: string, cwd: string) => { workspaceId: string; threadId: string } | undefined
   /** The `sessions` tool (electron/agentSessions.ts), for the conversation that calls it. */
   sessions?: (workspaceId: string, threadId: string, op: unknown, args: Record<string, unknown>) => Promise<unknown>
+  /** The `screen` tool (electron/agentScreen.ts), for the same conversations. */
+  screen?: (workspaceId: string, threadId: string, op: unknown, args: Record<string, unknown>) => Promise<unknown>
 }
 
 export class TeamEndpoint {
@@ -617,7 +619,7 @@ export class TeamEndpoint {
   private tokens = new Map<string, { sessionId?: string; workspaceId: string }>()
   private readonly engine: TeamEngine
   private readonly options: TeamEndpointOptions
-  /** One per conversation for the `sessions` tool; without a conversation, a project's Ambio chat harness, whose calls name theirs. */
+  /** One per conversation for the `sessions` and `screen` tools; without a conversation, a project's Ambio chat harness, whose calls name theirs. */
   private conversations = new Map<string, { workspaceId: string; threadId?: string }>()
   /** Lets a server found through the discovery file ask which lead it serves, nothing more. */
   private readonly discovery = randomBytes(24).toString('hex')
@@ -650,7 +652,7 @@ export class TeamEndpoint {
     return token
   }
 
-  /** A token for a conversation's `sessions` calls, or for a project's Ambio chat harness. */
+  /** A token for a conversation's `sessions` and `screen` calls, or for a project's Ambio chat harness. */
   conversationToken(workspaceId: string, threadId?: string): string {
     for (const [token, owner] of this.conversations) if (owner.workspaceId === workspaceId && owner.threadId === threadId) return token
     const token = randomBytes(24).toString('hex')
@@ -670,7 +672,7 @@ export class TeamEndpoint {
   private async handle(request: http.IncomingMessage, response: http.ServerResponse) {
     const reply = (status: number, body: unknown) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)) }
     try {
-      if (request.method !== 'POST' || !['/team', '/team/claim', '/sessions'].includes(request.url ?? '')) return reply(404, { error: 'Not found.' })
+      if (request.method !== 'POST' || !['/team', '/team/claim', '/sessions', '/screen'].includes(request.url ?? '')) return reply(404, { error: 'Not found.' })
       let raw = ''
       for await (const chunk of request) { raw += chunk; if (raw.length > 256 * 1024) return reply(413, { error: 'Too large.' }) }
       const body = JSON.parse(raw || '{}')
@@ -686,13 +688,14 @@ export class TeamEndpoint {
           ...(session ? { token: this.tokenFor(session) } : {}), ...(conversation ? { sessions: this.conversationToken(conversation.workspaceId, conversation.threadId) } : {}),
         }) : reply(404, { error: 'No Ambio conversation is running here.' })
       }
-      if (request.url === '/sessions') {
+      if (request.url === '/sessions' || request.url === '/screen') {
+        const tool = request.url === '/screen' ? this.options.screen : this.options.sessions
         const caller = this.owner(String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, ''), this.conversations)
-        if (!caller || !this.options.sessions) return reply(401, { error: 'This conversation cannot use sessions.' })
+        if (!caller || !tool) return reply(401, { error: 'This conversation cannot use this tool.' })
         // Only Ambio chat's harness names its caller, and only a chat of its own project (the call finds its running turn).
         const threadId = caller.threadId ?? (typeof body.from === 'string' && body.from.startsWith('chat:') ? body.from : undefined)
         if (!threadId) return reply(400, { error: 'Pass `from`: your own session id, from your instructions.' })
-        return reply(200, await this.options.sessions(caller.workspaceId, threadId, body.op, body.args && typeof body.args === 'object' ? body.args : {}))
+        return reply(200, await tool(caller.workspaceId, threadId, body.op, body.args && typeof body.args === 'object' ? body.args : {}))
       }
       const owner = this.owner(String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, ''), this.tokens)
       if (!owner) return reply(401, { error: 'This conversation is not a team lead.' })

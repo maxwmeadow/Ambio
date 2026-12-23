@@ -177,11 +177,7 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 
 ## Agents and MCP
 
-- ⬜ `agent-show-and-look` **Agents point at things and see what the person has open.** An agent opens a system, sheet, file or diff for the person, and can read what they have open or selected, so "this" means something. **Done when** "what is this?" with a system selected is answered about that system, in any client Ambio runs. (2026-12-22, tool comparison)
-
 - ⬜ `agent-ask-on-map` **Agents ask without stopping.** A question pinned to a system or sheet that the person answers on the map or phone while the agent carries on; the answer reaches the same session. **Done when** it works the same for every client Ambio runs. (2026-12-22, tool comparison)
-
-- ⬜ `agent-read-terminal` **Agents read the person's Terminal panel.** Recent output and commands of a tab, read only, so "why did that fail?" needs no pasting. **Done when** an agent explains a failed command from the panel. **Start** `electron/terminals.ts`. (2026-12-22, tool comparison)
 
 - 🚧 `antigravity-sign-in` **Sign in to Antigravity with Google from Ambio.** Follow [docs/ANTIGRAVITY_SIGN_IN_PLAN.md](docs/ANTIGRAVITY_SIGN_IN_PLAN.md): `agy acp --login` on the default profile shared with the terminal (print mode was removed on 2026-12-22, so only ACP remains to check). **Done when** the plan's Done-when holds. **Start** `electron/acpClient.ts`, `electron/antigravityTransport.ts`. (Max, 2026-11-19) (🚧 Codex, codex/antigravity-sign-in, 2026-11-19) **Acceptance pending:** complete a real Google login from a signed-out Antigravity profile in Ambio and send a turn. See [the Windows test record](docs/testing/ANTIGRAVITY_SIGN_IN.md). **Merge dependency:** take the shared sign-in files and UI helpers from the corrected Codex sign-in branch during integration.
 
@@ -310,8 +306,10 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
-- ⬜ `codex-guide-late` Codex attaches Ambio's guide to the tool group, which it defers, so a session starts without it (Ambio adds about 55 tokens; the guide is about 630). Check live whether its agents keep the map true and use investigations unprompted, and give Codex the guide another way if not. (2026-12-23)
-- ⬜ `sessions-untried-clients` Grok, Muse, Cursor and Devin have not used the `sessions` tool live (not installed here), and Ambio chat only with a stand-in model. (2026-12-22)
+- ⬜ `codex-guide-late` At the start Codex sees only the first sentence of Ambio's guide, and the rest when it opens Ambio's tools. Check live whether its agents keep the map true and use investigations unprompted; if not, the first sentence must say so. (2026-12-23)
+- ⬜ `sessions-untried-clients` Grok, Muse, Cursor and Devin have not used the `sessions` or `screen` tool live (not installed here), and Ambio chat only with a stand-in model. (2026-12-22)
+- ⬜ `screen-on-phone` From the phone, `screen` looks at and opens things on the computer, not the phone, and `ambio://` links in a reply are plain text there. (2026-12-23)
+- ⬜ `screen-untested-kinds` No app test opens infrastructure, a file's place on the map or a document through `screen`; systems, sheets, files and diffs are covered (`tests/e2e/agent-screen.spec.ts`). (2026-12-23)
 - 👤 `sessions-phone-device` See sessions on a paired iPhone: allow a card after the agent's turn ended, open the new session under its parent, fold the family and go back by the parent's name. A real phone client passes this against the app (`tests/e2e/agent-sessions.spec.ts`) and the screens were only looked at in a browser. (2026-12-22)
 - ⬜ `session-pr-mark` Show a session's pull request on its row in the Sessions list and on the phone. Ambio keeps no pull request data yet. From `nested-conversations`. (2026-12-22)
 - ⬜ `setup-antigravity-e2e` `canvas.spec.ts` "setup maps a codebase with an agent Ambio runs…" still expects "Ambio adds itself to Antigravity first", which went with print mode. Fails on main (3a5890ad) too. (2026-12-22)
@@ -661,6 +659,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-23 `agent-show-and-look`, `agent-read-terminal` The `screen` tool: an agent on any client Ambio runs sees what the person has open and selected, opens a system, sheet, infrastructure, file or its own diffs for them, and reads the Terminal panel. Live-tested with Claude Code, Codex, Antigravity and Copilot on requests that never name the tool; the rest are `sessions-untried-clients`.
+- 2026-12-23 `tool-budgets` Two token budgets for Ambio's tools, measured per client (`mcp/e2e/toolCost.manual.mjs`, DECISIONS 2026-12-23).
 - 2026-12-22 `agent-sessions`, `nested-conversations` The `sessions` tool: an agent on any client lists, searches, reads, starts, messages and stops the person's sessions, and is woken with the answer (DECISIONS 2026-12-22). Cards for starting at Ask me and for reading another project. Sessions nest on the desktop and the phone. Live-tested with Claude Code, Codex, Antigravity and Copilot at Ask me; the rest are `sessions-untried-clients`. A phone answers a card after the turn ended, within what the card opens (device check in `sessions-phone-device`). `codex-qualified-version`: Codex 0.171.0 answers under the connecting client's name, so Ambio could not read its version and refused Ask me and Auto; both work again, checked with `codexControls.live.mjs`. (`claude/agent-sessions`)
 - 2026-12-22 `left-drawer` One drawer on the left for Drawings, Sessions and Infrastructure, and for Systems, Files and Sessions in Code (DECISIONS 2026-12-22). The Sessions list replaces the session strip and the agent panel's title menu; New Conversation is a command. The drawer stays beside a panel that covers the map. (`claude/agent-sessions`)
 - 2026-12-22 `muse-parity` Muse Code is asked to take Ambio's tools (`sessionMcp`), and gets approval and question cards, corrections (desktop and phone), thinking levels, inline images, skills, live text, step detail, token counts and plan limits; signed-out and used-up plans are named. The four access levels are Muse's own profiles (`muse-access-levels`). Built from Meta's published protocol and tested with stand-ins only: Muse is not installed here (`grok-muse-live-validation`). Branch `claude/plan-task-list-7520ca`.

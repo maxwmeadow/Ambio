@@ -21,14 +21,22 @@ const say = text => {
   out({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text }] } })
   out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: session })
 }
-const sessions = async (op, body) => {
-  const response = await fetch(`${env.AMBIO_SESSIONS_URL}/sessions`, {
+const sessions = async (op, body, tool = 'sessions') => {
+  const response = await fetch(`${env.AMBIO_SESSIONS_URL}/${tool}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.AMBIO_SESSIONS_TOKEN}` }, body: JSON.stringify({ op, args: body }),
   })
   return response.json()
 }
 
 async function turn(prompt) {
+  // SCREEN {"op":"look"}: what the screen tool answers, word for word.
+  const screen = /SCREEN (\{.*\})/.exec(prompt)
+  if (screen) {
+    const { op, write, ...args } = JSON.parse(screen[1])
+    if (write) require('node:fs').writeFileSync(write.path, write.text)
+    if (args.after) await new Promise(resolve => setTimeout(resolve, args.after))
+    return say('```json\n' + JSON.stringify(await sessions(op, args, 'screen')) + '\n```')
+  }
   if (prompt.includes('News from other sessions.')) return say(prompt.includes('Tests written.') ? 'The tests are in.' : 'I heard nothing useful.')
   if (prompt.includes('<ambio-session ')) {
     await new Promise(resolve => setTimeout(resolve, 3000))

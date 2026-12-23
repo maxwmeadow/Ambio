@@ -153,9 +153,12 @@ export function directTurnPrompt(request: TurnRequest, place: { withConversation
       : `## Sheet${sheet}\n\nThe sheet as it was sent with this request. Read edit_sheet(compare) for how the code differs from it now.\n\n${context}`)
   }
   // A new agent session is told once that its images are shown; a resumed one already knows.
+  // Said to be Ambio's: asked "what does this do?", Codex explained these notes instead (2026-12-23).
+  const naming = place.title && !request.conversation?.length && !request.conversationOmitted && !request.review
+  if (place.withConversation || naming) parts.push('---\n\nThe person did not write the rest of this message and cannot see it. Ambio adds it, and it is never what they mean by "this".')
   if (place.withConversation) parts.push(`## Showing images\n\n${IMAGE_INSTRUCTION}`)
   // A new conversation is named by its agent in the same turn, not by a call of its own.
-  if (place.title && !request.conversation?.length && !request.conversationOmitted && !request.review) parts.push(TITLE_INSTRUCTION)
+  if (naming) parts.push(TITLE_INSTRUCTION)
   return parts.join('\n\n')
 }
 

@@ -120,8 +120,8 @@ const AMBIO_READ_TOOLS = ['get_architecture']
 // the project - and changes no code.
 const AMBIO_PLAN_TOOLS = ['edit_sheet', 'edit_systems']
 const allow = (tools: string[]) => Object.fromEntries(tools.map(tool => [`ambio_${tool}`, 'allow']))
-// Reading sessions needs no asking; Ambio itself puts up a card before one is started.
-const SESSIONS = allow(['sessions'])
+// Reading sessions, or what the person has open, needs no asking; Ambio itself puts up a card before one is started.
+const SESSIONS = allow(['sessions', 'screen'])
 // Ambio tools are other people's servers: every call asks, on every turn.
 const ASK_AMBIO_TOOLS = { [`${TOOLS_SERVER_NAME}_*`]: 'ask' }
 
@@ -771,7 +771,7 @@ export class AgentChat {
         model: { providerID: `ambio-${provider.id}`, modelID: model },
         ...(thinking ? { variant: thinking } : {}),
         system: (teamBrief ? `${chatSystemPrompt(false).replace(' or delegate to other agents unless the person asks you to use other sessions', '')}\n\n${teamBrief}` : chatSystemPrompt(!!input.plan, !!conversation.mappingAttemptId))
-          + (conversation.mappingAttemptId ? '' : ` Your session id is chat:${conversation.id}; pass it as \`from\` with every \`sessions\` call.`),
+          + (conversation.mappingAttemptId ? '' : ` Your session id is chat:${conversation.id}; pass it as \`from\` with every \`sessions\` and \`screen\` call.`),
         parts: [{ type: 'text', text: instruction }, ...(naming ? [{ type: 'text', text: TITLE_INSTRUCTION, synthetic: true }] : [])],
       })
       if (requestId && conversation.sendReceipts) conversation.sendReceipts[requestId] = 'acknowledged'

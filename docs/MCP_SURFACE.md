@@ -8,14 +8,14 @@ A tool costs an agent twice: context for its description and schema, and one
 more choice for the model. Ambio's 59 tools once cost roughly **9,600 tokens**,
 sent with every request, and asked a model to choose between `get_neighbors`,
 `get_family`, `get_node` and `get_systems_with_files`: four spellings of one
-question. Everything Ambio offers now is about **3,600 tokens**, or 4,000 for a
+question. Everything Ambio offers now is about **4,200 tokens**, or 4,600 for a
 team's lead.
 
 ## What each client pays
 
 Some clients now defer tools: a session starts with their names, and a tool's
 schema is loaded when the agent opens it. Measured on 2026-12-23 with one real
-message each, as Ambio runs them:
+message each, as Ambio runs them, before `screen` was added:
 
 | Client | Tools | Ambio adds at the start |
 |---|---|---|
@@ -32,13 +32,16 @@ So there are two budgets (DECISIONS 2026-12-23), both checked by
 `mcp/toolSurface.test.mjs`:
 
 - **At the start, where tools are deferred: under 1,000 tokens.** The guide and
-  the tools' names. Now about 800.
+  the tools' names. Now about 920.
 - **Everything loaded: under 6,000 tokens.** Every tool a session can be
-  offered, with `team` and `sessions`. Now about 4,000.
+  offered, with `team`, `sessions` and `screen`. Now about 4,600.
 
-Codex carries the guide as the description of Ambio's tool group and adds far
-less than its length at the start, so an agent there has not read it until it
-opens Ambio's tools. A tool must be findable by its name and description.
+At the start Codex shows only the guide's first sentence, cut near 247
+characters, and the rest once the agent opens Ambio's tools. So what an agent
+must know unprompted goes in that sentence (`AGENT_SUMMARY`, or
+`AGENT_IN_APP_SUMMARY` for one Ambio runs). A new tool needs a live check with a
+plain request that does not name it: `screen` went unused until the guide
+mentioned it.
 
 `node mcp/e2e/toolCost.manual.mjs` measures the installed clients again. Run it
 after adding a tool; it sends each one three short messages.
@@ -51,6 +54,9 @@ other session pays for it, and never during mapping.
 `sessions` (list, search, read, start, send, stop) is listed for every
 conversation Ambio runs, except mapping, and not for an agent the person runs
 elsewhere. It is one tool because every op is about the person's sessions.
+
+`screen` (look, open, terminal) is listed with it: what the person has open, and
+showing them something.
 
 ## The merge rule
 

@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agents can see what you have open. Select some lines or a system and ask "what does this do?", or ask "why did that fail?" about your Terminal panel, with nothing to paste. Ask to be shown a system, sheet, file or their changes and it opens in Ambio, without interrupting what you are typing.
+
+- Codex no longer mistakes the notes Ambio adds to a new conversation for part of your question.
+
 - Codex 0.171 works at **Ask me** and **Auto** again. Ambio could not read its version, so turns at **Ask me** failed on Windows and **Auto** was missing.
 
 - Ask an agent to split work into its own session, with any client. The new session is yours to open and steer, and the agent hears back when it finishes. At **Ask me** and **Allow edits** you approve each one first. Sessions sit under the one that started them, on the desktop and your phone, and the starter's name above the title takes you back to it.

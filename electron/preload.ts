@@ -471,6 +471,13 @@ contextBridge.exposeInMainWorld('ambio', {
     ipcRenderer.on('app:open-conversation', handler)
     return () => ipcRenderer.removeListener('app:open-conversation', handler)
   },
+  /** The `screen` tool's calls, which this window answers. */
+  onAgentScreen: (callback: (request: import('../src/shared/agentScreen').ScreenRequest) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, request: import('../src/shared/agentScreen').ScreenRequest) => callback(request)
+    ipcRenderer.on('agent-screen:request', handler)
+    return () => { ipcRenderer.removeListener('agent-screen:request', handler) }
+  },
+  answerAgentScreen: (ticket: string, reply: import('../src/shared/agentScreen').ScreenReply) => ipcRenderer.send('agent-screen:reply', ticket, reply),
   // Menus and commands
   setMenuState: (state: { projectOpen: boolean }): Promise<void> => ipcRenderer.invoke('menu:state', state),
   runMenuRole: (role: SystemRole): Promise<void> => ipcRenderer.invoke('menu:role', role),
@@ -827,6 +834,8 @@ declare global {
       developerMenuEnabled: () => Promise<boolean>
       confirmConversation: (ticket: string) => void
       onOpenConversation: (callback: (target: import('../src/shared/remote/explorer').DesktopTarget) => void) => () => void
+      onAgentScreen: (callback: (request: import('../src/shared/agentScreen').ScreenRequest) => void) => () => void
+      answerAgentScreen: (ticket: string, reply: import('../src/shared/agentScreen').ScreenReply) => void
       onMenuCommand: (callback: (id: CommandId) => void) => () => void
       zoom: (action: 'in' | 'out' | 'reset') => Promise<number>
       toggleFullScreen: () => Promise<void>

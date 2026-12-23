@@ -46,7 +46,7 @@ test('a conversation Ambio runs has the sessions tool, and its calls reach Ambio
   mkdirSync(cwd, { recursive: true })
   const calls = []
   const engine = new TeamEngine(join(fixture, 'config'), { startTurn: async () => ({ threadId: 'x' }), steer: async () => false, working: () => false, stop: async () => {}, available: () => true, name: member => member.client }, () => new Set())
-  const endpoint = new TeamEndpoint(engine, { sessions: async (...call) => { calls.push(call); if (call[2] === 'stop') throw new Error('You can stop only sessions you started.'); return { sessions: [] } } })
+  const endpoint = new TeamEndpoint(engine, { sessions: async (...call) => { calls.push(call); if (call[2] === 'stop') throw new Error('You can stop only sessions you started.'); return { sessions: [] } }, screen: async (...call) => { calls.push(['screen', ...call]); return { view: 'Map' } } })
   t.after(async () => {
     endpoint.stop(); engine.dispose()
     await shutDaemon(home)
@@ -56,7 +56,7 @@ test('a conversation Ambio runs has the sessions tool, and its calls reach Ambio
   const plain = await connect(home, cwd, { AMBIO_SESSIONS_URL: '', AMBIO_SESSIONS_TOKEN: '' })
   try {
     const { tools } = await plain.listTools(undefined, { timeout: 8000 })
-    assert.ok(!tools.some(tool => tool.name === 'sessions'))
+    assert.ok(!tools.some(tool => tool.name === 'sessions' || tool.name === 'screen'))
   } finally { await plain.close() }
   const mine = await connect(home, cwd, { AMBIO_THREAD_ID: 'mine', AMBIO_SESSIONS_URL: url, AMBIO_SESSIONS_TOKEN: endpoint.conversationToken('sessions-fixture', 'mine') })
   try {
@@ -66,6 +66,10 @@ test('a conversation Ambio runs has the sessions tool, and its calls reach Ambio
     const listed = await mine.callTool({ name: 'sessions', arguments: { op: 'list' } }, undefined, { timeout: 15_000 })
     assert.deepEqual(JSON.parse(listed.content[0].text), { sessions: [] })
     assert.deepEqual(calls.at(-1), ['sessions-fixture', 'mine', 'list', {}])
+    assert.ok(tools.some(tool => tool.name === 'screen'))
+    const seen = await mine.callTool({ name: 'screen', arguments: { op: 'look' } }, undefined, { timeout: 15_000 })
+    assert.deepEqual(JSON.parse(seen.content[0].text), { view: 'Map' })
+    assert.deepEqual(calls.at(-1), ['screen', 'sessions-fixture', 'mine', 'look', {}])
     const refused = await mine.callTool({ name: 'sessions', arguments: { op: 'stop', session: 'theirs' } }, undefined, { timeout: 15_000 })
     assert.equal(refused.isError, true)
     assert.match(refused.content[0].text, /only sessions you started/)

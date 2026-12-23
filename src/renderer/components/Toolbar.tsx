@@ -32,6 +32,7 @@ import { useHistoryStore } from '../store/historyStore'
 import '../styles/terminal.css'
 import '../styles/browser.css'
 import { setBrowserPanelOpener } from '../browserLinks'
+import { useAgentScreen } from '../app/agentScreen'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
 const BrowserPanel = lazy(() => import('./BrowserPanel'))
@@ -66,6 +67,7 @@ export function Toolbar({
     : reviewingChanges || memoryOpen ? 580
     : codeDrawer ? 530 : 320
   const { stackRef, agentOpen, terminalOpen, browserOpen, terminalMounted, browserMounted, order, setOpen, reset, panel, restoreMap, mapCollapsed, leading } = useWorkbenchSidebars(minWorkspaceWidth, !codeOpen && mapDrawer ? DRAWER_WIDTH : 0)
+  useAgentScreen(workspaceId, covered, [agentOpen && 'Message agent', terminalOpen && 'Terminal', browserOpen && 'Browser'].filter(name => name !== false))
   const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
   const closeTerminal = useCallback(() => setOpen('terminal', false), [setOpen])
   const closeBrowser = useCallback(() => setOpen('browser', false), [setOpen])

@@ -705,6 +705,26 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 ```
 
 
+## What the person has open
+
+The `screen` tool (look, open, terminal) is offered with `sessions`, over the same
+endpoint and token (`/screen` on `TeamEndpoint`).
+
+- **Main** (`electron/agentScreen.ts`): checks the call and the caller's running
+  turn, turns a path in the project or the caller's worktree into the project's
+  own, and asks the window, which has 8 seconds to answer.
+- **Window** (`src/renderer/app/agentScreen.ts`, mounted by the toolbar): answers
+  only for the project it shows, and says nothing about another. Editors,
+  Documents and terminals register what only they know in `app/onScreen.ts`.
+  Terminal text is xterm's buffer, so it is what the person sees.
+- **Opening** never brings Ambio forward or takes the keyboard from a message or
+  command being typed (`keepingFocus`). The answer says whether the window is in
+  front. A team's task may look and not open. `changes` opens the caller's own
+  diffs through `components/reviewDiffs.ts`, which Review Changes shares.
+- **When agents use it**: `AGENT_IN_APP_GUIDE` tells an agent Ambio runs that it
+  can see the window. Clients that defer tools see only their names, and without
+  that line live agents said they could not see the terminal.
+
 ## Sessions agents start and read
 
 Every turn Ambio runs, except mapping, has the `sessions` tool (list, search,

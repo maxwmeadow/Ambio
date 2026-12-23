@@ -8,6 +8,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import type { TerminalProfile } from '../../shared/terminal'
 import { commandForKey } from '../../shared/appMenu'
 import { currentPlatform } from '../app/commands'
+import { openTerminals, publishTerminals } from '../app/onScreen'
 import { webLinksIn } from '../../shared/browser'
 import '@xterm/xterm/css/xterm.css'
 
@@ -84,6 +85,9 @@ export default function TerminalPanel({ workspaceId, open, visible, resize, onCl
     finally { setLoading(false) }
   }, [add])
   useEffect(() => { void refresh() }, [refresh])
+  // An agent asked about the terminal reads it by these tabs.
+  useEffect(() => { publishTerminals({ workspaceId, active, tabs: sessions.map(({ id, profile, exitCode }) => ({ id, shell: profile.label, exitCode })) }) }, [workspaceId, active, sessions])
+  useEffect(() => () => publishTerminals(null), [])
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
       const target = event.target as Element | null
@@ -230,6 +234,18 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
       },
     })
     instance.current = { terminal, fit }
+    openTerminals.set(session.id, () => {
+      const buffer = terminal.buffer.active, lines: string[] = []
+      for (let at = 0; at < buffer.length; at++) {
+        const line = buffer.getLine(at)
+        if (!line) continue
+        // A line the panel's width wrapped is still one line. Its end is trimmed only where it ends.
+        const text = line.translateToString(!buffer.getLine(at + 1)?.isWrapped)
+        if (line.isWrapped && lines.length) lines[lines.length - 1] += text
+        else lines.push(text)
+      }
+      return lines
+    })
     const updateTheme = () => { terminal.options.theme = terminalTheme() }
     terminalScheme.addEventListener('change', updateTheme)
     let disposed = false, started = false
@@ -289,7 +305,7 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
     })
     return () => {
       terminalScheme.removeEventListener('change', updateTheme)
-      disposed = true; instance.current = undefined; unsubscribe(); input.dispose(); resized.dispose(); links.dispose(); observer.disconnect(); terminal.dispose()
+      disposed = true; instance.current = undefined; openTerminals.delete(session.id); unsubscribe(); input.dispose(); resized.dispose(); links.dispose(); observer.disconnect(); terminal.dispose()
       void bridge.stop(ptyId)
     }
   }, [session.id, session.profile.id, workspaceId])

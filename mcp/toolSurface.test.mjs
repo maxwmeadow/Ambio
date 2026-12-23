@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
+import { AGENT_IN_APP_GUIDE } from '../src/shared/agentWorkflow.ts'
 
 /**
  * Guards the size of the advertised tool surface.
@@ -41,7 +41,7 @@ test('the advertised surface stays small', () => {
 // and the guide on 2026-12-23 (3,616 and 631 tokens).
 const CHARS_PER_TOKEN = 3.1
 const teamBlock = sliceBetween('const TEAM_TOOL = {', '// Every session Ambio runs can find')
-const sessionsBlock = sliceBetween('const SESSIONS_TOOL = {', 'const sessionsCall = ')
+const sessionsBlock = sliceBetween('const SESSIONS_TOOL = {', 'const conversationCall = ')
 
 test('every tool loaded together stays within budget', () => {
   // What a client that defers nothing pays, for a team's lead, who is offered
@@ -53,8 +53,8 @@ test('every tool loaded together stays within budget', () => {
 test('what a session starts with stays within budget', () => {
   // What a client that defers tools pays: the guide, and about 17 tokens to name each tool.
   const names = [coreBlock, teamBlock, sessionsBlock].flatMap(block => [...block.matchAll(/^ {2,4}name: '([^']+)',$/gm)])
-  assert.ok(names.length >= 8, `expected every tool's name, found ${names.length}`)
-  const tokens = Math.round(AGENT_GUIDE.length / CHARS_PER_TOKEN) + names.length * 17
+  assert.ok(names.length >= 9, `expected every tool's name, found ${names.length}`)
+  const tokens = Math.round(AGENT_IN_APP_GUIDE.length / CHARS_PER_TOKEN) + names.length * 17
   assert.ok(tokens < 1000, `the guide and tool names are ~${tokens} tokens, budget is 1,000`)
 })
 
@@ -132,7 +132,7 @@ test('docs/MCP_SURFACE.md lists the real core tools and their ops', () => {
 
 test('the team and sessions tools are offered only to those who can use them', () => {
   // Each is listed only with its endpoint, and never during mapping.
-  assert.match(source, /mappingAttemptId \? CORE_TOOLS[\s\S]*?: \[\.\.\.CORE_TOOLS, \.\.\.\(TEAM_URL && TEAM_TOKEN \? \[TEAM_TOOL\] : \[\]\), \.\.\.\(SESSIONS_URL && SESSIONS_TOKEN \? \[SESSIONS_TOOL\] : \[\]\)\]/)
+  assert.match(source, /mappingAttemptId \? CORE_TOOLS[\s\S]*?: \[\.\.\.CORE_TOOLS, \.\.\.\(TEAM_URL && TEAM_TOKEN \? \[TEAM_TOOL\] : \[\]\), \.\.\.\(SESSIONS_URL && SESSIONS_TOKEN \? \[SESSIONS_TOOL, SCREEN_TOOL\] : \[\]\)\]/)
   // Its calls never carry the daemon's token: the module's fetch adds it.
   const call = sliceBetween('async function endpointCall(', 'server.setRequestHandler(ListToolsRequestSchema')
   assert.match(call, /globalThis\.fetch\(/)

@@ -19,7 +19,7 @@ async function until(manager, id, predicate) {
   assert.fail(`Timed out: ${JSON.stringify(snapshot)}`)
 }
 
-test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any other, and asks before each call; its own sessions tool asks nothing', { timeout: 120000 }, async t => {
+test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any other, and asks before each call; its own sessions and screen tools ask nothing', { timeout: 120000 }, async t => {
   assert.ok(fs.existsSync(binary), 'Build the pinned harness with npm run build:agent')
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-chat-tools-')))
   const root = path.join(directory, 'project'); fs.mkdirSync(root)
@@ -39,10 +39,11 @@ test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any 
     const done = body.messages?.some(message => message.role === 'tool')
     res.writeHead(200, { 'content-type': 'text/event-stream' })
     const emit = (delta, finish = null) => res.write(`data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 1, model: 'fixture-model', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`)
-    if (!done && JSON.stringify(body.messages).includes('sessions-tool-turn')) {
+    const own = JSON.stringify(body.messages).match(/(sessions|screen)-tool-turn/)?.[1]
+    if (!done && own) {
       // As a model does: the id its instructions give.
       const from = JSON.stringify(body.messages).match(/Your session id is (chat:[^;]+);/)?.[1]
-      emit({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_sessions', type: 'function', function: { name: 'ambio_sessions', arguments: JSON.stringify({ op: 'list', from }) } }] })
+      emit({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_sessions', type: 'function', function: { name: `ambio_${own}`, arguments: JSON.stringify({ op: own === 'screen' ? 'look' : 'list', from }) } }] })
       emit({}, 'tool_calls')
     } else if (!done) {
       emit({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_echo', type: 'function', function: { name: 'ambio-tools_echo__say', arguments: JSON.stringify({ text: 'from Ambio chat' }) } }] })
@@ -86,5 +87,10 @@ test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any 
     await manager.send({ conversationId: conversation.id, text: 'sessions-tool-turn', plan })
     const result = await until(manager, conversation.id, value => value.conversation.state === 'idle' && JSON.stringify(value.messages).includes('Done.'))
     assert.ok(JSON.stringify(result.messages).includes(`Sessions fixture: list from chat:${conversation.id} at http://sessions.test with sessions-token`), JSON.stringify(result.messages))
+    // So does what the person has open.
+    const looking = await manager.create('fixture', profile.id)
+    await manager.send({ conversationId: looking.id, text: 'screen-tool-turn', plan })
+    const seen = await until(manager, looking.id, value => value.conversation.state === 'idle' && JSON.stringify(value.messages).includes('Done.'))
+    assert.ok(JSON.stringify(seen.messages).includes(`Screen fixture: look from chat:${looking.id}`), JSON.stringify(seen.messages))
   }
 })

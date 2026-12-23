@@ -5,6 +5,8 @@ import { AgentSignIn } from './agentSignIn'
 import { ResumeScheduler } from './resumeScheduler'
 import { TeamEngine, TeamEndpoint, type EndedTurn } from './agentTeams'
 import { AgentSessions, cardAllows, type SessionCaller } from './agentSessions'
+import { AgentScreen } from './agentScreen'
+import type { ScreenReply } from '../src/shared/agentScreen'
 import { saidRequest } from '../src/shared/agentSessions'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
@@ -3038,6 +3040,25 @@ function setupIPC(): void {
   })
   app.on('will-quit', () => agentSessions?.dispose())
   ipcMain.handle('session-links:list', (_event, workspaceId: unknown) => typeof workspaceId === 'string' ? agentSessions!.links(workspaceId) : [])
+  // ─── What the person has open (electron/agentScreen.ts) ───────────────────
+  const agentScreen = new AgentScreen({
+    window: () => {
+      const win = mainWindow
+      if (!win || win.isDestroyed() || win.webContents.isLoadingMainFrame()) return undefined
+      return { send: request => win.webContents.send('agent-screen:request', request), state: win.isMinimized() || !win.isVisible() ? 'minimized' : win.isFocused() ? 'in front' : 'behind other windows' }
+    },
+    caller: (workspaceId, threadId) => {
+      if (!agentTurns.working(workspaceId, threadId)) return undefined
+      const chat = chatOf(workspaceId, threadId)
+      const rootPath = chat ? chat.rootPath : activeRuns(workspaceId, threadId)[0]?.rootPath
+      return chat?.mappingAttemptId ? undefined : { teamTask: !!teamEngine?.ofThread(workspaceId, threadId)?.task, ...(rootPath ? { rootPath } : {}) }
+    },
+    projectRoot: workspaceId => loadRecentProjects().find(project => project.id === workspaceId)?.rootPath,
+    newTicket: resumeId,
+  })
+  ipcMain.on('agent-screen:reply', (event, ticket: string, reply: ScreenReply) => {
+    if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) agentScreen.answered(ticket, reply)
+  })
   // A lead whose Ambio server comes from its client's own settings finds the
   // endpoint through a file and is matched to its running turn by client and folder.
   const within = (child: string, parent: string) => {
@@ -3062,6 +3083,7 @@ function setupIPC(): void {
       return running.length === 1 && running[0].threadId ? { workspaceId: running[0].workspaceId, threadId: running[0].threadId } : undefined
     },
     sessions: (workspaceId, threadId, op, args) => agentSessions!.call(workspaceId, threadId, op, args),
+    screen: (workspaceId, threadId, op, args) => agentScreen.call(workspaceId, threadId, op, args),
   })
   app.on('will-quit', () => teamEndpoint?.stop())
   void teamEndpoint.start().then(url => { teamEndpointUrl = url }).catch(() => {})

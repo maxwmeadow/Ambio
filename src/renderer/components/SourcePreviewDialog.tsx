@@ -7,6 +7,7 @@ import { selectAll } from '@codemirror/commands'
 import { apiGetCommittedSource, apiGetFileSource, apiSaveFileSource, type FileSource } from '../canvas/arcdApi'
 import { fetchFileSymbols } from '../canvas/symbolCache'
 import { useShowOnMap } from '../canvas/useShowOnMap'
+import { openEditors } from '../app/onScreen'
 import { useGraphStore } from '../store/graphStore'
 import { useSourcePreviewStore, type SourcePreviewRequest } from '../store/sourcePreviewStore'
 import { ago, baselineText, chunkAt, revertSpec, setBaseline } from './sourceChanges'
@@ -254,6 +255,20 @@ export function SourcePreviewDialog({ fileId, workspaceId, diskFile, symbol, tab
     const lines = attachedLines(view.state)
     window.dispatchEvent(new CustomEvent('ambio:open-agent-dispatch', { detail: { code: [codeReference(indexedFileId, source.relPath, lines)] } }))
   }
+  // Where the person is in this file, for an agent they ask about it.
+  React.useEffect(() => {
+    const spot = () => {
+      const state = viewRef.current?.state
+      if (!state) return null
+      const { from, to, empty, head } = state.selection.main
+      return {
+        line: state.doc.lineAt(head).number,
+        ...(empty ? {} : { selected: { start: state.doc.lineAt(from).number, end: state.doc.lineAt(to - 1).number, text: state.sliceDoc(from, to) } }),
+      }
+    }
+    openEditors.set(tabId, spot)
+    return () => { if (openEditors.get(tabId) === spot) openEditors.delete(tabId) }
+  }, [tabId])
   const askRef = React.useRef(askAgent)
   askRef.current = askAgent
 

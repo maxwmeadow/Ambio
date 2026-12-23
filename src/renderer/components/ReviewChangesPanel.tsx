@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useGraphStore } from '../store/graphStore'
 import { entryFiles, isEmptyEntry, useHistoryStore } from '../store/historyStore'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
-import { diffTabId, useSourcePreviewStore, type DiffRequest } from '../store/sourcePreviewStore'
+import { diffTabId, useSourcePreviewStore } from '../store/sourcePreviewStore'
+import { clock, dayLabel, diffRequest, entryOrigin, openCode } from './reviewDiffs'
 import { CANVAS_GROUPS, canvasChanges, changeSentence, type CanvasChange } from '../canvas/canvasChanges.ts'
 import { apiUndoArchitecture } from '../canvas/arcdApi.ts'
 import { raiseFailure, raiseNotice } from '../store/interruptionStore.ts'
@@ -23,31 +24,12 @@ const OUTCOME_WORDS = { running: 'Working', stopped: 'Stopped', failed: 'Failed'
 const STATUS_LETTERS = { added: 'A', modified: 'M', deleted: 'D', renamed: 'R' } as const
 const STATUS_WORDS = { added: 'Added', modified: 'Changed', deleted: 'Deleted', renamed: 'Renamed' } as const
 
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-
-function dayLabel(at: number, now = new Date()): string {
-  const day = new Date(at)
-  const start = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-  const days = Math.round((start(now) - start(day)) / 86400000)
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  return day.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
-}
-
 const entryTime = (entry: HistoryEntry) => entry.kind === 'conversation' ? entry.lastAt : entry.kind === 'commit' ? entry.at : Date.now()
 
 function entryTitle(entry: HistoryEntry): string {
   if (entry.kind === 'conversation') return entry.title || 'Agent conversation'
   if (entry.kind === 'commit') return entry.subject || 'Commit'
   return 'Not committed yet'
-}
-
-/** Who and when, as a person says it. */
-function entryOrigin(entry: HistoryEntry): string {
-  if (entry.kind === 'conversation') return [entry.agent, entry.model, entry.turns > 1 ? `${entry.turns} turns` : '', clock(entry.lastAt)].filter(Boolean).join(', ')
-  if (entry.kind === 'commit') return `Commit ${entry.id.slice(0, 7)} by ${entry.author}, ${clock(entry.at)}`
-  if (!entry.since) return 'Since the repository was created'
-  return `Since the last ${entry.afterTurn ? 'agent turn' : 'commit'}, ${dayLabel(entry.since).toLowerCase()} at ${clock(entry.since)}`
 }
 
 function FileRow({ file, onOpen, active }: { file: ChangedFile; onOpen: () => void; active?: boolean }) {
@@ -102,23 +84,6 @@ function CanvasRow({ change, active, onSelect, undo, onUndo }: {
         title="Put the map back the way it was before this change">{undo?.status === 'working' ? 'Undoing…' : 'Undo'}</button>)}
     {undo?.status === 'error' && <span className="review-changes__undo-error" role="alert">{undo.message}</span>}
   </li>
-}
-
-/** Most diffs one Code choice opens as tabs; the rest wait in the sidebar's list. */
-const CODE_TABS = 8
-
-function diffRequest(entry: HistoryEntry, file: ChangedFile, workspaceId: string): DiffRequest {
-  const source = entry.kind === 'working' ? { kind: 'working' as const } : { kind: entry.kind, id: entry.id }
-  const fileId = useGraphStore.getState().files.find(item => item.relPath.replace(/\\/g, '/') === file.path)?.id
-  return { workspaceId, source, path: file.path, ...(file.previousPath ? { previousPath: file.previousPath } : {}), status: file.status, origin: entryOrigin(entry), ...(fileId ? { fileId } : {}) }
-}
-
-/** Open an entry's files as diff tabs in Code, the first one in front. */
-function openCode(entry: HistoryEntry, files: ChangedFile[], workspaceId: string) {
-  const preview = useSourcePreviewStore.getState()
-  const requests = files.slice(0, CODE_TABS).map(file => diffRequest(entry, file, workspaceId))
-  for (const request of requests) preview.openDiff(request)
-  if (requests.length) preview.activate(diffTabId(requests[0]))
 }
 
 /** The entry as Markdown: what it is, what it changed on the map, and its files. */
