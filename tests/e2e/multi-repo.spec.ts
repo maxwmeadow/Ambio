@@ -49,7 +49,8 @@ async function exerciseProject(replaceBeforeCommit: boolean, replaceCheckout = f
   for (const dir of [roaming, local]) mkdirSync(dir, { recursive: true })
   const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _url, AMBIO_ACTIVE_PROJECT: _active, ...env } = process.env
   const launch = (path: string) => electron.launch({
-    args: ['.', path],
+    // HOME does not move Electron's profile on macOS: give this run its own.
+    args: [`--user-data-dir=${join(home, 'profile')}`, '.', path],
     env: { ...env, HOME: home, USERPROFILE: home, APPDATA: roaming, LOCALAPPDATA: local, XDG_CONFIG_HOME: join(home, '.config'),
       AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_OPEN_PATHS: '1' },
   })

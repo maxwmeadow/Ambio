@@ -802,6 +802,7 @@ test('a drop on a closed system lands in it, not in a system folded away inside 
   const layoutsBefore = await page.evaluate(() => (window as any).__ambioGraphStore.getState().floorLayouts)
   const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
   const child = page.locator('.react-flow__node[data-id="sys_nodes"]')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   // Where the folded-away system is, measured while it is shown.
   await depth.press('ArrowDown')
   await depth.press('ArrowDown')
@@ -818,9 +819,14 @@ test('a drop on a closed system lands in it, not in a system folded away inside 
   await page.mouse.move(to.x, to.y, { steps: 8 })
   await page.mouse.up()
   await expect.poll(() => parentOf('sys_daemon')).toBe('sys_canvas')
-  // Put it back for the tests that follow.
-  await page.evaluate(floorLayouts => (window as any).__ambioGraphStore.setState({ floorLayouts }), layoutsBefore)
-  await expect.poll(() => parentOf('sys_daemon')).toBeNull()
+  // Put it back for the tests that follow, once the drop has finished
+  // arriving: until then it writes where it landed.
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  await expect(async () => {
+    await page.evaluate(floorLayouts => (window as any).__ambioGraphStore.setState({ floorLayouts }), layoutsBefore)
+    await page.waitForTimeout(150)
+    expect(await parentOf('sys_daemon')).toBeNull()
+  }).toPass({ timeout: 8000 })
   await depth.press('Home')
   await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
 })
@@ -1242,10 +1248,13 @@ test('a hidden file\'s card opens only once the cursor has landed, and the next 
   // own movement counts.
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   await dot.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)))
-  const first = (await dot.boundingBox())!
-  await page.waitForTimeout(200)
-  const second = (await dot.boundingBox())!
-  expect(Math.abs(first.x - second.x) + Math.abs(first.y - second.y)).toBeLessThan(1)
+  await expect(async () => {
+    const first = (await dot.boundingBox())!
+    await page.waitForTimeout(200)
+    const second = (await dot.boundingBox())!
+    expect(Math.abs(first.x - second.x) + Math.abs(first.y - second.y)).toBeLessThan(1)
+  }).toPass({ timeout: 2000 })
+  await expect(fold).toHaveAttribute('data-open', 'true')
   // And it has not set off for the edit: it is still on the read.
   await expect(tag).toHaveAttribute('aria-label', /module-12\.ts/)
   // The card folds shut, then the cursor moves on.
@@ -2899,7 +2908,7 @@ test('opens saved investigations and plays them back in the case panel', async (
   expect(menuBox?.y).toBeGreaterThan(toolbarBox!.height - 12)
   // Sized to its one capture: the whole row shows, with no dead space under it.
   const captureBox = await capture.boundingBox()
-  expect(captureBox!.y + captureBox!.height).toBeLessThanOrEqual(menuBox!.y + menuBox!.height)
+  expect(captureBox!.y + captureBox!.height).toBeLessThanOrEqual(menuBox!.y + menuBox!.height + .5) // Fractional layout.
   expect(menuBox!.y + menuBox!.height - (captureBox!.y + captureBox!.height)).toBeLessThan(4)
   await expect.poll(() => menu.evaluate(element => {
     const style = getComputedStyle(element)
@@ -5566,6 +5575,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
     ipcMain.removeHandler('agent:delivery-hosts')
     ipcMain.handle('agent:delivery-hosts', () => [
       { id: 'claude-code', label: 'Claude Code CLI', route: 'run', available: true, detail: '' },
+      { id: 'cursor-cli', label: 'Cursor CLI', route: 'run', available: true, detail: '' },
       { id: 'antigravity-cli', label: 'Antigravity CLI', route: 'run', available: true, detail: '' },
     ])
     ipcMain.removeHandler('agent:models')
@@ -5620,15 +5630,19 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   const sidebar = page.locator('.ambio-choose__sidebar')
   const claude = agents.getByRole('radio', { name: /Claude Code CLI/ })
   await expect(claude).toHaveAttribute('aria-checked', 'true')
-  // Antigravity's CLI only reaches Ambio through Antigravity's own settings:
-  // adding Ambio there is part of mapping, said plainly, not an option.
+  // Antigravity is handed Ambio with its run, so nothing is added first.
   await agents.getByRole('radio', { name: /Antigravity CLI/ }).click()
-  await expect(sidebar.locator('.ambio-choose__required')).toContainText('Ambio adds itself to Antigravity first')
-  await expect(sidebar.locator('.ambio-choose__required')).toContainText('mcp_config.json')
+  await expect(sidebar.getByRole('button', { name: 'Map with Antigravity CLI' })).toBeVisible()
+  await expect(sidebar.locator('.ambio-choose__required')).toHaveCount(0)
+  // Cursor's CLI only reaches Ambio through Cursor's own settings: adding
+  // Ambio there is part of mapping, said plainly, not an option.
+  await agents.getByRole('radio', { name: /Cursor CLI/ }).click()
+  await expect(sidebar.locator('.ambio-choose__required')).toContainText('Ambio adds itself to Cursor first')
+  await expect(sidebar.locator('.ambio-choose__required')).toContainText('mcp.json')
   await expect(sidebar.getByRole('checkbox')).toHaveCount(0)
-  await expect(sidebar.getByRole('button', { name: 'Add Ambio and map with Antigravity CLI' })).toBeVisible()
+  await expect(sidebar.getByRole('button', { name: 'Add Ambio and map with Cursor CLI' })).toBeVisible()
   await expect.poll(() => sidebar.evaluate(panel => getComputedStyle(panel).transform)).toBe('none')
-  await page.screenshot({ path: 'test-results/setup-antigravity-required.png' })
+  await page.screenshot({ path: 'test-results/setup-cursor-required.png' })
   await claude.click()
   // Ambio chat is offered even before a model service exists, and leads to setting one up.
   await agents.getByRole('radio', { name: /Ambio chat/ }).click()

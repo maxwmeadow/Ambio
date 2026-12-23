@@ -110,7 +110,8 @@ async function launch(checkouts: unknown) {
     layoutPreferences: { zoom: 1, panX: 0, panY: 0 }, openedAt: 2,
   }]))
   app = await electron.launch({
-    args: ['.'],
+    // HOME does not move Electron's profile on macOS, and open tabs are kept there.
+    args: [`--user-data-dir=${join(e2eHome, 'profile')}`, '.'],
     env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_ROOT: root, HOME: e2eHome, USERPROFILE: e2eHome, APPDATA: join(e2eHome, 'AppData', 'Roaming'), LOCALAPPDATA: join(e2eHome, 'AppData', 'Local') },
   })
   page = await appWindow(app)

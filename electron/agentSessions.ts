@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { AGENT_ACCESS, CHAT_DELIVERY, accessAtMost, type AgentAccess, type ModelOption } from '../src/shared/agentDelivery.ts'
-import { sessionMessage, sessionNews, sessionRequest, type SessionLink, type SessionNews } from '../src/shared/agentSessions.ts'
+import { requestTitle, sessionMessage, sessionNews, sessionRequest, type SessionLink, type SessionNews } from '../src/shared/agentSessions.ts'
 import type { ConversationHit } from '../src/shared/conversationSearch.ts'
 import type { ConversationSummary, EffectiveCapability } from '../src/shared/remote/changes.ts'
 import { effectiveCapability, within } from '../src/shared/remote/routes.ts'
@@ -38,6 +38,8 @@ export interface SessionCaller {
   teamTask: boolean
   model?: string
   thinking?: string
+  /** What this turn was asked, which names the session until its record is written. */
+  request?: string
 }
 
 /** What allowing a card opens, which a phone's own limits must cover. */
@@ -194,7 +196,7 @@ export class AgentSessions {
     }
   }
 
-  private titleOf(id: string) { return this.host.summary(id)?.title?.trim() || 'Untitled' }
+  private titleOf(id: string, request?: string) { return this.host.summary(id)?.title?.trim() || requestTitle(request ?? '') || 'Untitled' }
 
   /** The project a call names, once the person allows it; the caller's own needs no asking. */
   private async project(me: Me, named: unknown): Promise<{ id: string; name: string } | { waiting: unknown }> {
@@ -309,7 +311,7 @@ export class AgentSessions {
       try {
         const turn = await this.host.startTurn({
           workspaceId: me.workspaceId, client: client.id, ...chosen, ...(access ? { access } : client.levels ? { access: client.levels[0] } : {}), where, title,
-          text: sessionMessage({ id: me.threadId, title: this.titleOf(me.threadId) }, body, true), created: link,
+          text: sessionMessage({ id: me.threadId, title: this.titleOf(me.threadId, me.caller.request) }, body, true), created: link,
         })
         link(turn.threadId)
         return { session: turn.threadId, title, client: client.id, next: 'It runs on its own, and you get a message when it finishes. Do not poll; end your turn when you have nothing else to do.' }
@@ -354,7 +356,7 @@ export class AgentSessions {
     const mine = this.startedBy(me.workspaceId, target.id, me.threadId)
     // A session that this one answers to hears the message, and owes nothing back.
     const reports = !this.startedBy(me.workspaceId, me.threadId, target.id)
-    const body = sessionMessage({ id: me.threadId, title: this.titleOf(me.threadId) }, message, reports)
+    const body = sessionMessage({ id: me.threadId, title: this.titleOf(me.threadId, me.caller.request) }, message, reports)
     const title = this.titleOf(target.id)
     const deliver = async () => {
       if (reports) this.expect(me, target.id, title)

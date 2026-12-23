@@ -57,6 +57,14 @@ test('a message says who sent it to the agent, and shows only its words to the p
   assert.equal(sessionNewsLine(news), 'Tests: It finished. Docs: It failed.')
 })
 
+test('a session whose record is not written yet goes by what it was asked', async t => {
+  const w = world(t)
+  w.sessions.delete('me')
+  w.callers.set('me', { request: 'Build the widget.\nThen stop.' })
+  await w.call('start', { title: 'Tests', message: 'Write them.' })
+  assert.deepEqual(sessionRequest(w.turns[0].text).from, { id: 'me', title: 'Build the widget.' })
+})
+
 test('list, search and read work in the caller’s own project without asking', async t => {
   const w = world(t)
   w.add('old', { turns: [{ id: 't1', at: 1, request: { text: 'Why?' }, items: [{ kind: 'text', text: 'Because.' }, { kind: 'tool', text: 'Edit a.ts', fileTargets: [{ path: 'a.ts', operation: 'edit' }] }], ended: { outcome: 'completed', answer: 'Because.' } }] })

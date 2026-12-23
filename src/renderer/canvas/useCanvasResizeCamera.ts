@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
 import { useReactFlow, useStoreApi } from '@xyflow/react'
+import { endInterruptedFlights } from './cameraFlights'
 
 /** Keep the map point at the horizontal center as workbench space changes. */
 export function useCanvasResizeCamera(
@@ -20,6 +21,8 @@ export function useCanvasResizeCamera(
     moving.current = false
     applyPendingResize.current?.()
   }, [])
+
+  useLayoutEffect(() => endInterruptedFlights(flowStore), [flowStore])
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current
@@ -44,8 +47,8 @@ export function useCanvasResizeCamera(
     }
     const applyNow = () => {
       // An animated fit in flight (React Flow holds its resolver until the
-      // fit lands): a viewport change now would cut it off and leave it
-      // unfinished for good. The shift waits for it (see the subscription).
+      // fit lands): a viewport change now would cut it off. The shift waits
+      // for it (see the subscription).
       if (moving.current || flowStore.getState().fitViewResolver || measuredWidth === appliedWidth) return
       const dx = (measuredWidth - appliedWidth) / 2
       appliedWidth = measuredWidth

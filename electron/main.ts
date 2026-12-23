@@ -8,7 +8,7 @@ import { AgentSessions, cardAllows, type SessionCaller } from './agentSessions'
 import { AgentScreen } from './agentScreen'
 import type { ScreenReply } from '../src/shared/agentScreen'
 import { AgentQuestions } from './agentQuestions'
-import { saidRequest } from '../src/shared/agentSessions'
+import { requestTitle } from '../src/shared/agentSessions'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
@@ -2775,7 +2775,7 @@ function setupIPC(): void {
         void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
       }
       if (isAgentSignInHost(request.hostId) && signIn.isSigningOut(request.hostId)) throw new Error('Wait for sign-out to finish before starting a turn.')
-      if (!mapping) turnFacts.set(`${project.id}\0${threadId}`, { client: request.hostId, access: isAgentAccess(level) ? level : 'full', planning: readOnly, ...(turn.model ? { model: turn.model } : {}), ...(chosen?.thinking ?? effort ? { thinking: chosen?.thinking ?? effort } : {}) })
+      if (!mapping) turnFacts.set(`${project.id}\0${threadId}`, { client: request.hostId, access: isAgentAccess(level) ? level : 'full', planning: readOnly, ...(typeof body.note === 'string' ? { request: held?.request.note || body.note } : {}), ...(turn.model ? { model: turn.model } : {}), ...(chosen?.thinking ?? effort ? { thinking: chosen?.thinking ?? effort } : {}) })
       const run = await deliveryRunner.start({
         ...request, ...(origin.wake ? { wake: true } : {}), rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
@@ -2993,8 +2993,7 @@ function setupIPC(): void {
   // One no agent or person has named yet goes by its first message, as the lists show it.
   const named = <T extends { id: string; title?: string }>(item: T): T => {
     if (item.title) return item
-    const said = saidRequest(hostRuntime?.store.snapshot(item.id)?.turns[0]?.request.text ?? '').text
-    const title = said.split(/\r?\n/).find(line => line.trim())?.trim().slice(0, 70)
+    const title = requestTitle(hostRuntime?.store.snapshot(item.id)?.turns[0]?.request.text ?? '')
     return title ? { ...item, title } : item
   }
   const sessionList = (workspaceId: string) => (hostRuntime?.store.listConversations(workspaceId) ?? [])
