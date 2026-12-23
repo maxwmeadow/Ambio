@@ -49,6 +49,15 @@ pull makes Api depend on Storage".
 Git's usual symbols carry the meaning (`GitIcon.tsx`, drawn like the rest of
 Ambio's icons): ↓ pull, ↑ push, a cloud for the remote, a fork for a branch.
 
+For a parent folder of repositories, expand the repository you want to work
+in. Select a sibling row directly or collapse the expanded row. Its branch
+button opens the branch picker. Review, reveal folder and editor actions
+remain in the title bar, along with refresh when a remote is available.
+The message and commit button sit above the file list, and the destination
+includes the repository and branch. Staged and unstaged files scroll together
+with their section headings pinned. Scrolling files leaves the draft, branch
+selector and remote controls in place. Drafts stay with their own branch.
+
 It is drawn as a source control panel in the sheet rail's manner (Max,
 2026-11-10: the rail is the reference look): a dark *Source control* title
 bar, small-caps section labels with a rule and a count, and rail rows.
@@ -60,7 +69,7 @@ bar, small-caps section labels with a rule and a count, and rail rows.
 2. **The branch is the switcher.** Under the title bar, the branch name with
    a ▾ opens the branch list in place under it (see *Switching branches*);
    the same button closes it. The row also shows **Up to date** when the
-   branch matches its upstream. When other checkouts are open, ON THE FLOOR
+   branch matches its upstream and the last check succeeded. When other checkouts are open, ON THE FLOOR
    identifies the focused one.
 3. **Commit**, when there are changes: a message box grows with typed and
    wrapped text from two lines to six, then scrolls. Ctrl+Enter (⌘Enter on
@@ -124,14 +133,21 @@ replaces the panel until it is closed by the same button, Escape, or a choice.
   Git refuses a branch whose commits are on no other branch and Ambio says so
   rather than forcing.
 
-In a folder of repositories, the Repositories list opens this same panel
-for the chosen folder. The panel keeps the repository name visible above
-the branch. Changes, staging, commits, sync and branch actions apply to
-that repository. Commit drafts follow the selected repository. The
-Repositories button returns to the list without changing the Floor.
+In a folder of repositories, expand a repository to work on its branch.
+Changes, staging, commits, sync and branch actions apply to that repository.
+The commit draft follows the selected repository and branch. Collapse
+the row or open another repository to switch without changing the Floor.
 Open a linked worktree's branch review from its row to compare it with
 the repository's current checkout. Submodule rows show the checkout and
 local changes with Git edits disabled.
+
+If a repository moves within the project, Ambio follows the existing
+checkout when the local Git directories still identify it. A missing or
+replaced checkout shows **Review checkout** in Source Control. Restore
+the original folder or review a destination and confirm **Reconnect map**
+only if it belongs to the same repository. The saved map stays in place
+while Ambio waits. Reconnecting changes Ambio's local records and leaves
+Git files and commits alone.
 
 ## Stages
 
@@ -139,18 +155,27 @@ local changes with Git edits disabled.
 
 - `POST /api/checkouts/sync {workspaceId, action}` with `fetch`, `pull`,
   `push`, `publish`, on the Floor's checkout. One Git network operation per
-  project at a time.
+  repository at a time.
 - Git runs with no terminal to prompt on (`GIT_TERMINAL_PROMPT=0`) and a time
   limit, so a missing credential is a clear error rather than a hang. Saved
   credentials (keychain, credential manager, ssh-agent) work as they do in a
   terminal.
-- Pull is `git pull --ff-only`. Push is `git push` to the upstream; Publish is
-  `git push -u <remote> <branch>`, offered when the branch has no upstream and
-  the repository has exactly one remote (or one named `origin`).
-- The checkout snapshot carries `fetchedAt` (Git's `FETCH_HEAD` time) and
-  `remotes`, so the popover can say when Ambio last heard from the remote and
-  whether Publish is possible.
-- The popover is rebuilt as above.
+- Pull fetches the upstream, checks the destination and local HEAD again,
+  then fast-forwards to the verified commit. It never auto-stashes.
+- Push sends only the reviewed commit to the tracked branch. Ambio refuses
+  separate push destinations and multiple push URLs. Use Git directly
+  for these configurations. Publish sends the commit to the selected
+  remote, then links the local branch after Git confirms the push.
+- A failed remote command marks the remote status unverified. Check for
+  updates retries it. While the status is unknown, Source Control hides
+  cached upstream counts and actions. Each worktree has its own fetch time.
+  An empty `FETCH_HEAD` gives no evidence of a successful check.
+- Desktop includes the displayed branch and commit in `expected` on switch,
+  create, pull, push and publish. A mismatch pauses the action before Git
+  starts. Remote writes and pulls also check the upstream and remote
+  addresses. A remote operation can still race a later external change.
+  If a push is unconfirmed, check the branch on the remote before retrying.
+  The remote may have accepted it even if the response never arrived.
 - Branches: `GET /api/checkouts/branches` lists each local branch with its
   upstream, ahead/behind, last commit and the checkout it is open in;
   `POST /api/checkouts/switch {create}` creates one at the Floor's HEAD;
@@ -158,21 +183,50 @@ local changes with Git edits disabled.
 
 ### Stage 2 - commit (building)
 
-- Built: `GET /api/checkouts/changes` lists the Floor's checkout's changed
-  files (`git status --porcelain=v2`, untracked files one by one, paths
-  relative to the checkout folder); `POST /api/checkouts/stage {paths,
-  stage}` stages (`git add --all`) or unstages (`git restore --staged`);
-  `POST /api/checkouts/discard {paths}` restores tracked files from the index
-  and deletes untracked ones; `POST /api/checkouts/commit {message, all}`
-  commits what is staged, or everything with `all`. Paths must be among the
-  current changes and inside the folder, and are passed as literal
-  pathspecs. One index change runs per project at a time, apart from network
-  syncs; hooks run, with no terminal to prompt on and a 2-minute limit.
+- `GET /api/checkouts/changes` returns the current branch, changed paths
+  relative to the selected folder and a revision. Desktop supplies that
+  revision with stage, unstage, discard and commit. After a terminal switch
+  the new list must match the branch shown beside the draft.
+- Stage and Commit all prepare only the selected changes in a private
+  index. Commit with staged files leaves unstaged edits alone. Git runs
+  the repository's hooks and signing with a two-minute command limit.
+  A hook can still edit files or change what it stages.
+- Discard restores a tracked file from the index or removes an untracked
+  file after confirmation. It refuses a staged-only change. Resolve conflicts
+  and finish or abort pending Git operations in Git before writing here.
 - The popover lists each changed file and names its system in the tooltip.
 - Still to do: staging a whole system at once and marking changed files by
   system on the map; the conversation's agent drafting the message from the
   diff and the architectural summary; the commit journalled as one entry,
   reviewable as claims like a pull; agents committing through MCP.
+
+#### Interrupted writes
+
+When Source Control shows **Review Git operation**, open it to see the
+affected checkout. Review the action in Git and compare any saved files
+before continuing. Choose **Check again** after resolving a stale lock.
+Resuming clears Ambio's recovery record and restarts indexing. It leaves
+your working files, staging, backups and Git history alone.
+
+If the recovery record itself is unreadable, Ambio cannot verify the
+operation. Review Git history, staging and any originals as described
+below. Keep a copy of `ambio-pending-write.json` outside the Git directory
+and move the damaged record aside only after verifying the checkout.
+
+If Ambio pauses a commit, check the branch, staged files and latest edits.
+The draft stays with its original branch. If Git may have committed before
+an interruption, inspect `git log -1`, `git status` and `git diff --cached`
+before retrying. A commit and publication of its final index are separate
+steps. Retrying blindly can create another commit.
+
+If a new save occupies a file during discard, Ambio leaves the save in
+place and reports the location of any original it could not restore.
+After a hard stop, `git rev-parse --absolute-git-dir` identifies the
+checkout's own Git directory. Look there for `ambio-discard-*/original/`
+and compare its project-relative files with the working copy. Keep both
+until you have verified which edits to keep. Ambio leaves existing Git
+locks alone. Check that no Git operation is running before investigating
+a leftover lock.
 
 ### Stage 3 - merge, with the map
 

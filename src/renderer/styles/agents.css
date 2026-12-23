@@ -309,6 +309,11 @@
 }
 
 .ambio-checkouts__header { flex: 0 0 auto; }
+.ambio-checkouts .ambio-reconnect { padding: 14px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.ambio-reconnect h2 { margin: 0; font-size: 15px; }
+.ambio-reconnect code { user-select: text; }
+.ambio-reconnect p { margin: 6px 0 10px; }
+.ambio-reconnect .ambio-sync__action { margin-top: 6px; white-space: normal; height: auto; min-height: 30px; }
 
 .ambio-scm__titlebar {
   display: flex;
@@ -1078,24 +1083,46 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-branches__confirm { grid-column: 1 / -1; margin: 0 10px 8px 28px; }
 .ambio-branches > .ambio-checkouts__unplaced { margin: 10px; }
 
-.ambio-checkouts__repositories .ambio-checkout__title strong { font-size: 11px; font-weight: 700; }
-.ambio-scm__repository-pick {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  font: inherit;
-  font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid transparent;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  padding: 4px 6px;
+.ambio-repo {
+  padding: 6px 10px;
+  border-bottom: 1px solid light-dark(#c8cbc4, var(--dark-rule));
+  background: var(--scm-row);
 }
-.ambio-scm__repository-pick:hover,
-.ambio-scm__repository-pick:focus-visible { background: var(--scm-row-hover); border-color: var(--scm-accent-dark); }
+.ambio-repo[data-active] {
+  background: color-mix(in srgb, var(--scm-accent) 11%, var(--scm-row));
+  box-shadow: inset 3px 0 var(--scm-accent);
+}
+.ambio-repo__heading, .ambio-repo__pick, .ambio-repo__ref {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ambio-repo__pick {
+  flex: 1;
+  border: 0;
+  padding: 4px 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+.ambio-repo__pick > svg, .ambio-repo__ref > svg { flex: none; color: var(--scm-accent); }
+.ambio-repo__pick:hover strong { color: var(--scm-accent-dark); }
+.ambio-repo__ref, .ambio-repo__heading .ambio-checkouts__branch {
+  margin-left: auto;
+  max-width: 46%;
+  font: 12px var(--font-mono);
+  color: var(--scm-accent-dark);
+  overflow-wrap: anywhere;
+}
+.ambio-repo__pick strong { overflow-wrap: anywhere; }
+.ambio-repo__state { padding: 0 0 2px 21px; color: var(--scm-muted); font-size: 11px; }
+.ambio-repo__count { flex: none; font-size: 11px; margin-left: 3px; }
+.ambio-repo__state[data-dirty], .ambio-repo__count { color: light-dark(#855017, #e8ba77); }
+.ambio-repo + .ambio-sync .ambio-scm-commit__button { min-height: 32px; height: auto; white-space: normal; overflow-wrap: anywhere; padding: 6px; }
 .ambio-scm__repository-name {
   display: block;
   min-width: 0;
@@ -1150,6 +1177,19 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-scm__section-tools { display: flex; gap: 2px; margin-right: -4px; }
 .ambio-scm__section-tools .ambio-tool { width: 20px; height: 20px; }
 .ambio-scm__section-tools .ambio-tool > svg { width: 12px; height: 12px; }
+
+.ambio-scm-file-list {
+  max-height: clamp(96px, calc(100vh - var(--ambio-checkouts-top) - 440px), 40vh);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.ambio-scm-file-list .ambio-scm__section {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--scm-panel);
+}
 
 .ambio-scm-files {
   margin: 0;

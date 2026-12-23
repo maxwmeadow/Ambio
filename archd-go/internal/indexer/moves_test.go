@@ -76,6 +76,47 @@ func assertKeptItsPlace(t *testing.T, sqlDB *sql.DB, root db.Root, id, relPath s
 	}
 }
 
+func TestMoveCannotCrossCheckouts(t *testing.T) {
+	for _, test := range []struct{ order, body string }{
+		{"create first", ""}, {"remove first", ""}, {"batch", ""},
+		{"same name only", "def unrelated(): pass\n"},
+	} {
+		t.Run(test.order, func(t *testing.T) {
+			sqlDB, root, id := movedFixture(t)
+			for _, folder := range []string{"orders", "payments"} {
+				if err := os.Mkdir(filepath.Join(root.Path, folder, ".git"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old, next := moveOnDisk(t, root, "orders/billing.py", "payments/billing.py", test.body)
+			events := hub.New()
+			if test.order == "batch" {
+				if _, err := ReindexBatch(sqlDB, events, root, []string{next}, []string{old}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if test.order != "create first" {
+					if err := RemoveFile(sqlDB, events, root, old); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := ReindexFile(sqlDB, events, root, next); err != nil {
+					t.Fatal(err)
+				}
+				if test.order == "create first" {
+					if err := RemoveFile(sqlDB, events, root, old); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			row, err := db.GetFileByRelPath(sqlDB, root.ID, "payments/billing.py")
+			if err != nil || row == nil || row.ID == id || row.SystemID != nil {
+				t.Fatalf("second repository took the first file's identity or system: %+v %v", row, err)
+			}
+		})
+	}
+}
+
 func TestAMoveSeenAsCreateThenDeleteKeepsTheFile(t *testing.T) {
 	sqlDB, root, id := movedFixture(t)
 	oldPath, newPath := moveOnDisk(t, root, "orders/billing.py", "payments/billing.py", "")

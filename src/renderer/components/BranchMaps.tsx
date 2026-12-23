@@ -178,12 +178,12 @@ export function BranchMapNotices() {
         </div>
       ))}
       {gone.map(branch => (
-        <div key={branch.branch} className="ambio-branch-notice" data-kind="gone">
+        <div key={branch.revision ?? branch.branch} className="ambio-branch-notice" data-kind="gone">
           <span className="ambio-branch-notice__label">{branch.branch.startsWith('archive:') ? 'PREVIOUS MAP' : 'BRANCH GONE'}</span>
           <p><strong>{branchLabel(branch.branch)}</strong> {branch.branch.startsWith('archive:') ? 'has saved map changes outside' : 'is no longer in Git, and its map changes never reached'} {branchLabel(branch.parent || view.root || '')}. {mapChangeSummary(branch)}. {branch.mergeError}</p>
           <div className="ambio-branch-notice__actions">
-            <button type="button" disabled={!!busy} onClick={async () => { setBusy(branch.branch); try { await useBranchMapStore.getState().merge(branch.branch) } finally { setBusy('') } }}>Bring them in</button>
-            <button type="button" disabled={!!busy} onClick={async () => { setBusy(branch.branch); try { await useBranchMapStore.getState().dismiss(branch.branch) } finally { setBusy('') } }}>Set aside</button>
+            <button type="button" disabled={!!busy} onClick={async () => { setBusy(branch.branch); try { await useBranchMapStore.getState().merge(branch.branch, undefined, branch.revision) } finally { setBusy('') } }}>Bring them in</button>
+            <button type="button" disabled={!!busy} onClick={async () => { setBusy(branch.branch); try { await useBranchMapStore.getState().dismiss(branch.branch, branch.revision) } finally { setBusy('') } }}>Set aside</button>
           </div>
         </div>
       ))}

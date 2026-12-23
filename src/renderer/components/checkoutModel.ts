@@ -31,13 +31,14 @@ export function checkoutName(checkout: Pick<CheckoutStatus, 'branch' | 'headComm
 }
 
 /** The one-line state under a checkout's name, or '' when there is nothing to say. */
-export function checkoutState(checkout: Pick<CheckoutStatus, 'headState' | 'headCommit' | 'error' | 'changedFiles' | 'ahead' | 'behind' | 'upstream'>): string {
+export function checkoutState(checkout: Pick<CheckoutStatus, 'headState' | 'headCommit' | 'error' | 'changedFiles' | 'ahead' | 'behind' | 'upstream' | 'remoteUnverified'>): string {
   if (checkout.headState === 'none') return 'This folder is not a Git repository.'
   if (checkout.headState === 'unborn') return 'No commits yet: branch comparisons start after your first commit.'
   if (checkout.headState === 'detached') return `Detached at ${shortCommit(checkout.headCommit)}.`
   if (checkout.error) return 'Git could not read this checkout.'
   const parts: string[] = []
   if (checkout.changedFiles > 0) parts.push(`${checkout.changedFiles} uncommitted`)
+  if (checkout.remoteUnverified && checkout.upstream) return [...parts, 'remote status unverified'].join(', ')
   if (checkout.ahead > 0) parts.push(`${checkout.ahead} ahead`)
   if (checkout.behind > 0) parts.push(`${checkout.behind} behind`)
   const upstream = parts.length > 0 && checkout.upstream ? ` of ${checkout.upstream}` : ''
@@ -101,8 +102,8 @@ export function buildBranchChip(snapshot: CheckoutsSnapshot | null): BranchChipM
     repositories: 0,
     label,
     dirty: focused.changedFiles > 0,
-    ahead: focused.ahead,
-    behind: focused.behind,
+    ahead: focused.remoteUnverified ? 0 : focused.ahead,
+    behind: focused.remoteUnverified ? 0 : focused.behind,
     others: Math.max(0, checkouts.length - 1),
     agents,
     collisions,
@@ -312,7 +313,7 @@ export function conversationWorkplace(runs: Array<{ rootPath: string; startedAt:
   return `in ${checkout?.branch || trim(away.rootPath).split(/[\\/]/).pop()}`
 }
 
-export type SyncState = 'behind' | 'ahead' | 'current' | 'diverged' | 'unpublished' | 'local' | 'other'
+export type SyncState = 'behind' | 'ahead' | 'current' | 'diverged' | 'unpublished' | 'local' | 'unverified' | 'other'
 
 export interface SyncModel {
   /** Which of the branch's situations this is; each has its own symbol. */
@@ -355,7 +356,7 @@ export function timeAgo(at: number, now = Date.now()): string {
  * (docs/GIT_WORKFLOW.md "The branch popover"): the situation and the action it
  * calls for. Diverged branches get no action: that is a merge, not a pull.
  */
-export function buildSync(checkout: Pick<CheckoutStatus, 'branch' | 'headState' | 'headCommit' | 'error' | 'changedFiles' | 'ahead' | 'behind' | 'upstream' | 'publishRemote' | 'remotes' | 'fetchedAt'> | undefined, now = Date.now()): SyncModel {
+export function buildSync(checkout: Pick<CheckoutStatus, 'branch' | 'headState' | 'headCommit' | 'error' | 'changedFiles' | 'ahead' | 'behind' | 'upstream' | 'publishRemote' | 'remotes' | 'fetchedAt' | 'remoteUnverified'> | undefined, now = Date.now()): SyncModel {
   const blank: SyncModel = { state: 'other', headline: '', ahead: 0, behind: 0, canCheck: false, checked: '', uncommitted: 0, remotes: [] }
   if (!checkout) return blank
   const remotes = [...list(checkout.remotes)]
@@ -369,6 +370,12 @@ export function buildSync(checkout: Pick<CheckoutStatus, 'branch' | 'headState' 
   }
   const { ahead, behind } = checkout
   const base = { ahead, behind, canCheck, checked, uncommitted, remotes }
+  if (checkout.remoteUnverified && hasRemote) {
+    return { ...blank, state: 'unverified', canCheck, checked: 'Unverified', uncommitted, remotes, remote: upstream,
+      headline: 'Remote status unverified', detail: upstream
+        ? `Check for updates to confirm the status of ${upstream}.`
+        : 'Check the remote for this branch before publishing again.' }
+  }
   if (!upstream) {
     if (checkout.publishRemote) {
       return { ...base, state: 'unpublished', headline: 'Not published yet', remote: checkout.publishRemote,

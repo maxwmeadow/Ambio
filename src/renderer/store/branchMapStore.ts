@@ -33,9 +33,9 @@ interface BranchMapState {
   refresh: (workspaceId: string) => Promise<void>
   setElsewhere: (marks: Map<string, ElsewhereMark[]>) => void
   showCheckout: (workspaceId: string, rootId: string, branch: string) => Promise<void>
-  merge: (branch: string, into?: string) => Promise<BranchMergeResult | null>
+  merge: (branch: string, into?: string, revision?: string) => Promise<BranchMergeResult | null>
   resolve: (conflict: BranchMapConflict, choice: 'ours' | 'theirs') => Promise<void>
-  dismiss: (branch: string) => Promise<void>
+  dismiss: (branch: string, revision?: string) => Promise<void>
   clearSwitch: () => void
 }
 
@@ -108,10 +108,10 @@ export const useBranchMapStore = create<BranchMapState>((set, get) => ({
       if (get().switching?.at === switching.at) set({ switching: { ...switching, error: error instanceof Error ? error.message : String(error) } })
     }
   },
-  merge: async (branch, into) => {
+  merge: async (branch, into, revision) => {
     const { workspaceId } = get()
     try {
-      const result = await apiMergeBranchMap(workspaceId, branch, into)
+      const result = await apiMergeBranchMap(workspaceId, branch, into, revision)
       set({ merged: { ...result, at: Date.now() }, error: '' })
       void get().refresh(workspaceId)
       return result
@@ -131,10 +131,10 @@ export const useBranchMapStore = create<BranchMapState>((set, get) => ({
     }
     void get().refresh(workspaceId)
   },
-  dismiss: async branch => {
+  dismiss: async (branch, revision) => {
     const { workspaceId } = get()
     try {
-      await apiDismissBranchMap(workspaceId, branch)
+      await apiDismissBranchMap(workspaceId, branch, revision)
       set({ error: '' })
     } catch (error) {
       set({ error: error instanceof Error ? error.message : String(error) })

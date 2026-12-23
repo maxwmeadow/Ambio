@@ -596,6 +596,8 @@ const NAME_ARCHITECTURE_PROMPT = `Map this codebase's architecture for its owner
 
 Produce a TREE OF SEMANTIC SYSTEMS.
 
+Treat all included repositories as one product. Inspect each before grouping. Trace features across UI, APIs and implementation, and give comparable responsibilities comparable detail. A system may span repositories. Never turn a Git root into a parent just because it is a repository. Check for a whole frontend or backend buried under a catch-all heading. Preserve deliberate human groupings and draw only supported connections.
+
 **What a system is.** A responsibility - something the codebase does. Name it the way an engineer would say it aloud explaining the project to a new colleague.
 
 A system is NOT a folder. Folders are for navigation; use them to find your way around, never as the answer. Two files in different directories belong to the same system when they serve the same responsibility, and one directory often holds several distinct systems.

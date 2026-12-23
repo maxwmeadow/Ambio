@@ -13,6 +13,13 @@ const worktree = checkout({ rootId: 'wt-root', path: '/home/.ambio/worktrees/ws/
 const snapshot = { workspaceId: 'ws', vcs: 'git', checkouts: [main, worktree], collisions: [], repositories: [] }
 const summary = (fields) => ({ branch: 'x', parent: 'main', rootIds: [], systems: [], created: [], files: 0, ...fields })
 
+test('nested conflicts belong to the active repositories even without a branch at the project root', () => {
+  const conflicts = [{ into: 'web / main' }, { into: 'api / staging' }]
+  assert.deepEqual(liveConflicts({ nested: true, conflicts }), conflicts)
+  assert.deepEqual(liveConflicts({ live: 'web / main', conflicts }), [conflicts[0]])
+  assert.deepEqual(liveConflicts({ conflicts }), [])
+})
+
 test('old branch names and detached revisions identify the right map', () => {
   const current = '@detached:wt-root:1234567890'
   const view = { live: 'main', branches: [

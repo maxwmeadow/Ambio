@@ -158,7 +158,12 @@ func runWorktreeGit(t *testing.T, directory string, args ...string) string {
 
 func waitForWorktreeTest(t *testing.T, description string, condition func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	waitForWorktreeWithin(t, 15*time.Second, description, condition)
+}
+
+func waitForWorktreeWithin(t *testing.T, timeout time.Duration, description string, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		if condition() {
 			return

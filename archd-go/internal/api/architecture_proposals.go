@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -179,10 +180,19 @@ func (s *Server) handleArchitectureProposalByID(w http.ResponseWriter, r *http.R
 			jsonError(w, err.Error(), http.StatusNotFound)
 			return
 		}
+		unlock := s.branchLock(request.WorkspaceID)
+		defer unlock()
+		if err := s.captureNestedLocked(sqlDB, request.WorkspaceID); err != nil {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
 		proposal, err := db.FinalizeArchitectureProposal(sqlDB, proposalID, request.WorkspaceID, request.Revision, request.DecidedBy)
 		if err != nil {
 			jsonError(w, err.Error(), proposalErrorStatus(err))
 			return
+		}
+		if err := s.captureNestedLocked(sqlDB, request.WorkspaceID); err != nil {
+			log.Printf("[archd] capture finalized proposal: %v", err)
 		}
 		snapshot, err := db.GetCanvasSnapshot(sqlDB, request.WorkspaceID)
 		if err != nil {
@@ -241,6 +251,14 @@ func (s *Server) handleArchitectureProposalByID(w http.ResponseWriter, r *http.R
 			jsonError(w, err.Error(), http.StatusNotFound)
 			return
 		}
+		if request.Decision == db.ProposalDecisionApproved {
+			unlock := s.branchLock(request.WorkspaceID)
+			defer unlock()
+			if err := s.captureNestedLocked(sqlDB, request.WorkspaceID); err != nil {
+				jsonError(w, err.Error(), http.StatusConflict)
+				return
+			}
+		}
 		candidate, err := db.DecideArchitectureProposalSystem(sqlDB, proposalID, request.WorkspaceID, parts[2], request.Revision, db.ArchitectureProposalDecision{Decision: request.Decision, RejectionReason: request.RejectionReason, DecidedBy: request.DecidedBy})
 		if err != nil {
 			jsonError(w, err.Error(), proposalErrorStatus(err))
@@ -255,6 +273,9 @@ func (s *Server) handleArchitectureProposalByID(w http.ResponseWriter, r *http.R
 		}
 		s.hub.Broadcast("architecture:proposal", map[string]any{"workspaceId": request.WorkspaceID, "proposalId": proposalID, "systemKey": parts[2], "decision": candidate.Decision})
 		if candidate.Decision == db.ProposalDecisionApproved {
+			if err := s.captureNestedLocked(sqlDB, request.WorkspaceID); err != nil {
+				log.Printf("[archd] capture approved system: %v", err)
+			}
 			if snapshot, snapshotErr := db.GetCanvasSnapshot(sqlDB, request.WorkspaceID); snapshotErr == nil {
 				s.hub.BroadcastSnapshot(snapshot)
 			}

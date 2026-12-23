@@ -91,16 +91,27 @@ export function apiFinishRunWorktree(workspaceId: string, rootId: string, action
     '/api/checkouts/finish', { workspaceId, rootId, action }, 'Unable to finish that run')
 }
 
+type ReviewedCheckout = { branch: string; headCommit: string; upstream?: string; remoteRevision?: string }
+const expectedHead = (checkout?: ReviewedCheckout) => checkout && ({ branch: checkout.branch, commit: checkout.headCommit })
+
 /** Switch the Floor's checkout to another branch, or to a new one started
  *  where it is; refused with uncommitted changes. */
 /** With remote (origin/fix/retry), creates the local branch tracking it first. */
-export function apiSwitchBranch(workspaceId: string, branch: string, create = false, repository?: string, remote?: string) {
-  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, repository, ...(create ? { create } : {}), ...(remote ? { remote } : {}) }, 'Unable to switch branch')
+export function apiSwitchBranch(workspaceId: string, branch: string, create = false, repository?: string, remote?: string, checkout?: ReviewedCheckout) {
+  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, repository, expected: expectedHead(checkout), ...(create ? { create } : {}), ...(remote ? { remote } : {}) }, 'Unable to switch branch')
 }
 
 /** Delete a local branch whose commits are safe elsewhere; Git refuses otherwise. */
 export function apiDeleteBranch(workspaceId: string, branch: string, repository?: string) {
   return postCheckout<{ branch: string }>('/api/checkouts/branches/delete', { workspaceId, branch, repository }, 'Unable to delete that branch')
+}
+
+export function apiReconnectRepository(workspaceId: string, revision: string) {
+  return postCheckout<{ reconnected: boolean }>('/api/checkouts/reconnect', { workspaceId, revision }, 'Unable to reconnect that repository')
+}
+
+export function apiReviewInterruptedWrite(workspaceId: string, revision: string) {
+  return postCheckout<{ reviewed: boolean }>('/api/checkouts/recovery', { workspaceId, revision }, 'Unable to finish Git recovery')
 }
 
 export type CheckoutSyncAction = 'fetch' | 'pull' | 'push' | 'publish'
@@ -121,8 +132,11 @@ export function apiManageRemote(
 }
 
 /** Fetch, fast-forward pull, push or publish the Floor's branch (docs/GIT_WORKFLOW.md stage 1). */
-export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction, repository?: string, remote?: string) {
-  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action, repository, ...(remote ? { remote } : {}) }, 'Unable to reach the remote')
+export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction, repository?: string, remote?: string, checkout?: ReviewedCheckout) {
+  const review = action !== 'fetch' && checkout
+    ? { expected: expectedHead(checkout), expectedUpstream: checkout.upstream ?? '', remoteRevision: checkout.remoteRevision }
+    : {}
+  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action, repository, ...review, ...(remote ? { remote } : {}) }, 'Unable to reach the remote')
 }
 
 /** A changed file in the Floor's checkout, with Git's one-letter states
@@ -131,6 +145,7 @@ export type { CheckoutChange } from '../../shared/checkoutChange.ts'
 
 export async function apiListChanges(workspaceId: string, signal?: AbortSignal, repository?: string, ignored?: boolean): Promise<{
   branch: string
+  revision?: string
   files: CheckoutChange[]
   /** Asked for with `ignored`: what .gitignore leaves out; a whole folder ends in "/". */
   ignored?: string[]
@@ -142,18 +157,18 @@ export async function apiListChanges(workspaceId: string, signal?: AbortSignal, 
 }
 
 /** Stage or unstage files in the Floor's checkout. */
-export function apiStageChanges(workspaceId: string, paths: string[], stage: boolean, repository?: string) {
-  return postCheckout<{ files: number }>('/api/checkouts/stage', { workspaceId, paths, stage, repository }, stage ? 'Unable to stage' : 'Unable to unstage')
+export function apiStageChanges(workspaceId: string, paths: string[], stage: boolean, repository?: string, revision?: string) {
+  return postCheckout<{ files: number }>('/api/checkouts/stage', { workspaceId, paths, stage, repository, revision }, stage ? 'Unable to stage' : 'Unable to unstage')
 }
 
 /** Throw away files' unstaged changes; an untracked file is deleted. */
-export function apiDiscardChanges(workspaceId: string, paths: string[], repository?: string) {
-  return postCheckout<{ files: number }>('/api/checkouts/discard', { workspaceId, paths, repository }, 'Unable to discard')
+export function apiDiscardChanges(workspaceId: string, paths: string[], repository?: string, revision?: string) {
+  return postCheckout<{ files: number }>('/api/checkouts/discard', { workspaceId, paths, repository, revision }, 'Unable to discard')
 }
 
 /** Commit what is staged, or with all, every change. */
-export function apiCommit(workspaceId: string, message: string, all: boolean, repository?: string) {
-  return postCheckout<{ commit: string; branch: string; files: number }>('/api/checkouts/commit', { workspaceId, message, all, repository }, 'Unable to commit')
+export function apiCommit(workspaceId: string, message: string, all: boolean, repository?: string, revision?: string) {
+  return postCheckout<{ commit: string; branch: string; files: number }>('/api/checkouts/commit', { workspaceId, message, all, repository, revision }, 'Unable to commit')
 }
 
 /** A branch as the branch menu lists it: local, or only on a remote. */

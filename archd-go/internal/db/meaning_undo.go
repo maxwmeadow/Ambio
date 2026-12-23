@@ -27,22 +27,23 @@ func conflictErr(format string, args ...any) error {
 }
 
 type undoDetail struct {
-	Meaning        bool     `json:"meaning"`
-	Restored       bool     `json:"restored"`
-	From           string   `json:"from"`
-	To             string   `json:"to"`
-	FromParentID   *string  `json:"fromParentId"`
-	ToParentID     *string  `json:"toParentId"`
-	FromSystemID   *string  `json:"fromSystemId"`
-	ToSystemID     *string  `json:"toSystemId"`
-	Name           string   `json:"name"`
-	Source         string   `json:"source"`
-	Kind           string   `json:"kind"`
-	Description    *string  `json:"description"`
-	Color          *string  `json:"color"`
-	ParentID       *string  `json:"parentId"`
-	MovedFileIDs   []string `json:"movedFileIds"`
-	MovedSystemIDs []string `json:"movedSystemIds"`
+	NestedBranches map[string]nestedIdentity `json:"nestedBranches"`
+	Meaning        bool                      `json:"meaning"`
+	Restored       bool                      `json:"restored"`
+	From           string                    `json:"from"`
+	To             string                    `json:"to"`
+	FromParentID   *string                   `json:"fromParentId"`
+	ToParentID     *string                   `json:"toParentId"`
+	FromSystemID   *string                   `json:"fromSystemId"`
+	ToSystemID     *string                   `json:"toSystemId"`
+	Name           string                    `json:"name"`
+	Source         string                    `json:"source"`
+	Kind           string                    `json:"kind"`
+	Description    *string                   `json:"description"`
+	Color          *string                   `json:"color"`
+	ParentID       *string                   `json:"parentId"`
+	MovedFileIDs   []string                  `json:"movedFileIds"`
+	MovedSystemIDs []string                  `json:"movedSystemIds"`
 	// LayoutsBefore are the Floor rows the edit's departures changed, as they
 	// were (meaningBatch.closeGaps). Undo writes them back.
 	LayoutsBefore []FloorLayout `json:"layoutsBefore"`
@@ -73,6 +74,11 @@ func UndoMeaningEventsOn(
 		events, err := b.loadUndoEvents(eventIDs)
 		if err != nil {
 			return err
+		}
+		if target == nil {
+			if err := b.validateNestedUndo(events); err != nil {
+				return err
+			}
 		}
 		for _, ev := range events {
 			b.undoing = ev.ID

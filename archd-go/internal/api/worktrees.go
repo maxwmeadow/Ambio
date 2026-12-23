@@ -334,7 +334,6 @@ func (s *Server) syncWorkspaceWorktrees(
 				seed = gitworktree.Head{Branch: prior.Branch, Commit: prior.HeadCommit}
 			}
 			indexer.SeedHead(root.ID, seed)
-			indexer.SeedRepositories(sqlDB, root, s.nestedRepositories(root))
 		}
 		rootChanged := !known || !prior.IsActive || prior.Branch != root.Branch ||
 			prior.HeadCommit != root.HeadCommit || prior.IsPrimary != root.IsPrimary ||
@@ -350,6 +349,26 @@ func (s *Server) syncWorkspaceWorktrees(
 			}
 		}
 		activeIDs[root.ID] = struct{}{}
+		bindingMoved := false
+		if isCanonical {
+			folders := s.nestedRepositories(root)
+			unlock := s.branchLock(workspaceID)
+			var bindingErr error
+			bindingMoved, bindingErr = s.reconcileBindings(sqlDB, root, folders, "")
+			unlock()
+			if bindingErr != nil {
+				log.Printf("api: indexing paused: %v", bindingErr)
+				s.startWatcher(sqlDB, root)
+				s.invalidateCollisionCache(workspaceID)
+				s.hub.Broadcast("checkouts:changed", map[string]any{"workspaceId": workspaceID})
+				continue
+			}
+			if bindingMoved {
+				rootsChanged = true
+				s.hub.Broadcast("checkouts:changed", map[string]any{"workspaceId": workspaceID})
+			}
+			indexer.SeedRepositories(sqlDB, root, folders)
+		}
 		if sameRootPath(path, requestedPath) {
 			requestedRootID = root.ID
 		}
@@ -388,7 +407,7 @@ func (s *Server) syncWorkspaceWorktrees(
 			// sync meanwhile sees the root unindexed. Asking again would
 			// queue another full index after it, over and over.
 			s.scheduleRootSync(sqlDB, root, true, false)
-		case reconcileExisting || headChanged || !prior.IsActive:
+		case bindingMoved || reconcileExisting || headChanged || !prior.IsActive:
 			if known && prior.IsActive && !slices.Equal(prior.IgnoredPaths, root.IgnoredPaths) {
 				s.mu.Lock()
 				// Keep the earliest scope if several changes arrive before a sync runs.
@@ -479,6 +498,9 @@ func (s *Server) scheduleRootSync(sqlDB *sql.DB, root db.Root, fullIndex, queueW
 			}
 		}()
 
+		if err := verifyBindings(sqlDB, root); err != nil {
+			return
+		}
 		if fullIndex && rootIndexed(sqlDB, root) {
 			// Indexed by the sync that ran before this one was queued.
 			fullIndex = false
@@ -544,6 +566,22 @@ func (s *Server) scheduleRootSync(sqlDB *sql.DB, root db.Root, fullIndex, queueW
 			changed, err := indexer.SyncRepositoryFrames(sqlDB, root.WorkspaceID, repositories)
 			if err != nil {
 				log.Printf("api: synchronize repository frames %s: %v", root.Path, err)
+			}
+			mapChanged = mapChanged || changed
+		}
+		if checkpoint && len(repositoryHeads) > 0 && branchKey(root) == "" {
+			unlock := s.branchLock(root.WorkspaceID)
+			changed, err := s.nestedMapsLocked(sqlDB, root, repositoryHeads)
+			if err == nil {
+				if mergeErr := s.mergeNestedLocked(sqlDB, root); mergeErr != nil {
+					log.Printf("api: merge repository maps: %v", mergeErr)
+				}
+				s.broadcastBranchMaps(root.WorkspaceID, "")
+			}
+			unlock()
+			if err != nil {
+				log.Printf("api: compose repository maps %s: %v", root.Path, err)
+				checkpoint = false
 			}
 			mapChanged = mapChanged || changed
 		}
@@ -649,6 +687,7 @@ func (s *Server) startWorktreeMonitor(
 		lastCheckouts := ""
 		var frameRootID string
 		var frameFolders []string
+		var nextBindingReview time.Time
 		var debounce *time.Timer
 		var debounceC <-chan time.Time
 		defer func() {
@@ -657,6 +696,27 @@ func (s *Server) startWorktreeMonitor(
 			}
 		}()
 		reconcile := func() {
+			if notGit != nil {
+				// A plain parent has no worktree list. Its children can still
+				// move or be replaced while the project is open.
+				floor, _, err := s.focusedRoot(sqlDB, workspaceID)
+				if err != nil || branchKey(floor) != "" {
+					return
+				}
+				folders := s.nestedRepositories(floor)
+				unlock := s.branchLock(workspaceID)
+				moved, err := s.reconcileBindings(sqlDB, floor, folders, "")
+				unlock()
+				if moved || err != nil {
+					s.invalidateCollisionCache(workspaceID)
+					s.hub.Broadcast("checkouts:changed", map[string]any{"workspaceId": workspaceID})
+				}
+				if moved && err == nil {
+					indexer.SeedRepositories(sqlDB, floor, folders)
+					s.launchRootSync(sqlDB, floor, false)
+				}
+				return
+			}
 			worktrees, err := s.discoverWorktrees(anchorPath)
 			if err != nil {
 				log.Printf("api: refresh worktrees for %s: %v", workspaceID, err)
@@ -712,6 +772,19 @@ func (s *Server) startWorktreeMonitor(
 				reconcile()
 			case <-checkoutPoll.C:
 				if floor, _, err := s.focusedRoot(sqlDB, workspaceID); err == nil {
+					if err := verifyBindings(sqlDB, floor); err != nil {
+						if time.Now().After(nextBindingReview) {
+							reconcile()
+							nextBindingReview = time.Now().Add(30 * time.Second)
+						}
+						continue
+					}
+					if !nextBindingReview.IsZero() {
+						nextBindingReview = time.Time{}
+						s.invalidateCollisionCache(workspaceID)
+						s.hub.Broadcast("checkouts:changed", map[string]any{"workspaceId": workspaceID})
+						s.launchRootSync(sqlDB, floor, false)
+					}
 					moved := false
 					repositories := s.cachedNestedRepositories(floor)
 					for _, repository := range repositories {
@@ -720,10 +793,18 @@ func (s *Server) startWorktreeMonitor(
 					s.mu.RLock()
 					syncing := s.rootSyncing[floor.ID]
 					s.mu.RUnlock()
-					if moved && !syncing {
+					if moved {
 						s.launchRootSync(sqlDB, floor, false)
 					} else if floor.IsPrimary && !syncing &&
 						(floor.ID != frameRootID || !slices.Equal(frameFolders, repositories)) {
+						// Discovering a new nested checkout during a long-lived
+						// session must establish its binding too.
+						unlock := s.branchLock(workspaceID)
+						_, bindErr := s.reconcileBindings(sqlDB, floor, repositories, "")
+						unlock()
+						if bindErr != nil {
+							continue
+						}
 						changed, err := indexer.SyncRepositoryFrames(sqlDB, workspaceID, repositories)
 						if err != nil {
 							log.Printf("api: synchronize repository frames %s: %v", floor.Path, err)

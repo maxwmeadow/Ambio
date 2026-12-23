@@ -54,6 +54,13 @@ test('the chip follows the Floor’s checkout, not the first one listed', () => 
   assert.match(chip.title, /1 system changing on more than one branch/)
 })
 
+test('failed checks hide cached counts while keeping the local change count', () => {
+  const chip = buildBranchChip(snapshot([checkout({ upstream: 'origin/main', remoteUnverified: true, ahead: 2, behind: 1, changedFiles: 3 })]))
+  assert.equal(chip.ahead, 0)
+  assert.equal(chip.behind, 0)
+  assert.match(chip.title, /3 uncommitted, remote status unverified/)
+})
+
 test('odd states are written as states, not errors', () => {
   assert.equal(checkoutName(checkout({ headState: 'none', branch: '', headCommit: '' })), 'No Git')
   assert.equal(checkoutName(checkout({ headState: 'detached', branch: '(detached)' })), '1234567 (detached)')
@@ -174,6 +181,13 @@ test('the Floor\'s branch says where it stands against its remote and offers the
   assert.equal(current.headline, 'Up to date')
   assert.equal(current.detail, 'Nothing to pull from or push to origin/main.')
   assert.equal(current.action, undefined)
+  for (const counts of [{}, { ahead: 2 }, { behind: 3 }]) {
+    const stale = tracked({ ...counts, remoteUnverified: true })
+    assert.equal(stale.headline, 'Remote status unverified')
+    assert.equal(stale.action, undefined)
+    assert.equal(stale.canCheck, true)
+    assert.equal(stale.checked, 'Unverified')
+  }
 
   // Both sides moved: a merge, not a pull, so no action.
   const diverged = tracked({ ahead: 2, behind: 1 })
@@ -188,6 +202,10 @@ test('the Floor\'s branch says where it stands against its remote and offers the
   assert.equal(unpublished.detail, 'idea is only on this computer.')
   assert.deepEqual(unpublished.action, { kind: 'publish', label: 'Publish to origin' })
   assert.equal(unpublished.checked, 'Not checked yet')
+  const uncertain = buildSync(checkout({ branch: 'idea', publishRemote: 'origin', remoteUnverified: true }), now)
+  assert.equal(uncertain.state, 'unverified')
+  assert.equal(uncertain.action, undefined)
+  assert.equal(uncertain.canCheck, true)
   const local = buildSync(checkout({}), now)
   assert.equal(local.state, 'local')
   assert.equal(local.canCheck, false)

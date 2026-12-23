@@ -12,7 +12,7 @@ import (
 // and today's features work on it. The fixtures were written by the older
 // versions' own code (testdata/schemagen).
 func TestMapsFromEarlierSchemasUpgrade(t *testing.T) {
-	for _, fixture := range []string{"schema-v0.sql", "schema-v1.sql", "schema-v2.sql", "schema-v4.sql", "schema-v5.sql", "schema-v6.sql", "schema-v7.sql", "schema-v8.sql", "schema-v9.sql", "schema-v10.sql", "schema-v11.sql", "schema-v12.sql", "schema-v13.sql", "schema-v14.sql", "schema-v15.sql", "schema-v15-hosts.sql", "schema-v17.sql", "schema-v18.sql", "schema-v19.sql", "schema-v20.sql", "schema-v21.sql", "schema-v22.sql", "schema-v23.sql"} {
+	for _, fixture := range []string{"schema-v0.sql", "schema-v1.sql", "schema-v2.sql", "schema-v4.sql", "schema-v5.sql", "schema-v6.sql", "schema-v7.sql", "schema-v8.sql", "schema-v9.sql", "schema-v10.sql", "schema-v11.sql", "schema-v12.sql", "schema-v13.sql", "schema-v14.sql", "schema-v15.sql", "schema-v15-hosts.sql", "schema-v17.sql", "schema-v18.sql", "schema-v19.sql", "schema-v20.sql", "schema-v21.sql", "schema-v22.sql", "schema-v23.sql", "schema-v24.sql", "schema-v25.sql"} {
 		t.Run(fixture, func(t *testing.T) {
 			dir := t.TempDir()
 			script, err := os.ReadFile(filepath.Join("testdata", fixture))
@@ -231,7 +231,7 @@ func TestUpgradeRetiresGuessesInSavedBranchMaps(t *testing.T) {
 	if feature.Name("payments") != "Payments" || feature[fileKey] != "payments" || feature[mapSystemKey("payments", "source")] != "agent" {
 		t.Fatalf("feature lost authored work on an older group: %#v", feature)
 	}
-	if got := maps["feature"].Layer[mapSystemKey("orders", "name")]; got != topic.Layer[mapSystemKey("orders", "name")] {
+	if got := maps["feature"].Layer[mapSystemKey("orders", "name")]; !got.Equal(topic.Layer[mapSystemKey("orders", "name")]) {
 		t.Fatalf("upgrade changed an unrelated merge base: %#v", got)
 	}
 	state, err := GetBranchMapState(database, "ws")

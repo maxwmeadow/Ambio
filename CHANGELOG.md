@@ -74,6 +74,19 @@ in the app as "What's New" after updating, so write it for users.
 - In a team conversation, a task you opened stays open when it finishes.
 
 - Agents can leave commands and subagents running in the background. The reply ends and you can keep chatting; the turn that started them keeps shimmering and says how many still run. A Background tasks button beside the client, there only while something runs, lists each task with its output and its own Stop. When a task ends, a one-line note says so, and agents that report back do so as a new reply. Your phone shows the same, with the button beside the agent.
+- Switching branches in a multi-repository project no longer treats matching files in different repositories as a rename. This prevents a branch-only system from lingering on the map after you switch away.
+- On Windows, renaming a repository folder inside a project now preserves file identities for both styles of path separator.
+- After an interrupted Git operation, Source Control shows any saved originals and helps you check whether a commit went through. Resuming keeps backups and leaves existing Git locks alone.
+- Push sends only the reviewed commit to its tracked branch. If the remote doesn’t confirm the push, check for updates before retrying. Pull checks the branch again after fetching.
+- Manual map export, preview and import now pause while Ambio catches up with a branch switch or offline update. If a different clone took the project's place, review it in Source Control first.
+- Source Control checks the branch, staged files and edits again before applying a change. A rejected commit keeps your original staging. If a save interrupts a discard, Ambio tells you where to find any copy it couldn't restore.
+- When a remote check fails, Source Control shows “Remote status unverified” and hides the cached push and pull counts until a check succeeds.
+- Ambio follows a repository renamed inside a project when it can verify the checkout. If a different checkout takes its place, Source Control asks before reconnecting the map. If you removed a repository, you can continue without it. Setup includes independent clones and forks even when they share Git history.
+- A folder of Git repositories now shares one map. Switching branches in one repository brings back its systems and file placements while the others stay in place. Shared systems keep their names across branches. Empty automatic repository frames stay hidden.
+- Source Control groups changes by repository. Expand a row to switch branches, review files or commit to the named destination. The draft and commit button stay visible while you scroll through files. If the checkout changed since your review, Ambio pauses the commit and keeps your draft.
+- When you merge code into a checked-out parent branch, Ambio brings over matching map edits for that repository. Conflicts wait for your choice. Undo checks which branch an edit belongs to, and deleted branches with saved edits can be reviewed on their parent.
+- When Git merges a branch, Ambio keeps map edits tied to uncommitted files on that branch. It shows which file is holding them up and retries when both branches have the matching version.
+- Agents can leave commands and subagents running in the background. The reply ends, you can keep chatting, and each task stays in a row above the message box with its time, output and its own Stop. When a task ends, agents that report back do so as a new reply. Running tasks also show on your phone.
 - Ambio uses Git's local history to find the parent map of a branch created in a terminal. When it detects a reused branch name, it offers the previous map for recovery. A detached checkout remembers separate edits at each commit.
 
 - Branch maps now reject edits sent to missing worktrees. A failed map merge rolls back and shows what went wrong. If a choice has changed since you opened it, Ambio asks you to review it again.

@@ -4,7 +4,6 @@ package api
 
 import (
 	"net/http"
-	"path/filepath"
 	"testing"
 
 	"ambio.local/archd/internal/db"
@@ -32,77 +31,6 @@ func TestGitReadinessSwitchWhileClosed(t *testing.T) {
 	auditSwitch(t, second, repo, "feature", "feature")
 	if name := liveSystemName(t, second, "base"); name != "Feature" {
 		t.Fatalf("reopened feature as %q", name)
-	}
-}
-
-func TestGitReadinessNestedBranch(t *testing.T) {
-	parent := t.TempDir()
-	web := filepath.Join(parent, "web")
-	for _, repo := range []string{web, filepath.Join(parent, "api")} {
-		writeRepoFile(t, repo, "shared.go", "package demo\nfunc Run() {}\n")
-		runWorktreeGit(t, repo, "init", "-b", "main")
-		runWorktreeGit(t, repo, "config", "user.email", "ambio-test@example.com")
-		runWorktreeGit(t, repo, "config", "user.name", "Ambio Test")
-		runWorktreeGit(t, repo, "add", ".")
-		runWorktreeGit(t, repo, "commit", "-m", "base")
-	}
-	runWorktreeGit(t, web, "checkout", "-b", "feature")
-	writeCheckoutFile(t, web, "cart.go", "package demo\nfunc Cart() {}\n")
-	runWorktreeGit(t, web, "add", "cart.go")
-	runWorktreeGit(t, web, "commit", "-m", "cart")
-	s := auditOpen(t, parent)
-	rows := branchQuery(t, s, web, "SELECT id FROM files WHERE rel_path = ? OR rel_path = ?", "web/cart.go", filepath.Join("web", "cart.go"))
-	if len(rows) != 1 {
-		t.Fatalf("expected one cart file, got %v", rows)
-	}
-	editMap(t, s, web, auditAgent, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "cart", Name: "Cart", FileIDs: []string{rows[0]["id"].(string)}})
-	postRun(t, s.handleSwitchBranch, "/api/checkouts/switch", map[string]any{"workspaceId": "ws", "repository": "web", "branch": "main"}, http.StatusOK)
-	settleCheckout(s)
-	if rows := branchQuery(t, s, "", "SELECT id FROM files WHERE rel_path LIKE '%cart.go'"); len(rows) != 0 {
-		t.Fatal("cart.go still indexed on main")
-	}
-	if name := liveSystemName(t, s, "cart"); name != "" {
-		t.Fatalf("cart.go disappeared but %q remained on web/main, map state %v", name, branchMapsView(t, s))
-	}
-}
-
-func TestGitReadinessUncommittedFiles(t *testing.T) {
-	f := newBranchMapFixture(t)
-	writeCheckoutFile(t, f.agent, "local.go", "package sample\nfunc Unfinished() {}\n")
-	waitForWorktreeTest(t, "local.go in the agent checkout", func() bool {
-		f.server.invalidateCollisionCache("ws")
-		for _, checkout := range getCheckouts(t, f.server).Checkouts {
-			if checkout.RootID == f.agentRoot {
-				for _, file := range checkout.Overlay {
-					if file.Path == "local.go" && file.Change == overlayAdded {
-						return true
-					}
-				}
-			}
-		}
-		return false
-	})
-	files := branchQuery(t, f.server, f.agent, "SELECT id FROM files WHERE rel_path='local.go'")
-	if len(files) != 1 {
-		t.Fatalf("agent could not see its own untracked file: %v", files)
-	}
-	editMap(t, f.server, f.agent, auditAgent, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "unfinished", Name: "Unfinished", FileIDs: []string{files[0]["id"].(string)}})
-	runWorktreeGit(t, f.repo, "merge", "--ff-only", "agent")
-	if got := runWorktreeGit(t, f.repo, "ls-files", "--", "local.go"); got != "" {
-		t.Fatalf("fixture unexpectedly committed %s", got)
-	}
-	d := mustDB(t, f.server)
-	f.server.branchMaps.mu.Lock()
-	delete(f.server.branchMaps.lastDetect, "ws")
-	f.server.branchMaps.mu.Unlock()
-	f.server.detectBranchMerges(d, "ws")
-	settleCheckout(f.server)
-	if name := liveSystemName(t, f.server, "unfinished"); name != "" {
-		state, err := db.GetBranchMapState(d, "ws")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Fatalf("merged %q although local.go was never committed, pending %v", name, state.Pending)
 	}
 }
 
