@@ -91,6 +91,8 @@ export interface Attention {
   /** The exact request a decision answers, so a decision cannot land on a different one. */
   requestHash?: string
   questions?: AgentQuestion[]
+  /** The agent carries on without this answer: what it is about, and what the agent does until it hears. */
+  pinned?: { about?: string; meanwhile?: string }
   askedAt: number
   deadline?: number
   /** It belongs to the conversation, not to the turn that raised it, and waits on when that turn ends. */
@@ -147,6 +149,8 @@ export interface ConversationSummary {
   unread?: boolean
   /** Permission requests and questions waiting on a person. */
   waiting?: number
+  /** How many of those the agent carries on without (Attention.pinned). */
+  pinned?: number
   /** For a team's lead: those waiting in its tasks' own conversations (docs/AGENT_TEAMS_PLAN.md §7.1). */
   teamWaiting?: number
   /** The session that started this one (src/shared/agentSessions.ts). Lists only. */

@@ -28,7 +28,33 @@ const sessions = async (op, body, tool = 'sessions') => {
   return response.json()
 }
 
+const write = text => out({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text }] } })
+/** Set while a turn works on after asking: the answer that reaches it. */
+let hears
+
 async function turn(prompt) {
+  const answer = /^<ambio-answer [\s\S]*<\/ambio-answer>\s*([\s\S]*)$/.exec(prompt)
+  if (answer) {
+    if (!hears) return say(`Heard afterwards: ${answer[1] || 'my choice'}.`)
+    write(`Switching to ${answer[1] || 'what I assumed'}.`)
+    return hears()
+  }
+  // ASK {"question":...,"stay":ms}: pins a question and works on, until it hears or `stay` has passed.
+  const ask = /ASK (\{.*\})/.exec(prompt)
+  if (ask) {
+    const { stay, ...args } = JSON.parse(ask[1])
+    const heard = new Promise(resolve => { hears = resolve })
+    out({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: 'ask1', name: 'mcp__ambio__screen', input: { op: 'ask', ...args } }] } })
+    const asked = await sessions('ask', args, 'screen')
+    out({ type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: 'ask1', content: JSON.stringify(asked) }] } })
+    write(asked.error ? `Refused: ${asked.error}` : 'I pinned a question and I am carrying on.')
+    out({ type: 'assistant', session_id: session, message: { content: [{ type: 'tool_use', id: 'read1', name: 'Read', input: { file_path: 'src/cart.ts' } }] } })
+    out({ type: 'user', session_id: session, message: { content: [{ type: 'tool_result', tool_use_id: 'read1', content: 'export const cart = []' }] } })
+    await Promise.race([heard, new Promise(resolve => setTimeout(resolve, stay ?? 0).unref())])
+    hears = undefined
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    return say('All built.')
+  }
   // SCREEN {"op":"look"}: what the screen tool answers, word for word.
   const screen = /SCREEN (\{.*\})/.exec(prompt)
   if (screen) {

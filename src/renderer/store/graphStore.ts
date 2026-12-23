@@ -51,7 +51,8 @@ import {
   type AgentAttention,
 } from '../canvas/agentActionVisual.ts'
 import { checkoutAgentFile, nearAgentTarget, indexedAgentFile, type ObservedFileChange } from '../canvas/agentFileActivity.ts'
-import { OFF_MAP, actionCursorId, agentIdentity, applyActionToCursors, applyStepToCursors, nextCursorChangeIn, resolvePendingCursors, settleCursors, type AgentCursors } from '../canvas/agentCursors.ts'
+import type { PinnedQuestion } from '../../shared/agentQuestions.ts'
+import { OFF_MAP, actionCursorId, agentIdentity, applyActionToCursors, applyQuestionToCursors, applyStepToCursors, nextCursorChangeIn, resolvePendingCursors, settleCursors, type AgentCursors } from '../canvas/agentCursors.ts'
 import { cursorArrived, cursorInFlight, cursorPresenting, layerDrawing, onCursorArrival } from '../canvas/cursorArrivals.ts'
 import { useSourcePreviewStore } from './sourcePreviewStore.ts'
 import type { AgentFileStep } from '../../shared/agentFileActivity.ts'
@@ -324,6 +325,8 @@ interface GraphState {
   clearAgentAttention: (key: number) => void
   /** Each agent thread's cursor on the map: who is working where. See agentCursors.ts. */
   agentCursors: AgentCursors
+  /** Sends an agent's cursor to the system it pins a question to. */
+  showAgentAsking: (question: PinnedQuestion) => void
   settleAgentCursors: () => void
   loadAgentActions: () => Promise<void>
   deltaReviewing: boolean
@@ -600,6 +603,13 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }
   }); scheduleCursorSettle() },
   agentCursors: {},
+  showAgentAsking: question => {
+    const { about } = question
+    if (about?.kind !== 'system') return
+    set(state => state.replay || !state.systems.some(system => system.id === about.id) ? state
+      : { agentCursors: applyQuestionToCursors(state.agentCursors, { ...question, about, threadId: question.threadId.replace(/^chat:/, '') }, nextFxKey(), Date.now()) })
+    scheduleCursorSettle()
+  },
   settleAgentCursors: () => {
     set(state => {
       const agentCursors = settleCursors(state.agentCursors, Date.now())

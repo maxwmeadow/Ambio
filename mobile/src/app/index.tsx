@@ -46,7 +46,9 @@ function LiveRow({ item, row, project }: {
   const { state, stale } = useConversation(item.workspaceId, item.id)
   const { busy, error, run } = useRequest()
   const palette = usePalette()
-  const request = state?.attention.find(entry => entry.kind === 'permission' || entry.kind === 'question')
+  const asks = state?.attention.filter(entry => entry.kind === 'permission' || entry.kind === 'question')
+  // One that stops the agent comes before one it carries on without.
+  const request = asks?.find(entry => !entry.pinned) ?? asks?.[0]
   if (paired?.host.id !== item.hostId || stale || status.kind !== 'online' || !state || state.summary.id !== item.id ||
       state.summary.workspaceId !== item.workspaceId || state.summary.activeTurnId !== item.activeTurnId) return <ConversationRow {...row} />
   if (!item.waiting) return <ConversationRow {...row} activity={liveActivity(item, state)} />

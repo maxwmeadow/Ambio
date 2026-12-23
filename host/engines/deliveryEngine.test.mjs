@@ -275,3 +275,27 @@ test('a card of the conversation\u2019s own opens while it is idle, outlives its
   await engine.readDesk()
   assert.equal(store.openAttention(conversationId).length, 0)
 })
+
+test('a question the agent carries on without is counted apart, and is answered after its turn, blank included', async t => {
+  const { service, worker, engine, desk, calls, store, runs } = setup(t, { asking: () => [{ workspaceId: 'ws1' }] })
+  const { conversationId } = service.execute(desktop, 'r1', send()).result
+  await worker.drain()
+  const ask = id => ({ id, workspaceId: 'ws1', conversationId, hostId: 'claude-code', title: 'How long?', kind: 'question', questions: [{ question: 'How long?' }], pinned: { about: 'Checkout', meanwhile: 'Building 30 days' }, askedAt: 5 })
+  desk.requests.push(ask('q1'), ask('q2'))
+  await engine.readDesk()
+  assert.deepEqual([store.summary(conversationId).waiting, store.summary(conversationId).pinned], [2, 2])
+  assert.deepEqual(store.openAttention(conversationId)[0].pinned, { about: 'Checkout', meanwhile: 'Building 30 days' })
+  runs[0].state = 'exited'
+  engine.settle()
+  await engine.readDesk()
+  assert.equal(store.openAttention(conversationId).length, 2)
+  const answer = (id, attentionId, text) => service.execute(phone, id, { op: 'answer', conversationId, attentionId, answers: { 'How long?': text } })
+  assert.equal(answer('r2', 'q1', '7 days').outcome, 'accepted')
+  assert.equal(answer('r3', 'q2', '').outcome, 'accepted')
+  await worker.drain()
+  const sent = calls.filter(item => item[1] === '/api/agent/permission/decide').map(item => [item[2].id, item[2].decision, item[2].answers?.['How long?']])
+  assert.deepEqual(sent.map(item => item.slice(0, 2)), [['q1', 'answer'], ['q2', 'deny']])
+  assert.equal(sent[0][2], '7 days')
+  assert.equal(store.summary(conversationId).waiting, 0)
+  assert.equal(store.summary(conversationId).pinned, 0)
+})

@@ -66,6 +66,8 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
   /** ~/.ambio */
   configDir: string
   window: () => BrowserWindow | undefined
+  /** The person deleted a conversation. */
+  forgotten?(conversationId: string): void
   knownProject: (id: string) => boolean
 }): Promise<HostRuntime> {
   const home = options.configDir
@@ -99,6 +101,7 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
   })
   ipcMain.handle('conversations:forget', async (_event, conversationId: unknown) => {
     if (typeof conversationId !== 'string' || !conversationId) throw new Error('Invalid conversation.')
+    options.forgotten?.(conversationId)
     ;(await ready).indexer.forget(conversationId)
   })
   ipcMain.handle('remote:status', async () => (await ready).status())

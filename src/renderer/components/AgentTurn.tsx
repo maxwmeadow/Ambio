@@ -1,3 +1,4 @@
+import { agentName } from '../../shared/agentDelivery'
 import { Chevron, DisclosureSummary } from './ui/Chevron'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
@@ -12,7 +13,9 @@ import { InboxIcon } from './InboxIcon'
 import { MessageTools } from './MessageTools'
 import { SavedNotes } from './MemoryPanel'
 import { activityBlocks, isLiveStep } from '../../shared/agentActivity'
-import { compactionNotes, deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import { questionAnswers } from '../../shared/agentQuestions'
+import { AnswerRecord } from './PinnedQuestion'
+import { answeredInTurn, compactionNotes, deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
 
@@ -36,18 +39,18 @@ const isFocusedStep = (item: WorkItem, focus: Pick<AgentFileStep, 'itemId' | 'ru
 /**
  * The same timeline streams live and remains available on the finished turn.
  */
-function AgentWork({ items, rootPath, working = false, mapLinks }: { items: WorkItem[]; rootPath?: string; working?: boolean; mapLinks?: boolean }) {
+function AgentWork({ items, agent, rootPath, working = false, mapLinks }: { agent: string; items: WorkItem[]; rootPath?: string; working?: boolean; mapLinks?: boolean }) {
   if (!items.length) return null
   return <ol className="ambio-inbox__activity ambio-turn__work" aria-label="What the agent is doing">
     {activityBlocks(items).map(block => block.kind === 'group'
       ? <li key={block.key} data-kind="steps"><AgentSteps items={block.items} rootPath={rootPath} working={working} /></li>
       : <li key={block.item.key} data-kind={block.item.kind} data-live={working && block.item.kind === 'text' && block.item.live ? 'true' : undefined}>
-        <TimelineEntry item={block.item} rootPath={rootPath} working={working} mapLinks={mapLinks} />
+        <TimelineEntry item={block.item} agent={agent} rootPath={rootPath} working={working} mapLinks={mapLinks} />
       </li>)}
   </ol>
 }
 
-function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; rootPath?: string; working: boolean; mapLinks?: boolean }) {
+function TimelineEntry({ item, agent, rootPath, working, mapLinks }: { item: WorkItem; agent: string; rootPath?: string; working: boolean; mapLinks?: boolean }) {
   switch (item.kind) {
     case 'tool': return <ToolLine item={item} rootPath={rootPath} revealed working={working} />
     case 'thinking': return <div className="ambio-turn__thinking">
@@ -58,7 +61,10 @@ function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; 
     case 'text': {
       return <div className="ambio-turn__update"><AgentMessageContent text={item.text} mapLinks={mapLinks} /></div>
     }
-    case 'sent': return <p><small>You</small>{item.text}</p>
+    case 'sent': {
+      const answers = questionAnswers(item.text)
+      return answers ? <div className="ambio-turn__answered">{answers.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agent} />)}</div> : <p><small>You</small>{item.text}</p>
+    }
     case 'compacted': return <p>{item.text}</p>
     case 'error': return <p>{errorLine(item.text, rootPath)}</p>
   }
@@ -257,6 +263,8 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
   const hasWork = work.length > 0 || !!footer
   const still = !working && !!background?.count
   const showDisclosure = working || still || (hasWork || hasAnswer && answerMode === 'pending') && (hasAnswer || answerMode === 'pending')
+  // As a question names it, without how it was started ("Claude Code CLI").
+  const heard = clientId ? agentName(clientId) : agent.replace(/ CLI$/, '')
   const notes = compactionNotes(items)
   const signIn = !working ? items.find(item => item.signIn)?.signIn : undefined
   return <section className={`${bare ? 'ambio-turn ambio-turn--bare' : 'ambio-inbox__reply ambio-turn'}${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
@@ -271,12 +279,16 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
           : summary}</DisclosureSummary>
       <div ref={foldBody} className="ambio-turn__fold-body">
         <BackgroundStepsContext.Provider value={still ? background!.steps : NO_STEPS}>
-          <AgentWork items={work} rootPath={rootPath} working={working} mapLinks={mapLinks} />
+          <AgentWork items={work} agent={heard} rootPath={rootPath} working={working} mapLinks={mapLinks} />
         </BackgroundStepsContext.Provider>
         {working && !items.length && <p className="ambio-turn__starting" data-live="true">Starting…</p>}
         {footer && <div className="ambio-turn__footer">{footer}</div>}
       </div>
-    </details> : !hasAnswer && <AgentWork items={work} rootPath={rootPath} mapLinks={mapLinks} />}
+    </details> : !hasAnswer && <AgentWork items={work} agent={heard} rootPath={rootPath} mapLinks={mapLinks} />}
+    {/* What the person answered mid-turn stays in sight when the work folds away. */}
+    {!working && answerMode !== 'pending' && answeredInTurn(items, answer?.text).map(({ answer: given, said }) => <div key={given.id} className="ambio-turn__answered">
+      <AnswerRecord answer={given} agent={heard} />{said && <AgentMessageContent text={said} mapLinks={mapLinks} />}
+    </div>)}
     {notes.map((note, index) => <p key={index} className="ambio-inbox__notice">{note}</p>)}
     {working && compacting && <p className="ambio-turn__starting" role="status" data-live="true">Compacting the conversation…</p>}
     {(status || ending) && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended" data-tone={ending?.tone}>{status ?? ending?.text}</p>}

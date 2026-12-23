@@ -21,6 +21,8 @@ export interface Session {
   state: SessionState
   /** Things waiting for the person: approvals and questions. */
   needs: number
+  /** Questions it pinned and carries on without. */
+  questions: number
   startedAt: number
   lastAt: number
   /** The session that started this one. */
@@ -49,6 +51,7 @@ export interface SessionInput {
   failed: boolean
   unread: boolean
   needs: number
+  questions?: number
   parentId?: string
   /** Where it works; the project's folder when it does not say. */
   rootPath?: string
@@ -81,7 +84,7 @@ export function buildSessions(
     const identity = agentIdentity(input.agent)
     return {
       id: input.id, title: input.title, agent: identity.id, agentName: identity.name, color: identity.color,
-      state: sessionState(input), needs: input.needs, startedAt: input.startedAt, lastAt: input.lastAt,
+      state: sessionState(input), needs: input.needs, questions: input.questions ?? 0, startedAt: input.startedAt, lastAt: input.lastAt,
       parentId: input.parentId, asking: input.asking, team: input.team,
       pinned: choiceOf(input.id)?.rail === 'pinned',
       ...(checkout ? { rootId: checkout.rootId, branch: checkout.branch || undefined } : {}),
@@ -117,26 +120,28 @@ export function sessionTree(sessions: readonly Session[]): SessionNode[] {
 const URGENCY: readonly SessionState[] = ['needs-you', 'failed', 'working', 'unread', 'idle']
 
 /** What a row's mark shows. A folded one speaks for the sessions it hides. */
-export function nodeMark(node: SessionNode, folded: boolean): { state: SessionState; needs: number } {
-  let { state, needs } = node.session
+export function nodeMark(node: SessionNode, folded: boolean): { state: SessionState; needs: number; questions: number } {
+  let { state, needs, questions } = node.session
   if (folded) for (const child of node.children) {
     const mark = nodeMark(child, true)
     needs += mark.needs
+    questions += mark.questions
     if (URGENCY.indexOf(mark.state) < URGENCY.indexOf(state)) state = mark.state
   }
-  return { state, needs }
+  return { state, needs, questions }
 }
 
 /** What the Sessions button says while its list is closed. */
-export function sessionsNotice(inputs: readonly SessionInput[]): { asking: number; unread: number } {
+export function sessionsNotice(inputs: readonly SessionInput[]): { asking: number; questions: number; unread: number } {
   const states = inputs.map(sessionState)
-  return { asking: states.filter(state => state === 'needs-you').length, unread: states.filter(state => state === 'unread').length }
+  return { asking: states.filter(state => state === 'needs-you').length, questions: inputs.reduce((sum, input) => sum + (input.questions ?? 0), 0), unread: states.filter(state => state === 'unread').length }
 }
 
 /** What a session is doing, in words. `activity` is what its agent does now. */
 export function sessionSentence(session: Session, activity?: string): string {
   const team = session.team ? `. Team: ${session.team.working} of ${session.team.tasks} tasks working` : ''
-  return `${stateSentence(session, activity)}${team}`
+  const questions = session.questions ? `. ${session.questions === 1 ? '1 question' : `${session.questions} questions`} to answer when you like` : ''
+  return `${stateSentence(session, activity)}${questions}${team}`
 }
 
 function stateSentence(session: Session, activity?: string): string {

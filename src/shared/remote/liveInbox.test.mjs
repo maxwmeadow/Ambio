@@ -11,6 +11,7 @@ test('a suggestion and a custom answer use the exact same pending question', () 
   }
   assert.equal(answerRequest('other', request, 'Here'), undefined)
   assert.equal(answerRequest('chat', request, '  '), undefined)
+  assert.deepEqual(answerRequest('chat', { ...request, pinned: {} }, '')?.answers, { 'Where?': '' })
   assert.equal(answerRequest('chat', request, 'a'.repeat(10001)), undefined)
   assert.equal(singleQuestion({ ...request, kind: 'permission' }), undefined)
   assert.equal(singleQuestion({ ...request, questions: [] }), undefined)

@@ -14,7 +14,7 @@ const until = async (check, what) => {
 
 function world(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-sessions-'))
-  const sessions = new Map(), working = new Set(), turns = [], cards = [], steered = [], stopped = [], callers = new Map()
+  const sessions = new Map(), working = new Set(), turns = [], cards = [], steered = [], stopped = [], told = [], callers = new Map()
   const add = (id, more = {}) => sessions.set(id, { id, workspaceId: 'p1', title: `Title ${id}`, client: 'claude-code', status: 'idle', createdAt: 1, updatedAt: 1, ...more })
   const host = {
     projects: () => [{ id: 'p1', name: 'Shop' }, { id: 'p2', name: 'Site' }],
@@ -36,13 +36,14 @@ function world(t, options = {}) {
     steer: async (workspaceId, id, text) => { if (options.noSteer) return false; steered.push({ id, text }); return true },
     working: (workspaceId, id) => working.has(id),
     stop: async (workspaceId, id) => { stopped.push(id); working.delete(id) },
+    told: (workspaceId, ids, how) => told.push([ids.join(), how]),
     ask: (workspaceId, id, card, signal) => new Promise(resolve => { cards.push({ id, ...card, answer: resolve }); signal.addEventListener('abort', () => resolve('gone')) }),
   }
   const engine = new AgentSessions(dir, host, { askWaitMs: options.askWaitMs ?? 5000, wakeWaitMs: 30 })
   t.after(() => { engine.dispose(); fs.rmSync(dir, { recursive: true, force: true }) })
   add('me'); working.add('me')
   const end = (id, ended = {}) => { working.delete(id); engine.turnEnded('p1', id, { state: 'completed', answer: `Answer of ${id}`, ...ended }) }
-  return { dir, host, engine, sessions, working, turns, cards, steered, stopped, callers, add, end, call: (op, args = {}, from = 'me') => engine.call('p1', from, op, args) }
+  return { dir, host, engine, sessions, working, turns, cards, steered, stopped, told, callers, add, end, call: (op, args = {}, from = 'me') => engine.call('p1', from, op, args) }
 }
 
 test('a message says who sent it to the agent, and shows only its words to the person', () => {
@@ -313,4 +314,34 @@ test('a session that could not start leaves no trace; links are kept across a re
   const w = world(t)
   const { session } = await w.call('start', { message: 'x' })
   assert.equal(new AgentSessions(w.dir, w.host).parentOf('p1', session), 'me')
+})
+
+test('the person’s answer goes into the running turn, first and alone', async t => {
+  const w = world(t)
+  w.engine.tell('p1', 'me', 'q1', 'answer one')
+  await until(() => w.told.length, 'received')
+  assert.deepEqual([w.steered, w.told], [[{ id: 'me', text: 'answer one' }], [['q1', 'received']]])
+})
+
+test('a client that takes nothing mid-turn hears the answer when its turn ends', async t => {
+  const w = world(t, { noSteer: true })
+  w.engine.tell('p1', 'me', 'q1', 'answer one')
+  await until(() => w.told.length, 'kept')
+  assert.deepEqual(w.told, [['q1', 'later']])
+  w.end('me')
+  await until(() => w.turns.length, 'a turn')
+  assert.equal(w.turns[0].text, 'answer one')
+  assert.deepEqual(w.told.at(-1), ['q1', 'received'])
+})
+
+test('an answer wakes a session the person had stopped, and is dropped with a deleted one', async t => {
+  const w = world(t)
+  w.end('me', { state: 'stopped' })
+  w.engine.tell('p1', 'me', 'q1', 'answer one')
+  await until(() => w.turns.length === 1, 'a turn')
+  w.end('me')
+  w.engine.tell('p1', 'me', 'q2', 'answer two')
+  w.engine.untell('p1', 'me')
+  await new Promise(resolve => setTimeout(resolve, 60))
+  assert.equal(w.turns.length, 1)
 })

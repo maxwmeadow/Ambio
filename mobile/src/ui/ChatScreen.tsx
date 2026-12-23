@@ -1,3 +1,4 @@
+import { questionAnswers } from '@shared/agentQuestions.ts'
 import { STEER_MAX } from '@shared/remote/changes.ts'
 import { forkedNote } from '@shared/conversationFork.ts'
 import { ReplyFiles, type ReplyLookup } from '@shared/remote/client/replyFiles.ts'
@@ -29,7 +30,7 @@ import { useDraftAttachments } from '../remote/attachments'
 import { useComputers, useConnection, useConversation, useHostParam, useRead, useRequest } from '../remote/connection'
 import { agentName, Lookout } from './Artwork'
 import { singleQuestion } from '@shared/remote/liveInbox.ts'
-import { QuestionComposer } from './InboxQuestion'
+import { AnswerRecord, PinnedQuestionCard, QuestionComposer } from './InboxQuestion'
 import { useAnswers } from '../remote/inbox'
 import { AttentionCard } from './AttentionCard'
 import { ChatSkeleton } from './ChatSkeleton'
@@ -165,6 +166,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     if (answering && state && !stale && !custom) setAnswering(undefined)
   }, [answering, state, stale, custom])
   const turns = state?.turns ?? []
+  // Answers sent from here that the conversation does not hold yet: the agent has not read them.
+  const heard = new Set(turns.flatMap(turn => [turn.request.text, ...turn.items.flatMap(item => item.kind === 'sent' ? item.text : [])]).flatMap(text => questionAnswers(text) ?? []).map(answer => answer.id))
+  const unread = receipts?.filter(entry => entry.pinned && entry.conversationId === conversationId && !heard.has(entry.id)) ?? []
   const goToTurn = useCallback((id: string) => {
     // Its place is known once the transcript is laid out.
     setTimeout(() => transcript.jump({ id, side: 'prompt', author: '', text: '' }), 300)
@@ -423,7 +427,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
             {state && <RevealMatch.Provider value={transcript.reveal}>
               {turns.map(turn => <TurnView key={turn.id} turn={turn} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
-                waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
+                waiting={turn === last && state.attention.some(item => !item.pinned && (item.kind === 'permission' || item.kind === 'question'))}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
               {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
@@ -440,10 +444,14 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
                 attention === custom
                 ? <Text key={attention.id} selectable style={{ color: palette.ink, fontSize: 17, lineHeight: 24 }}>{singleQuestion(attention)?.question}</Text>
+                : attention.pinned && conversationId && singleQuestion(attention) && paired?.grants.approve
+                ? <PinnedQuestionCard key={attention.id} request={attention} conversationId={conversationId} client={client ?? ''} write={() => setAnswering(attention.id)} />
                 : <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
                   onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
                   onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
               ))}
+              {unread.map(entry => <AnswerRecord key={entry.id} received={false} agent={agentName(client ?? '')}
+                answer={{ id: entry.id, question: entry.question, answer: entry.text, ...entry.pinned }} />)}
             </RevealMatch.Provider>}
           </ScrollView>
           {matches.total > 0 && <MatchStepper index={matches.index} total={matches.total} step={matches.step} onClose={matches.close} />}

@@ -3,6 +3,7 @@
  * words Ambio puts around what one session sends another. The agent reads all
  * of it; the person sees who sent it and what they wrote.
  */
+import { answersLine, questionAnswers } from './agentQuestions.ts'
 import { isTaskWake } from './backgroundTasks.ts'
 import { forkedRequest } from './conversationFork.ts'
 
@@ -65,5 +66,7 @@ export const turnNotice = (text: string): string | undefined => isTaskWake(text)
 /** What was said in a message, without what Ambio put around it. */
 export function saidRequest(text: string): { text: string; forked: boolean; from?: SessionSender } {
   const { text: said, forked } = forkedRequest(text)
+  const answers = questionAnswers(said)
+  if (answers) return { text: answersLine(answers), forked }
   return { ...sessionRequest(said), forked }
 }

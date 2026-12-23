@@ -1,3 +1,5 @@
+import { questionAnswers } from '../../shared/agentQuestions'
+import { AnswerRecord } from './PinnedQuestion'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isTeamWake } from '../../shared/agentTeams'
 import { turnNotice, type SessionSender } from '../../shared/agentSessions'
@@ -188,9 +190,10 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
     else turns[turns.length - 1].replies.push(message)
   }
   const state = snapshot.conversation.state
+  const textOf = (user?: ChatMessage) => user?.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n')
   const saidOf = (user?: ChatMessage) => {
     if (!user) return null
-    return chatUserTurn(user.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n'))
+    return chatUserTurn(textOf(user)!)
   }
   const answerOf = (index: number) => {
     const turn = turns[index]
@@ -203,6 +206,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
   return <>
     {turns.map((turn, index) => {
       const said = saidOf(turn.user)
+      const given = questionAnswers(textOf(turn.user))
       const plan = turn.user?.plan === true
       const order = said?.workOrderId ? workOrders.find(item => item.id === said.workOrderId) : undefined
       const current = index === turns.length - 1
@@ -216,8 +220,9 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       return <article key={turn.user?.id ?? `turn-${index}`} data-turn={turn.user?.id} className="ambio-inbox__message">
         {/* Results going back to a team's lead show in their task rows. */}
         {places?.[index]?.before}
+        {given && <div className="ambio-turn__answered">{given.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agentLabel} />)}</div>}
         {said && turnNotice(said.text) && <p className="ambio-inbox__notice">{turnNotice(said.text)}</p>}
-        {said && !isTeamWake(said.text) && !turnNotice(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={said.from} />{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
+        {said && !given && !isTeamWake(said.text) && !turnNotice(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={said.from} />{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined}
           answeredAt={answer ? lastAt : undefined} onFork={onFork && answer ? () => forkAt(index) : undefined} footer={details} />}

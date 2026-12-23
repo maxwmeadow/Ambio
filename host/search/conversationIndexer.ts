@@ -20,6 +20,7 @@ import { isSessionNews, sessionRequest } from '../../src/shared/agentSessions.ts
 import { isTaskWake } from '../../src/shared/backgroundTasks.ts'
 import { forkedRequest } from '../../src/shared/conversationFork.ts'
 import type { ConversationHit } from '../../src/shared/conversationSearch.ts'
+import { answersLine, questionAnswers } from '../../src/shared/agentQuestions.ts'
 import { deskConversationId, isChatConversation, type CommittedChange, type ConversationSummary, type TurnItem } from '../../src/shared/remote/changes.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import { chatConversationId, chatItem, type ChatSource } from '../engines/chatEngine.ts'
@@ -45,7 +46,10 @@ interface SaidMessage { id: string; threadId?: string; note: string; mapping?: b
 
 /** What the person wrote in a request, without what Ambio added for the agent. A turn Ambio began itself has none. */
 export function saidRequest(text: string): string {
-  const said = sessionRequest(forkedRequest(chatRequest(text).text).text).text
+  const bare = forkedRequest(chatRequest(text).text).text
+  const answers = questionAnswers(bare)
+  if (answers) return answersLine(answers)
+  const said = sessionRequest(bare).text
   return isTeamWake(said) || isTaskWake(said) || isSessionNews(said) ? '' : said
 }
 

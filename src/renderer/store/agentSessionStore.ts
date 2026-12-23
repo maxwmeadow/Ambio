@@ -29,7 +29,7 @@ const same = (a: SessionInput[], b: SessionInput[]) => a.length === b.length && 
   const other = b[index]
   return other && session.id === other.id && session.title === other.title && session.agent === other.agent &&
     session.working === other.working && session.failed === other.failed && session.unread === other.unread &&
-    session.needs === other.needs && session.asking === other.asking && session.rootPath === other.rootPath &&
+    session.needs === other.needs && session.questions === other.questions && session.asking === other.asking && session.rootPath === other.rootPath &&
     session.startedAt === other.startedAt && session.lastAt === other.lastAt && session.parentId === other.parentId
 })
 

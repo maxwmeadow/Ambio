@@ -39,7 +39,7 @@ function load(hosts: string[]) {
 
 // The host closes an answered request without echoing its contents. Keep a small
 // receipt for this connection, only after the host has accepted the answer.
-export interface Receipt { conversationId: string; turnId: string; id: string; question: string; text: string }
+export interface Receipt { conversationId: string; turnId: string; id: string; question: string; text: string; /** The agent carried on without it: shown until the conversation itself says it arrived. */ pinned?: { about?: string } }
 const receipts = new WeakMap<RemoteClient, Receipt[]>()
 const changes = new Set<() => void>()
 function subscribe(callback: () => void) {

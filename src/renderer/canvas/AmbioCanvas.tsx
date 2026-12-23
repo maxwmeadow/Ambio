@@ -122,7 +122,10 @@ import { createSheetRelationshipRouter, sheetRelationshipBounds, type SheetRelat
 import { applyDeltaMarks, buildDeltaReview, claimFocusTargets, entryFocusTargets } from './deltaReview'
 import { applyAgentAttention, surfaceAgentAttention, surfaceAgentFileWrites } from './agentAttentionProjection'
 import { AgentCursorLayer } from './AgentCursorLayer'
-import { floorCursors, type AgentCursors } from './agentCursors'
+import { cursorOnFloor, floorCursors, type AgentCursors } from './agentCursors'
+import { QuestionTagLayer } from './QuestionTagLayer'
+import { useAgentQuestionStore } from '../store/agentQuestionStore'
+import type { PinnedQuestion } from '../../shared/agentQuestions'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { linkedFileChanges } from './agentFileActivity'
@@ -726,6 +729,11 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     () => floorCursors(allAgentCursors, floorRootId && floorPath ? { rootId: floorRootId, path: floorPath } : undefined, checkoutPaths),
     [allAgentCursors, floorRootId, floorPath, checkoutPaths],
   )
+  // A question about a system shows on the map of the branch its agent works on.
+  const allQuestions = useAgentQuestionStore(s => isolatedScene ? NO_QUESTIONS : s.questions)
+  const pinnedQuestions = useMemo(() => allQuestions.filter(question => question.about?.kind === 'sheet'
+    || cursorOnFloor({ checkout: { rootPath: question.rootPath } }, floorRootId && floorPath ? { rootId: floorRootId, path: floorPath } : undefined, checkoutPaths)),
+  [allQuestions, floorRootId, floorPath, checkoutPaths])
   // The session square under the pointer: its agent's cursor stands out.
   const hoveredSession = useAgentSessionStore(s => s.hoveredId)
   const hasAgentCursors = Object.keys(agentCursors).length > 0
@@ -4698,6 +4706,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           nodes={attentionNodes}
           visibilityOptions={livingVisibilityOptions}
         />
+        <QuestionTagLayer questions={pinnedQuestions} nodes={attentionNodes} visibilityOptions={livingVisibilityOptions} sheetIds={visibleSheetIds} />
         <RunTraceOverlay
           steps={activeTrace}
           callouts={runCalloutList}
@@ -4876,3 +4885,4 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
 }
 
 const NO_AGENT_CURSORS: AgentCursors = {}
+const NO_QUESTIONS: PinnedQuestion[] = []

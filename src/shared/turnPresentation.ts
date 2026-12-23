@@ -4,6 +4,7 @@
  * functions, so one turn never says different things in two places. Pure: no
  * DOM, no React, no Node (the phone bundles it).
  */
+import { questionAnswers, type QuestionAnswer } from './agentQuestions.ts'
 import { isTodoTool } from './agentTodos.ts'
 import { activityBeforeAnswer, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity.ts'
 import type { ChatPart } from './agentChat.ts'
@@ -154,7 +155,20 @@ export function turnWork<T extends WorkItem>(items: T[], { answer, ending, settl
   // Compactions are notes beside the work, not steps in it (compactionNotes).
   const said = withoutEchoes(items).filter(item => item.kind !== 'compacted' && !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
   const work = activityBeforeAnswer(said, answer)
-  return settling ? activityWhileWorking(work) : work
+  // What the person answered stays outside the folded work too (answeredInTurn).
+  return settling ? activityWhileWorking(work) : work.filter(item => item.kind !== 'sent' || !questionAnswers(item.text))
+}
+
+/** Questions the person answered during a turn, each with what the agent said on hearing it. */
+export function answeredInTurn(items: readonly WorkItem[], answer?: string): { answer: QuestionAnswer; said?: string }[] {
+  return items.flatMap((item, index) => {
+    const answers = item.kind === 'sent' ? questionAnswers(item.text) : undefined
+    if (!answers) return []
+    const after = items.slice(index + 1)
+    const next = after.findIndex(later => later.kind === 'sent')
+    const said = after.slice(0, next < 0 ? undefined : next).find(later => later.kind === 'text' && later.text.trim())?.text.trim()
+    return answers.map((one, at) => ({ answer: one, ...(said && at === answers.length - 1 && said !== answer?.trim() ? { said } : {}) }))
+  })
 }
 
 /** Each time the agent compacted during a turn, said outside its folded work. */
@@ -225,6 +239,14 @@ export interface StepView {
   details: { label: string; text: string }[]
 }
 
+/** What an agent asked with `screen` op `ask`, from the call's input. */
+function askedOf(input: string | undefined): string | undefined {
+  try {
+    const { op, question, withdraw } = JSON.parse(input ?? '') as { op?: unknown; question?: unknown; withdraw?: unknown }
+    return op === 'ask' && withdraw !== true && typeof question === 'string' ? question : undefined
+  } catch { return undefined }
+}
+
 /**
  * One step: the word for what it did, then what it acted on, said once.
  * Nothing is said for a step that finished; one still going says so, and one
@@ -232,6 +254,7 @@ export interface StepView {
  */
 export function stepView(item: WorkItem, rootPath: string | undefined, working: boolean): StepView {
   const tool = toolRow(item.text, rootPath)
+  const asked = tool.badge === 'Ambio' && tool.tool === 'screen' ? askedOf(item.input) : undefined
   const status = item.status ? statusLabel(item.status) : undefined
   // Drivers join a row's parts with a separator; each part is its own piece here.
   const parts = [tool.tool, ...(tool.target ? tool.target.split(' · ') : [])].map(part => part.trim()).filter(Boolean)
@@ -248,8 +271,8 @@ export function stepView(item: WorkItem, rootPath: string | undefined, working: 
   const file = named.length === 1 && FILE_STEPS.has(tool.badge) ? splitPath(named[0]) : undefined
   const structuredPath = item.fileTargets?.length === 1 ? projectPath(item.fileTargets[0].path, rootPath) : undefined
   const structuredFile = structuredPath ? splitPath(structuredPath) : undefined
-  const name = structuredFile?.name ?? structuredPath ?? file?.name ?? named[0] ?? tool.tool
-  const about = structuredFile?.folder ?? (structuredPath ? '' : file ? file.folder : named.length > 1 ? named.slice(1).join(', ') : tool.badge === 'Ambio' ? inputSummary(item.input) : '')
+  const name = asked ? 'Asked you' : structuredFile?.name ?? structuredPath ?? file?.name ?? named[0] ?? tool.tool
+  const about = asked ? asked : structuredFile?.folder ?? (structuredPath ? '' : file ? file.folder : named.length > 1 ? named.slice(1).join(', ') : tool.badge === 'Ambio' ? inputSummary(item.input) : '')
   const failed = status === 'failed' || status === 'declined' || status === 'error' || (item.exitCode != null && item.exitCode !== 0)
   const state = failed ? (item.exitCode != null && item.exitCode !== 0 ? `failed, exit ${item.exitCode}` : status === 'declined' ? 'declined' : 'failed')
     : status === 'running' || status === 'waiting' ? working ? status : 'interrupted' : ''

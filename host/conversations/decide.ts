@@ -166,9 +166,11 @@ function withWaiting(state: DecisionState | undefined, decision: Decision): Deci
     if (change.kind === 'attention.opened') open.set(change.attention.id, change.attention)
     else if (change.kind === 'attention.closed') open.delete(change.id)
   }
-  const waiting = [...open.values()].filter(item => item.kind === 'permission' || item.kind === 'question').length
-  if (waiting === (state?.summary.waiting ?? 0)) return decision
-  return { ...decision, changes: [...decision.changes, { kind: 'conversation.updated', patch: { waiting } }] }
+  const asked = [...open.values()].filter(item => item.kind === 'permission' || item.kind === 'question')
+  const waiting = asked.length, pinned = asked.filter(item => item.pinned).length
+  const before = state?.summary.pinned ?? 0
+  if (waiting === (state?.summary.waiting ?? 0) && pinned === before) return decision
+  return { ...decision, changes: [...decision.changes, { kind: 'conversation.updated', patch: { waiting, ...(pinned || before ? { pinned } : {}) } }] }
 }
 
 function commandDecision(state: DecisionState | undefined, command: HostCommand, ctx: DecideContext): Decision {

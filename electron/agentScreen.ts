@@ -33,7 +33,7 @@ export class AgentScreen {
   async call(workspaceId: string, threadId: string, op: unknown, args: Record<string, unknown>): Promise<unknown> {
     const caller = this.host.caller(workspaceId, threadId)
     if (!caller) throw new Error('This session has no turn running in Ambio.')
-    if (op !== 'look' && op !== 'open' && op !== 'terminal') throw new Error('Unknown op. Use look, open or terminal.')
+    if (op !== 'look' && op !== 'open' && op !== 'terminal') throw new Error('Unknown op. Use look, open, terminal or ask.')
     const request: ScreenRequest = { ticket: this.host.newTicket(), workspaceId, threadId, op }
     const root = this.host.projectRoot(workspaceId)
     const elsewhere = !!caller.rootPath && !!root && !samePath(caller.rootPath, root)

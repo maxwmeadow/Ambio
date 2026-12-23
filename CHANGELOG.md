@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agents can ask you something without stopping. The question sits on the system or sheet it is about while the agent carries on. Answer it there, in the conversation or on your phone, whenever you like, or press **You decide**. The conversation keeps your answer, with a check once the agent has it.
+
 - Agents can see what you have open. Select some lines or a system and ask "what does this do?", or ask "why did that fail?" about your Terminal panel, with nothing to paste. Ask to be shown a system, sheet, file or their changes and it opens in Ambio, without interrupting what you are typing.
 
 - Codex no longer mistakes the notes Ambio adds to a new conversation for part of your question.

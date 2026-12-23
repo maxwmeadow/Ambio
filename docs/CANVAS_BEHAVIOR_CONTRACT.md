@@ -1567,6 +1567,15 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   and the minimap, keeps that side while it stays clear, and glides to a new
   one when it must. Its thought line is the agent's latest whole sentence;
   a file name like storage.ts is never split.
+- A question an agent pins (Max, December 23, 2026) is an amber tag on its
+  system's top edge, one size at every zoom. It rises from behind the edge
+  once the cursor arrives. Without room it hangs from the bottom edge, else it
+  is a "?" on the corner; it shrinks at once and grows back only when the map
+  is still. It never moves the map. It opens into a card, one at a time, and
+  an answered one folds to a slip with the answer, checked once received, then
+  leaves. Bubbles keep clear of it, and a cursor's card stays shut where it
+  would cover it. A sheet's question hangs under the sheet's banner. It shows
+  only on the branch its agent works on.
 - When a file or system it makes appears where it works, the cursor swells
   and pops it out; a new system blooms in the same green as a new file.
 - It goes where the work is, including work the map does not show yet: a

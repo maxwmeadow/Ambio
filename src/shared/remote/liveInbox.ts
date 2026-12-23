@@ -101,7 +101,8 @@ export function singleQuestion(request: Attention): AgentQuestion | undefined {
 
 export function answerRequest(conversationId: string, request: Attention, text: string) {
   const question = singleQuestion(request)
-  if (!question || !text.trim() || text.length > 10_000 || (request.conversationId && request.conversationId !== conversationId)) return
+  // Blank leaves it to the agent, which only one that carries on can take.
+  if (!question || !text.trim() && !request.pinned || text.length > 10_000 || (request.conversationId && request.conversationId !== conversationId)) return
   return { conversationId, attentionId: request.id, answers: { [question.question]: text } }
 }
 

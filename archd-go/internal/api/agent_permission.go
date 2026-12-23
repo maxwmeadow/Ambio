@@ -49,7 +49,9 @@ type AgentPermissionRequest struct {
 	// Questions, when present, make this a question rather than a request
 	// for permission (Kind "question").
 	Questions []AgentQuestion `json:"questions,omitempty"`
-	AskedAt   int64           `json:"askedAt"`
+	// Pinned, when present, says the agent carries on without the answer.
+	Pinned  *AgentPinnedQuestion `json:"pinned,omitempty"`
+	AskedAt int64                `json:"askedAt"`
 	// ExpiresAt is set only when the asker gave a bound (waitMs). Without
 	// one the request waits until it is answered, cancelled or the asker
 	// goes away (DECISIONS 2026-12-06, D7).
@@ -65,6 +67,14 @@ type AgentQuestion struct {
 	MultiSelect bool                  `json:"multiSelect,omitempty"`
 }
 
+// AgentPinnedQuestion is what a question the agent does not wait for adds:
+// the system or sheet it is about, by name, and what the agent does until it
+// hears.
+type AgentPinnedQuestion struct {
+	About     string `json:"about,omitempty"`
+	Meanwhile string `json:"meanwhile,omitempty"`
+}
+
 // AgentQuestionOption is one offered answer.
 type AgentQuestionOption struct {
 	Label       string `json:"label"`
@@ -77,6 +87,8 @@ type permissionAnswer struct {
 	answers map[string]string
 	// cancelled: the turn ended before the user answered.
 	cancelled bool
+	// decidedBy names the device that answered, when it was not this computer.
+	decidedBy string
 }
 
 type pendingPermission struct {
@@ -120,13 +132,18 @@ const (
 	maxDecidedBy       = 200
 )
 
-func (d *permissionDesk) add(entry *pendingPermission) {
+// add reports false when a request with that id already waits.
+func (d *permissionDesk) add(entry *pendingPermission) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.pending == nil {
 		d.pending = map[string]*pendingPermission{}
 	}
+	if d.pending[entry.request.ID] != nil {
+		return false
+	}
 	d.pending[entry.request.ID] = entry
+	return true
 }
 
 func (d *permissionDesk) get(workspaceID, id string) *pendingPermission {
@@ -244,17 +261,21 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		var body struct {
-			WorkspaceID    string          `json:"workspaceId"`
-			MessageID      string          `json:"messageId"`
-			ConversationID string          `json:"conversationId"`
-			Allows         string          `json:"allows"`
-			Reads          string          `json:"reads"`
-			HostID         string          `json:"hostId"`
-			Title          string          `json:"title"`
-			Detail         string          `json:"detail"`
-			Kind           string          `json:"kind"`
-			Questions      []AgentQuestion `json:"questions"`
-			WaitMs         int64           `json:"waitMs"`
+			// ID is the asker's own, so it can decide a request it is still
+			// waiting on; without one the desk makes it.
+			ID             string               `json:"id"`
+			WorkspaceID    string               `json:"workspaceId"`
+			MessageID      string               `json:"messageId"`
+			ConversationID string               `json:"conversationId"`
+			Allows         string               `json:"allows"`
+			Reads          string               `json:"reads"`
+			HostID         string               `json:"hostId"`
+			Title          string               `json:"title"`
+			Detail         string               `json:"detail"`
+			Kind           string               `json:"kind"`
+			Questions      []AgentQuestion      `json:"questions"`
+			Pinned         *AgentPinnedQuestion `json:"pinned"`
+			WaitMs         int64                `json:"waitMs"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -274,6 +295,16 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		if len(body.Questions) > 0 {
 			body.Kind = "question"
 		}
+		if body.Pinned != nil && (len(body.Questions) == 0 || body.ConversationID == "" || len(body.Pinned.About) > 400 || len(body.Pinned.Meanwhile) > 1000) {
+			jsonError(w, "a pinned question belongs to a conversation and asks something", http.StatusBadRequest)
+			return
+		}
+		if body.ID == "" {
+			body.ID = uuid.NewString()
+		} else if _, err := uuid.Parse(body.ID); err != nil {
+			jsonError(w, "id is a UUID", http.StatusBadRequest)
+			return
+		}
 		if _, err := s.dbFor(body.WorkspaceID); err != nil {
 			jsonError(w, err.Error(), http.StatusNotFound)
 			return
@@ -288,9 +319,9 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		entry := &pendingPermission{
 			request: AgentPermissionRequest{
-				ID: uuid.NewString(), WorkspaceID: body.WorkspaceID, MessageID: body.MessageID, ConversationID: body.ConversationID, HostID: body.HostID,
+				ID: body.ID, WorkspaceID: body.WorkspaceID, MessageID: body.MessageID, ConversationID: body.ConversationID, HostID: body.HostID,
 				Allows: body.Allows, Reads: body.Reads,
-				Title: body.Title, Detail: body.Detail, Kind: body.Kind, Questions: body.Questions,
+				Title: body.Title, Detail: body.Detail, Kind: body.Kind, Questions: body.Questions, Pinned: body.Pinned,
 				AskedAt: now.UnixMilli(),
 			},
 			answer: make(chan permissionAnswer, 1),
@@ -298,7 +329,10 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		if wait > 0 {
 			entry.request.ExpiresAt = now.Add(wait).UnixMilli()
 		}
-		s.permissions.add(entry)
+		if !s.permissions.add(entry) {
+			jsonError(w, "a request with that id already waits", http.StatusConflict)
+			return
+		}
 		s.broadcastPatch("agent:permission", entry.request, body.WorkspaceID)
 
 		// The status is sent now and the decision later, with a space every
@@ -349,6 +383,9 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		if got.answers != nil {
 			out["answers"] = got.answers
 		}
+		if got.decidedBy != "" {
+			out["decidedBy"] = got.decidedBy
+		}
 		_ = json.NewEncoder(w).Encode(out)
 
 	default:
@@ -391,7 +428,7 @@ func (s *Server) handleAgentPermissionDecide(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	asking := len(waiting.request.Questions) > 0
-	answer := permissionAnswer{decision: body.Decision}
+	answer := permissionAnswer{decision: body.Decision, decidedBy: body.DecidedBy}
 	switch {
 	case asking && body.Decision == "allow":
 		jsonError(w, "a question is answered, not allowed", http.StatusBadRequest)
