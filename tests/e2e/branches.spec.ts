@@ -114,6 +114,8 @@ async function launch(checkouts: unknown) {
     env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_ROOT: root, HOME: e2eHome, USERPROFILE: e2eHome, APPDATA: join(e2eHome, 'AppData', 'Roaming'), LOCALAPPDATA: join(e2eHome, 'AppData', 'Local') },
   })
   page = await appWindow(app)
+  // A view that fails to draw only says so on the page; the log has why.
+  page.on('console', message => { if (message.type() === 'error' && message.text().includes('[ErrorBoundary]')) console.log(message.text()) })
   await skipAgentGuides(page)
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
@@ -749,6 +751,8 @@ test('a long staged and unstaged list scrolls independently of the repository an
   await expect(commit).toBeEnabled()
   const controls = [branch, message, commit, panel.getByRole('button', { name: 'services/api', exact: true })]
   const positions = () => Promise.all(controls.map(control => control.boundingBox()))
+  // Measured once the menu has finished easing in.
+  await panel.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)))
   const before = await positions()
   expect(before[2]!.y + before[2]!.height).toBeLessThanOrEqual((await list.boundingBox())!.y)
   await expect(list.getByText('file-0.ts', { exact: true })).toBeInViewport()
