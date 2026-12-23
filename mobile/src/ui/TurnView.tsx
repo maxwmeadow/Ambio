@@ -153,7 +153,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
       {marker === 'prompt' && <NewMarker />}
       <MessageBody message={prompt} actions={actions}>
         {/* A turn nobody wrote (a background task ended, or a session has news) is not something the person said. */}
-        {turnNotice(turn.request.text) ? <Text style={[type.caption, { color: palette.muted }]}>{turnNotice(turn.request.text)}</Text>
+        {turnNotice(turn.request.text) ? <Text style={[type.small, { color: palette.muted }]}>{turnNotice(turn.request.text)}</Text>
           : <MatchPlace at={marksIn('request')?.at}><PromptBubble marks={marksIn('request')} request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
           {!!turn.request.attachments?.length && (
             <MessageAttachments conversationId={conversationId ?? ''} turnId={turn.id} items={turn.request.attachments} />
@@ -196,7 +196,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
             )}
           </>)}
       {saved && savedActions && <SavedNotes turn={saved} actions={savedActions} />}
-      {notes?.map((note, index) => <Text key={index} style={[type.caption, { color: palette.muted }]}>{note}</Text>)}
+      {notes?.map((note, index) => <Text key={index} style={[type.small, { color: palette.muted }]}>{note}</Text>)}
     </Motion.View>
   )
 })

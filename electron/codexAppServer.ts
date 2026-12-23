@@ -23,8 +23,10 @@ type Question = { question: string; header?: string; options?: Array<{ label: st
 /** Stable protocol baseline exercised by the authenticated controls qualification. */
 const MINIMUM_CONTROL_VERSION = [0, 162, 1]
 const ITEM_CACHE_LIMIT = 2000
+/** Codex names itself, or, in newer versions, the client that connected: `ambio/0.171.0 (Windows …)`. */
+const SERVER_VERSION = new RegExp(`(?:^${CODEX_CLIENT_INFO.name}|\\bcodex(?:[-_ ](?:desktop|cli))?)/([^\\s()]+)`, 'i')
 export function codexServerVersion(userAgent: string): string | undefined {
-  const version = /\bcodex(?:[-_ ](?:desktop|cli))?\/([^\s()]+)/i.exec(userAgent)?.[1]
+  const version = SERVER_VERSION.exec(userAgent)?.[1]
   if (!version || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/.test(version)) return
   const [core, pre] = version.split('+')[0].split(/-(.+)/)
   if (!core.split('.').every(part => Number.isSafeInteger(Number(part))) || pre?.split('.').some(part => /^0\d+$/.test(part))) return

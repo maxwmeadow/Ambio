@@ -201,6 +201,10 @@ test('Ask me and Auto retain sandbox boundaries; unknown versions never gain Aut
     assert.throws(() => codexAppServerPolicy(false, 'on-request', 'win32', 'user', version), /not been qualified/)
   }
   assert.equal(codexServerVersion('Codex Desktop/0.162.1 (Windows; ambio)'), '0.162.1')
+  // As 0.171.0 answers Ambio: under the connecting client's name, whose own version comes last.
+  assert.equal(codexServerVersion('ambio/0.171.0 (Windows 10.0.26300; x86_64) xterm-256color (ambio; 0.1.0)'), '0.171.0')
+  assert.deepEqual(codexAccessLevels('ambio/0.171.0 (Windows 10.0.26300; x86_64) xterm-256color (ambio; 0.1.0)'), ['confirm', 'auto', 'full'])
+  assert.equal(codexServerVersion('other/0.171.0 (Windows; ambio)'), undefined)
   assert.deepEqual(codexAccessLevels('codex/0.162.1'), ['confirm', 'auto', 'full'])
   for (const version of ['0.162.1+build.2', '0.162.2', '0.162.10', '0.163.0', '0.163.0-beta.1', '0.200.0', '1.0.0', '99.0.0']) {
     assert.deepEqual(codexAccessLevels(`codex/${version}`), ['confirm', 'auto', 'full'])

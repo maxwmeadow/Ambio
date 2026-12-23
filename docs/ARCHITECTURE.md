@@ -727,6 +727,10 @@ lead, while a started session is the person's own, which they open and steer.
   clients give up on a tool call after about a minute, so after 30 seconds the
   call returns and the answer comes as a message. The host keeps such a card
   (`Attention.standing`) when the turn ends; stopping the turn takes it down.
+  With no turn to measure, a phone's answer is checked against what the card
+  opens: `allows`, the most any of its agents could do, and `reads`, another
+  project (`cardAllows`, `host/remote/commands.ts`). A card that says neither is
+  refused.
 - **Waking**: a finished turn is reported to whoever awaits it, into a running
   turn where the client takes corrections, else as a new turn, several at once.
   A session waiting for its own sessions reports when they are done. One the
