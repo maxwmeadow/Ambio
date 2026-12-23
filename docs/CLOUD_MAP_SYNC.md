@@ -108,6 +108,7 @@ edit, including after the app restarts.
 | [Phase 4](testing/GIT_MAP_READINESS.md#phase-4-results-on-windows) | Preserve one project, one map and independent branch choices. Use repository identity with relative paths, including when both repositories have the same branch and file names. |
 | [Phase 5](testing/GIT_MAP_READINESS.md#phase-5-local-checkout-identity) | Follow verified moves locally. Require fresh confirmation after replacement, including a clone at the same tip. A missing checkout must never redirect a delivery to the active one. |
 | [Phase 6](testing/GIT_MAP_READINESS.md#phase-6-source-control-under-concurrent-edits) | Revalidate the checkout, operation state and relevant file versions at application time. If an editor, agent or Git changes the target after preview, pause and preserve local work. |
+| [Phase 9](testing/GIT_MAP_READINESS.md#phase-9-regression-checks) | Restrict move matching to one paired repository before comparing names or content. Two identical files can appear and disappear independently when repositories switch branches. Never promote a branch system to project-wide ownership based on such a match. |
 
 ### Two-device acceptance checks
 
@@ -153,6 +154,30 @@ databases, then repeat with encrypted storage.
 The current recovery record protects local Source Control operations.
 It is private to a checkout. The portable v1 format and the Phase 7
 in-memory rehearsal do not implement this delivery protocol.
+
+### Regression checks before enabling delivery
+
+Extend the [seeded test](../archd-go/internal/api/git_stress_test.go)
+to two linked databases when implementing `map-sync-operations`. Start
+with seed `20261223`. Put identical `focus.go` files on independent
+backend and frontend features. Remove one by switching branches, then
+bring up the other within the move detection window. Repeat in reverse
+order, with delayed and duplicated delivery and one device offline.
+After every step compare both maps with the expected branch ownership.
+The files must retain separate assignments. A genuine shared system
+must remain visible once. If a person really moved a file across
+repositories, require an explicit decision about its new assignment.
+
+Include a verified checkout folder rename in the same test. Repeat with
+Windows and slash-separated index keys. The local file IDs and undo
+history must survive, and the other device must keep its own folder
+names. A changed local path must never emit a delete and create for a
+file whose paired repository and repository-relative path stayed the same.
+
+Keep hosted writes off until the cross-platform suites and the
+two-database checks above have recorded passing results. Track the
+exact commit and failing seeds in the readiness report. A configured
+workflow alone supplies no evidence that another operating system passed.
 
 ## Proposed next steps for Pro
 

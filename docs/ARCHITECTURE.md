@@ -1689,7 +1689,9 @@ to API-key billing or another account. Setup and live-account validation:
   of the private Git directory and shared objects directory. A unique
   match inside the same project can follow a rename. Ambio moves paths,
   pending file placements, branch layers, merge dependencies, indexed
-  HEADs and undo references in a single transaction. Unverified changes
+  HEADs and undo references in a single transaction. The move accepts
+  native and slash-separated relative paths, then writes slash-separated
+  index keys and native absolute paths. Unverified changes
   pause indexing and Source Control writes pending review. A reconnect
   is bound to the previous binding, destination, branch, commit and Git
   creation record. These IDs only describe this machine. Opening an
@@ -1817,9 +1819,11 @@ read) is journaled quietly so it never shows up as code change. Content hashes
 distinguish content changes from file touches for live canvas marks and the
 Review Changes journal. They also make reconcile after a closed period exact.
 A file moved on disk arrives as a delete and a create in either order. The new
-path takes over the vanished file's identity (same content, or the only vanished
-file with that name, within 30 s), so it keeps its system, layout and history
-(`internal/indexer/moves.go`).
+path can take over a vanished file's identity within the same checkout
+(same content, or the only vanished file with that name, within 30 s).
+This keeps its system, layout and history. Both the live index and recent
+deletions respect nested Git boundaries. A sibling repository can contain
+an identical file with its own placement (`internal/indexer/moves.go`).
 A project opened by a request rather than by the app (an agent's headless
 daemon, or a project the app does not have open) is made live the same way:
 the root holding its indexed map is reconciled and watched
@@ -2949,6 +2953,17 @@ the standalone Go suite. A Go test-only PR runs the daemon suite. Changes to
 limited to those three files run only the scope check. Other paths, mixed
 scopes and unresolved diffs run everything. New PR commits cancel superseded
 runs for that PR.
+
+The daemon job enables `gitreadiness` on all three platforms. PRs run
+the 13 core Git scenarios. Main and manual runs also exercise independent
+clones, interrupted writes, large checkouts and local Git servers. The
+native desktop jobs add the branch and multi-repository journeys on main
+and manual runs. Linux already includes them in the Playwright shards.
+The [Git map stress workflow](../.github/workflows/git-stress.yml)
+runs weekly and on demand. Each OS uses the same seed for a sequence of
+map edits and Git actions in two disposable repositories.
+See the [readiness report](testing/GIT_MAP_READINESS.md#phase-9-regression-checks)
+for replay instructions and the remaining release checks.
 
 CI discovers Playwright tests on the tested commit and balances the shards using
 `tests/e2e/timings.json`. New or renamed tests use the median duration until they

@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Switching branches in a multi-repository project no longer treats matching files in different repositories as a rename. This prevents a branch-only system from lingering on the map after you switch away.
+- On Windows, renaming a repository folder inside a project now preserves file identities for both styles of path separator.
 - After an interrupted Git operation, Source Control shows any saved originals and helps you check whether a commit went through. Resuming keeps backups and leaves existing Git locks alone.
 - Push sends only the reviewed commit to its tracked branch. If the remote doesn’t confirm the push, check for updates before retrying. Pull checks the branch again after fetching.
 - Manual map export, preview and import now pause while Ambio catches up with a branch switch or offline update. If a different clone took the project's place, review it in Source Control first.

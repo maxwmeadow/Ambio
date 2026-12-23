@@ -12,6 +12,98 @@ The [Phase 4 desktop audit](MULTI_REPO.md) covers setup, the project
 switcher, Files, the Floor and Source Control. It also reproduces a
 wrong-file commit outside the original 13 map scenarios.
 
+## Phase 9 regression checks
+
+### Readiness assessment
+
+**Proceed with local pairing and offline operation tests. Keep automatic
+delivery off.** A local map can span independent repositories. The tests
+below establish what must survive a branch switch, restart or interrupted
+write. The [cloud plan](../CLOUD_MAP_SYNC.md#git-requirements-before-automatic-sync)
+adds requirements for a second device. The current portable document
+cannot establish branch ownership or prove that a delivery was applied.
+
+| Area | Evidence and remaining checks |
+| --- | --- |
+| Local Git and the map | Windows development build. Phases 1–8 cover branch identity, merge and undo, pending files, multi-repository projects, checkout replacement, reviewed writes, independent clones and failure recovery. |
+| Regression runs | Phase 9 adds three-platform CI and the seeded test below. Record results on the exact candidate commit before release. macOS and Linux results are pending. |
+| Installed builds and hosted remotes | Still open. Verify the installed app can locate Git and report recovery. Exercise sign-in, server rules and dropped responses against disposable hosted repositories. Local HTTP tests cannot establish provider behavior. |
+| Limits of local evidence | Missing branch creation history, a reused filesystem ID or ambiguous moves require review. A matching file name, blob or Git tip alone cannot identify a project or authorize a transfer. No automatic repair of earlier ambiguous assignments. |
+| Automatic delivery | Run the two-database convergence, replay, recovery and ownership checks in the cloud plan. Verify encryption, device removal and rollback handling before a hosted pilot. |
+
+### What runs where
+
+- **Pull requests.** The existing daemon matrix includes all 13 core
+  `TestGitReadiness` scenarios, move detection, write safety and checkout
+  identity tests. The existing CI scope rules still apply. Linux runs
+  Electron journeys on app changes.
+- **Main and manual CI.** The same matrix adds all nine two-device
+  scenarios, process interruption, transport failures, shallow history
+  and rapid switching. macOS and Windows also run the branch and
+  multi-repository desktop specs. Linux runs them in its normal shards.
+- **Weekly and manual stress.** [Git map stress](../../.github/workflows/git-stress.yml)
+  runs on Mondays at 06:23 UTC and on manual dispatch. All three hosts
+  get the same seed and 200 steps by default. The interruption suite
+  runs separately even if the randomized sequence fails.
+
+The [filesystem tests](../../archd-go/internal/gitworktree/platform_test.go)
+probe the actual volume for case sensitivity, exercise literal Unicode
+paths and CRLF restoration, and check POSIX symlink and executable-bit
+handling on Linux and macOS. Existing tests cover linked worktrees,
+stale locks, branch lifetimes and moved checkout folders.
+
+### Windows evidence, 2026-12-23
+
+- All 13 core scenarios passed. The indexer and Git worktree packages,
+  five checkout identity cases, repository move transactions, Three
+  Pillars and the Phase 8 interruption tests passed. The Windows volume
+  was case-insensitive. POSIX mode and symlink checks await other hosts.
+- After the move fix, seed `20261223` completed 200 operations and the
+  final four branch combinations in 483 seconds. A 10-step replay of
+  seed `913` through the npm wrapper timed out once waiting for the
+  index and branch map on reopen. The identical command passed on retry.
+  The cause of that timeout is open.
+- Tagged Go vet and actionlint passed. These are local results. Neither
+  workflow has been dispatched for this change.
+
+### Reproduce a failure
+
+The [stress test](../../archd-go/internal/api/git_stress_test.go) keeps
+an independent expected map of two disposable repositories. Each block
+of ten steps shuffles branch switches, switches while closed, commits,
+restarts, renames and undo. It compares branch tips, the working tree and
+the entire portable map after each operation. It then reopens all four
+combinations of main and feature from disk. The seed determines the
+operations. Timing and filesystem behavior can vary between hosts.
+
+Use the same commit, seed and step count from the failed job. In the
+**Git map stress** manual run, supply a positive seed and 1–500 steps.
+An empty seed uses the workflow run ID. To replay locally from the
+project root in PowerShell, use the repository's Go toolchain.
+
+```powershell
+$env:AMBIO_GIT_SEED = '20261223'
+$env:AMBIO_GIT_STEPS = '200'
+npm run test:archd -- -tags=gitreadiness -count=1 -timeout=65m -run '^TestGitStress$' -v
+```
+
+**Regression found on Windows, 2026-12-23.** Seed `20261223` failed
+twice at step 31. Both repositories had an identical `focus.go`. The
+indexer claimed a recent deletion from the other repository as a move,
+which made a private system shared. It stayed on main with no files.
+Move matching now checks the Git boundary before adopting a file ID or
+system. The [short regression](../../archd-go/internal/indexer/moves_test.go)
+exercises both event orders, a batch and a same-name file with different
+contents. A deliberate move across repositories needs a new assignment.
+
+**Moving a checkout is different.** The stricter rule exposed an older
+Windows bug. A verified folder rename updated paths with backslashes but
+missed files indexed with forward slashes. The old matching heuristic
+could hide the problem by adopting those files again. Repository moves
+now update both path forms in the binding transaction. The
+[database tests](../../archd-go/internal/db/repository_bindings_test.go)
+check a nested Unicode folder, file identity, rollback and inactive layers.
+
 ## Phase 8 interruptions and recovery
 
 Windows, 2026-12-22 to 2026-12-23. [Cloud sync release checks](../CLOUD_MAP_SYNC.md#recovery-and-delivery-requirements)
@@ -362,7 +454,7 @@ node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/renderer/canvas/b
 npx playwright test tests/e2e/branch-maps.spec.ts --grep "a clash a merge left|a background merge failure|a previous map|a branch Git no longer has" --workers=1
 ```
 
-The [opt-in acceptance suite](../../archd-go/internal/api/git_readiness_test.go)
-adds three cases to the default tests.
+The [tagged acceptance suite](../../archd-go/internal/api/git_readiness_test.go)
+adds three core cases to the ten in the default tests. CI enables the tag.
 Run `go test -count=1 ./internal/gitworktree ./internal/collision ./internal/db ./internal/api`
 from `archd-go` for the baseline, using the MSYS2 Go and GCC environment on Windows.

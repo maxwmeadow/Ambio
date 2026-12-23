@@ -130,13 +130,19 @@ func MoveRepository(database *sql.DB, root Root, from, to, oldID, newID, approve
 	if _, err = tx.Exec("UPDATE nested_repository_heads SET folder=? WHERE root_id=? AND folder=?", to, root.ID, from); err != nil {
 		return err
 	}
-	// SQLite length counts characters. Keep directory separators in the same
-	// form the indexer used for this row.
-	oldPrefix := filepath.FromSlash(from + "/")
-	newPrefix := filepath.FromSlash(to + "/")
+	// The indexer keys files by slash-separated relative paths, but older
+	// rows can use native separators. Move both in the binding transaction
+	// so reconciliation sees the existing ID even on Windows.
+	oldPrefix := from + "/"
+	newPrefix := to + "/"
+	separator := string(filepath.Separator)
 	absolute := filepath.Join(root.Path, filepath.FromSlash(to)) + string(filepath.Separator)
-	if _, err = tx.Exec(`UPDATE files SET path=? || substr(rel_path,length(?)+1),rel_path=? || substr(rel_path,length(?)+1)
- WHERE root_id=? AND substr(rel_path,1,length(?))=?`, absolute, oldPrefix, newPrefix, oldPrefix, root.ID, oldPrefix, oldPrefix); err != nil {
+	if _, err = tx.Exec(`UPDATE files
+ SET path=? || replace(substr(rel_path,length(?)+1),'/',?),
+     rel_path=? || replace(substr(rel_path,length(?)+1),?,'/')
+ WHERE root_id=? AND replace(substr(rel_path,1,length(?)),?,'/')=?`,
+		absolute, oldPrefix, separator, newPrefix, oldPrefix, separator,
+		root.ID, oldPrefix, separator, oldPrefix); err != nil {
 		return err
 	}
 	if err = moveNestedHistory(tx, root, from, to); err != nil {

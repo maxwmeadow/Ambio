@@ -6,6 +6,27 @@ import (
 	"testing"
 )
 
+func TestRepositoryMovePreservesIndexedAndNativePaths(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		database := meaningFixture(t)
+		root := Root{ID: "root", WorkspaceID: "ws", Path: t.TempDir()}
+		const from, to = "src/café", "Client UI/app"
+		const suffix = "/model/data.ts"
+		relative := from + suffix
+		if native {
+			relative = filepath.FromSlash(relative)
+		}
+		must(t, BindRepository(database, root.ID, from, "checkout"))
+		_, err := database.Exec("UPDATE files SET path=?,rel_path=? WHERE id='loose'", filepath.Join(root.Path, relative), relative)
+		must(t, err)
+		must(t, MoveRepository(database, root, from, to, "checkout", "checkout", "", ""))
+		file, err := GetFileByRelPath(database, root.ID, to+suffix)
+		if err != nil || file == nil || file.ID != "loose" || file.Path != filepath.Join(root.Path, to+suffix) {
+			t.Fatalf("moving %q lost the indexed file: %+v %v", relative, file, err)
+		}
+	}
+}
+
 func TestRepositoryMoveRollbackAndInactivePaths(t *testing.T) {
 	database := meaningFixture(t)
 	root := Root{ID: "root", WorkspaceID: "ws", Path: t.TempDir()}
