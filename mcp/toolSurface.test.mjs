@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
+import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 
 /**
  * Guards the size of the advertised tool surface.
  *
- * The listing is paid for on every request an agent makes, so it is a budget,
- * not a detail. Ambio previously advertised 59 tools costing ~9,600 tokens
- * before the agent had read a line of code. These tests exist so that cost
- * cannot creep back without someone deciding to raise the limit on purpose.
+ * Two budgets (DECISIONS 2026-12-23), because clients differ: some send only the
+ * guide and each tool's name until a tool is opened, others send every schema
+ * with every request. Ambio previously advertised 59 tools costing ~9,600
+ * tokens. These tests exist so that cost cannot creep back without someone
+ * deciding to raise a limit on purpose. `mcp/e2e/toolCost.manual.mjs` measures
+ * what the installed clients really count.
  */
 
 // Normalized on read: git checks this file out with CRLF on Windows, and a
@@ -34,22 +37,25 @@ test('the advertised surface stays small', () => {
   assert.ok(core.length <= 15, `core surface grew to ${core.length}: ${core.join(', ')}`)
 })
 
-test('the schema cost stays within budget', () => {
-  // ~3.6 chars per token. The pre-consolidation surface was ~9,600 tokens.
-  // Raised from 3,200 when investigation experiments (run, verdict, conclude)
-  // and addressed inbox routing (messageId) landed together, and to 3,500 for
-  // infra contracts, requirements, implementations and decisions (edit_infra
-  // gave up category, srcType and infraId to pay for most of it), and for
-  // structured work-order results; each fit alone, and 3,650 held both. Raised
-  // to 3,700 when edit_sheet gained connect (draw-first) beside remove,
-  // restore, export and import; each fit alone. Each was already trimmed to its
-  // minimum. Raised to 3,800 when proposals learned where they belong: plan_element
-  // parent and owns, and edit_sheet move (an agent could only draw empty
-  // top-level boxes). Raised to 3,900 when investigation runs learned to run
-  // against a server (server, port) in eight languages. Raise it again only
-  // for a new capability, never for wording.
-  const coreTokens = Math.round(coreBlock.length / 3.6)
-  assert.ok(coreTokens < 3900, `core tool schema is ~${coreTokens} tokens, budget is 3900`)
+// Source characters per token, set from Claude Code's own count of these tools
+// and the guide on 2026-12-23 (3,616 and 631 tokens).
+const CHARS_PER_TOKEN = 3.1
+const teamBlock = sliceBetween('const TEAM_TOOL = {', '// Every session Ambio runs can find')
+const sessionsBlock = sliceBetween('const SESSIONS_TOOL = {', 'const sessionsCall = ')
+
+test('every tool loaded together stays within budget', () => {
+  // What a client that defers nothing pays, for a team's lead, who is offered
+  // the most. Raise it only for a new capability, never for wording.
+  const tokens = Math.round((coreBlock.length + teamBlock.length + sessionsBlock.length) / CHARS_PER_TOKEN)
+  assert.ok(tokens < 6000, `the tools are ~${tokens} tokens together, budget is 6,000`)
+})
+
+test('what a session starts with stays within budget', () => {
+  // What a client that defers tools pays: the guide, and about 17 tokens to name each tool.
+  const names = [coreBlock, teamBlock, sessionsBlock].flatMap(block => [...block.matchAll(/^ {2,4}name: '([^']+)',$/gm)])
+  assert.ok(names.length >= 8, `expected every tool's name, found ${names.length}`)
+  const tokens = Math.round(AGENT_GUIDE.length / CHARS_PER_TOKEN) + names.length * 17
+  assert.ok(tokens < 1000, `the guide and tool names are ~${tokens} tokens, budget is 1,000`)
 })
 
 test('only the core tools are advertised; there is no debug profile', () => {
@@ -124,12 +130,7 @@ test('docs/MCP_SURFACE.md lists the real core tools and their ops', () => {
   }
 })
 
-test('the team and sessions tools are offered only to those who can use them, and cost little', () => {
-  const block = sliceBetween('const TEAM_TOOL = {', '// Every session Ambio runs can find')
-  const tokens = Math.round(block.length / 3.6)
-  assert.ok(tokens < 400, `the team tool's schema is ~${tokens} tokens, budget is 400`)
-  const sessions = Math.round(sliceBetween('const SESSIONS_TOOL = {', 'const sessionsCall = ').length / 3.6)
-  assert.ok(sessions < 650, `the sessions tool's schema is ~${sessions} tokens, budget is 650`)
+test('the team and sessions tools are offered only to those who can use them', () => {
   // Each is listed only with its endpoint, and never during mapping.
   assert.match(source, /mappingAttemptId \? CORE_TOOLS[\s\S]*?: \[\.\.\.CORE_TOOLS, \.\.\.\(TEAM_URL && TEAM_TOKEN \? \[TEAM_TOOL\] : \[\]\), \.\.\.\(SESSIONS_URL && SESSIONS_TOKEN \? \[SESSIONS_TOOL\] : \[\]\)\]/)
   // Its calls never carry the daemon's token: the module's fetch adds it.

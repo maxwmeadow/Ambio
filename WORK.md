@@ -310,6 +310,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `codex-guide-late` Codex attaches Ambio's guide to the tool group, which it defers, so a session starts without it (Ambio adds about 55 tokens; the guide is about 630). Check live whether its agents keep the map true and use investigations unprompted, and give Codex the guide another way if not. (2026-12-23)
 - ⬜ `sessions-untried-clients` Grok, Muse, Cursor and Devin have not used the `sessions` tool live (not installed here), and Ambio chat only with a stand-in model. (2026-12-22)
 - 👤 `sessions-phone-device` See sessions on a paired iPhone: allow a card after the agent's turn ended, open the new session under its parent, fold the family and go back by the parent's name. A real phone client passes this against the app (`tests/e2e/agent-sessions.spec.ts`) and the screens were only looked at in a browser. (2026-12-22)
 - ⬜ `session-pr-mark` Show a session's pull request on its row in the Sessions list and on the phone. Ambio keeps no pull request data yet. From `nested-conversations`. (2026-12-22)
