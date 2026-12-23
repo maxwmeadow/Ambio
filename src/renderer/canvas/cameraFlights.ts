@@ -6,6 +6,10 @@ type SetViewport = (viewport: { x: number; y: number; zoom: number }, options?: 
 /** How long past its own duration a flight may take to say it ended. */
 const FLIGHT_GRACE_MS = 100
 
+/** After a stall the last frame is still to draw when the time is up: let it, so the camera is at rest. */
+const nextFrames = (then: () => void) => typeof requestAnimationFrame === 'undefined' ? then()
+  : void requestAnimationFrame(() => requestAnimationFrame(then))
+
 /**
  * React Flow reports an animated camera move only when it runs to its end. One
  * cut short, by a wheel turn or another move, never does: the fit that asked
@@ -20,7 +24,7 @@ export function endingFlights(setViewport: SetViewport): SetViewport {
     const duration = options?.duration ?? 0
     if (duration <= 0) return moved
     let timer: ReturnType<typeof setTimeout>
-    const flight = Promise.race([moved, new Promise(resolve => { timer = setTimeout(resolve, duration + FLIGHT_GRACE_MS) })])
+    const flight = Promise.race([moved, new Promise<void>(resolve => { timer = setTimeout(() => nextFrames(resolve), duration + FLIGHT_GRACE_MS) })])
       .finally(() => clearTimeout(timer))
     latest = flight
     await flight
