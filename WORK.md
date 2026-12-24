@@ -680,6 +680,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-24 `ci-dictation-cache` CI compiled whisper.cpp on every app build (144 of 177 s of `npm run build` on Linux, 152 of 188 s on Windows). The engines and models now come from a cache keyed on `scripts/build-dictation.mjs`. (`ci/cache-dictation`)
 - 2026-12-24 `teams-in-open-conversations` A team can take over an open conversation, on the desktop and the phone (`canTakeOver`, `lead.briefPending`), and the phone keeps showing the team after the lead replies: the host records who leads (`ConversationSummary.team`). Needs a new phone build. (main)
 - 2026-12-24 `e2e-updates-real-agents` The two tutorial specs run Ambio outside test mode and found the developer's own agents, so its auto-update began updating the real Codex and the test's end cut it off, leaving it broken. They now find no agents and have updates off (`withoutRealAgents` in `tests/e2e/isolatedHome.ts`, kept by `scripts/e2eIsolation.test.mjs`).
 - 2026-12-24 `e2e-own-home` Five app test specs opened the profile of whoever ran them, saving test drafts, the open drawer and Full access for every agent into it; each launch now has a home of its own (`tests/e2e/isolatedHome.ts`, kept by `scripts/e2eIsolation.test.mjs`). The stand-in agent no longer loses to a real `claude.exe` on PATH. The tests left from the 0.2.2 merge ran on the hidden desktop with no window on the person's: only `agent-chat-e2e-ack` and `tutorial-restart-windows` still fail.
