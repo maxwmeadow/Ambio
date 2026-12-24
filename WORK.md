@@ -677,6 +677,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⏸ `map-sync-recovery` Persist pending work, deduplicate uncertain delivery and pause on interrupted or unverified Git state. Run the [recovery release checks](docs/CLOUD_MAP_SYNC.md#recovery-and-delivery-requirements) alongside `map-sync-operations` before hosted writes.
 - ⏸ `map-sync-branch-provenance` Keep each decision's authoring repository and branch layer, including inherited and shared systems. Replay with durable per-branch checkpoints and handle missing reflogs or a rewind after pairing. [Phase 7](docs/testing/GIT_MAP_READINESS.md#phase-7-two-local-devices)
 - ⬜ `team-limit-on-continue` (2026-12-24, teams in open conversations) A phone starts or hands a conversation to a team only when every member fits its limit, but continuing a team conversation the computer started checks only the lead's level, so its members can do more than the phone's limit. Decide whether the phone should be refused, or its turns should lower the members.
+- ⬜ `startup-token-race` (2026-12-24, Max's PC, first start of 0.2.4) Opening a project as Ambio starts can call archd before it accepts the local API token: "Ambio connection needs its local API token" for checkouts and branch maps, and a "Could not load notes" failure that stays up. Project loads should wait for the daemon's token, and a load that then succeeds should clear its failure.
 
 ## Done log
 
