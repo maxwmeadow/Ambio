@@ -11,6 +11,8 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-24
+
 ### New
 
 - **Hand a conversation to a team.** Pick a team in an open conversation and its lead carries on from there, on your computer or phone.
