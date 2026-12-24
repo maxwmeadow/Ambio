@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On your phone, **New conversation** floats over your sessions, and the list scrolls behind it to the bottom of the screen.
+
 ## [0.2.1] - 2026-12-23
 
 - Showing a system from a review, a search or a link right after closing a side panel now goes all the way in and opens it. It could stop short and leave the system shut.

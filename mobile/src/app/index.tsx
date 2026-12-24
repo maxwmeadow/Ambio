@@ -113,6 +113,7 @@ export default function Home() {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const [menu, setMenu] = useState<Session>()
   const [undo, setUndo] = useState<{ item: Session; pinned: boolean }>()
+  const [composeHeight, setComposeHeight] = useState(52)
   const [inView, setInView] = useState(new Set<string>())
   const track = useCallback(({ viewableItems }: { viewableItems: { item: Session }[] }) => {
     const keys = viewableItems.filter(entry => entry.item?.id).map(entry => sessionKey(entry.item))
@@ -175,6 +176,7 @@ export default function Home() {
   if (!machine) return <Redirect href={signedIn || withoutAccount ? '/pair' : '/welcome'} />
   const { paired, state: { status } } = machine
   const paper = palette.background
+  const dockBottom = Math.max(insets.bottom, 14)
   const start = project ?? projects.find(entry => entry.converse && entry.hostId === active) ?? projects.find(entry => entry.converse)
   const waitingElsewhere = project && visible.some(item => item.waiting && keyOf(item.hostId, item.workspaceId) !== project.id)
   const openComputer = (host: string) => router.push({ pathname: '/machine', params: { host } })
@@ -242,7 +244,7 @@ export default function Home() {
         contentInsetAdjustmentBehavior="never"
         alwaysBounceVertical
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.accent} colors={[palette.accent]} />}
-        contentContainerStyle={{ paddingBottom: start?.converse ? 12 : insets.bottom + 24 }}
+        contentContainerStyle={{ paddingBottom: start?.converse ? dockBottom + composeHeight + 12 : insets.bottom + 24 }}
         ListHeaderComponent={!all.length ? undefined :
           <View style={{ paddingHorizontal: 16, gap: 8 }}>
             {computers.filter(entry => !project || project.hostId === entry.paired.host.id).map(entry => (
@@ -267,23 +269,25 @@ export default function Home() {
             : stale ? 'Loading conversations…' : archived.length ? 'All conversations are archived.' : 'No conversations yet.'}
         </Text>}
       />
-      {undo && <View style={[styles.undo, { backgroundColor: palette.raised }]}>
-        <Text style={{ flex: 1, color: palette.ink }} accessibilityLiveRegion="polite">Conversation archived</Text>
-        <Pressable accessibilityRole="button" style={styles.restore} onPress={() => { tick(); file(undo.item, undo.pinned ? 'pinned' : undefined); setUndo(undefined) }}>
-          <Text style={{ color: palette.accent, fontWeight: '600' }}>Undo</Text>
-        </Pressable>
-      </View>}
       {menu && <ComputerScope hostId={menu.hostId}>
         <Actions item={menu} pinned={placement(menu) === 'pinned'} pin={() => pin(menu)} archive={() => archive(menu)} close={() => setMenu(undefined)} />
       </ComputerScope>}
-      {start?.converse && <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="New conversation"
+      {/* Floats over the list, which scrolls behind it; only the controls take touches. */}
+      <View pointerEvents="box-none" style={[styles.dock, { bottom: dockBottom }]}>
+        {undo && <View style={[styles.undo, styles.floating, { backgroundColor: palette.raised, borderColor: palette.line }]}>
+          <Text style={{ flex: 1, color: palette.ink }} accessibilityLiveRegion="polite">Conversation archived</Text>
+          <Pressable accessibilityRole="button" style={styles.restore} onPress={() => { tick(); file(undo.item, undo.pinned ? 'pinned' : undefined); setUndo(undefined) }}>
+            <Text style={{ color: palette.accent, fontWeight: '600' }}>Undo</Text>
+          </Pressable>
+        </View>}
+        {start?.converse && <Pressable accessibilityRole="button" accessibilityLabel="New conversation"
+          onLayout={event => setComposeHeight(event.nativeEvent.layout.height)}
           onPress={() => router.push({ pathname: '/new', params: { host: start.hostId, workspaceId: start.workspaceId } })}
-          style={({ pressed }) => [styles.compose, { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }]}>
+          style={({ pressed }) => [styles.compose, styles.floating, { backgroundColor: palette.accent, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
           <Icon name="new" color={palette.onAccent} size={20} />
           <Text style={[styles.label, { color: palette.onAccent }]}>New conversation</Text>
-        </Pressable>
-      </View>}
+        </Pressable>}
+      </View>
       <Picker title="Computers" open={choosingComputer} value={paired.host.id}
         options={computers.map(entry => ({ value: entry.paired.host.id, label: entry.paired.host.name,
           detail: connectionWord(entry.state.status).word, icon: 'computer' as const }))}
@@ -318,7 +322,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   hero: { paddingHorizontal: 21, paddingBottom: 35 },
   archived: { flexDirection: 'row', gap: 8, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  undo: { marginHorizontal: 16, paddingHorizontal: 16, borderRadius: 16, flexDirection: 'row', alignItems: 'center' },
+  undo: { alignSelf: 'stretch', marginHorizontal: 16, paddingHorizontal: 16, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center' },
   restore: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
   search: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#0b35365c', borderWidth: 1, borderColor: '#ffffff55', justifyContent: 'center', alignItems: 'center' },
@@ -330,9 +334,10 @@ const styles = StyleSheet.create({
   lead: { marginHorizontal: 16, marginTop: 1, marginBottom: 8 },
   byline: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44 },
   name: { fontWeight: '600', flex: 1, fontSize: 15 },
-  dock: { alignItems: 'center', paddingTop: 8 },
+  dock: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 10 },
   compose: { maxWidth: '92%', borderRadius: 32, minHeight: 52, paddingHorizontal: 24, paddingVertical: 10,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, shadowColor: '#041c19', shadowOpacity: 0.2, shadowRadius: 12, shadowOffset: { width: 0, height: 5 } },
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9 },
+  floating: { shadowColor: '#041c19', shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 6 },
   label: { flexShrink: 1, fontWeight: '600', fontSize: 16 },
   none: { margin: 30, textAlign: 'center' },
 })
