@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { PROJECT_SEARCH_LABEL } from '../../src/shared/appMenu'
 import { TOUR_STOPS, TUTORIAL_PROJECT_ID, TUTORIAL_QUESTION } from '../../src/shared/tutorial'
 import { appWindow } from './appWindow'
+import { withoutRealAgents } from './isolatedHome'
 import { drawerButton } from './drawers'
 
 // The first time anyone opens Ambio: no projects, no agent, a real archd.
@@ -23,7 +24,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
   try {
     app = await electron.launch({
       args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
-      env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, XDG_CONFIG_HOME: join(home, '.config') },
+      env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, XDG_CONFIG_HOME: join(home, '.config'), ...withoutRealAgents(home) },
     })
     const page = await appWindow(app)
     const compact = process.env.AMBIO_TUTORIAL_COMPACT === '1'
@@ -362,7 +363,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await expect(terminal.getByRole('tab')).toHaveCount(1, { timeout: 15_000 })
     const screen = terminal.locator('.ambio-terminal__screen:not([hidden])')
     await screen.locator('textarea').focus()
-    await page.keyboard.type(`node -e "console.log('HARBOR_' + 'TERMINAL_READY')"`)
+    await page.keyboard.type('echo HARBOR_"TERMINAL"_READY')
     await page.keyboard.press('Enter')
     await expect(screen).toContainText('HARBOR_TERMINAL_READY', { timeout: 15_000 })
     await expect(title).toHaveText('Code and terminal')

@@ -14,3 +14,12 @@ test('every app test gives Ambio a home of its own, never the person’s', () =>
   })
   assert.deepEqual(shared, [], 'spread isolatedHomeEnv() into the env of each electron.launch')
 })
+
+test('an app test that is not in test mode cannot find or update the person’s agents', () => {
+  const exposed = fs.readdirSync(folder).filter(name => /\.(ts|mjs)$/.test(name)).filter(name => {
+    const source = fs.readFileSync(new URL(name, folder), 'utf8')
+    return /electron\.launch\(/.test(source) && !/AMBIO_E2E: ?'1'/.test(source) && !/setPath\('userData'/.test(source)
+      && !/\.\.\.withoutRealAgents\(/.test(source)
+  })
+  assert.deepEqual(exposed, [], 'spread withoutRealAgents(home) into its env')
+})

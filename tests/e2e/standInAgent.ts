@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathWithoutAgents } from './isolatedHome'
 
 /**
  * An agent Ambio can run, for specs that send a message but are not about the
@@ -17,13 +18,7 @@ export function standInAgentEnv(): Record<string, string> {
   fs.mkdirSync(path.dirname(script), { recursive: true })
   fs.writeFileSync(script, source)
   if (process.platform !== 'win32') fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\n${source}`, { mode: 0o755 })
-  // Only the stand-in, the system's folders and Git's are on PATH. An agent
-  // installed on this computer would be found before it: on Windows Ambio looks
-  // for a claude.exe in every folder before any npm package.
-  const windows = process.platform === 'win32'
-  const git = (process.env.PATH ?? '').split(path.delimiter).find(dir => dir && fs.existsSync(path.join(dir, windows ? 'git.exe' : 'git')))
-  const system = windows ? [path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32')] : ['/usr/bin', '/bin']
-  return { PATH: [bin, ...system, ...(git ? [git] : [])].join(path.delimiter), AMBIO_E2E_AGENTS: '1' }
+  return { PATH: pathWithoutAgents(bin), AMBIO_E2E_AGENTS: '1' }
 }
 
 /** The Send button while the stand-in agent is chosen. */
