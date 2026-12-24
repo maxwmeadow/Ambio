@@ -3262,7 +3262,9 @@ limited to those three files run only the scope check. Other paths, mixed
 scopes and unresolved diffs run everything. New PR commits cancel superseded
 runs for that PR.
 
-The daemon job enables `gitreadiness` on all three platforms. PRs run
+The daemon job runs its tests through `scripts/archd-parallel-tests.mjs`, which
+spreads small batches over one process per CPU, and fails if any test has no
+result. It enables `gitreadiness` on all three platforms. PRs run
 the 13 core Git scenarios. Main and manual runs also exercise independent
 clones, interrupted writes, large checkouts and local Git servers. The
 native desktop jobs add the branch and multi-repository journeys on main

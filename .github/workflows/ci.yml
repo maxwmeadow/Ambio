@@ -117,14 +117,14 @@ jobs:
           go install github.com/go-delve/delve/cmd/dlv@latest
           sudo apt-get update
           sudo apt-get install -y gdb
+      # `go test` runs one package's tests in order, and most of the time is in
+      # one package. This runs them all in as many processes as there are CPUs.
       - name: Test archd with the race detector
         if: runner.os == 'Linux'
-        working-directory: archd-go
-        run: go test -race -tags=gitreadiness -skip="${{ env.GIT_TEST_SKIP }}" -timeout=40m ./...
+        run: node scripts/archd-parallel-tests.mjs --race --tags=gitreadiness --skip="${{ env.GIT_TEST_SKIP }}"
       - name: Test archd
         if: runner.os != 'Linux'
-        working-directory: archd-go
-        run: go test -tags=gitreadiness -skip="${{ env.GIT_TEST_SKIP }}" -timeout=40m ./...
+        run: node scripts/archd-parallel-tests.mjs --tags=gitreadiness --skip="${{ env.GIT_TEST_SKIP }}"
 
   units:
     name: JS units (${{ matrix.os }})
