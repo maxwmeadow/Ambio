@@ -1,0 +1,40 @@
+name: Release caches
+
+# The Intel Mac runner is the slowest part of a release and no CI job uses it,
+# so nothing on main saved the caches its release job could read. This builds
+# them. The schedule keeps them from expiring, which GitHub does to a cache
+# nobody has read for seven days; with both present it takes seconds.
+on:
+  push:
+    branches: [main]
+    paths:
+      - scripts/build-dictation.mjs
+      - archd-go/go.sum
+      - .github/actions/dictation-cache/**
+      - .github/workflows/release-caches.yml
+  schedule:
+    - cron: '41 7 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-x64:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # The same version and key as release.yml.
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: archd-go/go.sum
+      - uses: ./.github/actions/dictation-cache
+      - run: npm run build:archd
+      # Needs no packages: only Node, CMake and the system compiler.
+      - run: npm run build:dictation
