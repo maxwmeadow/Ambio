@@ -3252,7 +3252,9 @@ daemon vet/tests, JS units, app builds and chat integration on Linux, macOS and
 Windows. Linux runs the Go tests with the race detector and the live debuggers.
 macOS and Windows each exercise the native terminal and clipboard. Linux builds
 the app and daemon once for MCP, chat and the four Playwright shards, and
-typechecks and bundles the mobile app for iOS.
+typechecks and bundles the mobile app for iOS. The app builds keep the compiled
+dictation engine and its models between runs, keyed on
+`scripts/build-dictation.mjs`; release builds always compile it.
 
 Every push to `main` and manual run checks everything. A renderer-only or
 Playwright-only PR still runs the app suites with a real daemon build and skips

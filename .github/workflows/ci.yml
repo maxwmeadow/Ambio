@@ -170,6 +170,15 @@ jobs:
         if: runner.os == 'Windows'
         run: echo "C:\msys64\mingw64\bin" >> $env:GITHUB_PATH
       - run: npm ci
+      # Compiling the dictation engine is most of `npm run build` on a runner.
+      # Restored after npm ci, which empties node_modules.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            node_modules/.cache/ambio-dictation/*.bin
+            node_modules/.cache/ambio-dictation/build-*/engine.json
+            node_modules/.cache/ambio-dictation/build-*/bin
+          key: dictation-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-dictation.mjs') }}
       - run: npm run build:archd
       # A clean Windows install needs to start archd without MinGW DLLs.
       - name: Check archd.exe needs only system DLLs
@@ -212,6 +221,15 @@ jobs:
             archd-go/go.sum
             scripts/archd.sh
       - run: npm ci
+      # Compiling the dictation engine is most of `npm run build` on a runner.
+      # Restored after npm ci, which empties node_modules.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            node_modules/.cache/ambio-dictation/*.bin
+            node_modules/.cache/ambio-dictation/build-*/engine.json
+            node_modules/.cache/ambio-dictation/build-*/bin
+          key: dictation-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-dictation.mjs') }}
       - run: npm run build:archd
       - run: npm run build
       - run: node scripts/playwright-shards.mjs 4 playwright-shards
