@@ -49,6 +49,7 @@ function ComputerPill({ name, status, on, onToggle, onOpen }: {
   onToggle: () => void; onOpen: () => void
 }) {
   const toggles = on !== undefined
+  const ink = on === false ? '#ffffffb3' : 'white'
   const { word, live } = connectionWord(status)
   // Retries flip between connecting and offline; the pill says offline only once that has settled.
   const settled = useSettledStatus(status)
@@ -60,28 +61,23 @@ function ComputerPill({ name, status, on, onToggle, onOpen }: {
       onPress={toggles ? onToggle : onOpen} onLongPress={toggles ? () => { tap(); onOpen() } : undefined} delayLongPress={390}
       style={({ pressed }) => [styles.pill, on && styles.on, { opacity: pressed ? 0.7 : 1 }]}>
       <View>
-        <Icon name="computer" color={on ? INK : 'white'} size={20} />
-        <View style={[styles.dot, { borderColor: on ? 'white' : '#183e39',
-          backgroundColor: live ? (on ? '#2f9e6e' : '#80f1be') : problem ? (on ? '#c4483a' : '#ffa097') : (on ? '#c98a1f' : '#ffd090') }]} />
+        <Icon name="computer" color={ink} size={20} />
+        <View style={[styles.dot, { backgroundColor: live ? '#80f1be' : problem ? '#ffa097' : '#ffd090' }]} />
       </View>
-      <Text numberOfLines={1} style={[styles.name, on && styles.onText]}>{name}</Text>
-      {!!problem && <Text style={[styles.problem, on && styles.onText]}>{problem}</Text>}
+      <Text numberOfLines={1} style={[styles.name, { color: ink }]}>{name}</Text>
+      {!!problem && <Text style={[styles.problem, { color: ink }]}>{problem}</Text>}
       {!toggles && <Icon name="next" color="white" size={11} />}
     </Pressable>
   )
 }
-
-// The pills sit on the artwork, which is dark in both themes.
-const INK = '#163632'
 
 const styles = StyleSheet.create({
   strip: { marginHorizontal: -21, flexGrow: 0 },
   pills: { gap: 8, paddingHorizontal: 21 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44, paddingHorizontal: 14, borderRadius: 22,
     backgroundColor: '#0b3536b3', borderWidth: 1, borderColor: '#ffffff55' },
-  on: { backgroundColor: 'white', borderColor: 'white' },
-  onText: { color: INK },
-  dot: { position: 'absolute', right: -3, bottom: 0, width: 11, height: 11, borderRadius: 6, borderWidth: 1.5 },
-  name: { color: 'white', fontSize: 15, fontWeight: '600', maxWidth: 170 },
-  problem: { color: '#ffffffcc', fontSize: 13 },
+  on: { backgroundColor: '#2b6b5ee6', borderColor: '#9de3cd' },
+  dot: { position: 'absolute', right: -3, bottom: 0, width: 11, height: 11, borderRadius: 6, borderWidth: 1.5, borderColor: '#183e39' },
+  name: { fontSize: 15, fontWeight: '600', maxWidth: 170 },
+  problem: { fontSize: 13 },
 })
