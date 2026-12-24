@@ -5,10 +5,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { appWindow } from './appWindow'
+import { isolatedHomeEnv } from './isolatedHome'
 
 test('canvas inbox attaches selection, retries a lost response, and restores the reply after reload', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, ...isolatedHomeEnv(), AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     const page = await appWindow(app)
     await skipAgentGuides(page)
@@ -117,7 +118,7 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
 
 test('what an agent outside Ambio does shows in Message agent: a turn it took, and work in no conversation', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, ...isolatedHomeEnv(), AMBIO_E2E: '1' } })
   try {
     const page = await appWindow(app)
     await skipAgentGuides(page)
@@ -183,7 +184,7 @@ test('images, videos and pages the agent links in its reply show there, and miss
   const mockup = path.join(dir, 'mockup.html')
   fs.writeFileSync(mockup, '<title>Checkout mockup</title><h1>Checkout</h1>')
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, ...isolatedHomeEnv(), AMBIO_E2E: '1' } })
   try {
     const page = await appWindow(app)
     await skipAgentGuides(page)
@@ -237,7 +238,7 @@ test('images, videos and pages the agent links in its reply show there, and miss
 
 test('the attach picker adds systems and files as context, and the Unsorted window opens above its button beside the panel', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, ...isolatedHomeEnv(), AMBIO_E2E: '1' } })
   try {
     const page = await appWindow(app)
     await skipAgentGuides(page)
@@ -298,7 +299,7 @@ test('long pasted text, a pasted screenshot and files from this computer attach 
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-attach-appdata-'))
   const picked = path.join(appData, 'design-notes.md')
   fs.writeFileSync(picked, '# Notes')
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, ...isolatedHomeEnv(), AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     // Kept files go to a scratch folder, not the real app data.
     await app.evaluate(({ app }, folder) => app.setPath('userData', folder), appData)

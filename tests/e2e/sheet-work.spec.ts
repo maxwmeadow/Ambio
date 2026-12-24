@@ -2,10 +2,11 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { agentMenu, skipAgentGuides } from './agentGuides'
 import { START_STAND_IN, standInAgentEnv } from './standInAgent'
 import { appWindow } from './appWindow'
+import { isolatedHomeEnv } from './isolatedHome'
 
 test('work-order review distinguishes the sent sheet from a later revision', async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: [`--user-data-dir=${testInfo.outputPath('profile')}`, '.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: [`--user-data-dir=${testInfo.outputPath('profile')}`, '.'], env: { ...env, ...isolatedHomeEnv(), AMBIO_E2E: '1' } })
   try {
     const page = await appWindow(app)
     await skipAgentGuides(page)
@@ -86,7 +87,7 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
 
 test('sheet attachment follows live differences, survives Floor navigation, and archives/restores', async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: [`--user-data-dir=${testInfo.outputPath('profile')}`, '.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
+  const app = await electron.launch({ args: [`--user-data-dir=${testInfo.outputPath('profile')}`, '.'], env: { ...env, ...isolatedHomeEnv(), AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     const page = await appWindow(app)
     await skipAgentGuides(page)

@@ -3244,6 +3244,8 @@ Packaged builds bundle those assets locally.
   On Windows, `playwright.config.ts` starts the run again on a separate desktop
   (`scripts/hidden-desktop.ps1`), and everything it started ends with it. CI is
   exempt; `AMBIO_E2E_VISIBLE=1` shows the windows.
+  Every launch gets a home of its own (`tests/e2e/isolatedHome.ts`), so a run
+  never reads or changes the profile of the person running it.
 
 CI (`.github/workflows/ci.yml`) runs type and license checks on Linux, and
 daemon vet/tests, JS units, app builds and chat integration on Linux, macOS and
