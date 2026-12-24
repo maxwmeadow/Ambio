@@ -3251,7 +3251,7 @@ CI (`.github/workflows/ci.yml`) runs type and license checks on Linux, and
 daemon vet/tests, JS units, app builds and chat integration on Linux, macOS and
 Windows. Linux runs the Go tests with the race detector and the live debuggers.
 macOS and Windows each exercise the native terminal and clipboard. Linux builds
-the app and daemon once for MCP, chat and the four Playwright shards, and
+the app and daemon once for MCP, chat and the eight Playwright shards, and
 typechecks and bundles the mobile app for iOS.
 
 Every push to `main` and manual run checks everything. A renderer-only or
@@ -3276,9 +3276,9 @@ for replay instructions and the remaining release checks.
 CI discovers Playwright tests on the tested commit and balances the shards using
 `tests/e2e/timings.json`. New or renamed tests use the median duration until they
 have a measurement. Each shard keeps one Playwright worker. To update the seed,
-download the four `playwright-results-*` artifacts from one representative main
+download the eight `playwright-results-*` artifacts from one representative main
 run and pass their JSON reports to `node scripts/playwright-shards.mjs --record
-<report1.json> <report2.json> <report3.json> <report4.json>`.
+<report1.json> ... <report8.json>`.
 
 ## Known limits
 

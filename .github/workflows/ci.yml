@@ -214,7 +214,7 @@ jobs:
       - run: npm ci
       - run: npm run build:archd
       - run: npm run build
-      - run: node scripts/playwright-shards.mjs 4 playwright-shards
+      - run: node scripts/playwright-shards.mjs 8 playwright-shards
       # Preserve the archd executable bit. Consumers already have the large
       # chat agent binary from npm ci, so they can copy it into out locally.
       - run: tar --exclude=out/agent -cf "$RUNNER_TEMP/linux-build.tar" archd-go/archd out playwright-shards
@@ -253,13 +253,14 @@ jobs:
       - run: npm run test:chat:built
 
   playwright:
-    name: Playwright (Linux, ${{ matrix.shard }}/4)
+    name: Playwright (Linux, ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: linux-build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # As many as linux-build deals the tests into.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
