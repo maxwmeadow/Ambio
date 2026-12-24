@@ -18,7 +18,7 @@ const KIND_WORDS: Record<PlanItem['kind'], string> = { addition: 'New', move: 'M
  */
 function PlanScreen() {
   const { workspaceId, sheetId } = useLocalSearchParams<{ workspaceId: string; sheetId: string }>()
-  const { paired, status } = useConnection()
+  const { paired, status, reach } = useConnection()
   const palette = usePalette()
   const read = useRead<unknown>('plan.open', { workspaceId, sheetId }, `${workspaceId}:${sheetId}`)
   const [decided, setDecided] = useState<PlanView | null>(null)
@@ -45,7 +45,7 @@ function PlanScreen() {
       <Stack.Screen options={{ title: plan?.name ?? 'Plan' }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={read.loading && !!plan} onRefresh={() => { setDecided(null); read.reload() }} />}>
-        <ConnectionBanner status={status} stale={false} />
+        <ConnectionBanner reach={reach} stale={false} />
         {plan === undefined ? (read.error ? <Text style={{ color: palette.danger }}>{read.error}</Text> : <ActivityIndicator />)
           : plan === null ? <Text style={[type.body, { color: palette.muted }]}>This computer cannot show this plan. Update Ambio on it.</Text>
           : <>

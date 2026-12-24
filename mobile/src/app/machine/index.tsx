@@ -2,6 +2,7 @@ import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { CAPABILITY_LIMITS } from '@shared/remote/routes.ts'
 import { ago } from '@shared/remote/inbox.ts'
+import { reachWord, relayPaused } from '@shared/remote/client/reach.ts'
 import { isRelayRoute } from '@shared/remote/protocol.ts'
 import { USAGE_WARNING_PERCENT, type ClientUsage } from '@shared/agentUsage.ts'
 import type { ResumeEntry } from '@shared/agentResume.ts'
@@ -9,7 +10,6 @@ import { ComputerScope, useComputers, useConnection, useRead } from '../../remot
 import { useAmbioAccount } from '../../remote/ambioAccount'
 import { Button } from '../../ui/Button'
 import { Group, Row } from '../../ui/List'
-import { connectionWord, relayPaused } from '../../ui/MachineStatus'
 import { type, usePalette } from '../../ui/theme'
 
 /**
@@ -20,7 +20,7 @@ import { type, usePalette } from '../../ui/theme'
  */
 function MachineScreen() {
   const { computers: links } = useComputers()
-  const { paired, status, forget, computers } = useConnection()
+  const { paired, status, reach, forget, computers } = useConnection()
   const { signedIn, status: account } = useAmbioAccount()
   const palette = usePalette()
   const usage = useRead<ClientUsage[]>('usage.read', {}, 'usage', !!paired)
@@ -29,7 +29,8 @@ function MachineScreen() {
   const host = { host: paired.host.id }
   const grants = paired.grants
   const limit = CAPABILITY_LIMITS.find(item => item.value === grants.ceiling)
-  const { word, live } = connectionWord(status)
+  const word = reachWord(reach)
+  const live = reach.state === 'connected'
   const relayed = status.kind === 'online' && isRelayRoute(status.route)
   const resets = () => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) }
   const line = relayPaused(status) ? `Connected, relay paused until ${resets()}`
@@ -64,7 +65,7 @@ function MachineScreen() {
       <Group>
         {(usesRelay || signedIn) && <Row label="Ambio account" value={account?.user.email ?? 'Sign in'} onPress={() => router.push('/account')} />}
         {others.map(({ paired: item, state }) => (
-          <Row key={item.host.id} label={item.host.name} value={connectionWord(state.status).word}
+          <Row key={item.host.id} label={item.host.name} value={reachWord(state.reach)}
             onPress={() => router.push({ pathname: '/machine', params: { host: item.host.id } })} />
         ))}
         <Row label="Pair another computer" last onPress={() => router.push('/pair')} />

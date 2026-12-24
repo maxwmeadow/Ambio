@@ -18,6 +18,7 @@ import {
   RemoteClient, pairWithHost,
   type ClientPlatform, type ConnectionStatus, type ConversationView, type FeedView, type PairedHost,
 } from '@shared/remote/client/remoteClient.ts'
+import { ReachTracker, TRYING, type Reach } from '@shared/remote/client/reach.ts'
 import type { DeviceGrantsView, PairingLink } from '@shared/remote/protocol.ts'
 import { parseAgentRoutes, type AgentRouteView } from '@shared/remote/routes.ts'
 import { EMPTY_PREFERENCES, readPreferences, type AgentPreferences, type PreferencesPatch } from '@shared/remote/preferences.ts'
@@ -61,6 +62,8 @@ async function readComputers(): Promise<Computers> {
 /** What one computer said, as the phone last heard it. */
 interface HostState {
   status: ConnectionStatus
+  /** The same through its retries: what a screen says about the computer. */
+  reach: Reach
   /** The agents this phone may start there, with their models and the levels within its limit. */
   agents: AgentRouteView[]
   routesLoaded?: boolean
@@ -69,7 +72,7 @@ interface HostState {
   /** The person's agent choices, kept by that computer and shared with its desktop. */
   preferences: AgentPreferences
 }
-const EMPTY_HOST: HostState = { status: { kind: 'offline' }, agents: [], preferences: EMPTY_PREFERENCES }
+const EMPTY_HOST: HostState = { status: { kind: 'offline' }, reach: TRYING, agents: [], preferences: EMPTY_PREFERENCES }
 
 interface Hub {
   /** Still reading the Keychain. */
@@ -95,6 +98,8 @@ interface Connection {
   /** Makes another computer the one used last. */
   switchTo(hostId: string): void
   status: ConnectionStatus
+  /** Whether it can be reached, steady through retries: what a screen says. */
+  reach: Reach
   client?: RemoteClient
   agents: AgentRouteView[]
   routesLoaded?: boolean
@@ -144,10 +149,12 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
   useEffect(() => {
     const next = new RemoteClient(platform, paired)
     let wasOnline = false
+    const tracker = new ReachTracker(reach => report(hostId, state => ({ ...state, reach })))
     // The computer's Noise key (for a phone paired before end-to-end sessions) and its current routes, the relay's included.
     const offKey = next.onLearned(update => touch(hostId, update))
     const off = next.onStatus(current => {
       report(hostId, state => ({ ...state, status: current }))
+      tracker.status(current)
       tellRelayProblem(current)
       setOnline(current.kind === 'online')
       // Last seen: when it connected, and when it stopped being connected.
@@ -167,12 +174,16 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
     watch(AppState.currentState === 'active')
     const foreground = AppState.addEventListener('change', state => {
       watch(state === 'active')
-      if (state === 'active') next.probe()
+      if (state === 'active') {
+        // One that had stopped answering is tried again now, and says so.
+        if (next.connection.kind !== 'online') tracker.retry()
+        next.probe()
+      }
       else if (state === 'background') flushKept(hostId)
     })
     return () => {
       clearInterval(heartbeat)
-      foreground.remove(); off(); offKey(); next.close()
+      foreground.remove(); tracker.close(); off(); offKey(); next.close()
       setClient(undefined); opened(hostId, undefined)
       if (wasOnline) touch(hostId, { lastSeen: Date.now() })
       report(hostId, () => EMPTY_HOST)
@@ -329,7 +340,7 @@ export function useConnection(): Connection {
   const forget = useCallback(async () => { if (hostId) hub.forget(hostId) }, [hub, hostId])
   return useMemo(() => ({
     loading: hub.loading, paired, computers: hub.computers, switchTo: hub.setActive,
-    status: state.status, client, agents: state.agents, routesLoaded: state.routesLoaded, ...(state.agentsProblem ? { agentsProblem: state.agentsProblem } : {}), preferences: state.preferences,
+    status: state.status, reach: state.reach, client, agents: state.agents, routesLoaded: state.routesLoaded, ...(state.agentsProblem ? { agentsProblem: state.agentsProblem } : {}), preferences: state.preferences,
     savePreferences, refreshPreferences, pair: hub.pair, forget,
   }), [hub.loading, paired, hub.computers, hub.setActive, state, client, savePreferences, refreshPreferences, hub.pair, forget])
 }

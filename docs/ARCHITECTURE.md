@@ -947,6 +947,12 @@ On iOS, a person can follow one running turn from the conversation menu.
 `mobile/native/AmbioActivityModule.swift` starts ActivityKit locally, using
 the attributes shared with the WidgetKit extension in `mobile/targets/lookout`.
 The title is local and opt-in. The activity renders its own elapsed clock.
+The client's status changes with every retry, so the phone's screens read
+`Reach` instead (`src/shared/remote/client/reach.ts`, one tracker per computer
+in `connection.tsx`): trying, connected or unreachable. A computer is
+unreachable once a failed round has lasted 2.5 seconds or nothing answered for
+10, and stays so through retries until it connects or the app is opened again.
+
 `mobile/src/remote/lookout.tsx` follows the same conversation outside the
 screen, reattaches on launch and registers each push token over Noise.
 `activity.watch` is a temporary gateway subscription. The gateway keeps one

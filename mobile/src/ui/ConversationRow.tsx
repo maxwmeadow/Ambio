@@ -104,18 +104,19 @@ export function ConversationRow({ summary, project, now, onPress, first, last, a
           {unread && <View style={[styles.dot, { backgroundColor: palette.accent }]} />}
           {summary.team ? <TeamMark clients={summary.team.clients} size={24} /> : <AgentMark client={summary.client} size={24} />}
           <View style={[styles.content, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.line }]}>
-            <View style={styles.line}>
+            <View style={styles.copy}>
               <Text numberOfLines={2} style={[styles.title, { color: palette.ink }, unread && { fontWeight: '700' }]}>{title}</Text>
-              {pinned && <Icon name="pin" color={palette.muted} size={13} />}
-              {activity ? <Clock start={activity.start} color={palette.muted} />
-                : <Text style={[styles.when, { color: palette.muted }]}>{when}</Text>}
+              {stacked && <Text numberOfLines={1} style={[styles.sub, { color: palette.muted }]}>{project}</Text>}
+              {(!!project || !!detail) && <View style={styles.line}>
+                {!!project && !stacked && <Text numberOfLines={1} style={[styles.sub, !!detail && { flexShrink: 0, maxWidth: '43%' }, { color: palette.muted }]}>{project}</Text>}
+                {running && <Wave color={palette.accent} />}
+                {!!detail && <Text numberOfLines={1} style={[styles.sub, { color: colour }]}>{detail}</Text>}
+              </View>}
             </View>
-            {stacked && <Text numberOfLines={1} style={[styles.sub, { color: palette.muted }]}>{project}</Text>}
-            {(!!project || !!detail) && <View style={styles.line}>
-              {!!project && !stacked && <Text numberOfLines={1} style={[styles.sub, !!detail && { flexShrink: 0, maxWidth: '43%' }, { color: palette.muted }]}>{project}</Text>}
-              {running && <Wave color={palette.accent} />}
-              {!!detail && <Text numberOfLines={1} style={[styles.sub, { color: colour }]}>{detail}</Text>}
-            </View>}
+            {/* Beside both lines, level with the arrow. */}
+            {pinned && <Icon name="pin" color={palette.muted} size={13} />}
+            {activity ? <Clock start={activity.start} color={palette.muted} />
+              : <Text style={[styles.when, { color: palette.muted }]}>{when}</Text>}
           </View>
           {nesting?.children && onFold ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: !nesting.folded }} hitSlop={{ top: 12, bottom: 12, right: 12 }}
             accessibilityLabel={`${nesting.folded ? 'Show' : 'Hide'} the ${nesting.children === 1 ? 'session' : `${nesting.children} sessions`} it started`}
@@ -136,11 +137,12 @@ const styles = StyleSheet.create({
   row: { paddingLeft: 17, paddingRight: 12, flexDirection: 'row', alignItems: 'center', gap: 11 },
   fold: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 40, height: 32, borderRadius: 16, paddingHorizontal: 9 },
   dot: { position: 'absolute', left: 5, width: 7, height: 7, borderRadius: 4 },
-  content: { flex: 1, justifyContent: 'center', gap: 4, minHeight: 68, paddingVertical: 11 },
+  content: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 68, paddingVertical: 11 },
+  copy: { flex: 1, gap: 4 },
   first: { borderTopLeftRadius: 20, borderTopRightRadius: 20 },
   last: { borderBottomLeftRadius: 20, borderBottomRightRadius: 20, marginBottom: 13 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  title: { flex: 1, fontSize: 16, letterSpacing: -0.3, fontWeight: '600' },
+  title: { fontSize: 16, letterSpacing: -0.3, fontWeight: '600' },
   sub: { flexShrink: 1, fontSize: 13.5 },
   when: { fontSize: 13 },
   bar: { height: 12, width: 2, borderRadius: 1 },

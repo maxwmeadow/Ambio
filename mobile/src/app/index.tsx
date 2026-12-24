@@ -12,7 +12,7 @@ import { useShownComputers } from '../remote/shownComputers'
 import { ComputerScope, useComputers, useConnection, useConversation, useFeeds, useRequest } from '../remote/connection'
 import { AgentMark, agentName, Lookout } from '../ui/Artwork'
 import { AttentionCard } from '../ui/AttentionCard'
-import { ConnectionBanner, useSettledStatus } from '../ui/ConnectionBanner'
+import { ConnectionBanner } from '../ui/ConnectionBanner'
 import { ConversationRow } from '../ui/ConversationRow'
 import { SearchResultRow } from '../ui/SearchResultRow'
 import { useMessageSearch } from '../remote/sessionSearch'
@@ -107,7 +107,7 @@ export default function Home() {
   const { width } = useWindowDimensions()
   const [now, setNow] = useState(Date.now)
   const [projectId, setProjectId] = useState('')
-  const { shown, toggle } = useShownComputers(computers)
+  const { shown, selected, toggle } = useShownComputers(computers)
   const { placement, file } = useFiling(computers.map(entry => entry.paired.host.id))
   const [revealed, setRevealed] = useState('')
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
@@ -174,7 +174,7 @@ export default function Home() {
     return project ? project.id === id : names.has(id)
   }), search, namesOf) : []
   const matchingArchive = archiveOnly ? archived.filter(item => [item.title, ...namesOf(item)].some(value => value?.toLowerCase().includes(search.toLowerCase()))) : []
-  const unreachable = !!useSettledStatus(machine?.state.status ?? { kind: 'offline' })
+  const unreachable = machine?.state.reach.state === 'unreachable'
 
   if (loading) return <View style={[styles.center, { backgroundColor: palette.background }]}><ActivityIndicator color={palette.accent} /></View>
   if (!machine) return <Redirect href={signedIn || withoutAccount ? '/pair' : '/welcome'} />
@@ -225,7 +225,7 @@ export default function Home() {
     <View style={[styles.screen, { backgroundColor: paper }]}>
       <View style={[styles.hero, { paddingTop: insets.top + 4 }]}>
         <Lookout />
-        <ComputerPills computers={computers} shown={shown} onOpen={openComputer}
+        <ComputerPills computers={computers} selected={selected} onOpen={openComputer}
           onToggle={host => { setRevealed(''); toggle(host) }} />
         <View style={styles.top}>
           <Pressable accessibilityRole={canPick ? 'button' : 'header'}
@@ -258,7 +258,7 @@ export default function Home() {
           <View style={{ paddingHorizontal: 16, gap: 8 }}>
             {/* With several in view, their pills say which are offline. */}
             {computers.filter(entry => onlyHost === entry.paired.host.id).map(entry => (
-              <ConnectionBanner key={entry.paired.host.id} status={entry.state.status}
+              <ConnectionBanner key={entry.paired.host.id} reach={entry.state.reach}
                 stale={feeds.find(feed => feed.hostId === entry.paired.host.id)?.view.stale} />
             ))}
           </View>

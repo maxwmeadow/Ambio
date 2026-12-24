@@ -11,6 +11,11 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### Fixed
+
+- **See what the phone is connecting to.** Each computer spins while it connects, then lights up or turns red, in about ten seconds at most.
+- **Session times line up with the arrow** in the phone’s list.
+
 ## [0.2.4] - 2026-12-24
 
 ### New

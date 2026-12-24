@@ -88,7 +88,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   fork?: Fork & { source: string; title?: string }
   workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
 }) {
-  const { client: remote, paired, status, agents: offered, agentsProblem, routesLoaded, preferences, savePreferences, refreshPreferences } = useConnection()
+  const { client: remote, paired, status, reach, agents: offered, agentsProblem, routesLoaded, preferences, savePreferences, refreshPreferences } = useConnection()
   // Keep the same screen and input mounted across send, acknowledgement and the first subscription.
   const [created, setCreated] = useState<{ workspaceId: string; conversationId: string }>()
   const [first, setFirst] = useState<{ request: FirstRequest; client: string }>()
@@ -392,7 +392,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
         beside={state?.summary.context && <ContextGauge context={state.summary.context} agent={agentName(state.summary.client)} />} />
       {isNew ? (
         <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
-          <ConnectionBanner status={status} />
+          <ConnectionBanner reach={reach} />
           <View style={styles.welcome}>
             {fork ? <>
               {space >= 205 && <View style={[styles.origin, { borderColor: palette.line }]}>
@@ -432,7 +432,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
           <ScrollView {...transcript.props} style={styles.screen} contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.content}>
             <View ref={transcript.origin} collapsable={false} style={styles.top} />
-            <ConnectionBanner status={status} stale={!!state && stale} />
+            <ConnectionBanner reach={reach} stale={!!state && stale} />
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
             {state && <RevealMatch.Provider value={transcript.reveal}>
