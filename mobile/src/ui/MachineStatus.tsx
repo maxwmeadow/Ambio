@@ -20,7 +20,8 @@ export function connectionWord(status: ConnectionStatus): { word: string; live: 
 type Computer = { paired: { host: { id: string; name: string } }; state: { status: ConnectionStatus } }
 
 /**
- * Every paired computer and whether it is connected, in one row that scrolls.
+ * Every paired computer in one row that scrolls, the connected ones first. The
+ * dot says it all: green connected, yellow connecting, red not connected.
  * Each is a switch for its sessions, and holding one opens its page. With a
  * single computer there is nothing to switch, so its pill opens the page.
  */
@@ -32,9 +33,12 @@ export function ComputerPills({ computers, shown, onToggle, onOpen }: {
   onOpen: (hostId: string) => void
 }) {
   const several = computers.length > 1
+  const connected = (computer: Computer) => connectionWord(computer.state.status).live
+  // The rest keep their order, so one that is retrying doesn't move about.
+  const ordered = [...computers.filter(connected), ...computers.filter(computer => !connected(computer))]
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.pills}>
-      {computers.map(({ paired: { host }, state }) => (
+      {ordered.map(({ paired: { host }, state }) => (
         <ComputerPill key={host.id} name={host.name} status={state.status} on={several ? shown.has(host.id) : undefined}
           onToggle={() => { tick(); onToggle(host.id) }} onOpen={() => onOpen(host.id)} />
       ))}
@@ -51,7 +55,7 @@ function ComputerPill({ name, status, on, onToggle, onOpen }: {
   const toggles = on !== undefined
   const ink = on === false ? '#ffffffb3' : 'white'
   const { word, live } = connectionWord(status)
-  // Retries flip between connecting and offline; the pill says offline only once that has settled.
+  // Retries flip between connecting and offline; the dot turns red only once that has settled.
   const settled = useSettledStatus(status)
   const problem = !live && settled ? connectionWord(settled).word : undefined
   return (
@@ -65,7 +69,6 @@ function ComputerPill({ name, status, on, onToggle, onOpen }: {
         <View style={[styles.dot, { backgroundColor: live ? '#80f1be' : problem ? '#ffa097' : '#ffd090' }]} />
       </View>
       <Text numberOfLines={1} style={[styles.name, { color: ink }]}>{name}</Text>
-      {!!problem && <Text style={[styles.problem, { color: ink }]}>{problem}</Text>}
       {!toggles && <Icon name="next" color="white" size={11} />}
     </Pressable>
   )
@@ -79,5 +82,4 @@ const styles = StyleSheet.create({
   on: { backgroundColor: '#2b6b5ee6', borderColor: '#9de3cd' },
   dot: { position: 'absolute', right: -3, bottom: 0, width: 11, height: 11, borderRadius: 6, borderWidth: 1.5, borderColor: '#183e39' },
   name: { fontSize: 15, fontWeight: '600', maxWidth: 170 },
-  problem: { fontSize: 13 },
 })
