@@ -5,7 +5,9 @@ import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import type { ModelOption } from '../src/shared/agentDelivery.ts'
 import type { DriverLauncher } from './agentDrivers.ts'
-import { MuseClient } from './museClient.ts'
+import { askCopilot } from './copilotHeadless.ts'
+import { askGrok, grokAccountModels } from './grokHeadless.ts'
+import { askMuse } from './museHeadless.ts'
 import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer.ts'
 
 /**
@@ -15,7 +17,10 @@ import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer
  *
  * Claude Code: its documented aliases (the latest of each family).
  * Codex: the model list it caches for its own picker (~/.codex/models_cache.json).
- * Copilot CLI: the choices `copilot help config` lists for its model setting.
+ * Copilot CLI: what the signed-in account is offered (`models.list` over its
+ * headless connection). A Copilot too old for that gives the choices `copilot
+ * help config` lists, which are every model there is.
+ * Grok Build: what it lists when it connects, before any session.
  * Antigravity CLI: the saved catalog in antigravityCatalog.ts.
  */
 
@@ -45,6 +50,18 @@ export function codexModels(cache: string): ModelOption[] {
   } catch { return [] }
 }
 
+/** Copilot's `models.list`: the models this account may use, without those its organisation turned off. */
+export function copilotAccountModels(result: any): ModelOption[] {
+  const models: any[] = Array.isArray(result?.models) ? result.models : []
+  const offered = models.filter(model => validModel(model?.id) && model.policy?.state !== 'disabled')
+  return [...new Map(offered.map(model => [model.id as string, { id: model.id as string, label: typeof model.name === 'string' && model.name ? model.name : model.id as string }])).values()]
+}
+
+async function copilotOffered(launcher: DriverLauncher): Promise<ModelOption[]> {
+  const { connected, result } = await askCopilot(launcher, 'models.list')
+  return connected ? copilotAccountModels(result) : copilotModels(await readAgentOutput(launcher, ['help', 'config']))
+}
+
 /** The quoted choices listed under `model` in `copilot help config`. */
 export function copilotModels(help: string): ModelOption[] {
   const lines = help.split(/\r?\n/)
@@ -60,12 +77,11 @@ export function copilotModels(help: string): ModelOption[] {
   return models
 }
 
-/** `agy models`: one model per line, its ID then a tab and its name. */
-export function antigravityModels(output: string): ModelOption[] {
-  return output.split(/\r?\n/).flatMap(line => {
-    const [id, label] = line.split('\t')
-    return validModel(id?.trim()) && label ? [{ id: id.trim(), label: label.trim() }] : []
-  })
+/** What Grok lists when it connects, each model with its thinking levels; `grok models` gives an older one's names. */
+async function grokOffered(launcher: DriverLauncher): Promise<ModelOption[]> {
+  const listed = await askGrok(launcher, async ({ models, ask }) => models ?? await ask('_x.ai/models/list'))
+  const models = grokAccountModels(listed)
+  return models.length ? models : grokModels(await readAgentOutput(launcher, ['models']))
 }
 
 /** Native `grok models` catalog, excluding headings and sign-in messages. */
@@ -76,27 +92,17 @@ export function grokModels(output: string): ModelOption[] {
   })
 }
 
-/** Muse's published MSP model/list, without creating a session or a turn. */
-function museModels(launcher: DriverLauncher): Promise<ModelOption[]> {
-  return new Promise(resolve => {
-    const child = spawn(launcher.command, [...launcher.args, 'serve'], { cwd: tmpdir(), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
-    const client = new MuseClient({ cwd: tmpdir(), prompt: '', readOnly: true, mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {} })
-    let buffer = ''
-    let finished = false
-    const finish = (models: ModelOption[]) => {
-      if (finished) return
-      finished = true; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill(); resolve(models)
+/** Muse's own list of models, each with its thinking levels, without a session or a turn. */
+async function museModels(launcher: DriverLauncher): Promise<ModelOption[]> {
+  const models = await askMuse(launcher, client => client.models(), { timeoutMs: 30_000 }) ?? []
+  return models.filter(model => validModel(model?.modelId)).map(model => {
+    const tiers: unknown[] = Array.isArray(model.reasoningEffortVariants) ? model.reasoningEffortVariants.map((entry: any) => entry?.tier) : []
+    const levels = [...new Set(tiers.length ? tiers : Array.isArray(model.variants) ? model.variants : [])].filter((level): level is string => typeof level === 'string' && /^\w{1,40}$/.test(level))
+    return {
+      id: model.modelId, label: model.displayLabel || model.modelId,
+      ...(levels.length ? { thinkingLevels: levels.map(id => ({ id, label: effortLabel(id) })) } : {}),
+      ...(levels.includes(model.defaultReasoningEffort) ? { defaultThinking: model.defaultReasoningEffort } : {}),
     }
-    const timer = setTimeout(() => finish([]), 30000)
-    child.stdin?.on('error', () => {})
-    child.on('error', () => finish([])); child.on('close', () => finish([]))
-    child.stdout.on('data', chunk => {
-      buffer += chunk.toString('utf8')
-      const lines = buffer.split(/\r?\n/); buffer = lines.pop() ?? ''
-      if (buffer.length > 1 << 20) { finish([]); return }
-      for (const line of lines) client.receive(line)
-    })
-    child.once('spawn', () => { void client.models().then(models => finish(models.filter(model => validModel(model.modelId)).map(model => ({ id: model.modelId, label: model.displayLabel || model.modelId }))), () => finish([])) })
   })
 }
 
@@ -193,9 +199,9 @@ export function listModels(hostId: string, launcher: DriverLauncher | undefined,
       try { return codexModels(fs.readFileSync(join(process.env.CODEX_HOME ?? join(home, '.codex'), 'models_cache.json'), 'utf8')) } catch { return [] }
     }
     if (!launcher) return []
-    if (hostId === 'grok') return grokModels(await readAgentOutput(launcher, ['models']))
+    if (hostId === 'grok') return grokOffered(launcher)
     if (hostId === 'muse') return museModels(launcher)
-    if (hostId === 'copilot-cli') return copilotModels(await readAgentOutput(launcher, ['help', 'config']))
+    if (hostId === 'copilot-cli') return copilotOffered(launcher)
     return []
   })()
   const entry = { lookup, expires: Date.now() + 300000, refreshing: fresh }

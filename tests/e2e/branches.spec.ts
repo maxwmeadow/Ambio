@@ -88,7 +88,7 @@ const CHANGES = () => [
 ]
 
 async function launch(checkouts: unknown) {
-  let snapshotState = structuredClone(checkouts) as typeof PARALLEL
+  let snapshotState = structuredClone(checkouts) as typeof PARALLEL & { recovery?: { locks: string[] } }
   focusRequests = []
   runRequests = []
   syncRequests = []
@@ -119,6 +119,10 @@ async function launch(checkouts: unknown) {
   await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
     const url = route.request().url()
     if (url.includes('/api/checkouts/focus')) focusRequests.push(route.request().postDataJSON())
+    if (url.includes('/api/checkouts/recovery')) {
+      runRequests.push({ path: '/api/checkouts/recovery', body: route.request().postDataJSON() })
+      delete snapshotState.recovery
+    }
     if (url.includes('/api/checkouts/sync')) {
       const request = route.request().postDataJSON()
       syncRequests.push(request)
@@ -214,11 +218,55 @@ async function launch(checkouts: unknown) {
   await skipAgentGuides(page)
   await expect(page.locator('.ambio-canvas-preparation')).toHaveCount(0)
   await expect(page.locator('.react-flow__node').first()).toBeAttached()
+  return snapshotState
 }
 
 test.afterEach(async () => {
   await app?.close()
-  if (e2eHome) rmSync(e2eHome, { recursive: true, force: true })
+  if (e2eHome) rmSync(e2eHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+})
+
+test('interrupted Git writes need a fresh lock check and explicit review', async () => {
+  const state = await launch({ ...PARALLEL, recovery: {
+    action: 'discard', branch: 'main', gitDir: '/repo/.git', originals: '/repo/.git/ambio-discard-test/original',
+    before: 'abc', current: 'abc', locks: ['index.lock'], revision: 'reviewed',
+  } })
+  const chip = page.locator('.ambio-branch-chip')
+  await expect(chip).toContainText('Review Git operation')
+  await chip.click()
+  const panel = page.locator('.ambio-reconnect')
+  await expect(panel).toContainText('/repo/.git/ambio-discard-test/original')
+  await expect(panel).toContainText('index.lock')
+  const resume = panel.getByRole('button', { name: /resume/ })
+  await expect(resume).toHaveCount(0)
+  state.recovery!.locks = []
+  await panel.getByRole('button', { name: 'Check again' }).click()
+  await expect(resume).toBeEnabled()
+  // Hold a poll that still sees the receipt. Review must start a new
+  // read even while this one is outstanding, and the old reply must lose.
+  const stale = structuredClone(state)
+  let release!: () => void
+  const barrier = new Promise<void>(resolve => { release = resolve })
+  let held = false
+  await page.route(url => url.pathname === '/api/checkouts', async route => {
+    held = true
+    await barrier
+    await route.fulfill({ json: stale, headers: { 'x-ambio-test': 'stale' } })
+  }, { times: 1 })
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:checkouts-changed')))
+  await expect.poll(() => held).toBe(true)
+  const oldReply = page.waitForResponse(response => response.headers()['x-ambio-test'] === 'stale')
+  try {
+    await resume.click()
+    await expect(chip).toContainText('main')
+  } finally {
+    release()
+  }
+  await (await oldReply).finished()
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await expect(chip).toContainText('main')
+  expect(runRequests).toEqual([{ path: '/api/checkouts/recovery', body: { workspaceId: 'demo', revision: 'reviewed' } }])
+  expect(commitRequests).toHaveLength(0)
 })
 
 test('the branch chip shows the Floor’s branch and opens every checkout', async () => {
@@ -254,7 +302,7 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   await expect.poll(() => syncRequests).toEqual([{ workspaceId: 'demo', action: 'fetch' }])
   await rows.first().getByRole('button', { name: 'Push 1 commit' }).click()
   await expect(popover).toContainText('Pushed 1 commit to origin/main.')
-  expect(syncRequests.at(-1)).toEqual({ workspaceId: 'demo', action: 'push' })
+  expect(syncRequests.at(-1)).toEqual({ workspaceId: 'demo', action: 'push', expected: { branch: 'main', commit: '9fc31ab4470e' }, expectedUpstream: 'origin/main' })
   await expect(rows.nth(1)).toContainText('codex/retry-checkout')
   await expect(rows.nth(1)).toContainText('Retry failed checkout payments')
   await expect(rows.nth(1)).toContainText('1 shared with another branch')
@@ -495,19 +543,64 @@ test('an Ambio run is applied or discarded, and the Floor switches branch, from 
   await release.getByRole('button', { name: 'Delete branch', exact: true }).click()
   await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/branches/delete', body: { workspaceId: 'demo', branch: 'release/1.2' } })
   await release.getByRole('button', { name: /release\/1\.2/ }).click()
-  await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/switch', body: { workspaceId: 'demo', branch: 'release/1.2' } })
+  await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/switch', body: { workspaceId: 'demo', branch: 'release/1.2', expected: { branch: 'main', commit: '9fc31ab4470e' } } })
 
   // What is typed finds a branch, or is offered as a new one.
   await switcher.click()
   await popover.getByLabel('Find or create a branch').fill('fix retry')
   await expect(list.locator('li')).toHaveCount(0)
   await list.getByRole('button', { name: /Create branch fix-retry from main/ }).click()
-  await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/switch', body: { workspaceId: 'demo', branch: 'fix-retry', create: true } })
+  await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/switch', body: { workspaceId: 'demo', branch: 'fix-retry', create: true, expected: { branch: 'main', commit: '9fc31ab4470e' } } })
 
   // A branch open in another worktree is shown, not switched to.
   await switcher.click()
   await list.getByRole('button', { name: /codex\/retry-checkout/ }).click()
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
+})
+
+test('an unconfirmed push hides the retry action until a new remote check', async () => {
+  await launch({ workspaceId: 'demo', vcs: 'git', collisions: [], checkouts: [
+    checkout({ upstream: 'origin/main', ahead: 1, fetchedAt: Date.now(), remoteRevision: 'original' }),
+  ] })
+  const requests: unknown[] = []
+  await page.route(url => url.pathname === '/api/checkouts/sync', route => {
+    const request = route.request().postDataJSON()
+    requests.push(request)
+    return request.action === 'push'
+      ? route.fulfill({ status: 409, json: { error: 'Check the remote before retrying.' } })
+      : route.fulfill({ json: { action: 'fetch', branch: 'main' } })
+  })
+  await page.locator('.ambio-branch-chip').click()
+  const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  const push = panel.getByRole('button', { name: 'Push 1 commit' })
+  await push.click()
+  await expect(panel.getByText('Remote status unverified')).toBeVisible()
+  await expect(panel.getByText(/Check the remote before retrying/)).toBeVisible()
+  await expect(push).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Check for updates' }).click()
+  await expect(push).toBeVisible()
+  expect(requests).toEqual([expect.objectContaining({ action: 'push', remoteRevision: 'original', expectedUpstream: 'origin/main' }), expect.objectContaining({ action: 'fetch' })])
+})
+
+test('a failed remote check replaces Up to date until a retry succeeds', async () => {
+  await launch({ workspaceId: 'demo', vcs: 'git', collisions: [], checkouts: [checkout({ upstream: 'origin/main', fetchedAt: Date.now() })] })
+  let fail = true
+  await page.route(url => url.pathname === '/api/checkouts/sync', route => fail
+    ? route.fulfill({ status: 409, json: { error: 'Remote is offline' } })
+    : route.fulfill({ json: { action: 'fetch', branch: 'main' } }))
+  await page.locator('.ambio-branch-chip').click()
+  const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  const current = panel.getByText('Up to date', { exact: true })
+  await expect(current).toBeVisible()
+  const check = panel.getByRole('button', { name: 'Check for updates' })
+  await check.click()
+  await expect(panel.getByText('Remote status unverified')).toBeVisible()
+  await expect(panel.locator('.ambio-sync__counts')).toHaveCount(0)
+  await expect(current).toHaveCount(0)
+  fail = false
+  await check.click()
+  await expect(current).toBeVisible()
+  await expect(panel.getByText('Remote status unverified')).toHaveCount(0)
 })
 
 test('the branch picker keeps a failed switch visible while its results scroll', async () => {
@@ -624,17 +717,63 @@ test('nested Source Control keeps branch commands and commit drafts scoped to th
   await panel.getByRole('button', { name: 'Switch branch…' }).click()
   await panel.getByRole('button', { name: /feature/ }).click()
   await expect.poll(() => requests.find(entry => entry.pathname.endsWith('/switch'))?.body).toMatchObject({ repository: 'web', branch: 'feature' })
-  await panel.getByRole('button', { name: 'Repositories', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Repositories', exact: true })).toHaveCount(0)
   await panel.getByRole('button', { name: 'services/api', exact: true }).click()
   await expect(panel.getByLabel('backend.go, Modified')).toBeVisible()
   await expect(panel.getByLabel('Commit message')).toHaveValue('')
   await panel.getByLabel('Commit message').fill('Backend commit')
-  await panel.getByRole('button', { name: 'Commit all 1' }).click()
+  await panel.getByRole('button', { name: 'Commit 1 file to services/api / main' }).click()
   await expect.poll(() => requests.find(entry => entry.pathname.endsWith('/commit'))?.body).toMatchObject({ repository: 'services/api', message: 'Backend commit' })
-  await panel.getByRole('button', { name: 'Repositories', exact: true }).click()
   await panel.getByRole('button', { name: 'web', exact: true }).click()
   await expect(panel.getByLabel('Commit message')).toHaveValue('Frontend draft')
   expect(requests.every(entry => entry.repository === 'web' || entry.repository === 'services/api')).toBe(true)
+})
+
+test('a long staged and unstaged list scrolls independently of the repository and commit controls', async () => {
+  const many = structuredClone(REPOS)
+  many.repositories[0].changedFiles = 240
+  await launch(many)
+  await page.setViewportSize({ width: 1100, height: 670 })
+  await page.route(/\/api\/checkouts\/changes\?/, route => route.fulfill({ json: {
+    branch: 'redesign', revision: 'many',
+    files: Array.from({ length: 240 }, (_, i) => ({ path: `src/file-${i}.ts`, [i < 80 ? 'staged' : 'unstaged']: 'M' })),
+  } }))
+  await page.locator('.ambio-branch-chip').click()
+  const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  await panel.getByRole('button', { name: 'web', exact: true }).click()
+  const list = panel.getByRole('region', { name: 'Changed files' })
+  const message = panel.getByLabel('Commit message')
+  const commit = panel.getByRole('button', { name: 'Commit 80 staged files to web / redesign' })
+  const branch = panel.getByRole('button', { name: 'Switch branch…' })
+  await message.fill('Keep the draft visible')
+  await expect(commit).toBeEnabled()
+  const controls = [branch, message, commit, panel.getByRole('button', { name: 'services/api', exact: true })]
+  const positions = () => Promise.all(controls.map(control => control.boundingBox()))
+  const before = await positions()
+  expect(before[2]!.y + before[2]!.height).toBeLessThanOrEqual((await list.boundingBox())!.y)
+  await expect(list.getByText('file-0.ts', { exact: true })).toBeInViewport()
+  await list.hover()
+  await page.mouse.wheel(0, 30000)
+  await expect(list.getByText('file-239.ts', { exact: true })).toBeInViewport()
+  await expect(panel.getByRole('button', { name: 'Stage all', exact: true })).toBeInViewport({ ratio: 1 })
+  await expect(list.getByText('file-0.ts', { exact: true })).not.toBeInViewport()
+  for (const control of controls) await expect(control).toBeInViewport({ ratio: 1 })
+  expect(await positions()).toEqual(before)
+  await expect(message).toHaveValue('Keep the draft visible')
+  if (SHOTS) await panel.screenshot({ path: join(SHOTS, 'long-file-list.png') })
+})
+
+test('a terminal branch switch cannot pair the previous draft with the new file list', async () => {
+  await launch(PARALLEL)
+  await page.route(/\/api\/checkouts\/changes\?/, route => route.fulfill({ json: {
+    branch: 'just-switched', revision: 'new', files: [{ path: 'wrong.ts', unstaged: 'M' }],
+  } }))
+  await page.keyboard.press('ControlOrMeta+Shift+B')
+  const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  await expect(panel.getByText(/The branch changed/)).toBeVisible()
+  await expect(panel.getByText('wrong.ts')).toHaveCount(0)
+  await panel.getByLabel('Commit message').fill('Draft for main')
+  await expect(panel.getByRole('button', { name: /^Commit all/ })).toBeDisabled()
 })
 
 test('changed files are listed, staged and committed from the branch menu', async () => {
@@ -714,7 +853,7 @@ test('the editor explorer marks changed and ignored files, and the systems and f
   await launch(PARALLEL)
   await page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true }).click()
   const explorer = page.locator('.source-preview-dialog').getByRole('complementary', { name: 'Editor explorer' })
-  const row = (panel: string, label: string) => explorer.getByRole('tabpanel', { name: panel })
+  const row = (panel: string, label: string) => explorer.getByRole('region', { name: panel })
     .locator('.source-explorer__row').filter({ has: page.getByText(label, { exact: true }) })
 
   // A system carries the most pressing change inside it, here over an ignored file.
@@ -727,7 +866,7 @@ test('the editor explorer marks changed and ignored files, and the systems and f
   await expect(file.getByRole('img', { name: 'Modified' })).toHaveText('M')
   await expect(row('Systems', 'graphStore.ts')).toHaveAttribute('data-git', 'ignored')
 
-  await explorer.getByRole('tab', { name: 'Files' }).click()
+  await page.locator('.source-preview-dialog').getByRole('button', { name: 'Files', exact: true }).click()
   for (const folder of ['src', 'renderer']) {
     await expect(row('Files', folder)).toHaveAttribute('data-git', 'modified')
     await row('Files', folder).click()
@@ -745,7 +884,7 @@ test('a file is created from a system or beside another file, in the folder that
   await page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true }).click()
   const dialog = page.locator('.source-preview-dialog')
   const explorer = dialog.getByRole('complementary', { name: 'Editor explorer' })
-  const row = (panel: string, label: string) => explorer.getByRole('tabpanel', { name: panel })
+  const row = (panel: string, label: string) => explorer.getByRole('region', { name: panel })
     .locator('.source-explorer__row').filter({ has: page.getByText(label, { exact: true }) })
   const name = explorer.getByRole('textbox', { name: 'New file name' })
 
@@ -766,7 +905,7 @@ test('a file is created from a system or beside another file, in the folder that
   await expect(row('Systems', 'RetryBanner.tsx')).toHaveAttribute('aria-current', 'true')
 
   // Beside a file, in the Files view: the same folder and the same system, nothing to choose.
-  await explorer.getByRole('tab', { name: 'Files' }).click()
+  await page.locator('.source-preview-dialog').getByRole('button', { name: 'Files', exact: true }).click()
   for (const folder of ['src', 'renderer', 'canvas']) {
     if (await row('Files', folder).getAttribute('aria-expanded') !== 'true') await row('Files', folder).click()
   }

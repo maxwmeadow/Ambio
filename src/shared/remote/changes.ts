@@ -4,7 +4,9 @@
  * the desktop and the phone fold them with `applyChange` (projection.ts) into
  * the same state.
  */
-import type { AgentAccess, DeliveryRun, DeliveryUsage } from '../agentDelivery.ts'
+import type { AgentAccess, DeliveryEvent, DeliveryRun, DeliveryUsage } from '../agentDelivery.ts'
+import type { ContextReading } from '../agentContext.ts'
+import { taskRunning, type BackgroundTask } from '../backgroundTasks.ts'
 import type { AgentFailure } from '../agentFailure.ts'
 import type { AgentFileTarget } from '../agentFileActivity.ts'
 import type { SentAttachment } from './attachments.ts'
@@ -37,9 +39,32 @@ export const deskConversationId = (conversationId: string) => (isChatConversatio
 /** What a route will actually be able to do, whatever its access label says (plan §7.7). */
 export type EffectiveCapability = 'read-only' | 'edits' | 'commands' | 'full'
 
+/** A delivery event's id as a turn item: its run, and where it falls in the run. */
+export const turnItemId = (runKey: string, index: number) => `${runKey.slice(0, 16)}:${index}`
+
+/**
+ * A conversation's background tasks as a phone reads them: running ones, or
+ * every one with `all`. A task names the step that started it by the phone's
+ * turn item id, in the run of the turn that started it.
+ */
+export function remoteTasks(runs: readonly DeliveryRun[], eventsOf: (key: string) => readonly DeliveryEvent[], all = false): BackgroundTask[] {
+  const steps = new Map<string, Map<string, number>>()
+  const stepOf = (task: BackgroundTask, holder: DeliveryRun) => {
+    const run = runs.find(item => item.messageId === task.origin) ?? holder
+    if (!steps.has(run.key)) steps.set(run.key, new Map(eventsOf(run.key).flatMap((event, index) => event.id ? [[event.id, index] as const] : [])))
+    const index = steps.get(run.key)!.get(task.step!)
+    return index === undefined ? undefined : turnItemId(run.key, index)
+  }
+  return runs.flatMap(run => (run.tasks ?? []).filter(task => all || taskRunning(task)).map(task => {
+    const { step: _step, ...rest } = task
+    const step = task.step && stepOf(task, run)
+    return step ? { ...rest, step } : rest
+  }))
+}
+
 export interface TurnItem {
   id: string
-  kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent'
+  kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent' | 'compacted'
   text: string
   tool?: { name: string; target?: string; input?: string; output?: string; diff?: string; exitCode?: number | null; status?: string }
   fileTargets?: AgentFileTarget[]
@@ -66,8 +91,16 @@ export interface Attention {
   /** The exact request a decision answers, so a decision cannot land on a different one. */
   requestHash?: string
   questions?: AgentQuestion[]
+  /** The agent carries on without this answer: what it is about, and what the agent does until it hears. */
+  pinned?: { about?: string; meanwhile?: string }
   askedAt: number
   deadline?: number
+  /** It belongs to the conversation, not to the turn that raised it, and waits on when that turn ends. */
+  standing?: boolean
+  /** For a standing request: what an agent could do once it is allowed. A device's limit must cover it. */
+  allows?: EffectiveCapability
+  /** Another project an agent could read once it is allowed. A device must have that project. */
+  reads?: string
 }
 
 /** The review a finished turn points at (plan §7.9). */
@@ -116,10 +149,16 @@ export interface ConversationSummary {
   unread?: boolean
   /** Permission requests and questions waiting on a person. */
   waiting?: number
+  /** How many of those the agent carries on without (Attention.pinned). */
+  pinned?: number
   /** For a team's lead: those waiting in its tasks' own conversations (docs/AGENT_TEAMS_PLAN.md §7.1). */
   teamWaiting?: number
+  /** The session that started this one (src/shared/agentSessions.ts). Lists only. */
+  parentId?: string
   /** Messages waiting for the turn under way to end, oldest first (the host sends them). */
   queued?: QueuedMessage[]
+  /** How full the agent's context window is, for a client that says. */
+  context?: ContextReading
   createdAt: number
   updatedAt: number
 }

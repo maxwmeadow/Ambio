@@ -1,9 +1,11 @@
 import { Chevron, DisclosureSummary } from '../components/ui/Chevron'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MapBackup, ProjectConfig } from '../../shared/types'
 import { completeSourceBoundaries } from '../../shared/projectLifecycle'
 import { WorkbenchTitleBar } from '../components/ui/WorkbenchTitleBar'
+import { ProgressBar, ProgressReport } from '../components/ui/ProgressReport'
 import type { ScopeEstimate } from '../../../electron/preload'
+import type { ScopeProgress } from '../../../electron/scopeDefaults'
 import {
   type DirEntry,
   type TreeNode,
@@ -14,6 +16,7 @@ import {
   setChildren,
   collectExcluded,
   collectCheckedPaths,
+  describeScan,
   isNeverRead,
   mergeExclusions,
   noiseFolderWarning,
@@ -47,6 +50,10 @@ export function ProjectSetupScreen({ baseConfig, mode = 'setup', onConfirm, onCa
   const [tree, setTree] = useState<TreeNode[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [scan, setScan] = useState<ScopeProgress | null>(null)
+  useEffect(() => window.ambio?.onScopeProgress?.((path, progress) => {
+    if (path === rootPath) setScan(progress)
+  }), [rootPath])
 
   // One folder's rows. A new project's rows also say why setup leaves some
   // out by default (a virtualenv, .gitignore, another checkout).
@@ -116,22 +123,40 @@ export function ProjectSetupScreen({ baseConfig, mode = 'setup', onConfirm, onCa
   // another checkout) in folders never opened here.
   const checkedPaths = useMemo(() => (editing ? undefined : collectCheckedPaths(tree)), [editing, tree])
   const [estimate, setEstimate] = useState<ScopeEstimate | null>(null)
+  // The first count starts at once; later ones wait for the clicking to stop.
+  const estimated = useRef(false)
   // A folder's size is only counted while it is checked; remember it so an
   // unchecked folder still says what it would add.
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const canEstimate = Boolean(window.ambio?.estimateScope)
+  const [counting, setCounting] = useState(canEstimate)
+  // The latest count, with the choices it is for: confirming uses it as it
+  // is, or waits for it, instead of counting the same thing again.
+  const latestCount = useRef<{ exclusions: string[]; checked?: string[]; result: Promise<ScopeEstimate | null> } | null>(null)
+  const count = useCallback((exclusions: string[], checked?: string[]) => {
+    const latest = latestCount.current
+    if (latest && latest.exclusions === exclusions && latest.checked === checked) return latest.result
+    const result = window.ambio.estimateScope(rootPath, exclusions, checked).catch(() => null)
+    latestCount.current = { exclusions, checked, result }
+    return result
+  }, [rootPath])
   useEffect(() => {
-    if (!window.ambio?.estimateScope || loading) return
+    if (!canEstimate || loading) return
     let active = true
+    setCounting(true)
     const timer = setTimeout(() => {
-      void window.ambio.estimateScope(rootPath, effectiveExclusions, checkedPaths).then(result => {
+      void count(effectiveExclusions, checkedPaths).then(result => {
         if (!active) return
+        setCounting(false)
+        setScan(null)
+        if (!result) return
         setEstimate(result)
-        if (result) setSizes(previous => ({ ...previous, ...result.folders }))
+        setSizes(previous => ({ ...previous, ...result.folders }))
       })
-    }, 400)
+    }, estimated.current ? 400 : 0)
+    estimated.current = true
     return () => { active = false; clearTimeout(timer) }
-  }, [rootPath, effectiveExclusions, checkedPaths, loading])
+  }, [canEstimate, count, effectiveExclusions, checkedPaths, loading])
   const largeScope = estimate && (estimate.truncated || estimate.sourceFiles > LARGE_SCOPE_FILES)
 
   const trimmedName = name.trim()
@@ -145,12 +170,10 @@ export function ProjectSetupScreen({ baseConfig, mode = 'setup', onConfirm, onCa
       ))
       return
     }
-    // Recounted now, so the default-skipped folders saved match the tree as
-    // it stands rather than a count from before the last click.
+    // The count for the tree as it stands, not one from before the last
+    // click, so the default-skipped folders saved match it.
     setConfirming(true)
-    const latest = window.ambio?.estimateScope
-      ? await window.ambio.estimateScope(rootPath, excludedPaths, checkedPaths).catch(() => null)
-      : null
+    const latest = canEstimate ? await count(excludedPaths, checkedPaths) : null
     setConfirming(false)
     const skipped = [...(latest?.skippedFolders ?? []).map(folder => `${folder}/**`), ...(latest?.skippedFiles ?? [])]
     onConfirm({
@@ -250,9 +273,8 @@ export function ProjectSetupScreen({ baseConfig, mode = 'setup', onConfirm, onCa
 
           <div className="ambio-setup-tree ambio-source-browser__tree" role="tree" aria-label="Project files and folders">
             {loading ? (
-              <div className="ambio-setup-tree__state" role="status">
-                <span className="ambio-setup-tree__busy" aria-hidden="true" />
-                Reading project contents…
+              <div className="ambio-setup-tree__state">
+                <ProgressReport {...describeScan(scan)} />
               </div>
             ) : tree.length === 0 ? (
               <div className="ambio-setup-tree__state">This project is empty.</div>
@@ -262,9 +284,12 @@ export function ProjectSetupScreen({ baseConfig, mode = 'setup', onConfirm, onCa
           </div>
 
           <footer className="ambio-source-browser__footer">
-            <div className="ambio-source-browser__summary" aria-live="polite">
-              <strong>{canEstimate ? scopeHeadline(estimate) : 'Everything checked will be read'}</strong>
-              {estimate && estimate.documents > 0 && (
+            {counting && !loading && <ProgressBar label="Counting source files" />}
+            <div className="ambio-source-browser__summary" aria-live={counting ? 'off' : 'polite'}>
+              <strong>{!canEstimate ? 'Everything checked will be read' : counting && !loading && scan?.phase === 'counting' ? describeScan(scan).title : scopeHeadline(estimate)}</strong>
+              {counting && !loading ? (
+                <span className="ambio-source-browser__scanning">{(scan && describeScan(scan).detail) || 'Counting what is checked'}</span>
+              ) : estimate && estimate.documents > 0 && (
                 <span>
                   {estimate.documents.toLocaleString()} {estimate.documents === 1 ? 'document' : 'documents'} kept searchable, not drawn on the map
                 </span>
@@ -277,7 +302,7 @@ export function ProjectSetupScreen({ baseConfig, mode = 'setup', onConfirm, onCa
             >
               <span>
                 <strong>{editing ? 'Save changes' : 'Index this project'}</strong>
-                <small>{editing ? 'Updates the map in place' : 'You can change this later in Project Settings'}</small>
+                <small>{confirming && counting ? 'Finishing the count' : editing ? 'Updates the map in place' : 'You can change this later in Project Settings'}</small>
               </span>
               <span aria-hidden="true">→</span>
             </button>

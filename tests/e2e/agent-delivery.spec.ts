@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { APP_CLIENTS, CLI_CLIENTS } from '../../src/shared/agentDelivery'
 import { appWindow } from './appWindow'
+import { openSession } from './drawers'
 
 test('Send launches the selected CLI after saving, preserves failures, and supports editor handoff', async () => {
   test.setTimeout(90000)
@@ -179,6 +180,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await expect(inbox).toBeVisible()
     for (const [host, label] of [['claude-code', 'Claude Code CLI'], ['codex', 'Codex CLI'], ['grok', 'Grok Build CLI'], ['muse', 'Muse Code CLI'], ['copilot-cli', 'GitHub Copilot CLI']]) {
       await destination.choose(host)
+      if (['grok', 'muse', 'copilot-cli'].includes(host)) await intro.getByRole('radio', { name: /^Full access/ }).check()
       if (['grok', 'muse', 'copilot-cli'].includes(host)) await confirm()
       // Whichever agent and model are chosen, nothing in the message box's row is cut off.
       const setup = agentSetup(inbox)
@@ -227,7 +229,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
       await expect.poll(() => orders.length).toBe(sentBefore + 1)
       const captured = path.join(root, `captured-${host}.json`)
       // Copilot is first tried as an agent session; the stand-in cannot hold one,
-      // so the same turn then runs in print mode. Wait for the run that got the prompt.
+      // so at full access the same turn then runs in print mode. Wait for the run that got the prompt.
       // A prompt is text, or text and images where the agent takes images.
       const promptText = (prompt: unknown) => typeof prompt === 'string' ? prompt : Array.isArray(prompt) ? String(prompt.find((block: any) => block?.type === 'text')?.text ?? '') : String(prompt)
       await expect.poll(() => { try { return promptText(JSON.parse(fs.readFileSync(captured, 'utf8')).prompt) } catch { return '' } }).toContain(`Handle only the ${host} fixture.`)
@@ -244,9 +246,9 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
         const mcp = host === 'grok' ? actual.mcpServers[0] : actual.mcpServers.ambio
         expect(mcp.args).toContain(`--ambio-host=${host}`)
         const mcpEnv = host === 'grok' ? Object.fromEntries(mcp.env.map((entry: { name: string; value: string }) => [entry.name, entry.value])) : mcp.env
-        // Its conversation, so its calls move this session's cursor; nothing else.
-        expect(mcpEnv).toEqual({ AMBIO_WORKSPACE_ID: 'demo', AMBIO_THREAD_ID: expect.any(String) })
-        if (host === 'muse') expect(actual.args).toEqual(['serve'])
+        // Its conversation, so its calls move this session's cursor, and its own way to the person's other sessions; nothing else.
+        expect(mcpEnv).toEqual({ AMBIO_WORKSPACE_ID: 'demo', AMBIO_THREAD_ID: expect.any(String), AMBIO_SESSIONS_URL: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/), AMBIO_SESSIONS_TOKEN: expect.any(String) })
+        if (host === 'muse') { expect(actual.args).toEqual(['serve']); expect(actual.profile).toBe(':unrestricted') }
       }
       if (host === 'claude-code') {
         // The Agent SDK passes each option as one --name=value argument.
@@ -280,8 +282,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await expect(intro).toHaveAccessibleName('Before you use Ambio chat')
     await confirm()
     await expect(destination.trigger).toHaveAttribute('data-value', '@chat')
-    await inbox.getByRole('button', { name: /^Conversation:/ }).click()
-    await inbox.getByRole('menu', { name: 'Conversations' }).getByRole('menuitemradio').click()
+    await openSession(page, 'Handle only the')
     await expect(destination.trigger).toHaveAttribute('data-value', 'copilot-cli')
     await expect(inbox.getByRole('region', { name: 'Agent readiness' })).toHaveCount(0)
     await expect(inbox.locator('form').getByRole('button', { name: 'Start GitHub Copilot CLI' })).toBeVisible()

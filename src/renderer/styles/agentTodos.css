@@ -1,0 +1,34 @@
+/* The agent's to-do list: its button beside the client, and the list it opens. */
+/* The step gives way before the client's name does. */
+.ambio-todos { display: flex; flex: 0 100 auto; min-width: 58px; }
+.ambio-inbox .ambio-inbox__icon.ambio-todos__toggle { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 6px; box-sizing: border-box; width: auto; min-width: 0; max-width: 250px; height: 28px; padding: 0 7px 0 6px; color: var(--inbox-accent); }
+.ambio-inbox .ambio-inbox__icon.ambio-todos__toggle:is(:hover, [aria-expanded='true']) { background: light-dark(#d2ded2, var(--dark-surface)); color: var(--inbox-accent); }
+.ambio-inbox .ambio-inbox__icon.ambio-todos__toggle[data-state='done'] { color: light-dark(#357a4e, var(--dark-green)); }
+.ambio-inbox .ambio-inbox__icon.ambio-todos__toggle[data-state='stopped'] { color: light-dark(#5c6f65, var(--dark-ink-muted)); }
+.ambio-todos__toggle > svg { flex: none; }
+.ambio-todos__tick { stroke: light-dark(#fff, var(--dark-surface-inset)); }
+.ambio-todos__words { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; align-items: center; gap: 0 6px; min-width: 0; height: 28px; overflow: hidden; }
+.ambio-todos__count { flex: none; height: 28px; font: 700 10px/28px var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
+.ambio-todos__now { flex: 0 1 auto; min-width: min(72px, 100%); max-width: calc(100% - 28px); height: 28px; overflow: hidden; color: light-dark(#3f5a50, var(--dark-ink)); font: 500 11.5px/28px var(--font-ui, sans-serif); text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-todos__toggle[data-state='stopped'] .ambio-todos__now { color: inherit; }
+
+/* Placed in the message box, over the client, so a narrow panel holds it whole. */
+.ambio-todos__panel { position: absolute; z-index: 20; bottom: 44px; left: 44px; box-sizing: border-box; width: min(340px, calc(100% - 52px)); max-height: 360px; overflow-y: auto; padding: 8px 10px; border: 1px solid light-dark(#cfd7cc, var(--dark-stroke)); border-radius: 6px; background: light-dark(#f6f5ef, var(--dark-surface-raised)); box-shadow: 0 10px 28px -14px light-dark(#2f4c4066, rgb(0 0 0 / 0.6)); }
+.ambio-todos__panel ol { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.ambio-todos__panel li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 7px; align-items: start; padding: 4px 4px 4px 2px; border-left: 2px solid transparent; color: light-dark(#3a4a43, var(--dark-ink)); font: 12.5px/1.35 var(--font-ui, sans-serif); overflow-wrap: anywhere; }
+.ambio-todos__mark { display: grid; place-items: center; height: 17px; color: light-dark(#7d8a81, var(--dark-ink-muted)); }
+.ambio-todos__panel li[data-state='done'] { color: light-dark(#5f6d64, var(--dark-ink-muted)); }
+.ambio-todos__panel li[data-state='done'] .ambio-todos__mark { color: light-dark(#357a4e, var(--dark-green)); }
+.ambio-todos__panel li[data-state='active'] { border-left-color: light-dark(#548b75, var(--dark-accent)); border-radius: 0 5px 5px 0; background: light-dark(#e7ece3, var(--dark-surface-hover)); color: light-dark(#1f332c, var(--dark-ink)); font-weight: 600; }
+.ambio-todos__panel li[data-state='active'] .ambio-todos__mark { color: var(--inbox-accent); }
+.ambio-todos__panel li[data-state='dropped'] { color: light-dark(#66736b, var(--dark-ink-muted)); }
+.ambio-todos__panel li[data-state='dropped'] .ambio-todos__text { text-decoration: line-through; }
+.ambio-todos__panel small { display: block; margin: 2px 0 1px; color: light-dark(#4c5d53, var(--dark-ink-muted)); font: 400 12px/1.35 var(--font-ui, sans-serif); }
+
+/* It arrives as Background tasks does: once, by opacity and translate only. */
+@keyframes ambioTodosIn { from { opacity: 0; translate: -6px 0; } }
+@keyframes ambioTodosPanelIn { from { opacity: 0; translate: 0 4px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-todos { animation: ambioTodosIn var(--panel-enter) backwards; }
+  .ambio-todos__panel { animation: ambioTodosPanelIn var(--panel-enter) backwards; }
+}

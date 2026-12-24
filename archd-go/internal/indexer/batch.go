@@ -286,8 +286,9 @@ func rebuildProjectGraph(sqlDB *sql.DB, root db.Root, parsed map[string]*parser.
 	}
 
 	relToID := buildImportPathIndex(files)
-	csIndex := buildCSharpIndex(files)
+	csIndex := buildCSharpIndex(files, parsed)
 	var rawCalls sync.Map
+	var rewritten []db.FileImports
 	for _, file := range files {
 		result := parsed[file.Path]
 		if result == nil {
@@ -300,12 +301,15 @@ func rebuildProjectGraph(sqlDB *sql.DB, root db.Root, parsed map[string]*parser.
 			targets = importTargets(file, result, relToID)
 		}
 		if !sameTargets(current[file.ID], targets) {
-			if err := writeImportTargets(sqlDB, root, file, targets); err != nil {
-				log.Printf("indexer: dependencies for %s: %v", file.RelPath, err)
-			}
+			rewritten = append(rewritten, fileImports(root, file, targets))
 		}
 		rawCalls.Store(file.ID, result.Calls)
 	}
+	storeInBatches(rewritten, func(files []db.FileImports) error {
+		return db.ReplaceFileImports(sqlDB, files)
+	}, func(file db.FileImports, err error) {
+		log.Printf("indexer: dependencies for %s: %v", file.FileID, err)
+	})
 	return buildCallGraph(sqlDB, root, &rawCalls)
 }
 

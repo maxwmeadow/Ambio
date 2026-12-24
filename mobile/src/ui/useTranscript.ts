@@ -1,13 +1,15 @@
 import { useCallback, useRef, useState } from 'react'
 import { useReducedMotion } from 'react-native-reanimated'
 import { Platform } from 'react-native'
-import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance } from 'react-native'
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance, ViewInstance } from 'react-native'
 import { messageKey, nearEnd, type Message } from '@shared/remote/messages.ts'
 
 /** Only the reader can detach from the tail. Content growth, keyboard and
  * layout events must never be mistaken for an intentional upward scroll. */
 export function useTranscript() {
   const scroll = useRef<ScrollViewInstance>(null)
+  /** Marks the top of the content. */
+  const origin = useRef<ViewInstance>(null)
   const reduced = useReducedMotion()
   const dimensions = useRef({ content: 0, viewport: 0 })
   const lastY = useRef(0)
@@ -49,9 +51,19 @@ export function useTranscript() {
     setTarget(id)
     scroll.current?.scrollTo({ y: offset, animated: !reduced })
   }
+  /** Brings a view inside the transcript into sight, near the top so what follows it can be read. */
+  const reveal = useCallback((view: ViewInstance) => {
+    dragging.current = false
+    follow(false)
+    setTarget(undefined)
+    // Measured against the content itself, so it does not matter where the transcript is scrolled to.
+    if (origin.current) view.measureLayout(origin.current, (_x, y) => {
+      scroll.current?.scrollTo({ y: Math.max(0, y - dimensions.current.viewport * 0.3), animated: !reduced })
+    })
+  }, [reduced])
   const record = useCallback((id: string, y: number) => { positions.current.set(id, y) }, [])
   return {
-    away, latest, jump, target, record,
+    away, latest, jump, reveal, origin, target, record,
     props: {
       ref: scroll, scrollEventThrottle: 32,
       onScrollBeginDrag: () => { dragging.current = true; setTarget(undefined) },

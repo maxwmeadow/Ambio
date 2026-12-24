@@ -1,4 +1,5 @@
 import React from 'react'
+import { Select } from '../../components/ui/Select'
 import { useCommitOnUnmount } from './useCommitOnUnmount'
 import type {
   PlannedNodeKind,
@@ -117,13 +118,12 @@ function VisibilityControl({ value, editable, onChange }: {
 }) {
   if (!editable) return <span title={value}>{visibilityGlyph[value] ?? '+'}</span>
   return (
-    <select className="nodrag nopan nowheel" value={value} title="UML visibility"
-      onPointerDown={event => event.stopPropagation()}
-      onChange={event => onChange(event.target.value as UmlVisibility)}
-      style={{ width: 18, border: 0, background: 'transparent', color: 'var(--text-secondary)', font: 'inherit', padding: 0 }}>
-      <option value="public">+</option><option value="private">-</option>
-      <option value="protected">#</option><option value="package">~</option>
-    </select>
+    <Select<UmlVisibility> label="UML visibility" className="ambio-select--glyph" value={value}
+      options={(['public', 'private', 'protected', 'package'] as const).map(option => ({
+        value: option, label: option[0].toUpperCase() + option.slice(1), detail: visibilityGlyph[option],
+      }))}
+      renderValue={() => visibilityGlyph[value] ?? '+'}
+      onChange={onChange} />
   )
 }
 

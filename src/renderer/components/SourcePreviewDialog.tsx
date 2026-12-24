@@ -7,12 +7,13 @@ import { selectAll } from '@codemirror/commands'
 import { apiGetCommittedSource, apiGetFileSource, apiSaveFileSource, type FileSource } from '../canvas/arcdApi'
 import { fetchFileSymbols } from '../canvas/symbolCache'
 import { useShowOnMap } from '../canvas/useShowOnMap'
+import { openEditors } from '../app/onScreen'
 import { useGraphStore } from '../store/graphStore'
 import { useSourcePreviewStore, type SourcePreviewRequest } from '../store/sourcePreviewStore'
 import { ago, baselineText, chunkAt, revertSpec, setBaseline } from './sourceChanges'
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu'
 import { codeReference } from './inboxModel'
-import { detectIndent, languageFor, languageName, nameAt, pointedAt, replaceWithin, revealLine, sourceEditorState } from './sourceEditor'
+import { lockAmbioText, detectIndent, languageFor, languageName, nameAt, pointedAt, replaceWithin, revealLine, sourceEditorState } from './sourceEditor'
 import { definitionInFile, enclosingSymbols, outlineField, outlineFromSymbols, setOutline, type OutlineSymbol } from './sourceOutline'
 import { resolveSymbol } from './symbolLookup'
 import { useSheetStore } from '../store/sheetStore'
@@ -254,6 +255,20 @@ export function SourcePreviewDialog({ fileId, workspaceId, diskFile, symbol, tab
     const lines = attachedLines(view.state)
     window.dispatchEvent(new CustomEvent('ambio:open-agent-dispatch', { detail: { code: [codeReference(indexedFileId, source.relPath, lines)] } }))
   }
+  // Where the person is in this file, for an agent they ask about it.
+  React.useEffect(() => {
+    const spot = () => {
+      const state = viewRef.current?.state
+      if (!state) return null
+      const { from, to, empty, head } = state.selection.main
+      return {
+        line: state.doc.lineAt(head).number,
+        ...(empty ? {} : { selected: { start: state.doc.lineAt(from).number, end: state.doc.lineAt(to - 1).number, text: state.sliceDoc(from, to) } }),
+      }
+    }
+    openEditors.set(tabId, spot)
+    return () => { if (openEditors.get(tabId) === spot) openEditors.delete(tabId) }
+  }, [tabId])
   const askRef = React.useRef(askAgent)
   askRef.current = askAgent
 
@@ -367,6 +382,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, diskFile, symbol, tab
           slots.language.of([]),
           slots.readOnly.of([EditorState.readOnly.of(!editable)]),
           slots.diff.of([]),
+          ...(/\.(md|mdc|rules)$/i.test(source.relPath) ? [lockAmbioText] : []),
           // The outline arrives after the editor; the breadcrumb follows it.
           EditorView.updateListener.of(update => { if (update.transactions.some(tr => tr.effects.some(effect => effect.is(setOutline)))) report(update.state) }),
         ],

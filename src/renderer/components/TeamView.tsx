@@ -59,6 +59,9 @@ export interface TeamTaskCardProps {
   requests?: (threadId: string) => ReactNode
   /** Open the task's conversation on its own. */
   onOpen: (threadId: string) => void
+  /** Whether the row shows the agent's work. Its owner keeps this: the row itself is moved as its task ends. */
+  open: boolean
+  onToggle: () => void
 }
 
 /**
@@ -66,11 +69,10 @@ export interface TeamTaskCardProps {
  * opens to the agent's work and what came back; a question the agent asks
  * and a failure show without opening it.
  */
-export function TeamTaskCard({ session, task, names, hosts, runs, events, replyOf, requests, onOpen }: TeamTaskCardProps) {
+export function TeamTaskCard({ session, task, names, hosts, runs, events, replyOf, requests, onOpen, open, onToggle }: TeamTaskCardProps) {
   const attempt = task.attempts.at(-1)
   // The latest attempt that got a conversation: one refused before it ran has none.
   const ran = task.attempts.findLast(item => item.threadId)
-  const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const handoff = handoffWords(task, names)
@@ -89,7 +91,7 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
   }
   return <section id={`team-task-${task.id}`} className="ambio-team__task" data-state={task.state} data-open={open || undefined} aria-label={`${task.roleName} task: ${task.title}`}>
     <div className="ambio-team__task-head">
-      <button type="button" className="ambio-team__task-toggle" aria-expanded={open} aria-controls={body} title={doing ? names(doing) : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" className="ambio-team__task-toggle" aria-expanded={open} aria-controls={body} title={doing ? names(doing) : undefined} onClick={onToggle}>
         <Chevron expanded={open} size={10} />
         {doing && <TurnLogo clientId={doing.client} className="ambio-team__logo" />}
         <span className="ambio-team__role" title={task.roleName}>{task.roleName}</span>

@@ -18,16 +18,16 @@ if (process.env.AMBIO_FIXTURE_SANDBOX_WARN) {
   console.error("warning: sandbox could not be applied: this build has no sandbox enforcement for this platform. The 'read-only' profile is not in effect.")
 }
 const sessionId = '0198f0aa-1111-7000-8000-0000000000aa'
-let servers = [], promptId, turnId
+let servers = [], promptId, turnId, profile
 const send = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }))
 const update = text => send({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } })
 const capture = prompt => {
-  fs.writeFileSync(`captured-${host}.json`, JSON.stringify({ args, prompt, cwd: process.cwd(), workspace: process.env.AMBIO_WORKSPACE_ID, mcpServers: servers, permissionHook: process.env.AMBIO_RUN_MESSAGE_ID }))
+  fs.writeFileSync(`captured-${host}.json`, JSON.stringify({ args, prompt, cwd: process.cwd(), workspace: process.env.AMBIO_WORKSPACE_ID, mcpServers: servers, profile, permissionHook: process.env.AMBIO_RUN_MESSAGE_ID }))
 }
 const lines = readline.createInterface({ input: process.stdin })
 lines.on('line', line => {
   const { id, method, params, result } = JSON.parse(line)
-  if (method === 'initialize') return send({ id, result: muse ? { schema: { version: 1 } } : { protocolVersion: 1, authMethods: [{ id: 'cached_token' }], agentCapabilities: { loadSession: true } } })
+  if (method === 'initialize') return send({ id, result: muse ? { schema: { version: 1 }, serverInfo: { version: '1.4.13' } } : { protocolVersion: 1, authMethods: [{ id: 'cached_token' }], agentCapabilities: { loadSession: true } } })
   if (method === 'initialized') return
   if (method === 'model/list') return send({ id, result: { models: [] } })
   if (method === 'authenticate') return send({ id, result: {} })
@@ -37,6 +37,7 @@ lines.on('line', line => {
   }
   if (method === 'session/start' || method === 'session/resume') {
     servers = params.config.mcpServers
+    profile = params.permissionProfile
     return send({ id, result: { session: { sessionId, workspaceRoot: process.cwd() } } })
   }
   if (method === 'session/setModel' || method === 'session/setApprovalMode') return send({ id, result: {} })

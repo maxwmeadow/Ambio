@@ -1,3 +1,4 @@
+import { questionAnswers } from './agentQuestions.ts'
 import type { AgentFileTarget } from './agentFileActivity.ts'
 
 /**
@@ -164,10 +165,14 @@ export function activityBeforeAnswer<T extends TimelineItem>(items: T[], answer:
   return partial < 0 ? items : [...items.slice(0, partial), ...items.slice(closingText + 1)]
 }
 
-/** Until the turn completes, trailing prose may become its answer. A later step makes it an update. */
+/**
+ * Until the turn completes, trailing prose may become its answer. A later step
+ * makes it an update; what follows the person's answer to a question is one at
+ * once, so they see it was heard.
+ */
 export function activityWhileWorking<T extends TimelineItem>(items: T[]): T[] {
   const lastStep = items.findLastIndex(item => item.kind === 'tool' || item.kind === 'thinking')
-  return items.filter((item, index) => index <= lastStep || item.kind !== 'text')
+  return items.filter((item, index) => index <= lastStep || item.kind !== 'text' || items[index - 1]?.kind === 'sent' && !!questionAnswers(items[index - 1].text))
 }
 
 function stepBadge(item: SummaryStep): ActivityBadge {

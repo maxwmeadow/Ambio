@@ -11,7 +11,9 @@ import { appWindow } from './appWindow'
 
 async function expectCentered(dialog: Locator) {
   await expect(dialog).toBeVisible()
-  const { x, y } = await dialog.evaluate(element => {
+  const { x, y } = await dialog.evaluate(async element => {
+    // Dialogs rise into place, so measure where this one comes to rest.
+    await Promise.all(element.getAnimations().map(animation => animation.finished))
     const { left, top, width, height } = element.getBoundingClientRect()
     return { x: left + width / 2 - window.innerWidth / 2, y: top + height / 2 - window.innerHeight / 2 }
   })

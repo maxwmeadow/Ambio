@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
+import { closeDrawer, openDrawer } from './drawers'
 
 const layoutWidth = (panel: Locator) => panel.evaluate(element => (element as HTMLElement).offsetWidth)
 
@@ -134,8 +135,9 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await expect(page.getByRole('button', { name: 'Swap sidebars' })).toHaveCount(0)
     const glyph = (button: Locator) => button.locator('svg').evaluate(svg => svg.outerHTML)
     expect(await glyph(panel.getByRole('button', { name: 'New terminal', exact: true })))
-      .toBe(await glyph(agent.getByRole('button', { name: 'New conversation', exact: true })))
+      .toBe(await glyph((await openDrawer(page, 'Sessions')).getByRole('button', { name: 'New conversation', exact: true })))
     expect(await glyph(hideTerminal)).toBe(await glyph(hideAgent))
+    await closeDrawer(page)
     const composer = agent.getByRole('textbox', { name: 'Instruction for your agent' })
     await composer.fill('Draft stays beside the shell')
     const previousAgentWidth = await layoutWidth(agent)

@@ -304,6 +304,15 @@ export function applyActionToCursors(
   return { ...next, [id]: { ...next[id], phrase, thought: undefined } }
 }
 
+/** An agent pinning a question goes to what it asks about, and leaves the tag there. */
+export function applyQuestionToCursors(cursors: AgentCursors, question: { threadId: string; client: string; about: { id: string; name: string }; rootPath?: string }, moveKey: number, now: number): AgentCursors {
+  const id = `thread:${question.threadId}`
+  if (cursors[id]?.verb === 'done') return cursors
+  const next = place(cursors, id, question.client, { verb: 'planning', subject: question.about.name, targets: [question.about.id], running: false,
+    checkout: question.rootPath ? { rootPath: question.rootPath } : undefined }, moveKey, now)
+  return { ...next, [id]: { ...next[id], phrase: `asking about ${question.about.name}`, thought: undefined } }
+}
+
 /**
  * Moves time forward: quiet agents are thinking, finished ones leave, and an
  * agent that went silent without saying it was done is let go.

@@ -1,5 +1,5 @@
 import { DisclosureSummary } from '../components/ui/Chevron'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { COMMANDS, buildMenu, commandForKey, commandIds, formatAccelerator, paletteCommands, type CommandId } from '../../shared/appMenu'
 import { DEFAULT_SETTINGS, UI_ZOOM_MAX, UI_ZOOM_MIN, type AppSettings, type ThemePreference } from '../../shared/appSettings'
 import { useTutorialStore } from '../store/tutorialStore'
@@ -11,6 +11,7 @@ import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
 import { AccountNavButton, AccountSettings } from '../components/AccountSettings'
+import { SettingsGroup, SettingsHead } from '../components/SettingsPage'
 import { DeviceSettings } from '../components/DeviceSettings'
 import { TeamSettings } from '../components/AgentTeams'
 import { AMBIO_CHAT_CLIENT } from '../../shared/agentTeams'
@@ -476,6 +477,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
         <div key={section} className="ambio-settings__panel" aria-busy={!loaded}>
           {section === 'general' && (
             <>
+              <SettingsHead title="General" />
               <Toggle
                 label="Reopen the last project on launch"
                 detail="Start where you left off. When off, Ambio always opens on the project list."
@@ -536,6 +538,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
 
           {section === 'appearance' && (
             <>
+              <SettingsHead title="Appearance" />
               <div className="ambio-settings__row">
                 <div>
                   <strong>Theme</strong>
@@ -604,52 +607,59 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
 
           {section === 'mcp' && <ToolServerSettings projectRoot={project?.rootPath} projectName={project?.name} />}
 
-          {section === 'account' && <AccountSettings onOpenDevices={() => setSection('devices')} />}
+          {section === 'account' && <>
+            <SettingsHead title="Account" />
+            <AccountSettings onOpenDevices={() => setSection('devices')} />
+          </>}
 
-          {section === 'devices' && <DeviceSettings onOpenAccount={() => setSection('account')} />}
+          {section === 'devices' && <>
+            <SettingsHead title="Devices">Follow your agents, answer their questions and send new work from your phone, while Ambio is open on this computer.</SettingsHead>
+            <DeviceSettings onOpenAccount={() => setSection('account')} />
+          </>}
 
           {section === 'privacy' && (
             <>
-              <p className="ambio-settings__text">
-                Project maps and history stay on this machine. Integrated chat sends messages and agent-read context to your chosen model service. Ambio does not collect usage analytics.
-                Diagnostics are only ever copied by you.
-              </p>
-              <PathRow label="Project data" path={paths?.data} onOpen={() => void window.ambio?.openAppPath('data')} />
-              <PathRow label="Logs" path={paths?.logs} onOpen={() => void window.ambio?.openAppPath('logs')} />
-              <div className="ambio-settings__row">
-                <div><strong>Diagnostics</strong><small>Version, OS and recent log lines, with your home folder replaced by ~.</small></div>
-                <button type="button" className="ambio-settings__button" onClick={() => emitCommand('help.copyDiagnostics')}>Copy</button>
-              </div>
-              <div className="ambio-settings__row">
-                <div>
-                  <strong>Agents in the browser</strong>
-                  <small>{settings.agentBrowser === 'own' ? 'Agents browse in a profile of their own, signed out of every site. They ask before using one of your tabs.'
-                    : settings.agentBrowser === 'shared' ? 'Agents browse signed in as you, on every site you are signed in to in the Browser panel.'
-                      : 'Agents cannot use the Browser panel.'}</small>
+              <SettingsHead title="Privacy &amp; Data"
+                action={<button type="button" className="ambio-settings__link" onClick={() => void window.ambio?.openHelp('privacy')}>Privacy policy</button>}>
+                Project maps and history stay on this computer. Integrated chat sends messages and agent-read context to your chosen model service. Ambio does not collect usage analytics.
+              </SettingsHead>
+              <SettingsGroup title="Browser panel">
+                <div className="ambio-settings__row">
+                  <div>
+                    <strong>Agents in the browser</strong>
+                    <small>{settings.agentBrowser === 'own' ? 'Agents browse in a profile of their own, signed out of every site. They ask before using one of your tabs.'
+                      : settings.agentBrowser === 'shared' ? 'Agents browse signed in as you, on every site you are signed in to in the Browser panel.'
+                        : 'Agents cannot use the Browser panel.'}</small>
+                  </div>
+                  <Select<AppSettings['agentBrowser']>
+                    className="ambio-settings__select-wide"
+                    value={settings.agentBrowser}
+                    label="Agents in the browser"
+                    options={[
+                      { value: 'own', label: 'Their own profile' },
+                      { value: 'shared', label: 'Your sign-ins' },
+                      { value: 'off', label: 'Off' },
+                    ]}
+                    onChange={agentBrowser => update({ agentBrowser })}
+                  />
                 </div>
-                <Select<AppSettings['agentBrowser']>
-                  className="ambio-settings__select-wide"
-                  value={settings.agentBrowser}
-                  label="Agents in the browser"
-                  options={[
-                    { value: 'own', label: 'Their own profile' },
-                    { value: 'shared', label: 'Your sign-ins' },
-                    { value: 'off', label: 'Off' },
-                  ]}
-                  onChange={agentBrowser => update({ agentBrowser })}
-                />
-              </div>
-              <ClearBrowsingData />
-              <DeleteAllData />
-              <div className="ambio-settings__row">
-                <div><strong>Privacy policy</strong><small>Exactly what stays local and what does not.</small></div>
-                <button type="button" className="ambio-settings__button" onClick={() => void window.ambio?.openHelp('privacy')}>Read</button>
-              </div>
+                <ClearBrowsingData />
+              </SettingsGroup>
+              <SettingsGroup title="On this computer">
+                <PathRow label="Project data" path={paths?.data} onOpen={() => void window.ambio?.openAppPath('data')} />
+                <PathRow label="Logs" path={paths?.logs} onOpen={() => void window.ambio?.openAppPath('logs')} />
+                <div className="ambio-settings__row">
+                  <div><strong>Diagnostics</strong><small>Version, OS and recent log lines, with your home folder replaced by ~. Only ever copied by you.</small></div>
+                  <button type="button" className="ambio-settings__button" onClick={() => emitCommand('help.copyDiagnostics')}>Copy</button>
+                </div>
+                <DeleteAllData />
+              </SettingsGroup>
             </>
           )}
 
           {section === 'advanced' && (
             <>
+              <SettingsHead title="Advanced" />
               <Toggle
                 label="Developer menu"
                 detail="Adds Reload and Developer Tools to the View menu."
@@ -688,6 +698,7 @@ function ZoomSlider({ value, onCommit }: { value: number; onCommit: (value: numb
         max={UI_ZOOM_MAX}
         step={0.1}
         value={shown}
+        style={{ '--fill': (shown - UI_ZOOM_MIN) / (UI_ZOOM_MAX - UI_ZOOM_MIN), '--steps': Math.round((UI_ZOOM_MAX - UI_ZOOM_MIN) / 0.1) } as CSSProperties}
         aria-label="Interface zoom"
         aria-valuetext={`${Math.round(shown * 100)}%`}
         onChange={event => setDraft(Number(event.target.value))}

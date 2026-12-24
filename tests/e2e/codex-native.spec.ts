@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, agentSetup, setAgentAccess, skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
+import { newConversation } from './drawers'
 
 test('native Codex streams, accepts corrections, stops, resumes, asks permission and runs review', async () => {
   test.setTimeout(90000)
@@ -271,7 +272,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await expect.poll(() => captured().questionReply?.message).toContain('declined')
     await expect(inbox.locator('.ambio-turn').last()).toContainText('finished without replying')
     // An installed version losing qualification must not widen a saved Auto choice.
-    await inbox.getByRole('button', { name: 'New conversation', exact: true }).click()
+    await newConversation(page)
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('agent:delivery-hosts')
       ipcMain.handle('agent:delivery-hosts', () => [{ id: 'codex', label: 'Codex CLI', route: 'run', available: true, detail: '', access: ['confirm', 'full'] }])

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { newFilePath } from './explorerNewFile'
 import { InboxIcon } from './InboxIcon'
+import { Select } from './ui/Select'
 
 /** A file being named in the editor explorer, before it exists. */
 export interface NewFileDraft {
@@ -63,9 +64,8 @@ export function ExplorerNewFileRow({ draft, onCreate, onCancel }: {
     </div>
     {draft.panel === 'systems' && <div className="source-explorer__draft-where">
       {draft.folders.length > 1
-        ? <label>in <select aria-label="Folder" value={folder} disabled={busy} onChange={event => setFolder(event.target.value)}>
-          {draft.folders.map(path => <option key={path} value={path}>{folderName(path)}</option>)}
-        </select></label>
+        ? <label>in <Select label="Folder" value={folder} disabled={busy} onChange={setFolder}
+          options={draft.folders.map(path => ({ value: path, label: folderName(path) }))} /></label>
         : <span title={folderName(folder)}>in {folderName(folder)}</span>}
     </div>}
     {error && <p className="source-explorer__draft-error" role="alert">{error}</p>}

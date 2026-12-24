@@ -55,11 +55,9 @@ test('an ACP agent that does not list /usage is never sent it (it would go to th
 })
 
 test('a client with no headless usage says where its limits are, without starting it', async () => {
-  for (const hostId of ['copilot-cli', 'grok', 'muse']) {
-    const usage = await clientUsage(hostId, hostId, { command: 'never-started', args: [] })
-    assert.equal(usage.state, 'none')
-    assert.ok(usage.note.length > 20, hostId)
-  }
+  const usage = await clientUsage('someone-new', 'New', { command: 'never-started', args: [] })
+  assert.equal(usage.state, 'none')
+  assert.ok(usage.note.length > 20)
 })
 
 test("Copilot's print mode gets attached images with --attachment, in formats it takes", () => {
@@ -104,16 +102,8 @@ function antigravityStandIn(mode) {
         process.stdout.write(${JSON.stringify(payload)} + '\\n')
         process.exit(0)
       }
-      if (${JSON.stringify(mode)} === 'legacy') {
-        process.stderr.write('Error: unexpected argument "usage".\\n')
-        process.exit(2)
-      }
       process.stderr.write('Not signed in.\\n')
       process.exit(1)
-    }
-    if (args[0] === '-p' && args[1] === '/usage') {
-      process.stdout.write(JSON.stringify({ event: 'command_result', ...${payload} }) + '\\n')
-      process.exit(0)
     }
     process.exit(1)
   `)
@@ -121,21 +111,12 @@ function antigravityStandIn(mode) {
   return { launcher: { command: process.execPath, args: [script] }, calls }
 }
 
-test('Antigravity usage prefers `agy usage --json` and falls back to `/usage` only on older CLIs', async () => {
+test('Antigravity usage is read with `agy usage --json`, and a failure starts nothing else', async () => {
   const direct = antigravityStandIn('direct')
   const directResult = await clientUsage('antigravity-cli', 'Antigravity', direct.launcher)
   assert.equal(directResult.state, 'read')
   assert.deepEqual(directResult.windows, [{ label: 'Weekly (Gemini Models)', usedPercent: 25, resetsAt: '2026-12-08T18:33:14Z' }])
   assert.deepEqual(direct.calls(), [{ args: ['usage', '--json'], disableAutoUpdate: 'true' }])
-
-  const legacy = antigravityStandIn('legacy')
-  const legacyResult = await clientUsage('antigravity-cli', 'Antigravity', legacy.launcher)
-  assert.equal(legacyResult.state, 'read')
-  assert.deepEqual(legacyResult.windows, [{ label: 'Weekly (Gemini Models)', usedPercent: 25, resetsAt: '2026-12-08T18:33:14Z' }])
-  assert.deepEqual(legacy.calls(), [
-    { args: ['usage', '--json'], disableAutoUpdate: 'true' },
-    { args: ['-p', '/usage', '--output-format', 'stream-json'], disableAutoUpdate: 'true' },
-  ])
 
   const signedOut = antigravityStandIn('signed-out')
   const signedOutResult = await clientUsage('antigravity-cli', 'Antigravity', signedOut.launcher)

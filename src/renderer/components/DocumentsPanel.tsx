@@ -1,5 +1,6 @@
 import { Chevron } from './ui/Chevron'
 import { useEffect, useMemo, useState } from 'react'
+import { publishDocument } from '../app/onScreen'
 import { isDocumentationFile } from '../../shared/fileKinds'
 import type { DbFile } from '../../shared/types'
 import { apiGetFileSource } from '../canvas/arcdApi'
@@ -46,6 +47,9 @@ export function DocumentsPanel({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState('')
   const [browsing, setBrowsing] = useState(!requestedDocument)
   const [selectedId, setSelectedId] = useState<string | null>(requestedDocument?.fileId ?? null)
+  // What an agent asked about "this document" is told.
+  useEffect(() => { publishDocument(browsing ? null : selectedId) }, [browsing, selectedId])
+  useEffect(() => () => publishDocument(null), [])
   const [content, setContent] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)

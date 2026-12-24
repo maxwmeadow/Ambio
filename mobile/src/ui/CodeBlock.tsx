@@ -80,7 +80,7 @@ export function highlight(code: string, language: string, palette?: Palette): Re
   } catch { return code }
 }
 
-export const CodeBlock = memo(function CodeBlock({ code, language }: { code: string; language?: string | null }) {
+export const CodeBlock = memo(function CodeBlock({ code, language, marked }: { code: string; language?: string | null; /** The code with a search's matches lit, in place of its colours. */ marked?: ReactNode }) {
   const palette = usePalette()
   const insets = useSafeAreaInsets()
   const [full, setFull] = useState(false)
@@ -105,7 +105,7 @@ export const CodeBlock = memo(function CodeBlock({ code, language }: { code: str
   )
   const body = (expanded: boolean) => (
     <ScrollView horizontal contentContainerStyle={styles.body} showsHorizontalScrollIndicator={expanded}>
-      <Text selectable style={[styles.code, { color: palette.ink }, expanded && styles.large]}>{tokens}</Text>
+      <Text selectable style={[styles.code, { color: palette.ink }, expanded && styles.large]}>{marked ?? tokens}</Text>
     </ScrollView>
   )
   return (

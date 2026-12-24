@@ -314,11 +314,12 @@ func (s *Server) handleFinishRunWorktree(w http.ResponseWriter, r *http.Request)
 // changes, which Git would otherwise carry across or refuse halfway.
 func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		WorkspaceID string `json:"workspaceId"`
-		Repository  string `json:"repository"`
-		Branch      string `json:"branch"`
-		Create      bool   `json:"create"`
-		Remote      string `json:"remote"`
+		WorkspaceID string            `json:"workspaceId"`
+		Repository  string            `json:"repository"`
+		Branch      string            `json:"branch"`
+		Create      bool              `json:"create"`
+		Expected    *gitworktree.Head `json:"expected"`
+		Remote      string            `json:"remote"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -373,12 +374,23 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		indexer.NoteRepositoryHead(sqlDB, floor, body.Repository)
+		unlock := s.branchLock(body.WorkspaceID)
+		defer unlock()
+		if _, err := s.nestedMapsLocked(sqlDB, floor, nil); err != nil {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
 	}
 	if body.Repository == "" {
 		// The map as it is now is the leaving branch's.
 		if err := s.captureLiveBranch(sqlDB, body.WorkspaceID); err != nil {
-			log.Printf("[archd] capture branch map before switching: %v", err)
+			jsonError(w, "Could not save the current branch map. "+err.Error(), http.StatusConflict)
+			return
 		}
+	}
+	if err := gitworktree.CheckWriteTarget(focused.Path, focused.Branch, body.Expected); err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
+		return
 	}
 	if err := switchTo(focused.Path, body.Branch); err != nil {
 		message := err.Error()

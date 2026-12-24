@@ -49,7 +49,7 @@ test('agents Ambio runs get every permission they offer; a read-only turn loses 
       if (host === 'cursor-cli') assert.equal(args[args.indexOf('--mode') + 1], 'plan')
       if (host === 'grok') assert.equal(args[args.indexOf('--sandbox') + 1], 'read-only')
       if (host === 'muse') assert.deepEqual(args, ['serve'])
-      if (host === 'antigravity-cli') assert.ok(args.includes('--dangerously-skip-permissions'))
+      if (host === 'antigravity-cli') assert.deepEqual(args, ['acp'])
     }
     const { args: build, sdk } = deliveryPlan(host, mcp, 'ws', 'Claim work order x', { readOnly: false })
     if (host === 'claude-code') {
@@ -61,7 +61,7 @@ test('agents Ambio runs get every permission they offer; a read-only turn loses 
     if (host === 'cursor-cli') assert.ok(build.includes('--force'))
     if (host === 'grok') assert.equal(build[build.indexOf('--sandbox') + 1], 'off')
     if (host === 'muse') assert.deepEqual(build, ['serve'])
-    if (host === 'antigravity-cli') assert.ok(build.includes('--dangerously-skip-permissions'))
+    if (host === 'antigravity-cli') assert.deepEqual(build, ['acp'])
   }
   // A continued Codex session is given the same sandbox.
   const resumed = deliveryPlan('codex', mcp, 'ws', 'p', { readOnly: false, resume: 'thread-1' }).args
@@ -178,7 +178,8 @@ test('Claude SDK runs at the chosen access level and mapping keeps its scoped MC
   assert.equal(mapped.mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, undefined)
   assert.deepEqual(agentDriver('claude-code').access, ['confirm', 'edits', 'auto', 'full'])
   assert.deepEqual(agentDriver('codex').access, ['confirm', 'auto', 'full'])
-  assert.equal(agentDriver('copilot-cli').access, undefined)
+  for (const host of ['antigravity-cli', 'copilot-cli', 'grok', 'muse']) assert.deepEqual(agentDriver(host).access, ['confirm', 'edits', 'auto', 'full'], host)
+  for (const host of ['cursor-cli', 'devin-cli']) assert.equal(agentDriver(host).access, undefined, host)
   // Cursor's headless run accepts the workspace and Ambio's MCP server itself.
   const cursor = deliveryPlan('cursor-cli', mcp, 'ws', 'p', { readOnly: true }).args
   assert.ok(cursor.includes('--trust') && cursor.includes('--approve-mcps'))
@@ -232,23 +233,19 @@ test('each host\'s output is read for its session and for what the agent is doin
     { sessionId: 'c1', events: [{ kind: 'tool', text: 'read · a.ts' }] })
 })
 
-test('Antigravity\'s own CLI runs in print mode with every permission granted, and continues its conversation', t => {
-  const driver = agentDriver('antigravity-cli')
-  const first = driver.plan({ hostId: 'antigravity-cli', readOnly: false, mcp, workspaceId: 'ws', prompt: 'Claim work order x' })
-  // Its print mode cannot ask, so every permission is granted up front.
-  assert.deepEqual(first.args, ['-p', 'Claim work order x', '--output-format', 'stream-json', '--print-timeout', '24h', '--dangerously-skip-permissions'])
-  assert.equal(driver.resumable, true)
-  assert.equal(first.stdin, undefined)
-  const next = driver.plan({ hostId: 'antigravity-cli', readOnly: true, mcp, workspaceId: 'ws', prompt: 'p', resume: 'conv-1' })
-  assert.deepEqual(next.args.slice(-2), ['--conversation', 'conv-1'])
-  assert.ok(next.args.includes('--dangerously-skip-permissions'))
-  assert.equal(driver.read(JSON.stringify({ type: 'init', conversation_id: 'conv-1' })).sessionId, 'conv-1')
-  assert.deepEqual(driver.read(JSON.stringify({ type: 'step_update', step: { type: 'tool', status: 'started', tool: { name: 'read_file', args: { path: 'a.ts' } } } })).events, [{ kind: 'tool', text: 'read_file · a.ts' }])
-  assert.deepEqual(driver.read(JSON.stringify({ type: 'step_update', step: { type: 'agent_response', text: 'Done.' } })).events, [{ kind: 'text', text: 'Done.' }])
-  assert.deepEqual(driver.read(JSON.stringify({ type: 'step_update', step: { type: 'agent_response', delta: 'Do' } })).events, [])
-  assert.equal(driver.read(JSON.stringify({ type: 'result', status: 'ERROR', error: 'authentication required' })).events[0].kind, 'error')
-  assert.deepEqual(driver.read(JSON.stringify({ type: 'result', status: 'SUCCESS' })).events, [])
+test('Copilot below full access is allowed only Ambio up front, and a mapping turn keeps full access', () => {
+  const args = extra => agentDriver('copilot-cli').acpArgs({ hostId: 'copilot-cli', mcp, workspaceId: 'ws', prompt: 'p', readOnly: false, messageId: 'turn-1', ...extra })
+  const allowed = list => list.flatMap((item, at) => /^--(allow|deny)-tool$/.test(item) ? [`${item} ${list[at + 1]}`] : [])
+  assert.deepEqual(allowed(args({ access: 'confirm' })), ['--allow-tool ambio'])
+  assert.deepEqual(allowed(args({ access: 'auto' })), ['--allow-tool ambio'])
+  assert.deepEqual(allowed(args({ access: 'edits' })), ['--allow-tool ambio', '--allow-tool write'])
+  assert.deepEqual(allowed(args({ access: 'edits', readOnly: true })), ['--allow-tool ambio', '--deny-tool write'])
+  for (const access of ['confirm', 'edits', 'auto']) assert.ok(!args({ access }).some(item => item === '--yolo' || item.startsWith('--allow-all')), access)
+  assert.ok(args({ access: 'full' }).includes('--yolo'))
+  assert.ok(args({ access: 'confirm', mapping: { attempt: { id: 'a1' }, token: 't' } }).includes('--yolo'))
+})
 
+test('Antigravity CLI is offered when agy is on the path', t => {
   const root = fixture(t)
   const bin = path.join(root, 'bin')
   fs.mkdirSync(bin)
@@ -256,57 +253,6 @@ test('Antigravity\'s own CLI runs in print mode with every permission granted, a
   const offered = deliveryTargets([{ id: 'antigravity', label: 'Antigravity' }], { PATH: bin }, process.platform, root).find(target => target.id === 'antigravity-cli')
   assert.equal(offered?.route, 'run')
   assert.match(offered.detail, /started by Ambio/); assert.doesNotMatch(offered.detail, /Experimental/)
-})
-
-test('Antigravity 1.4 reports each step as it happens: tools when they start, text when it is done', () => {
-  const driver = agentDriver('antigravity-cli')
-  // Lines as agy 1.4.2 printed them.
-  const conversation = '1c5cd41f-9b8f-46db-bbba-f1aa1f697898'
-  const line = (event, payload) => JSON.stringify({ event, [event]: { conversation_id: conversation, ...payload } })
-  assert.equal(driver.read(line('init', { cwd: 'C:\\proj' })).sessionId, conversation)
-  assert.deepEqual(driver.read(line('step_update', { step_index: 0, state: 'DONE', step_type: 'user_input' })).events, [])
-  assert.deepEqual(driver.read(line('step_update', { step_index: 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'Get-ChildItem' } } })).events,
-    [{ id: `agy:${conversation}:2`, kind: 'tool', text: 'run_command · Get-ChildItem', status: 'inProgress' }])
-  assert.deepEqual(driver.read(line('step_update', { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'run_command' })).events,
-    [{ id: `agy:${conversation}:2`, kind: 'tool', text: 'run_command · Get-ChildItem', status: 'completed' }])
-  // An MCP call names its server, tool and arguments the way agy 1.5 writes them.
-  const mcpCall = (Arguments, ServerName = 'ambio') => line('step_update', { step_index: 5, state: 'ACTIVE', step_type: 'tool', tool_name: 'call_mcp_tool', tool_info: { name: 'call_mcp_tool', parameters: { ServerName, ToolName: 'edit_systems', Arguments } } })
-  assert.deepEqual(driver.read(mcpCall({ op: 'abort_session', sessionId: 's' })).events, [{ id: `agy:${conversation}:5`, kind: 'tool', text: 'Ambio · edit_systems · abort_session', status: 'inProgress' }])
-  assert.deepEqual(driver.read(mcpCall({ op: 'add_chunk', chunkId: 'chunk_1', systems: [] })).events, [{ id: `agy:${conversation}:5`, kind: 'tool', text: 'Ambio · edit_systems · add_chunk', status: 'inProgress' }])
-  assert.deepEqual(driver.read(mcpCall({}, 'other')).events, [{ id: `agy:${conversation}:5`, kind: 'tool', text: 'edit_systems', status: 'inProgress' }])
-  assert.deepEqual(driver.read(line('step_update', { step_index: 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Files in the current dir' })).events, [])
-  assert.deepEqual(driver.read(line('step_update', { step_index: 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'ectory.' })).events, [])
-  assert.deepEqual(driver.read(line('step_update', { step_index: 3, state: 'DONE', step_type: 'agent_response', text_delta: '\n' })).events,
-    [{ kind: 'text', text: 'Files in the current directory.' }])
-  // A step of a kind Ambio does not know is still said, so a long wait is never silent.
-  assert.deepEqual(driver.read(line('step_update', { step_index: 4, state: 'ACTIVE', step_type: 'background_task' })).events, [{ kind: 'tool', text: 'background task' }])
-  assert.equal(driver.read(line('result', { status: 'ERROR', error: 'quota exceeded' })).events[0].text, 'quota exceeded')
-  assert.deepEqual(driver.read(line('result', { status: 'SUCCESS', response: 'done' })).events, [])
-  // An agy too old for stream-json says how to fix it.
-  assert.match(driver.read('flag provided but not defined: -output-format').events[0].text, /agy update/)
-})
-
-test('a host that exits cleanly after being stopped from using Ambio is a failed turn that says how to fix it', async t => {
-  const root = fixture(t)
-  const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
-  const driver = agentDriver('antigravity-cli')
-  // What agy 1.0.16 prints, on its error output, before exiting 0.
-  const refusal = 'jetski: no output produced — a tool required the "mcp" permission that headless mode cannot prompt for, so it was auto-denied.'
-  const started = await runner.start({
-    workspaceId: 'ws', messageId: 'turn-agy', hostId: 'antigravity-cli', rootPath: root, revision: 'initial', prompt: 'p',
-    launcher: { command: process.execPath, args: [] }, args: ['-e', `console.error(${JSON.stringify(refusal)})`], stdin: undefined,
-    threadId: 'thread', readOnly: true, driver,
-  })
-  const run = await settled(runner, 'ws', started.key)
-  assert.equal(run.state, 'failed')
-  assert.match(run.detail, /could not do this turn/)
-  const [event] = runner.events('ws', run.key)
-  assert.equal(event.kind, 'error')
-  assert.match(event.text, /mcp\(ambio\/\*\).*permissions\.allow/)
-  // Any other refusal ends the run too, and says which permission it was.
-  assert.match(driver.readError('a tool required the "command" permission that headless mode cannot prompt for').events[0].text, /"command" permission/)
-  // The project folder is named as the workspace, or its MCP config is never loaded.
-  assert.deepEqual(deliveryPlan('antigravity-cli', mcp, 'ws', 'p', { cwd: '/proj' }).args, ['-p', 'p', '--output-format', 'stream-json', '--print-timeout', '24h', '--dangerously-skip-permissions', '--add-dir', '/proj'])
 })
 
 test('an npm-installed CLI is found by the entry its package declares, or the one it used to have', t => {
@@ -585,11 +531,6 @@ test('each agent\'s reasoning reaches the turn as thinking, where the agent show
   assert.deepEqual(cursor.read(JSON.stringify({ type: 'thinking', subtype: 'delta', session_id: 'c', text: 'Looking at ' })).events, [])
   assert.deepEqual(cursor.read(JSON.stringify({ type: 'thinking', subtype: 'delta', session_id: 'c', text: 'the sheet.' })).events, [])
   assert.deepEqual(cursor.read(JSON.stringify({ type: 'thinking', subtype: 'completed', session_id: 'c' })).events, [{ kind: 'thinking', text: 'Looking at the sheet.' }])
-
-  const antigravity = agentDriver('antigravity-cli')
-  // agy 1.4 reports only a count of thinking tokens: nothing to show.
-  assert.deepEqual(antigravity.read(JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'a', step_type: 'agent_response', state: 'DONE', usage: { thinking_tokens: 771 } } })).events, [])
-  assert.deepEqual(antigravity.read(JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'a', step_type: 'agent_response', thinking: 'Planning the reply.' } })).events, [{ kind: 'thinking', text: 'Planning the reply.' }])
 })
 
 
@@ -719,4 +660,11 @@ test("a team's lead gets the team endpoint on the Ambio server Ambio configures 
   }
   const mapping = deliveryPlan('claude-code', mcp, 'ws', 'Map it', { team, mapping: { attempt: { id: 'a' }, token: 't' } })
   assert.ok(!JSON.stringify(mapping).includes('AMBIO_TEAM'), 'a mapping turn never leads a team')
+})
+
+test('Codex’s memory follows the person’s choice, except while it maps the project', () => {
+  const args = turn => deliveryPlan('codex', mcp, 'ws', 'p', { readOnly: false, ...turn }).args.join(' ')
+  assert.match(args({ codexMemory: true }), /-c features\.memories=true/)
+  assert.match(args({ codexMemory: false, resume: 'thread-1' }), /-c features\.memories=false/)
+  assert.doesNotMatch(args({}), /features\.memories/)
 })

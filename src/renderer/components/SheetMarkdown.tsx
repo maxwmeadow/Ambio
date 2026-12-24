@@ -10,6 +10,7 @@ import { useGraphStore } from '../store/graphStore'
 import { useSheetStore } from '../store/sheetStore'
 import { raiseNotice } from '../store/interruptionStore'
 import { SHEET_TEMPLATES } from '../canvas/sheetTemplates'
+import { Select } from './ui/Select'
 import { mapAsMermaid } from '../canvas/mermaidExport'
 import { looksLikeMermaid, mermaidToSheetMarkdown } from '../canvas/mermaidImport'
 import { DialogActions, DialogButton, DialogError, DialogField, DialogForm, DialogFrame, DialogNote } from './ui/DialogPrimitives'
@@ -78,6 +79,7 @@ function asSpec(text: string): string {
 
 function ImportDialog({ workspaceId, onClose }: { workspaceId: string; onClose: () => void }) {
   const [markdown, setMarkdown] = useState('')
+  const [start, setStart] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fetchSheets = useSheetStore(s => s.fetchSheets)
@@ -120,18 +122,17 @@ function ImportDialog({ workspaceId, onClose }: { workspaceId: string; onClose: 
       <DialogForm onSubmit={submit}>
         {error && <DialogError>{error}</DialogError>}
         <DialogField label="Start from" optional="optional - a starter sheet to edit">
-          <select
+          <Select
+            label="Start from"
             className="ambio-dialog-input"
-            aria-label="Start from"
-            defaultValue=""
-            onChange={event => {
-              const template = SHEET_TEMPLATES.find(item => item.id === event.target.value)
+            value={start}
+            options={[{ value: '', label: 'A blank spec' }, ...SHEET_TEMPLATES.map(template => ({ value: template.id, label: template.label }))]}
+            onChange={id => {
+              setStart(id)
+              const template = SHEET_TEMPLATES.find(item => item.id === id)
               if (template) setMarkdown(template.markdown)
             }}
-          >
-            <option value="">A blank spec</option>
-            {SHEET_TEMPLATES.map(template => <option key={template.id} value={template.id}>{template.label}</option>)}
-          </select>
+          />
         </DialogField>
         <DialogField label="Markdown spec">
           <textarea

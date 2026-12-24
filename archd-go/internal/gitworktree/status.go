@@ -12,6 +12,7 @@ type Status struct {
 	// ChangedFiles counts staged, unstaged and untracked paths in the folder.
 	ChangedFiles int
 	Upstream     string
+	UpstreamGone bool
 	Ahead        int
 	Behind       int
 }
@@ -34,7 +35,10 @@ func parseStatus(output []byte) Status {
 		switch {
 		case strings.HasPrefix(field, "# branch.upstream "):
 			status.Upstream = strings.TrimPrefix(field, "# branch.upstream ")
+			// Git omits branch.ab if the configured upstream is missing.
+			status.UpstreamGone = true
 		case strings.HasPrefix(field, "# branch.ab "):
+			status.UpstreamGone = false
 			for _, count := range strings.Fields(strings.TrimPrefix(field, "# branch.ab ")) {
 				value, err := strconv.Atoi(strings.TrimLeft(count, "+-"))
 				if err != nil {

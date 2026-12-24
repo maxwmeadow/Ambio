@@ -52,7 +52,7 @@ test('opens an unmapped folder in setup, and opens a file in a registered unmapp
   const code = workspace.getByRole('button', { name: 'Code' })
   const map = workspace.getByRole('button', { name: 'Map' })
   await expect(code).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.source-preview-dialog').getByRole('button', { name: 'Files', exact: true })).toHaveAttribute('aria-expanded', 'true')
   const editor = page.locator('.source-preview-panel:not([hidden]) .cm-content')
   await expect(editor).toContainText('casual')
   await editor.press('ControlOrMeta+a')

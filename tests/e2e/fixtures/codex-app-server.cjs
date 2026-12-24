@@ -82,4 +82,6 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (m.method === 'turn/interrupt') { captured.interrupted = true; capture(); reply({}); return complete('interrupted') }
   if (m.id === 900 && m.result) { captured.decision = m.result.decision; capture(); return complete() }
   if (m.id === 901) { captured.questionReply = m.result ?? m.error; capture(); return complete() }
+  // As Codex does: a request it does not know is refused, not left waiting.
+  if (m.method && m.id !== undefined) send({ id: m.id, error: { code: -32601, message: `Unknown method ${m.method}` } })
 }).on('close', () => process.exit())

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { DeliveryRun } from '../../shared/agentDelivery'
 import { taskRunning, type BackgroundTask } from '../../shared/backgroundTasks'
 import { elapsed } from '../../shared/turnPresentation'
@@ -58,4 +58,39 @@ export function BackgroundTaskRow({ run, task, working }: { run: DeliveryRun; ta
         : output !== undefined && <p className="ambio-team__quiet">{task.detail ?? (running ? 'Nothing printed yet.' : 'It printed nothing.')}</p>}
     </div>}
   </section>
+}
+
+/**
+ * Beside the client while the agent runs something in the background: each
+ * task with its output and its own Stop. The count says how many run now.
+ * With nothing running it is not there at all.
+ */
+export function BackgroundTasksButton({ tasks, working }: { tasks: { run: DeliveryRun; task: BackgroundTask }[]; working: (run: DeliveryRun) => boolean }) {
+  const [open, setOpen] = useState(false)
+  const area = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (event: PointerEvent) => { if (!area.current?.contains(event.target as Node)) setOpen(false) }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault(); event.stopPropagation(); setOpen(false)
+      area.current?.querySelector<HTMLButtonElement>('.ambio-tasks__toggle')?.focus()
+    }
+    document.addEventListener('pointerdown', away, true)
+    document.addEventListener('keydown', escape, true)
+    return () => { document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', escape, true) }
+  }, [open])
+  const count = tasks.length
+  useEffect(() => { if (!count) setOpen(false) }, [count])
+  if (!count) return null
+  const label = `Background tasks, ${count} running`
+  return <div ref={area} className="ambio-tasks">
+    <button type="button" className="ambio-inbox__icon ambio-tasks__toggle" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <InboxIcon name="tasks" size={14} /><span className="ambio-tasks__count">{count}</span>
+    </button>
+    {open && <div className="ambio-tasks__panel" role="dialog" aria-label="Background tasks">
+      <h3>Background tasks</h3>
+      {tasks.map(({ run, task }) => <BackgroundTaskRow key={`${run.key}:${task.id}`} run={run} task={task} working={working(run)} />)}
+    </div>}
+  </div>
 }

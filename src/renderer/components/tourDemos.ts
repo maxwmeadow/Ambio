@@ -7,12 +7,12 @@
 // quickly back and forth must never let one stop record another stop's sheet
 // or panel as "what was open before", or undo out of order.
 import { flushSync } from 'react-dom'
-import { CLOSE_TERMINAL_PANEL } from './WorkbenchSidebars'
+import { CLOSE_AGENT_PANEL, CLOSE_TERMINAL_PANEL } from './WorkbenchSidebars'
 import { TUTORIAL_CHECKOUT_FILES, TUTORIAL_MOVE, TUTORIAL_SHEETS, type TourDemo } from '../../shared/tutorial'
 import { emitCommand } from '../app/commands'
 import { useConversationPreferences } from '../store/conversationPreferences'
 import { useHistoryStore } from '../store/historyStore'
-import { CLOSE_AGENT_PANEL } from './SessionStrip'
+import { useDrawerStore } from '../store/drawerStore'
 import { useGraphStore } from '../store/graphStore'
 import { refreshInbox, useSheetStore } from '../store/sheetStore'
 import { useTutorialStore } from '../store/tutorialStore'
@@ -245,10 +245,10 @@ async function showReviewChanges(): Promise<ShownDemo> {
 }
 
 async function showInfrastructure(): Promise<ShownDemo> {
-  const graph = useGraphStore.getState()
-  if (graph.infraSidebarOpen) return { undo: nothing }
-  graph.setInfraSidebarOpen(true)
-  return { undo: async () => { useGraphStore.getState().setInfraSidebarOpen(false) } }
+  const before = useDrawerStore.getState().map
+  if (before === 'infra') return { undo: nothing }
+  useDrawerStore.getState().setMap('infra')
+  return { undo: async () => { useDrawerStore.getState().setMap(before) } }
 }
 
 async function closeTutorialTerminal() {

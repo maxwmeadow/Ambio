@@ -7,7 +7,16 @@ export function isAuthoredSystem(system: FloorSystem): boolean {
   return system.source === 'user' || system.source === 'agent'
 }
 
-/** Inferred groupings stay off the Floor. Repository frames describe real boundaries. */
+/** An empty Git boundary is not an architectural responsibility. Preserve
+ * adopted frames and any containers with explicit membership. */
+export function visibleMapSystems<T extends FloorSystem>(systems: T[], files: FileHome[]): T[] {
+  const shown = systems.filter(isShownSystem)
+  if (!shown.some(system => system.source === 'repository')) return shown
+  const used = new Set(shown.map(system => system.parentId))
+  for (const file of files) if (file.systemId) used.add(file.systemId)
+  return shown.filter(system => system.source !== 'repository' || system.parentId || used.has(system.id))
+}
+
 export function isShownSystem(system: FloorSystem): boolean {
   return isAuthoredSystem(system) || system.kind === 'repository'
 }

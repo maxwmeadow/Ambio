@@ -1,3 +1,4 @@
+import { agentName } from '../../shared/agentDelivery'
 import { Chevron, DisclosureSummary } from './ui/Chevron'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
@@ -10,8 +11,12 @@ import { ConnectorLogo } from './ConnectorLogo'
 import { hasConnectorLogo, isAmbioClientId } from './connectorMarks'
 import { InboxIcon } from './InboxIcon'
 import { MessageTools } from './MessageTools'
+import { SavedNotes } from './MemoryPanel'
 import { activityBlocks, isLiveStep } from '../../shared/agentActivity'
-import { deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import { questionAnswers } from '../../shared/agentQuestions'
+import { AnswerRecord } from './PinnedQuestion'
+import { answeredInTurn, compactionNotes, deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
 
 /**
@@ -25,24 +30,27 @@ import '../styles/agentTurn.css'
  */
 
 export const FileStepFocusContext = createContext<Pick<AgentFileStep, 'itemId' | 'runId'> | null>(null)
+/** Steps whose command or subagent still runs in the background after the reply. */
+const BackgroundStepsContext = createContext<ReadonlySet<string>>(new Set())
+const NO_STEPS: ReadonlySet<string> = new Set()
 const isFocusedStep = (item: WorkItem, focus: Pick<AgentFileStep, 'itemId' | 'runId'> | null) =>
   !!focus && item.key === focus.itemId && item.runId === focus.runId
 
 /**
  * The same timeline streams live and remains available on the finished turn.
  */
-function AgentWork({ items, rootPath, working = false, mapLinks }: { items: WorkItem[]; rootPath?: string; working?: boolean; mapLinks?: boolean }) {
+function AgentWork({ items, agent, rootPath, working = false, mapLinks }: { agent: string; items: WorkItem[]; rootPath?: string; working?: boolean; mapLinks?: boolean }) {
   if (!items.length) return null
   return <ol className="ambio-inbox__activity ambio-turn__work" aria-label="What the agent is doing">
     {activityBlocks(items).map(block => block.kind === 'group'
       ? <li key={block.key} data-kind="steps"><AgentSteps items={block.items} rootPath={rootPath} working={working} /></li>
       : <li key={block.item.key} data-kind={block.item.kind} data-live={working && block.item.kind === 'text' && block.item.live ? 'true' : undefined}>
-        <TimelineEntry item={block.item} rootPath={rootPath} working={working} mapLinks={mapLinks} />
+        <TimelineEntry item={block.item} agent={agent} rootPath={rootPath} working={working} mapLinks={mapLinks} />
       </li>)}
   </ol>
 }
 
-function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; rootPath?: string; working: boolean; mapLinks?: boolean }) {
+function TimelineEntry({ item, agent, rootPath, working, mapLinks }: { item: WorkItem; agent: string; rootPath?: string; working: boolean; mapLinks?: boolean }) {
   switch (item.kind) {
     case 'tool': return <ToolLine item={item} rootPath={rootPath} revealed working={working} />
     case 'thinking': return <div className="ambio-turn__thinking">
@@ -53,7 +61,11 @@ function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; 
     case 'text': {
       return <div className="ambio-turn__update"><AgentMessageContent text={item.text} mapLinks={mapLinks} /></div>
     }
-    case 'sent': return <p><small>You</small>{item.text}</p>
+    case 'sent': {
+      const answers = questionAnswers(item.text)
+      return answers ? <div className="ambio-turn__answered">{answers.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agent} />)}</div> : <p><small>You</small>{item.text}</p>
+    }
+    case 'compacted': return <p>{item.text}</p>
     case 'error': return <p>{errorLine(item.text, rootPath)}</p>
   }
 }
@@ -64,8 +76,10 @@ function AgentSteps({ items, rootPath, working }: { items: WorkItem[]; rootPath?
   const focus = useContext(FileStepFocusContext)
   const containsFocus = items.some(item => isFocusedStep(item, focus))
   useEffect(() => { if (containsFocus) setOpen(true) }, [focus, containsFocus])
+  const background = useContext(BackgroundStepsContext)
   const summary = stepGroup(items, rootPath, working)
-  const running = summary.running
+  const still = !summary.running ? items.findLast(item => background.has(item.key)) : undefined
+  const running = summary.running ?? (still && stepView(still, rootPath, false).name)
   return <div className="ambio-turn__steps" data-open={open ? 'true' : undefined} data-live={running ? 'true' : undefined}>
     <button type="button" className="ambio-turn__steps-toggle" aria-expanded={open} data-running={running ? 'true' : undefined} onClick={() => setOpen(!open)}>
       <Chevron size={11} expanded={open} />
@@ -121,7 +135,7 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
     return () => cancelAnimationFrame(frame)
   }, [focused, focus, revealed])
   const step = stepView(item, rootPath, working)
-  const { live } = step
+  const live = step.live || useContext(BackgroundStepsContext).has(item.key)
   const line = <>
     <span className="ambio-turn__verb" data-badge={step.badge}>{step.verb}</span>
     <span className="ambio-turn__what">
@@ -161,8 +175,14 @@ export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientI
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork }: {
+export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork, background, saved, compacting }: {
+  /** The notes the turn saved to its client's memory. */
+  saved?: ReactNode
   agent: string
+  /** The agent is summarizing the conversation to free its context. */
+  compacting?: boolean
+  /** What this turn left running after its reply: the folded work says so and keeps moving. */
+  background?: { count: number; steps: ReadonlySet<string> }
   /** The client, shown by its logo. */
   clientId?: string
   /** Inside something that already names the agent (a team's task): no card or heading of its own. */
@@ -241,7 +261,11 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
   // The same disclosure stays mounted through the handoff, allowing its
   // live contents to fold closed instead of disappearing on completion.
   const hasWork = work.length > 0 || !!footer
-  const showDisclosure = working || (hasWork || hasAnswer && answerMode === 'pending') && (hasAnswer || answerMode === 'pending')
+  const still = !working && !!background?.count
+  const showDisclosure = working || still || (hasWork || hasAnswer && answerMode === 'pending') && (hasAnswer || answerMode === 'pending')
+  // As a question names it, without how it was started ("Claude Code CLI").
+  const heard = clientId ? agentName(clientId) : agent.replace(/ CLI$/, '')
+  const notes = compactionNotes(items)
   const signIn = !working ? items.find(item => item.signIn)?.signIn : undefined
   return <section className={`${bare ? 'ambio-turn ambio-turn--bare' : 'ambio-inbox__reply ambio-turn'}${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
     {!bare && <div className="ambio-inbox__reply-heading">
@@ -250,17 +274,28 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
       {!working && !stopped && !!answeredAt && <time className="ambio-turn__time" title={new Date(answeredAt).toLocaleString()} dateTime={new Date(answeredAt).toISOString()}>{new Date(answeredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
     </div>}
     {showDisclosure ? <details ref={fold} className="ambio-turn__fold">
-      <DisclosureSummary>{working ? <span className="ambio-turn__working-summary" data-live="true">Working…</span> : summary}</DisclosureSummary>
+      <DisclosureSummary>{working ? <span className="ambio-turn__working-summary" data-live="true">Working…</span>
+        : still ? <span className="ambio-turn__working-summary" data-live="true">{background!.count === 1 ? '1 background task running' : `${background!.count} background tasks running`}</span>
+          : summary}</DisclosureSummary>
       <div ref={foldBody} className="ambio-turn__fold-body">
-        <AgentWork items={work} rootPath={rootPath} working={working} mapLinks={mapLinks} />
+        <BackgroundStepsContext.Provider value={still ? background!.steps : NO_STEPS}>
+          <AgentWork items={work} agent={heard} rootPath={rootPath} working={working} mapLinks={mapLinks} />
+        </BackgroundStepsContext.Provider>
         {working && !items.length && <p className="ambio-turn__starting" data-live="true">Starting…</p>}
         {footer && <div className="ambio-turn__footer">{footer}</div>}
       </div>
-    </details> : !hasAnswer && <AgentWork items={work} rootPath={rootPath} mapLinks={mapLinks} />}
+    </details> : !hasAnswer && <AgentWork items={work} agent={heard} rootPath={rootPath} mapLinks={mapLinks} />}
+    {/* What the person answered mid-turn stays in sight when the work folds away. */}
+    {!working && answerMode !== 'pending' && answeredInTurn(items, answer?.text).map(({ answer: given, said }) => <div key={given.id} className="ambio-turn__answered">
+      <AnswerRecord answer={given} agent={heard} />{said && <AgentMessageContent text={said} mapLinks={mapLinks} />}
+    </div>)}
+    {notes.map((note, index) => <p key={index} className="ambio-inbox__notice">{note}</p>)}
+    {working && compacting && <p className="ambio-turn__starting" role="status" data-live="true">Compacting the conversation…</p>}
     {(status || ending) && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended" data-tone={ending?.tone}>{status ?? ending?.text}</p>}
     {(actions || footer && !showDisclosure) && <div className="ambio-turn__footer">{actions}{!showDisclosure && footer}</div>}
     {signIn && <AgentSignIn hostId={signIn} surface="turn" />}
     {answer && !working && answerMode !== 'pending' && <TurnAnswer text={answer.text} reveal={answerMode === 'reveal'} mapLinks={mapLinks} />}
+    {!working && answerMode !== 'pending' && saved}
     {answer && !working && answerMode !== 'pending' && <MessageTools text={answer.text} what="reply" onFork={onFork} />}
   </section>
 }
@@ -270,8 +305,10 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
  * it works, then folded above the reply. Without a run (an agent outside
  * Ambio replied) it is just the reply.
  */
-export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, retryDisabled, onFork, details, bare }: {
+export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, retryDisabled, onFork, details, bare, background }: {
   run?: DeliveryRun; hosts: DeliveryHost[]; events?: DeliveryEvent[]
+  /** The tasks this turn started that still run. */
+  background?: BackgroundTask[]
   opening?: { hostId: string; startedAt: number }
   reply?: { agent: string; body: string; createdAt?: number }
   onRetry?: () => void; retryDisabled?: boolean; onFork?: () => void
@@ -294,8 +331,13 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   // Stopped is said by the heading; anything else that ended without an answer says how, as the phone does.
   const ending = run && !wasStopped ? turnEnding({ agent: label, outcome: run.state, answered: !!reply, failure: run.failure, items, detail: run.detail, resume: plan }) : undefined
   const usage = outOfUsage && <UsageLimitNotice agent={label} failure={outOfUsage} entry={plan} />
-  const retry = onRetry && !outOfUsage && <button type="button" className="ambio-inbox__turn-action" disabled={retryDisabled} onClick={onRetry}>Try again</button>
-  return <AgentTurnCard agent={label} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={items} rootPath={run?.rootPath}
+  // A turn that only compacted did what it was asked.
+  const compactedOnly = run?.state === 'completed' && compactionNotes(items).length > 0
+  const retry = onRetry && !outOfUsage && !compactedOnly && <button type="button" className="ambio-inbox__turn-action" disabled={retryDisabled} onClick={onRetry}>Try again</button>
+  const steps = background?.flatMap(task => task.step ? [task.step] : [])
+  const still = background?.length ? { count: background.length, steps: new Set(steps) } : undefined
+  return <AgentTurnCard background={still} compacting={run?.context?.compacting} agent={label} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={items} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body } : undefined} answeredAt={reply?.createdAt} onFork={reply ? onFork : undefined} ending={ending} status={usage || undefined} footer={details || undefined}
+    saved={!!run?.memory?.length && <SavedNotes run={run} />}
     actions={!working && !reply && !wasStopped ? retry : undefined} />
 }

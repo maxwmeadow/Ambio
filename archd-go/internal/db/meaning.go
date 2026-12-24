@@ -132,7 +132,8 @@ type meaningBatch struct {
 	upserted    map[string]bool
 	// undoing is the journal row an inverse edit reverses, recorded on the
 	// new row so a review can pair the two.
-	undoing int64
+	undoing   int64
+	journaled []StructuralEvent
 	// layouts collects the Floor rows the batch changed, by key, for the
 	// result; layoutOrder keeps their order stable.
 	layouts     map[string]FloorLayout
@@ -280,6 +281,11 @@ func withMeaningBatch(
 	}
 	if err := run(batch); err != nil {
 		return MeaningResult{}, err
+	}
+	if target == nil && len(batch.journaled) > 0 {
+		if err := batch.recordNestedBranches(); err != nil {
+			return MeaningResult{}, err
+		}
 	}
 	for _, key := range batch.layoutOrder {
 		result.Layouts = append(result.Layouts, batch.layouts[key])
@@ -820,7 +826,12 @@ func (b *meaningBatch) journal(ev StructuralEvent, detail map[string]any) (int64
 	ev.Actor = b.base.Actor
 	ev.SessionID = b.base.SessionID
 	ev.Detail = string(encoded)
-	return recordStructuralEventTx(b.tx, ev)
+	id, err := recordStructuralEventTx(b.tx, ev)
+	if err == nil {
+		ev.ID = id
+		b.journaled = append(b.journaled, ev)
+	}
+	return id, err
 }
 
 func optionalID(id *string) *string {

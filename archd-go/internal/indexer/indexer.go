@@ -81,7 +81,11 @@ func IndexRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) e
 	clearCancel(root.ID)
 	defer clearCancel(root.ID)
 
-	paths, err := collectSourcePaths(root, ignoredPaths)
+	progress := newIndexProgress(h, root.WorkspaceID)
+	progress.report(PhaseFinding, 0, 0)
+	paths, err := collectSourcePaths(root, ignoredPaths, func(found int) {
+		progress.report(PhaseFinding, found, 0)
+	})
 	if err != nil {
 		return err
 	}
@@ -95,11 +99,14 @@ func IndexRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) e
 		return err
 	}
 
-	// Parse files concurrently using a worker pool sized to GOMAXPROCS.
-	// rawCallsMap collects unresolved calls keyed by fileID; resolved after all files are indexed.
-	var rawCallsMap sync.Map
+	// Files are parsed in parallel and stored by one writer, many to a
+	// commit. SQLite takes one writer at a time anyway. Each parse is kept
+	// for the project graph below, which needs every file's imports and calls.
+	parsed := make(map[string]*parser.Result, total)
+	progress.report(PhaseReading, 0, total)
 	workers := runtime.GOMAXPROCS(0)
 	jobs := make(chan string, workers*2)
+	stored := make(chan indexedParse, storeBatch)
 	var wg sync.WaitGroup
 	var indexed atomic.Int32
 
@@ -108,18 +115,38 @@ func IndexRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) e
 		go func() {
 			defer wg.Done()
 			for absPath := range jobs {
-				relPath, _ := filepath.Rel(root.Path, absPath)
-				relPath = filepath.ToSlash(relPath)
-				if err := indexOneFile(sqlDB, root, relPath, absPath, existing, &rawCallsMap); err != nil {
+				relPath := relativeTo(root, absPath)
+				if result, err := parser.ParseFile(absPath, relPath); err != nil {
 					log.Printf("indexer: skip %s: %v", relPath, err)
+				} else {
+					stored <- indexedParse{absPath, result, indexedFile(root, relPath, absPath, result, existing)}
 				}
-				n := int(indexed.Add(1))
-				if n%50 == 0 || n == total {
-					h.BroadcastIndexingProgress(n, total, root.WorkspaceID)
-				}
+				progress.report(PhaseReading, int(indexed.Add(1)), total)
 			}
 		}()
 	}
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		batch := make([]db.IndexedFile, 0, storeBatch)
+		flush := func() {
+			storeInBatches(batch, func(files []db.IndexedFile) error {
+				return db.StoreIndexedFiles(sqlDB, files)
+			}, func(file db.IndexedFile, err error) {
+				log.Printf("indexer: skip %s: %v", file.File.RelPath, err)
+			})
+			batch = batch[:0]
+		}
+		for file := range stored {
+			// Stored now, and the bulk of a parse: the graph has no use for them.
+			file.result.VarRefs = nil
+			parsed[file.absPath] = file.result
+			if batch = append(batch, file.record); len(batch) == storeBatch {
+				flush()
+			}
+		}
+		flush()
+	}()
 
 	cancelled := false
 	for _, p := range paths {
@@ -131,20 +158,22 @@ func IndexRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) e
 	}
 	close(jobs)
 	wg.Wait()
+	close(stored)
+	<-written
 	if cancelled {
 		log.Printf("[indexer] root %s - indexing cancelled after %d of %d files", root.Path, indexed.Load(), total)
 		h.Broadcast("indexing:cancelled", map[string]any{"workspaceId": root.WorkspaceID, "indexed": indexed.Load(), "total": total})
 		return ErrIndexCancelled
 	}
 
-	// Build import dependencies after all file IDs are known.
-	if err := buildImportDependencies(sqlDB, root); err != nil {
-		log.Printf("indexer: build dependencies: %v", err)
+	// Imports and calls resolve once every file and its symbols are stored.
+	progress.report(PhaseLinking, total, total)
+	before, err := projectFileDependencies(sqlDB, root.ID)
+	if err != nil {
+		return err
 	}
-
-	// Resolve raw calls → call_graph entries using import edges + symbol table.
-	if err := buildCallGraph(sqlDB, root, &rawCallsMap); err != nil {
-		log.Printf("indexer: build call graph: %v", err)
+	if err := rebuildProjectGraph(sqlDB, root, parsed, before); err != nil {
+		log.Printf("indexer: build project graph: %v", err)
 	}
 
 	if err := db.MarkRootIndexed(sqlDB, root.ID, SemanticEvidenceVersion); err != nil {
@@ -620,54 +649,44 @@ func indexOneFile(sqlDB *sql.DB, root db.Root, relPath, absPath string, existing
 
 // indexParsedFile stores a file from a parse already made.
 func indexParsedFile(sqlDB *sql.DB, root db.Root, relPath, absPath string, result *parser.Result, existing map[string]db.File, rawCallsMap *sync.Map) error {
-	var fileID string
-	if prev, ok := existing[relPath]; ok {
-		fileID = prev.ID
-	} else {
-		fileID = uuid.New().String()
-	}
-
-	shape, displayName := inferShape(relPath, result.Symbols)
-	f := db.File{
-		ID:          fileID,
-		RootID:      root.ID,
-		Path:        absPath,
-		RelPath:     relPath,
-		Language:    result.Language,
-		SystemID:    nil, // assigned after clustering
-		LineCount:   result.LineCount,
-		Shape:       shape,
-		DisplayName: displayName,
-	}
-	if err := db.UpsertFile(sqlDB, f); err != nil {
+	record := indexedFile(root, relPath, absPath, result, existing)
+	if err := db.StoreIndexedFiles(sqlDB, []db.IndexedFile{record}); err != nil {
 		return err
 	}
-	if hash := contentHash(absPath); hash != "" {
-		if err := db.SetFileContentHash(sqlDB, fileID, hash); err != nil {
-			return err
-		}
-	}
-
-	syms := result.Symbols
-	for i := range syms {
-		syms[i].FileID = fileID
-	}
-	if err := db.UpsertSymbols(sqlDB, fileID, syms); err != nil {
-		return err
-	}
-
-	if err := db.UpsertVarRefs(sqlDB, fileID, aggregateVarRefs(fileID, result.VarRefs)); err != nil {
-		return err
-	}
-
-	if err := db.ReplaceFileEvidence(sqlDB, fileID, packageUses(result), envReads(result)); err != nil {
-		return err
-	}
-
 	if rawCallsMap != nil && len(result.Calls) > 0 {
-		rawCallsMap.Store(fileID, result.Calls)
+		rawCallsMap.Store(record.File.ID, result.Calls)
 	}
 	return nil
+}
+
+// indexedFile is what a parse stores: a file already known keeps its ID.
+func indexedFile(root db.Root, relPath, absPath string, result *parser.Result, existing map[string]db.File) db.IndexedFile {
+	fileID := uuid.New().String()
+	if prev, ok := existing[relPath]; ok {
+		fileID = prev.ID
+	}
+	shape, displayName := inferShape(relPath, result.Symbols)
+	for i := range result.Symbols {
+		result.Symbols[i].FileID = fileID
+	}
+	return db.IndexedFile{
+		File: db.File{
+			ID:          fileID,
+			RootID:      root.ID,
+			Path:        absPath,
+			RelPath:     relPath,
+			Language:    result.Language,
+			SystemID:    nil, // assigned after clustering
+			LineCount:   result.LineCount,
+			Shape:       shape,
+			DisplayName: displayName,
+		},
+		ContentHash: contentHash(absPath),
+		Symbols:     result.Symbols,
+		VarRefs:     aggregateVarRefs(fileID, result.VarRefs),
+		Packages:    packageUses(result),
+		EnvReads:    envReads(result),
+	}
 }
 
 // aggregateVarRefs prepares parser var refs for storage: def/param/write are
@@ -817,6 +836,7 @@ func buildCallGraph(sqlDB *sql.DB, root db.Root, rawCallsMap *sync.Map) error {
 	// ── Step 3: Resolve each call site ───────────────────────────────────────
 	type callKey struct{ callerSym, calleeFile, calleeSym string }
 	totalTraces := 0
+	resolvedCalls := make([]db.FileCalls, 0, len(rawCalls))
 
 	for callerFileID, calls := range rawCalls {
 		counts := make(map[callKey]int)
@@ -877,10 +897,13 @@ func buildCallGraph(sqlDB *sql.DB, root db.Root, rawCallsMap *sync.Map) error {
 			})
 		}
 		totalTraces += len(callTraces)
-		if err := db.UpsertCallEdges(sqlDB, callerFileID, callTraces); err != nil {
-			log.Printf("indexer: upsert call traces for %s: %v", callerFileID, err)
-		}
+		resolvedCalls = append(resolvedCalls, db.FileCalls{FileID: callerFileID, Calls: callTraces})
 	}
+	storeInBatches(resolvedCalls, func(files []db.FileCalls) error {
+		return db.ReplaceFileCalls(sqlDB, files)
+	}, func(file db.FileCalls, err error) {
+		log.Printf("indexer: upsert call traces for %s: %v", file.FileID, err)
+	})
 	log.Printf("[callgraph] resolved %d call traces across %d files", totalTraces, len(rawCalls))
 	return nil
 }
@@ -910,7 +933,7 @@ func buildImportDependencies(sqlDB *sql.DB, root db.Root) error {
 	relToID := buildImportPathIndex(files)
 
 	// C# files link by the types they use (csharp_links.go).
-	csIndex := buildCSharpIndex(files)
+	csIndex := buildCSharpIndex(files, nil)
 
 	for _, f := range files {
 		if strings.HasSuffix(strings.ToLower(f.RelPath), ".cs") {
@@ -936,7 +959,7 @@ func rebuildDependenciesForFile(sqlDB *sql.DB, root db.Root, relPath string) err
 		return err
 	}
 	if strings.HasSuffix(strings.ToLower(relPath), ".cs") {
-		return buildCSharpDependenciesForFile(sqlDB, root, *f, buildCSharpIndex(files))
+		return buildCSharpDependenciesForFile(sqlDB, root, *f, buildCSharpIndex(files, nil))
 	}
 	relToID := buildImportPathIndex(files)
 	return rebuildDependenciesForFileWithIndex(sqlDB, root, *f, relToID)
@@ -1272,11 +1295,13 @@ func importTargets(f db.File, result *parser.Result, relToID map[string]string) 
 
 // writeImportTargets replaces the parser's imports from f with targets.
 func writeImportTargets(sqlDB *sql.DB, root db.Root, f db.File, targets []string) error {
-	if err := db.DeleteOutgoingDependenciesByFile(sqlDB, f.ID); err != nil {
-		return err
-	}
+	return db.ReplaceFileImports(sqlDB, []db.FileImports{fileImports(root, f, targets)})
+}
+
+func fileImports(root db.Root, f db.File, targets []string) db.FileImports {
+	imports := make([]db.Dependency, 0, len(targets))
 	for _, dstID := range targets {
-		d := db.Dependency{
+		imports = append(imports, db.Dependency{
 			WorkspaceID:    root.WorkspaceID,
 			Src:            f.ID,
 			Dst:            dstID,
@@ -1284,10 +1309,7 @@ func writeImportTargets(sqlDB *sql.DB, root db.Root, f db.File, targets []string
 			DstType:        "file",
 			DependencyType: "IMPORTS",
 			CreatedBy:      "parser",
-		}
-		if err := db.UpsertDependency(sqlDB, d); err != nil {
-			log.Printf("indexer: upsert dependency %s→%s: %v", f.RelPath, dstID, err)
-		}
+		})
 	}
-	return nil
+	return db.FileImports{FileID: f.ID, Imports: imports}
 }

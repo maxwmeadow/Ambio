@@ -140,10 +140,22 @@ func SafePath(name string) bool {
 // prompt on, so a hook or signing step that would ask fails instead of
 // waiting.
 func writeGit(ctx context.Context, dir string, stdin string, args ...string) (string, error) {
+	return writeIndexGit(ctx, dir, "", stdin, args...)
+}
+
+func writeIndexGit(ctx context.Context, dir, index, stdin string, args ...string) (string, error) {
+	return runWrite(ctx, dir, index, stdin, nil, args...)
+}
+
+func runWrite(ctx context.Context, dir, index, stdin string, env []string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, CommitTimeout)
 	defer cancel()
 	command := gitCommand(ctx, dir, args...)
 	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
+	command.Env = append(command.Env, env...)
+	if index != "" {
+		command.Env = append(command.Env, "GIT_INDEX_FILE="+index)
+	}
 	if stdin != "" {
 		command.Stdin = strings.NewReader(stdin)
 	}
@@ -157,65 +169,19 @@ func writeGit(ctx context.Context, dir string, stdin string, args ...string) (st
 	return string(output), nil
 }
 
-// Stage adds the paths' changes, including deletions and new files, to the
-// index.
-func Stage(ctx context.Context, dir string, paths []string) error {
-	_, err := writeGit(ctx, dir, "", append([]string{"add", "--all", "--"}, literal(paths)...)...)
+// Pass the whole selection through stdin so large Windows selections stay literal.
+func writePaths(ctx context.Context, dir, index string, paths []string, args ...string) error {
+	if len(paths) == 0 {
+		return errors.New("no Git paths selected")
+	}
+	for _, name := range paths {
+		if !SafePath(name) || path.Clean(name) != name || name == "." {
+			return errors.New("invalid Git path")
+		}
+	}
+	input := strings.Join(literal(paths), "\x00") + "\x00"
+	_, err := writeIndexGit(ctx, dir, index, input, append(args, "--pathspec-from-file=-", "--pathspec-file-nul")...)
 	return err
-}
-
-// Unstage takes the paths' changes back out of the index, leaving the files
-// as they are. A repository with no commit yet has no HEAD to restore from.
-func Unstage(ctx context.Context, dir string, paths []string) error {
-	if _, err := gitOutput(dir, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		_, err := writeGit(ctx, dir, "", append([]string{"rm", "--cached", "-r", "--quiet", "--"}, literal(paths)...)...)
-		return err
-	}
-	_, err := writeGit(ctx, dir, "", append([]string{"restore", "--staged", "--"}, literal(paths)...)...)
-	return err
-}
-
-// Discard throws away the paths' unstaged changes: a tracked file goes back
-// to what is staged (or committed), and an untracked file is deleted.
-// Staged changes are kept.
-func Discard(ctx context.Context, dir string, changes []Change) error {
-	var tracked, untracked []string
-	for _, change := range changes {
-		if change.Untracked {
-			untracked = append(untracked, change.Path)
-		} else {
-			tracked = append(tracked, change.Path)
-		}
-	}
-	if len(tracked) > 0 {
-		if _, err := writeGit(ctx, dir, "", append([]string{"restore", "--worktree", "--"}, literal(tracked)...)...); err != nil {
-			return err
-		}
-	}
-	if len(untracked) > 0 {
-		if _, err := writeGit(ctx, dir, "", append([]string{"clean", "--force", "--quiet", "--"}, literal(untracked)...)...); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Commit records what is staged with message; with all, it first stages every
-// change in the checkout folder. It returns the new commit's short hash.
-func Commit(ctx context.Context, dir, message string, all bool) (string, error) {
-	if all {
-		if _, err := writeGit(ctx, dir, "", "add", "--all", "--", "."); err != nil {
-			return "", err
-		}
-	}
-	if _, err := writeGit(ctx, dir, message, "commit", "--quiet", "--file=-"); err != nil {
-		return "", err
-	}
-	output, err := gitOutput(dir, "rev-parse", "--short", "HEAD")
-	if err != nil {
-		return "", nil
-	}
-	return strings.TrimSpace(string(output)), nil
 }
 
 // literal marks each path as a literal pathspec, so a name with * or ? in it

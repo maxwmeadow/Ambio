@@ -8,6 +8,7 @@ import type { DriverLauncher } from './agentDrivers.ts'
 import { AcpClient } from './acpClient.ts'
 import { ANTIGRAVITY_CLI_ENV } from './agentDrivers.ts'
 import { CodexAppServer } from './codexAppServer.ts'
+import { askMuse } from './museHeadless.ts'
 import { claudeSdkCommands } from './claudeAgentSdk.ts'
 import { deliveryLauncherEnvironment } from './agentDelivery.ts'
 
@@ -125,6 +126,11 @@ export function acpCommands(launcher: DriverLauncher & { bundledNode?: boolean }
   })
 }
 
+/** Muse's skills for this project, from an empty session it does not keep. */
+export async function museSkills(launcher: DriverLauncher & { bundledNode?: boolean }, root: string): Promise<AgentCommand[]> {
+  return await askMuse(launcher, client => client.skills(), { cwd: root, args: ['--no-session-log'], timeoutMs: 20_000 }) ?? []
+}
+
 const cache = new Map<string, { expires: number; lookup: Promise<AgentCommand[]> }>()
 const CACHE_MS = 10 * 60_000
 
@@ -133,8 +139,8 @@ const CACHE_MS = 10 * 60_000
  * How each client that speaks ACP is started to list its commands, as Ambio
  * starts it for a turn (electron/agentDrivers.ts). Copilot and Devin document
  * available_commands_update; Grok does not, so it may list none. Cursor runs
- * in print mode, where its commands are not run, and Muse's protocol does not
- * list them, so neither is asked.
+ * in print mode, where its commands are not run, so it is not asked. Muse lists
+ * its skills in a session of its own protocol (museSkills below).
  */
 const ACP_COMMANDS: Record<string, { args: string[]; authentication?: 'grok' }> = {
   'copilot-cli': { args: ['--acp'] },
@@ -147,7 +153,7 @@ const ACP_COMMANDS: Record<string, { args: string[]; authentication?: 'grok' }> 
 
 export function listAgentCommands(hostId: string, launcher: (DriverLauncher & { bundledNode?: boolean }) | undefined, root: string, home: string,
   { refresh = false, initial }: { refresh?: boolean; initial?: AgentCommand[] } = {}): Promise<AgentCommand[]> {
-  if (!launcher || (hostId !== 'claude-code' && hostId !== 'codex' && !ACP_COMMANDS[hostId])) return Promise.resolve([])
+  if (!launcher || (hostId !== 'claude-code' && hostId !== 'codex' && hostId !== 'muse' && !ACP_COMMANDS[hostId])) return Promise.resolve([])
   const key = JSON.stringify([hostId, root, launcher.command, launcher.args])
   const known = cache.get(key)
   if (known && (!refresh || known.expires === Infinity) && known.expires > Date.now()) return known.lookup
@@ -155,6 +161,7 @@ export function listAgentCommands(hostId: string, launcher: (DriverLauncher & { 
   const lookup = hostId === 'claude-code'
     ? claudeSdkCommands(launcher, root, deliveryLauncherEnvironment(launcher)).catch(() => claudeCommands(root, home))
     : hostId === 'codex' ? codexSkills(launcher, root)
+      : hostId === 'muse' ? museSkills(launcher, root)
       : acpCommands(launcher, ACP_COMMANDS[hostId].args, ACP_COMMANDS[hostId].authentication, root, hostId === 'antigravity-cli' ? ANTIGRAVITY_CLI_ENV : undefined)
   cache.set(key, { expires: Infinity, lookup })
   if (cache.size > 100) {

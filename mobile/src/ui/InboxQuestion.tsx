@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { Attention } from '@shared/remote/changes.ts'
 import { answerRequest, singleQuestion, type Session } from '@shared/remote/liveInbox.ts'
+import { LEFT_TO_AGENT, receiptLine, type QuestionAnswer } from '@shared/agentQuestions.ts'
 import { ago } from '@shared/remote/inbox.ts'
 import { useConnection, useRequest } from '../remote/connection'
 import { rememberAnswer } from '../remote/inbox'
@@ -31,10 +32,59 @@ function useAnswer(request: Attention, conversationId: string, turnId: string | 
     const result = await run('answer', input)
     if (result === undefined) { locked.current = false; return false }
     setAccepted(true)
-    if (turnId) rememberAnswer(client, { conversationId, turnId, id: request.id, question: singleQuestion(request)!.question, text })
+    if (turnId || request.pinned) rememberAnswer(client, { conversationId, turnId: turnId ?? '', id: request.id, question: singleQuestion(request)!.question, text, ...(request.pinned ? { pinned: { about: request.pinned.about } } : {}) })
     return true
   }
   return { send, error: expired ? 'This request has expired.' : error, disabled, busy, accepted }
+}
+
+/** The ways to answer a question the agent carries on without. */
+export function PinnedQuestionCard({ request, conversationId, client, write }: { request: Attention; conversationId: string; client: string; write: () => void }) {
+  const palette = usePalette()
+  const question = singleQuestion(request)
+  const { send, disabled, error } = useAnswer(request, conversationId, undefined)
+  if (!question) return null
+  return <View accessibilityLabel={`Question${request.pinned?.about ? ` on ${request.pinned.about}` : ''}: ${question.question}`}
+    style={[styles.pinned, { backgroundColor: palette.raised, borderColor: palette.line, borderLeftColor: palette.warning }]}>
+    <Text style={[styles.description, { color: palette.muted }]}>{agentName(client)} asks{request.pinned?.about ? ` on ${request.pinned.about}` : ''}</Text>
+    <Text style={[styles.question, { color: palette.ink, marginBottom: 4 }]}>{question.question}</Text>
+    {(question.options ?? []).map(option => <Pressable key={option.label} accessibilityRole="button" disabled={disabled} onPress={() => { void send(option.label) }}
+      style={({ pressed }) => [styles.option, { backgroundColor: palette.accentSoft, opacity: pressed || disabled ? 0.6 : 1 }]}>
+      <Text style={[styles.label, { color: palette.accent }]}>{option.label}</Text>
+      {!!option.description && <Text style={[styles.description, { color: palette.muted }]}>{option.description}</Text>}
+    </Pressable>)}
+    {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
+    <PinnedChoices request={request} disabled={disabled} write={write} leave={() => { void send('') }} />
+  </View>
+}
+
+function PinnedChoices({ request, disabled, accepted, write, leave }: { request: Attention; disabled: boolean; accepted?: boolean; write: () => void; leave: () => void }) {
+  const palette = usePalette()
+  return <>
+    {!!request.pinned?.meanwhile && <Text style={[styles.description, { color: palette.muted, marginTop: 4 }]}>{request.pinned.meanwhile.replace(/[.\s]+$/, '')} until you answer.</Text>}
+    <View style={{ flexDirection: 'row' }}>
+      <Pressable accessibilityRole="button" disabled={disabled} style={[styles.custom, { flex: 1 }]} onPress={() => { tick(); write() }}>
+        <Icon name={accepted ? 'check' : 'new'} size={16} color={palette.accent} />
+        <Text style={[styles.label, { color: palette.accent }]}>{accepted ? 'Answered' : 'Write a reply'}</Text>
+      </Pressable>
+      {!accepted && <Pressable accessibilityRole="button" disabled={disabled} style={[styles.custom, { flex: 1 }]} onPress={leave}>
+        <Text style={[styles.label, { color: palette.accent }]}>You decide</Text>
+      </Pressable>}
+    </View>
+  </>
+}
+
+/** What was asked and what the person answered, checked once the agent has it. */
+export function AnswerRecord({ answer, agent, received = true }: { answer: QuestionAnswer; agent: string; received?: boolean }) {
+  const palette = usePalette()
+  const said = answer.answer || LEFT_TO_AGENT
+  return <View accessible accessibilityLabel={`${answer.question} ${said}. ${receiptLine({ state: received ? 'received' : 'sending', agent })}`} style={[styles.answer, { borderColor: palette.accent }]}>
+    <Text style={[styles.description, { color: palette.muted }]}>{answer.question}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, opacity: received ? 1 : 0.6 }}>
+      <Text selectable style={{ flexShrink: 1, color: palette.ink, fontSize: 16, lineHeight: 22, fontWeight: '600' }}>{said}</Text>
+      {received && <Icon name="check" color={palette.accent} size={14} />}
+    </View>
+  </View>
 }
 
 export function InboxQuestion({ request, item, project, now, open }: {
@@ -55,6 +105,7 @@ export function InboxQuestion({ request, item, project, now, open }: {
       <Text style={[styles.age, { color: palette.muted }]}>{ago(request.askedAt, now).replace(/ min ago$/, 'm').replace(/ h ago$/, 'h')}</Text>
       <Icon name="next" color={palette.faint} size={13} />
     </Pressable>
+    {!!request.pinned?.about && <Text style={[styles.description, { color: palette.muted }]}>About {request.pinned.about}</Text>}
     <Text style={[styles.question, { color: palette.ink }]}>{question.question}</Text>
     {inline && options.length > 0 && <View style={{ gap: 8, flexDirection: short ? 'row' : 'column' }}>
       {options.map((option, index) => <Pressable key={index} accessibilityRole="button" disabled={disabled}
@@ -68,10 +119,11 @@ export function InboxQuestion({ request, item, project, now, open }: {
     {!inline && <Pressable accessibilityRole="button" style={[styles.option, { backgroundColor: palette.accentSoft }]} onPress={() => open()}>
       <Text style={[styles.label, { color: palette.accent, textAlign: 'center' }]}>View all choices</Text>
     </Pressable>}
-    <Pressable accessibilityRole="button" disabled={disabled} style={styles.custom} onPress={() => { tick(); open(request.id) }}>
-      <Icon name={accepted ? 'check' : 'new'} size={16} color={palette.accent} />
-      <Text style={[styles.label, { color: palette.accent }]}>{accepted ? 'Answered' : 'Write a reply'}</Text>
-    </Pressable>
+    {request.pinned ? <PinnedChoices request={request} disabled={disabled} accepted={accepted} write={() => open(request.id)} leave={() => { void send('') }} />
+      : <Pressable accessibilityRole="button" disabled={disabled} style={styles.custom} onPress={() => { tick(); open(request.id) }}>
+        <Icon name={accepted ? 'check' : 'new'} size={16} color={palette.accent} />
+        <Text style={[styles.label, { color: palette.accent }]}>{accepted ? 'Answered' : 'Write a reply'}</Text>
+      </Pressable>}
   </View>
 }
 
@@ -112,6 +164,8 @@ export function QuestionComposer({ request, conversationId, turnId, client, mode
 
 const styles = StyleSheet.create({
   card: { marginHorizontal: 16, marginBottom: 9, borderRadius: 20, paddingHorizontal: 15, paddingTop: 4, paddingBottom: 3 },
+  pinned: { borderWidth: StyleSheet.hairlineWidth, borderLeftWidth: 3, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 11, gap: 6 },
+  answer: { borderLeftWidth: 2, paddingLeft: 11, gap: 2 },
   header: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 },
   name: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
   project: { flex: 1, fontSize: 13 },

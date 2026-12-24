@@ -1,0 +1,40 @@
+/* How full the agent's context is, in the conversation's top bar. The bar is
+   dark in both themes, so the gauge's own colours are light in both. */
+.ambio-context { position: relative; flex: none; }
+.ambio-inbox .ambio-context__toggle { display: inline-flex; align-items: center; gap: 5px; box-sizing: border-box; height: 25px; padding: 0 6px; border: 1px solid transparent; color: light-dark(#b8e1d2, var(--dark-accent)); background: none; cursor: pointer; font: 700 10px var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
+.ambio-context[data-level='high'] .ambio-context__toggle { color: light-dark(#f0c674, var(--dark-gold)); }
+.ambio-context[data-level='full'] .ambio-context__toggle { color: light-dark(#ffaca3, var(--dark-red)); }
+.ambio-inbox .ambio-context__toggle:is(:hover, [aria-expanded='true']) { border-color: light-dark(#6e9183, var(--dark-stroke)); background: light-dark(#415b51, var(--dark-surface-hover)); }
+.ambio-inbox .ambio-context__toggle:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: -2px; }
+.ambio-context__toggle svg { display: block; }
+
+/* Its right edge meets the bar's, past New conversation and Close. The strip
+   above it keeps the pointer inside on the way down from the gauge. */
+.ambio-context__panel { position: absolute; z-index: 30; top: calc(100% + 9px); right: -58px; box-sizing: border-box; width: min(290px, calc(100vw - 24px)); display: grid; gap: 8px; padding: 9px 12px 11px; border: 1px solid light-dark(#cfd7cc, var(--dark-stroke)); border-radius: 6px; color: light-dark(#27332f, var(--dark-ink)); background: light-dark(#f6f5ef, var(--dark-surface-raised)); box-shadow: 0 10px 28px -14px light-dark(#2f4c4066, rgb(0 0 0 / 0.6)); font: 12px/1.45 var(--font-ui, sans-serif); }
+.ambio-context__panel::before { content: ''; position: absolute; inset: -10px 0 100%; }
+.ambio-context__panel h3 { margin: 0; color: light-dark(#53635a, var(--dark-ink-muted)); font: 700 9px var(--font-mono, monospace); letter-spacing: .06em; text-transform: uppercase; }
+.ambio-context__panel p { margin: 0; }
+.ambio-context__total { display: flex; align-items: baseline; gap: 8px; }
+.ambio-context__total strong { font: 700 18px var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
+.ambio-context__total span, .ambio-context__line, .ambio-context__panel dd { color: light-dark(#5e6b64, var(--dark-ink-muted)); }
+.ambio-context[data-level='high'] .ambio-context__line { color: light-dark(#7d5512, var(--dark-gold)); }
+.ambio-context[data-level='full'] :is(.ambio-context__line, .ambio-context__total strong) { color: light-dark(#9b3d2a, var(--dark-red)); }
+.ambio-context__bar { position: relative; display: flex; height: 8px; border-radius: 2px; background: light-dark(#d3dad0, var(--dark-surface-inset)); }
+.ambio-context__bar i { display: block; height: 100%; }
+.ambio-context__bar i:first-child { border-radius: 2px 0 0 2px; }
+.ambio-context__bar i[data-whole] { background: light-dark(#2d625c, #6fb3a2); }
+.ambio-context[data-level='full'] .ambio-context__bar i[data-whole] { background: light-dark(#9b3d2a, var(--dark-red)); }
+.ambio-context__bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: light-dark(#27332f, var(--dark-ink)); }
+.ambio-context__panel dl { display: grid; gap: 5px; margin: 0; }
+.ambio-context__panel dl > div { display: flex; justify-content: space-between; gap: 12px; }
+.ambio-context__panel dt { display: flex; align-items: center; gap: 8px; }
+.ambio-context__panel dt i { width: 8px; height: 8px; border-radius: 2px; }
+.ambio-context__panel dt i[data-free] { background: light-dark(#d3dad0, var(--dark-surface-inset)); box-shadow: inset 0 0 0 1px light-dark(#b9c3b8, var(--dark-stroke)); }
+.ambio-context__panel dd { margin: 0; font: 11px var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
+
+@keyframes ambioContextPanelIn { from { opacity: 0; translate: 0 -4px; } }
+@keyframes ambioContextCompacting { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-context__panel { animation: ambioContextPanelIn var(--panel-enter) backwards; }
+  .ambio-context__toggle svg[data-compacting] { animation: ambioContextCompacting 1.2s steps(12) infinite; }
+}

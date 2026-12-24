@@ -1,3 +1,4 @@
+import { useDrawerStore } from '../store/drawerStore'
 import { useGraphStore } from '../store/graphStore'
 import type { DbInfraNode, InfraService } from '../../shared/types'
 import { InfraPickerDialog } from './InfraPickerDialog'
@@ -33,7 +34,7 @@ export function CreateInfraDialog({ isOpen, onClose }: CreateInfraDialogProps) {
     const created = await response.json() as DbInfraNode
     const store = useGraphStore.getState()
     store.applyDbPatch({ type: 'infra:upserted', payload: created })
-    store.setInfraSidebarOpen(true)
+    useDrawerStore.getState().setMap('infra')
     store.setSelectedInfra(created.id)
     store.setInspectedNode(created.id)
   }

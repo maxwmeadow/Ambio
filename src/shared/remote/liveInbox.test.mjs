@@ -11,6 +11,7 @@ test('a suggestion and a custom answer use the exact same pending question', () 
   }
   assert.equal(answerRequest('other', request, 'Here'), undefined)
   assert.equal(answerRequest('chat', request, '  '), undefined)
+  assert.deepEqual(answerRequest('chat', { ...request, pinned: {} }, '')?.answers, { 'Where?': '' })
   assert.equal(answerRequest('chat', request, 'a'.repeat(10001)), undefined)
   assert.equal(singleQuestion({ ...request, kind: 'permission' }), undefined)
   assert.equal(singleQuestion({ ...request, questions: [] }), undefined)
@@ -40,4 +41,24 @@ test('only the current running turn supplies the timer and the activity label', 
   assert.equal(liveActivity(summary, { summary, turns: [{ ...turn, ended: {} }] }), undefined)
   assert.equal(liveActivity({ ...summary, status: 'stopping' }, current).label, undefined)
   assert.equal(liveActivity(summary, { summary, turns: [{ ...turn, items: [] }] }).label, undefined)
+})
+
+test('sessions stay under the one that started them, in the section of the busiest', () => {
+  const make = (id, more = {}) => ({ ...base, id, createdAt: 1, ...more })
+  const items = [make('other'), make('b', { parentId: 'a', createdAt: 3 }), make('a'), make('deep', { parentId: 'c' }), make('c', { parentId: 'a', createdAt: 2 }),
+    make('asks', { parentId: 'a', waiting: 1 }), make('orphan', { parentId: 'gone' }), make('loop1', { parentId: 'loop2' }), make('loop2', { parentId: 'loop1' })]
+  const ids = result => result.sections.map(section => [section.key, section.data.map(item => item.id)])
+  const quiet = homeSections(items, () => undefined)
+  assert.deepEqual(ids(quiet)[0], ['needs', ['asks']])
+  assert.deepEqual(ids(quiet)[1][1].slice(0, 6), ['other', 'a', 'c', 'deep', 'b', 'orphan'])
+  assert.deepEqual([...ids(quiet)[1][1]].sort(), items.filter(item => !item.waiting).map(item => item.id).sort(), 'nothing is lost, a loop included')
+  assert.deepEqual(['a', 'c', 'deep', 'b', 'other'].map(id => quiet.nesting.get(sessionKey(make(id)))?.depth), [0, 1, 2, 1, undefined])
+  assert.equal(quiet.nesting.get(sessionKey(items[2])).children, 3)
+
+  const busy = homeSections(items.map(item => item.id === 'deep' ? { ...item, status: 'running' } : item), () => undefined, item => item.id === 'a')
+  assert.deepEqual(ids(busy)[1], ['working', ['a']], 'the whole family is where work goes on')
+  assert.equal(busy.nesting.get(sessionKey(items[2])).speaks.id, 'deep')
+  assert.equal(busy.nesting.get(sessionKey(items[2])).folded, true)
+  // The same id on another computer is another session.
+  assert.equal(homeSections([make('a', { hostId: 'x' }), make('b', { parentId: 'a' })], () => undefined).nesting.size, 0)
 })

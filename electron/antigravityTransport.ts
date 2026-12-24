@@ -8,8 +8,8 @@ import type { AgentCommand } from '../src/shared/agentCommands.ts'
 import { ANTIGRAVITY_CLI_ENV, type DriverLauncher } from './agentDrivers.ts'
 import { AcpClient } from './acpClient.ts'
 
-/** Combine vendor catalogs; no model-family or client-identity guesses. */
-export function antigravityOptions(print: ModelOption[], session: any): ModelOption[] {
+/** The models a session offers; no model-family or client-identity guesses. */
+export function antigravityOptions(session: any): ModelOption[] {
   const legacy: Array<{ modelId: string; name: string }> = session?.models?.availableModels ?? []
   const config: any[] = session?.configOptions ?? []
   const choices = (option: any): any[] => (option?.options ?? []).flatMap((item: any) => Array.isArray(item.options) ? item.options : [item])
@@ -20,35 +20,30 @@ export function antigravityOptions(print: ModelOption[], session: any): ModelOpt
   // Without that, only the current model is known to have one.
   const byModel: Record<string, any[]> | undefined = session?.optionsByModel
   const thoughtFor = (id: string) => byModel?.[id] ? thoughtIn(byModel[id]) : id === model?.currentValue ? thoughtIn(config) : undefined
-  const acp: ModelOption[] = choices(model).map(item => {
+  const options: ModelOption[] = choices(model).map(item => {
     const thought = thoughtFor(item.value)
     const thinkingLevels = choices(thought).map(level => ({ id: level.value, label: level.name }))
     return {
-      id: item.value, label: item.name, transport: 'acp' as const,
+      id: item.value, label: item.name,
       aliases: legacy.filter(entry => entry.modelId === item.value || thinkingLevels.some(level => entry.modelId === `${item.value}-${level.id}`)).map(entry => entry.modelId),
       ...(thinkingLevels.length ? { thinkingLevels, defaultThinking: thought.currentValue } : {}),
     }
   })
-  for (const entry of legacy) if (!acp.some(item => item.id === entry.modelId || item.aliases?.includes(entry.modelId))) acp.push({ id: entry.modelId, label: entry.name, transport: 'acp' })
-  for (const option of acp) option.printIds = print.filter(item => item.id === option.id || option.aliases?.includes(item.id)).map(item => item.id)
-  return [...acp, ...print.filter(entry => !acp.some(item => item.id === entry.id || item.aliases?.includes(entry.id))).map(entry => ({ ...entry, transport: 'print' as const }))]
+  for (const entry of legacy) if (!options.some(item => item.id === entry.modelId || item.aliases?.includes(entry.modelId))) options.push({ id: entry.modelId, label: entry.name })
+  return options
 }
 
-/** An explicit model chooses the transport once; retained sessions never change it. */
-export function antigravityRoute(models: ModelOption[], selected: string | undefined, pinned?: 'acp' | 'print', thinking?: string): { transport: 'acp' | 'print'; model?: string; thinking?: string } {
-  const option = selected ? models.find(item => item.id === selected || item.aliases?.includes(selected)) : undefined
-  if (selected && !option && pinned !== 'print') throw new Error('This model is missing from the Antigravity catalog. Use Refresh models to look up your available models.')
-  const transport = pinned ?? option?.transport ?? 'print'
-  const level = thinking ?? option?.thinkingLevels?.find(level => selected === `${option.id}-${level.id}`)?.id
-  if (transport === 'acp' && selected && option?.transport !== 'acp') throw new Error('This conversation uses Antigravity’s Gemini connection. Start a new conversation to use this model; your existing conversation is kept.')
-  // A retained print conversation can still use models also offered over ACP.
-  if (transport === 'print' && option?.transport === 'acp') {
-    const alias = level ? option.printIds?.find(id => id === `${option.id}-${level}`)
-      : option.printIds?.find(id => id === selected) ?? option.printIds?.find(id => id === `${option.id}-${option.defaultThinking}`) ?? option.printIds?.[0]
-    if (!alias) throw new Error('This model is only offered through the Gemini connection. Start a new conversation to use it.')
-    return { transport, model: alias }
-  }
-  return { transport, ...(selected ? { model: transport === 'acp' ? option!.id : selected } : {}), ...(transport === 'acp' && level ? { thinking: level } : {}) }
+/**
+ * The model and thinking level a turn asks for, from the one chosen. An ID can
+ * name both (`gemini-3.8-flash-high`), as conversations from before Ambio used
+ * agy's ACP server do.
+ */
+export function antigravityChoice(models: ModelOption[], selected: string | undefined, thinking?: string): { model?: string; thinking?: string } {
+  if (!selected) return {}
+  const option = models.find(item => item.id === selected || item.aliases?.includes(selected))
+  if (!option) throw new Error('Antigravity does not offer this model to your account now. Choose another model, or use Refresh models to look again.')
+  const level = thinking ?? option.thinkingLevels?.find(level => selected === `${option.id}-${level.id}`)?.id
+  return { model: option.id, ...(level ? { thinking: level } : {}) }
 }
 
 /** Inspect one empty vendor session without sending a prompt or supplying MCP servers. */

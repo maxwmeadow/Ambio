@@ -313,11 +313,10 @@ type EnvRead struct {
 
 // ReplaceFileEvidence swaps a file's detection evidence for a fresh parse.
 func ReplaceFileEvidence(db *sql.DB, fileID string, packages []PackageUse, envReads []EnvRead) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	return inTx(db, func(tx *sql.Tx) error { return replaceFileEvidence(tx, fileID, packages, envReads) })
+}
+
+func replaceFileEvidence(tx Writer, fileID string, packages []PackageUse, envReads []EnvRead) error {
 	if _, err := tx.Exec(`DELETE FROM file_packages WHERE file_id=?`, fileID); err != nil {
 		return err
 	}
@@ -334,7 +333,7 @@ func ReplaceFileEvidence(db *sql.DB, fileID string, packages []PackageUse, envRe
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // GetPackageUses lists every external package use in a root.

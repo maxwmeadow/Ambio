@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:http'
 import { createHash } from 'node:crypto'
 import test from 'node:test'
+import { chatContextWindow } from '../../src/shared/agentChat.ts'
 import { AgentChat } from '../../electron/agentChat.ts'
 import { ChatProviders } from '../../electron/chatProviders.ts'
 import { ChatProviderProxy } from '../../electron/chatProviderProxy.ts'
@@ -48,6 +49,7 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
       emit({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_fixture', type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
       emit({}, 'tool_calls')
     } else { emit({ role: 'assistant', content: completedTool ? 'The requested action was handled.' : 'Hello from the configured model service.' }); emit({}, 'stop') }
+    res.write(`data: ${JSON.stringify({ id: 'fixture-completion', object: 'chat.completion.chunk', created: 1, model: 'fixture-model', choices: [], usage: { prompt_tokens: 1000, completion_tokens: 200, total_tokens: 1200, prompt_tokens_details: { cached_tokens: 600 } } })}\n\n`)
     res.end('data: [DONE]\n\n')
   })
   await new Promise(resolve => model.listen(0, '127.0.0.1', resolve))
@@ -68,6 +70,7 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   await manager.send({ conversationId: conversation.id, text: 'hello-turn', plan: true })
   let result = await until(manager, conversation.id, value => value.conversation.state === 'idle' && value.messages.some(message => message.role === 'assistant'))
   assert.match(JSON.stringify(result.messages), /Hello from the configured model service/)
+  assert.deepEqual(result.conversation.context, { used: 1200, window: chatContextWindow(profile), last: { input: 1000, cached: 600, output: 200 } })
   const firstRequest = requests.find(request => JSON.stringify(request.messages).includes('hello-turn'))
   assert.ok(firstRequest)
   const system = JSON.stringify(firstRequest.messages.filter(message => message.role === 'system'))

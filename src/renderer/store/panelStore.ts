@@ -1,26 +1,22 @@
 import { create } from 'zustand'
 
 /**
- * Which panels are expanded (View → Panels ▸). Remembered per machine.
- * Storage can be missing or refuse writes; panels then simply start shown.
+ * Whether the detail panel is shown (View → Panels ▸). Remembered per
+ * machine. Storage can be missing or refuse writes; it then starts shown.
+ * The left side of the window is the drawer's (drawerStore.ts).
  */
 export interface PanelVisibility {
-  sheetRail: boolean
   detailPanel: boolean
 }
 
 const KEY = 'ambio.panels'
-const ALL_SHOWN: PanelVisibility = { sheetRail: true, detailPanel: true }
 
 function load(): PanelVisibility {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<PanelVisibility>
-    return {
-      sheetRail: stored.sheetRail !== false,
-      detailPanel: stored.detailPanel !== false,
-    }
+    return { detailPanel: stored.detailPanel !== false }
   } catch {
-    return ALL_SHOWN
+    return { detailPanel: true }
   }
 }
 
@@ -29,16 +25,9 @@ interface PanelStore extends PanelVisibility {
 }
 
 export const usePanelStore = create<PanelStore>((set, get) => ({
-  ...(typeof localStorage === 'undefined' ? ALL_SHOWN : load()),
+  ...load(),
   toggle: panel => {
-    set({ [panel]: !get()[panel] } as Partial<PanelVisibility>)
-    const { sheetRail, detailPanel } = get()
-    try { localStorage.setItem(KEY, JSON.stringify({ sheetRail, detailPanel })) } catch { /* not remembered */ }
+    set({ [panel]: !get()[panel] })
+    try { localStorage.setItem(KEY, JSON.stringify({ detailPanel: get().detailPanel })) } catch { /* not remembered */ }
   },
 }))
-
-/** The panel a View → Panels command shows or hides, for its check mark. */
-export const PANEL_COMMANDS = {
-  'view.panelSheetRail': 'sheetRail',
-  'view.panelDetail': 'detailPanel',
-} as const

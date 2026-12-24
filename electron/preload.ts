@@ -10,8 +10,11 @@ import type { AgentToolSetup, DeliveryEvent, DeliveryHost, DeliveryRequest, Deli
 import type { ResumeState } from '../src/shared/agentResume'
 import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings'
 import type { EffectiveCapability } from '../src/shared/remote/changes'
+import type { MemoryNoteText, MemorySaveResult, MemoryView } from '../src/shared/memory'
 import type { AgentPreferences, PreferencesPatch } from '../src/shared/remote/preferences'
 import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
+import type { SessionLink } from '../src/shared/agentSessions'
+import type { PinnedQuestion } from '../src/shared/agentQuestions'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
@@ -19,6 +22,7 @@ import type { AgentCommand, AgentCommandScope } from '../src/shared/agentCommand
 import type { DictationBridge } from '../src/shared/dictation'
 import type { ClientUsage } from '../src/shared/agentUsage'
 import type { EditorDirectoryEntry, EditorFile, EditorOpenRequest, FileSource, SaveSourceResult } from '../src/shared/editorFiles'
+import type { ScopeProgress } from './scopeDefaults'
 import type { DesktopIntegrationStatus } from './desktopIntegration'
 import type { ConnectionTestResult } from './agentConnectionTest'
 
@@ -138,6 +142,8 @@ contextBridge.exposeInMainWorld('ambio', {
   createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string): Promise<ChatConversation> => ipcRenderer.invoke('chat:create', workspaceId, providerId, model, mappingAttemptId),
   chatSnapshot: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:snapshot', id),
   cachedChat: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:cached', id),
+  searchConversations: (workspaceIds: string[], query: string, limit?: number): Promise<import('../src/shared/conversationSearch').ConversationHit[]> => ipcRenderer.invoke('conversations:search', workspaceIds, query, limit),
+  forgetConversation: (conversationId: string): Promise<void> => ipcRenderer.invoke('conversations:forget', conversationId),
   onAgentFileStep: (callback: (step: AgentFileStep) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, step: AgentFileStep) => callback(step)
     ipcRenderer.on('agent:file-step', listener)
@@ -226,6 +232,11 @@ contextBridge.exposeInMainWorld('ambio', {
     ipcRenderer.invoke('fs:estimate-scope', rootPath, ignored, included),
   skipReasons: (rootPath: string, dirPath: string): Promise<Record<string, string>> =>
     ipcRenderer.invoke('fs:skip-reasons', rootPath, dirPath),
+  onScopeProgress: (callback: (rootPath: string, progress: ScopeProgress) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, rootPath: string, progress: ScopeProgress) => callback(rootPath, progress)
+    ipcRenderer.on('fs:scope-progress', listener)
+    return () => { ipcRenderer.removeListener('fs:scope-progress', listener) }
+  },
 
   openFile: (filePath: string): Promise<{ ok: boolean; detail: string }> =>
     ipcRenderer.invoke('shell:open-file', filePath),
@@ -312,6 +323,21 @@ contextBridge.exposeInMainWorld('ambio', {
     const listener = (_event: Electron.IpcRendererEvent, change: { workspaceId: string; sessions: TeamSession[] }) => callback(change)
     ipcRenderer.on('team-sessions:changed', listener)
     return () => { ipcRenderer.removeListener('team-sessions:changed', listener) }
+  },
+  /** Which session started which (src/shared/agentSessions.ts). */
+  sessionLinks: (workspaceId: string): Promise<SessionLink[]> => ipcRenderer.invoke('session-links:list', workspaceId),
+  onSessionLinksChanged: (callback: (change: { workspaceId: string; links: SessionLink[] }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, change: { workspaceId: string; links: SessionLink[] }) => callback(change)
+    ipcRenderer.on('session-links:changed', listener)
+    return () => { ipcRenderer.removeListener('session-links:changed', listener) }
+  },
+  /** Questions agents pinned and carry on from (src/shared/agentQuestions.ts). A blank answer leaves it to the agent. */
+  agentQuestions: (workspaceId: string): Promise<PinnedQuestion[]> => ipcRenderer.invoke('agent-questions:list', workspaceId),
+  answerAgentQuestion: (workspaceId: string, id: string, answer: string): Promise<void> => ipcRenderer.invoke('agent-questions:answer', workspaceId, id, answer),
+  onAgentQuestionsChanged: (callback: (change: { workspaceId: string; questions: PinnedQuestion[] }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, change: { workspaceId: string; questions: PinnedQuestion[] }) => callback(change)
+    ipcRenderer.on('agent-questions:changed', listener)
+    return () => { ipcRenderer.removeListener('agent-questions:changed', listener) }
   },
   cancelTeamTask: (sessionId: string, taskId: string): Promise<unknown> => ipcRenderer.invoke('team-task:cancel', sessionId, taskId),
   sendTeamTask: (sessionId: string, taskId: string, message: string): Promise<unknown> => ipcRenderer.invoke('team-task:send', sessionId, taskId, message),
@@ -420,6 +446,16 @@ contextBridge.exposeInMainWorld('ambio', {
   openDroppedFiles: (files: File[]): Promise<void> => ipcRenderer.invoke('editor:open-dropped', files.map(file => webUtils.getPathForFile(file)).filter(Boolean)),
   listEditorDirectory: (workspaceId: string, directory: string): Promise<EditorDirectoryEntry[]> => ipcRenderer.invoke('editor:list', workspaceId, directory),
   readEditorFile: (workspaceId: string, file: EditorFile): Promise<FileSource> => ipcRenderer.invoke('editor:read', workspaceId, file),
+  memory: {
+    list: (workspaceId: string, conversationId?: string): Promise<MemoryView> => ipcRenderer.invoke('memory:list', workspaceId, conversationId),
+    note: (workspaceId: string, clientId: string, id: string): Promise<MemoryNoteText | null> => ipcRenderer.invoke('memory:note', workspaceId, clientId, id),
+    create: (workspaceId: string, clientId: string, title: string, text: string): Promise<MemoryNoteText> => ipcRenderer.invoke('memory:create', workspaceId, clientId, title, text),
+    save: (workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string): Promise<MemorySaveResult> => ipcRenderer.invoke('memory:save', workspaceId, clientId, id, title, text, hash),
+    remove: (workspaceId: string, clientId: string, id: string): Promise<{ restore: string }> => ipcRenderer.invoke('memory:delete', workspaceId, clientId, id),
+    restore: (token: string): Promise<void> => ipcRenderer.invoke('memory:restore', token),
+    undo: (workspaceId: string, run: string, id: string): Promise<void> => ipcRenderer.invoke('memory:undo', workspaceId, run, id),
+    openFile: (workspaceId: string, id: string): Promise<EditorFile> => ipcRenderer.invoke('memory:open-file', workspaceId, id),
+  },
   saveEditorFile: (workspaceId: string, file: EditorFile, content: string, hash: string): Promise<SaveSourceResult> => ipcRenderer.invoke('editor:save', workspaceId, file, content, hash),
   /** The filesystem path of a dropped File (Electron no longer puts it on File). */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
@@ -450,6 +486,13 @@ contextBridge.exposeInMainWorld('ambio', {
     ipcRenderer.on('app:open-conversation', handler)
     return () => ipcRenderer.removeListener('app:open-conversation', handler)
   },
+  /** The `screen` tool's calls, which this window answers. */
+  onAgentScreen: (callback: (request: import('../src/shared/agentScreen').ScreenRequest) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, request: import('../src/shared/agentScreen').ScreenRequest) => callback(request)
+    ipcRenderer.on('agent-screen:request', handler)
+    return () => { ipcRenderer.removeListener('agent-screen:request', handler) }
+  },
+  answerAgentScreen: (ticket: string, reply: import('../src/shared/agentScreen').ScreenReply) => ipcRenderer.send('agent-screen:reply', ticket, reply),
   // Menus and commands
   setMenuState: (state: { projectOpen: boolean }): Promise<void> => ipcRenderer.invoke('menu:state', state),
   runMenuRole: (role: SystemRole): Promise<void> => ipcRenderer.invoke('menu:role', role),
@@ -632,6 +675,10 @@ declare global {
       chatSnapshot: (id: string) => Promise<ChatSnapshot>
       onAgentFileStep: (callback: (step: AgentFileStep) => void) => () => void
       cachedChat: (id: string) => Promise<ChatSnapshot>
+      /** Conversations that match, one hit each, best first. */
+      searchConversations: (workspaceIds: string[], query: string, limit?: number) => Promise<import('../src/shared/conversationSearch').ConversationHit[]>
+      /** A deleted conversation (an Ambio chat is `chat:<id>`) leaves search too. */
+      forgetConversation: (conversationId: string) => Promise<void>
       sendChat: (input: ChatSendInput) => Promise<void>
       listChatCommands: (workspaceId: string) => Promise<AgentCommand[]>
       stopChat: (id: string) => Promise<void>
@@ -668,6 +715,7 @@ declare global {
       listEditors: () => Promise<Array<{ id: string; label: string }>>
       estimateScope: (rootPath: string, ignored: string[], included?: string[]) => Promise<ScopeEstimate | null>
       skipReasons: (rootPath: string, dirPath: string) => Promise<Record<string, string>>
+      onScopeProgress: (callback: (rootPath: string, progress: ScopeProgress) => void) => () => void
       getAppInfo: () => Promise<{ version: string; dataDir: string; platform: string; mcpPath: string; archdApiUrl: string; archdWsUrl: string; isPackaged: boolean }>
       getAgentConnection: () => Promise<AgentConnection>
       listAgentHosts: (projectRoot?: string) => Promise<AgentHostInfo[]>
@@ -716,6 +764,11 @@ declare global {
       onTeamsChanged: (callback: (teams: AgentTeam[]) => void) => () => void
       teamSessions: (workspaceId: string) => Promise<TeamSession[]>
       onTeamSessionsChanged: (callback: (change: { workspaceId: string; sessions: TeamSession[] }) => void) => () => void
+      sessionLinks: (workspaceId: string) => Promise<SessionLink[]>
+      agentQuestions: (workspaceId: string) => Promise<PinnedQuestion[]>
+      answerAgentQuestion: (workspaceId: string, id: string, answer: string) => Promise<void>
+      onAgentQuestionsChanged: (callback: (change: { workspaceId: string; questions: PinnedQuestion[] }) => void) => () => void
+      onSessionLinksChanged: (callback: (change: { workspaceId: string; links: SessionLink[] }) => void) => () => void
       cancelTeamTask: (sessionId: string, taskId: string) => Promise<unknown>
       sendTeamTask: (sessionId: string, taskId: string, message: string) => Promise<unknown>
       stopDeliveryRun: (workspaceId: string, key: string) => Promise<void>
@@ -767,6 +820,16 @@ declare global {
       openDroppedFiles: (files: File[]) => Promise<void>
       listEditorDirectory: (workspaceId: string, directory: string) => Promise<EditorDirectoryEntry[]>
       readEditorFile: (workspaceId: string, file: EditorFile) => Promise<FileSource>
+      memory: {
+        list: (workspaceId: string, conversationId?: string) => Promise<MemoryView>
+        note: (workspaceId: string, clientId: string, id: string) => Promise<MemoryNoteText | null>
+        create: (workspaceId: string, clientId: string, title: string, text: string) => Promise<MemoryNoteText>
+        save: (workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string) => Promise<MemorySaveResult>
+        remove: (workspaceId: string, clientId: string, id: string) => Promise<{ restore: string }>
+        restore: (token: string) => Promise<void>
+        undo: (workspaceId: string, run: string, id: string) => Promise<void>
+        openFile: (workspaceId: string, id: string) => Promise<EditorFile>
+      }
       saveEditorFile: (workspaceId: string, file: EditorFile, content: string, hash: string) => Promise<SaveSourceResult>
       pathForFile: (file: File) => string
       saveAttachment: (workspaceId: string, input: { kind: 'text'; text: string } | { kind: 'image'; bytes: Uint8Array; type: string; name?: string }) => Promise<Attachment>
@@ -790,6 +853,8 @@ declare global {
       developerMenuEnabled: () => Promise<boolean>
       confirmConversation: (ticket: string) => void
       onOpenConversation: (callback: (target: import('../src/shared/remote/explorer').DesktopTarget) => void) => () => void
+      onAgentScreen: (callback: (request: import('../src/shared/agentScreen').ScreenRequest) => void) => () => void
+      answerAgentScreen: (ticket: string, reply: import('../src/shared/agentScreen').ScreenReply) => void
       onMenuCommand: (callback: (id: CommandId) => void) => () => void
       zoom: (action: 'in' | 'out' | 'reset') => Promise<number>
       toggleFullScreen: () => Promise<void>

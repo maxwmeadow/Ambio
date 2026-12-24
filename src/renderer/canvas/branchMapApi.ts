@@ -7,6 +7,7 @@ import { archdWsHttp } from '../archdEndpoint.ts'
  */
 
 export interface BranchMapSummary {
+  revision?: string
   branch: string
   parent: string
   mergedInto?: string
@@ -40,6 +41,7 @@ export interface BranchMapConflict {
 }
 
 export interface BranchMapsView {
+  nested?: boolean
   enabled: boolean
   live?: string
   root?: string
@@ -82,11 +84,11 @@ async function postMapChange(path: string, body: unknown): Promise<BranchMergeRe
   return result
 }
 
-export const apiMergeBranchMap = (workspaceId: string, branch: string, into?: string) =>
-  postMapChange('/api/branch-maps/merge', { workspaceId, branch, ...(into ? { into } : {}) })
+export const apiMergeBranchMap = (workspaceId: string, branch: string, into?: string, revision?: string) =>
+  postMapChange('/api/branch-maps/merge', { workspaceId, branch, revision, ...(into ? { into } : {}) })
 
 export const apiResolveBranchMap = (workspaceId: string, { into, keys, revision }: BranchMapConflict, choice: 'ours' | 'theirs') =>
   postMapChange('/api/branch-maps/resolve', { workspaceId, into, keys, revision, choice })
 
-export const apiDismissBranchMap = (workspaceId: string, branch: string) =>
-  post<{ branch: string }>('/api/branch-maps/dismiss', { workspaceId, branch })
+export const apiDismissBranchMap = (workspaceId: string, branch: string, revision?: string) =>
+  post<{ branch: string }>('/api/branch-maps/dismiss', { workspaceId, branch, revision })

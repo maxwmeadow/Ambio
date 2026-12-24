@@ -1,3 +1,4 @@
+import { questionAnswers } from '@shared/agentQuestions.ts'
 import { STEER_MAX } from '@shared/remote/changes.ts'
 import { forkedNote } from '@shared/conversationFork.ts'
 import { ReplyFiles, type ReplyLookup } from '@shared/remote/client/replyFiles.ts'
@@ -9,9 +10,11 @@ import { useDraft } from '../remote/useDraft'
 import { messageKey, withReply, type Fork, type Message } from '@shared/remote/messages.ts'
 import { ConversationSearch, MessageMenu, type MessageAction, type MessageSelection } from './MessageTools'
 import { useTranscript } from './useTranscript'
+import { MatchStepper, RevealMatch } from './Marks'
+import { useMatches, type WantedMatch } from './useMatches'
 import { tap } from './feedback'
 import { useFollowAction } from '../remote/lookout'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated'
 import { router } from 'expo-router'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native'
@@ -27,7 +30,7 @@ import { useDraftAttachments } from '../remote/attachments'
 import { useComputers, useConnection, useConversation, useHostParam, useRead, useRequest } from '../remote/connection'
 import { agentName, Lookout } from './Artwork'
 import { singleQuestion } from '@shared/remote/liveInbox.ts'
-import { QuestionComposer } from './InboxQuestion'
+import { AnswerRecord, PinnedQuestionCard, QuestionComposer } from './InboxQuestion'
 import { useAnswers } from '../remote/inbox'
 import { AttentionCard } from './AttentionCard'
 import { ChatSkeleton } from './ChatSkeleton'
@@ -40,7 +43,11 @@ import { RenameSheet } from './RenameSheet'
 import { Button } from './Button'
 import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
-import { BackgroundTasks } from './BackgroundTasks'
+import { AgentTodosButton, useAgentTodos } from './AgentTodos'
+import { type SavedNoteActions, useMayEdit, useReloadOnReturn, useSavedNotes } from './Memory'
+import { BackgroundTasksButton, taskEndWords, useBackgroundTasks } from './BackgroundTasks'
+import { ContextGauge } from './ContextGauge'
+import { isTaskWake, taskRunning } from '@shared/backgroundTasks.ts'
 import { TeamTasks } from './TeamTasks'
 import { type, usePalette } from './theme'
 
@@ -73,7 +80,9 @@ function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | unde
  * on, what it changed, and the composer. A new conversation is the same
  * screen with no turns yet; its first message creates it on the computer.
  */
-export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversationId: initialConversation, client: wantedClient, initialModel, fork: initialFork }: {
+export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversationId: initialConversation, client: wantedClient, initialModel, fork: initialFork, match }: {
+  /** The match a search result opened this conversation for. */
+  match?: WantedMatch
   answerId?: string
   fork?: Fork & { source: string; title?: string }
   workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
@@ -157,6 +166,14 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     if (answering && state && !stale && !custom) setAnswering(undefined)
   }, [answering, state, stale, custom])
   const turns = state?.turns ?? []
+  // Answers sent from here that the conversation does not hold yet: the agent has not read them.
+  const heard = new Set(turns.flatMap(turn => [turn.request.text, ...turn.items.flatMap(item => item.kind === 'sent' ? item.text : [])]).flatMap(text => questionAnswers(text) ?? []).map(answer => answer.id))
+  const unread = receipts?.filter(entry => entry.pinned && entry.conversationId === conversationId && !heard.has(entry.id)) ?? []
+  const goToTurn = useCallback((id: string) => {
+    // Its place is known once the transcript is laid out.
+    setTimeout(() => transcript.jump({ id, side: 'prompt', author: '', text: '' }), 300)
+  }, [])
+  const matches = useMatches(match, turns, !!state && !stale, goToTurn)
   const last = turns.at(-1)
   const opening = !last ? first : undefined
   useEffect(() => {
@@ -182,6 +199,34 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
 
   // What the conversation changed, read again whenever a turn ends.
   const ended = turns.filter(turn => turn.ended).length
+  const { saved, reload: reloadSaved } = useSavedNotes(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended)
+  useReloadOnReturn(reloadSaved)
+  const mayEdit = useMayEdit()
+  const tasks = useBackgroundTasks(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended, working)
+  const todos = useAgentTodos(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, turns.length, ended, working)
+  // Each running task shows on the turn that started it; an ended one is a note after the turn it ended in.
+  const taskViews = useMemo(() => {
+    const running = new Map<string, { count: number; steps: Set<string> }>()
+    const notes = new Map<string, string[]>()
+    const latest = turns.at(-1)?.id
+    for (const task of tasks) {
+      if (taskRunning(task)) {
+        const id = turns.some(turn => turn.id === task.origin) ? task.origin! : latest
+        if (!id) continue
+        const view = running.get(id) ?? { count: 0, steps: new Set<string>() }
+        view.count++
+        if (task.step) view.steps.add(task.step)
+        running.set(id, view)
+        continue
+      }
+      const endedAt = task.endedAt ?? 0
+      const index = turns.findLastIndex(turn => turn.at <= endedAt)
+      const turn = turns[index]
+      if (!turn?.ended || endedAt <= turn.ended.at || isTaskWake(turns[index + 1]?.request.text)) continue
+      notes.set(turn.id, [...notes.get(turn.id) ?? [], taskEndWords(task)])
+    }
+    return { running, notes }
+  }, [tasks, turns])
   const review = useRead<ReviewView>('review.open', { conversationId }, `${conversationId}:${ended}`, !isNew && ended > 0)
 
   // A file a reply names opens its change when this conversation changed it.
@@ -212,6 +257,12 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     tap()
     if (await run(op, { id: resume.id })) waiting.reload()
   }
+  // Stable, so completed turns do not draw again.
+  const savedActions = useMemo<SavedNoteActions>(() => ({
+    busy,
+    open: (turn, note) => router.push({ pathname: '/memory/[workspaceId]/note', params: { ...hostParam, workspaceId: workspaceId!, clientId: turn.clientId, noteId: note.id, ...(conversationId ? { conversationId } : {}) } }),
+    ...(mayEdit && online ? { undo: (turn, note) => { tap(); void run('memory.undo', { workspaceId, run: turn.run, noteId: note.id }).then(done => { if (done) reloadSaved() }) } } : {}),
+  }), [busy, mayEdit, online, run, reloadSaved, workspaceId, paired?.host.id])
   const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: conversationId! } })
   const switchAgent = (next: TurnChoice) => {
     const target = agents.find(item => item.client === next.client)
@@ -300,6 +351,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const marker = useReadMarker(conversationId, state, stale, !!explorer || handoff || search || renaming || !!selected, transcript.away)
 
   const summary = state?.summary ?? (conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined)
+  // Only the list says which session started one.
+  const parentId = conversationId ? remote?.feedSummary(workspaceId, conversationId)?.parentId : undefined
+  const parent = parentId ? remote?.feedSummary(workspaceId, parentId) : undefined
   const title = isNew && fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
   const loading = !!conversationId && !state && !opening && online
   const loadingAgents = online && !routesLoaded && !agents.length && !agentsProblem
@@ -316,13 +370,16 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     ...(turns.length ? [{ label: 'Find in conversation', icon: 'search' as const, onPress: () => setSearch(true) }] : []),
     ...(canConverse && online && state ? [{ label: 'Rename', icon: 'rename' as const, onPress: () => setRenaming(true) }] : []),
     ...(ended ? [{ label: 'Review changes', icon: 'changes' as const, onPress: openReview }] : []),
+    ...(workspaceId ? [{ label: 'Memory', icon: 'document' as const, onPress: () => router.push({ pathname: '/memory/[workspaceId]', params: { ...hostParam, workspaceId, ...(conversationId ? { conversationId } : {}) } }) }] : []),
   ]
   const destination = conversationId && canConverse ? { conversationId, project, title } : undefined
   const subtitle = isNew && fork ? project : isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
 
   return (
     <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
-      <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined} />
+      <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined}
+        parent={parent && { title: parent.title || 'Conversation', onPress: () => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: parent.id } }) }}
+        beside={state?.summary.context && <ContextGauge context={state.summary.context} agent={agentName(state.summary.client)} />} />
       {isNew ? (
         <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
           <ConnectionBanner status={status} />
@@ -364,12 +421,13 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
         <View style={styles.screen}>
           <ScrollView {...transcript.props} style={styles.screen} contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.content}>
+            <View ref={transcript.origin} collapsable={false} style={styles.top} />
             <ConnectionBanner status={status} stale={!!state && stale} />
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
-            {state && <>
-              {turns.map(turn => <TurnView key={turn.id} turn={turn} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
-                waiting={turn === last && state.attention.some(item => item.kind === 'permission' || item.kind === 'question')}
+            {state && <RevealMatch.Provider value={transcript.reveal}>
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
+                waiting={turn === last && state.attention.some(item => !item.pinned && (item.kind === 'permission' || item.kind === 'question'))}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
               {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
@@ -383,20 +441,20 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                   canStop={!!paired?.grants.converse && online}
                   onStop={task => { tap(); void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
               )}
-              {!isNew && !!conversationId && (
-                <BackgroundTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} working={working} busy={busy}
-                  canStop={!!paired?.grants.converse && online}
-                  onStop={task => { tap(); void run('task.stop', { workspaceId, conversationId, taskId: task.id }) }} />
-              )}
               {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
                 attention === custom
                 ? <Text key={attention.id} selectable style={{ color: palette.ink, fontSize: 17, lineHeight: 24 }}>{singleQuestion(attention)?.question}</Text>
+                : attention.pinned && conversationId && singleQuestion(attention) && paired?.grants.approve
+                ? <PinnedQuestionCard key={attention.id} request={attention} conversationId={conversationId} client={client ?? ''} write={() => setAnswering(attention.id)} />
                 : <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online && !stale}
                   onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
                   onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
               ))}
-            </>}
+              {unread.map(entry => <AnswerRecord key={entry.id} received={false} agent={agentName(client ?? '')}
+                answer={{ id: entry.id, question: entry.question, answer: entry.text, ...entry.pinned }} />)}
+            </RevealMatch.Provider>}
           </ScrollView>
+          {matches.total > 0 && <MatchStepper index={matches.index} total={matches.total} step={matches.step} onClose={matches.close} />}
           {transcript.away && <Pressable accessibilityRole="button" accessibilityLabel="Jump to latest" onPress={() => { tap(); transcript.latest() }}
             style={({ pressed }) => [styles.latest, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
             <Icon name="latest" color={palette.accent} size={19} />
@@ -447,7 +505,10 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                   busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}
                   placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
                   accessNote={agent ? accessNote(agent, preferences) : undefined}
-                  attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply || attachedFile ? undefined : commands.data} />
+                  attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply || attachedFile ? undefined : commands.data}
+                  beside={!isNew && !!workspaceId && !!conversationId && <><AgentTodosButton list={todos} working={working} /><BackgroundTasksButton workspaceId={workspaceId} conversationId={conversationId}
+                    tasks={tasks.filter(taskRunning)} working={working} busy={busy} canStop={!!paired?.grants.converse && online}
+                    onStop={task => { tap(); void run('task.stop', { workspaceId, conversationId, taskId: task.id }) }} /></>} />
               )}
         </>}
       </Animated.View>
@@ -473,6 +534,7 @@ const styles = StyleSheet.create({
   excerpt: { width: '100%', maxWidth: 360, paddingLeft: 25, marginTop: 6 },
   resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   screen: { flex: 1 },
+  top: { position: 'absolute', top: 0 },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 },
   empty: { flex: 1, paddingHorizontal: 20 },
   balance: { flex: 0.24 },

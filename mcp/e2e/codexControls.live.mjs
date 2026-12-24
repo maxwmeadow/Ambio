@@ -21,12 +21,12 @@ const connections = new WeakMap()
 test('installed Codex discovery returns cold access immediately and qualifies the initialized version on refresh', { skip: !enabled, timeout: 30000 }, async () => {
   const launcher = findDeliveryCli('codex'); assert.ok(launcher)
   const start = performance.now()
-  assert.deepEqual(codexAvailableAccess(launcher), ['ask', 'full'])
+  assert.deepEqual(codexAvailableAccess(launcher), ['confirm', 'full'])
   const elapsed = performance.now() - start
   assert.ok(elapsed < 1000, `host access blocked for ${elapsed}ms`)
   const found = await inspectCodex(launcher)
-  assert.deepEqual(codexAvailableAccess(launcher), ['ask', 'auto', 'full'])
-  assert.equal(codexAppServerPolicy('build', 'on-request', process.platform, 'auto_review', found.userAgent).sandbox, 'workspace-write')
+  assert.deepEqual(codexAvailableAccess(launcher), ['confirm', 'auto', 'full'])
+  assert.equal(codexAppServerPolicy(false, 'on-request', process.platform, 'auto_review', found.userAgent).sandbox, 'workspace-write')
   console.log(`Discovery: cold host access ${Math.round(elapsed)}ms; refresh qualified ${found.userAgent}`)
 })
 function scratch(t, prefix) {
@@ -174,7 +174,7 @@ test('installed Codex sandbox blocks outside writes; Ask me denies and Auto revi
     if (reviewer === 'user') { assert.ok(asks > 0); assert.equal(fs.existsSync(marker), false) }
     else { assert.equal(asks, 0); assert.ok(f.events.some(event => event.text.startsWith('Auto review ·')), JSON.stringify(f.events)); assert.equal(fs.readFileSync(marker, 'utf8').trim(), 'OK') }
     console.log(`${reviewer}: ${server}; manual callbacks=${asks}; reviews=${f.events.filter(event => event.text.startsWith('Auto review ·')).map(event => event.text).join(' | ')}`)
-    assert.equal(codexAppServerPolicy('build', 'on-request', process.platform, reviewer, server).sandbox, 'workspace-write')
+    assert.equal(codexAppServerPolicy(false, 'on-request', process.platform, reviewer, server).sandbox, 'workspace-write')
   }
 })
 

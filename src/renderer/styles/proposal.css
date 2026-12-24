@@ -73,7 +73,7 @@
 
 .ambio-proposal--embedded .ambio-proposal__name {
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.25;
 }
 
@@ -211,7 +211,7 @@
   border-color: transparent;
   background: transparent;
   color: var(--proposal-ink-soft);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -254,7 +254,7 @@
 .ambio-proposal__sentback {
   margin: 6px 0 0;
   color: var(--proposal-amber);
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.45;
 }
 
@@ -308,7 +308,7 @@
   color: var(--proposal-ink);
   cursor: pointer;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   padding: 4px 10px;
 }
 .ambio-proposal button:disabled { cursor: not-allowed; opacity: 0.5; }
@@ -336,7 +336,7 @@
 .ambio-proposal__refusal {
   margin: 8px 0 0;
   color: light-dark(#7a3c22, var(--dark-red));
-  font-size: 11.5px;
+  font-size: 11px;
   line-height: 1.45;
 }
 

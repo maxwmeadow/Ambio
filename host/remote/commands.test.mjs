@@ -43,7 +43,7 @@ test('effective capability comes from the route, and unqualified routes count as
   assert.equal(effectiveCapability('claude-code', 'edits'), 'edits')
   assert.equal(effectiveCapability('claude-code', 'auto'), 'commands')
   assert.equal(effectiveCapability('claude-code'), 'full')
-  assert.equal(effectiveCapability('copilot-cli', 'confirm'), 'full')
+  assert.equal(effectiveCapability('grok', 'confirm'), 'full')
   assert.equal(effectiveCapability('cursor-cli', 'edits'), 'full')
 })
 
@@ -73,8 +73,18 @@ test('a phone with the default grants can start an edits turn but not one that r
   const auto = remote.run(phone, 'r2', 'send', sendArgs({ access: 'auto', effective: 'read-only' }))
   assert.equal(auto.ok, false)
   assert.equal(auto.error.code, 'ceiling')
-  assert.equal(remote.run(phone, 'r3', 'send', sendArgs({ client: 'copilot-cli', access: 'confirm' })).error.code, 'ceiling')
+  assert.equal(remote.run(phone, 'r3', 'send', sendArgs({ client: 'grok', access: 'confirm' })).error.code, 'ceiling')
   assert.equal(remote.run(phone, 'r4', 'send', sendArgs({ access: undefined })).error.code, 'ceiling')
+})
+
+test('Grok and Muse offer their levels to a device allowed full access, and none to one held below it', async t => {
+  const levels = async ceiling => {
+    const { remote } = setup(t, { ...DEFAULT_GRANTS, projects: ['ws1'], ...(ceiling ? { ceiling } : {}) })
+    return (await remote.run(phone, 'r1', 'routes.list', {})).result.filter(route => ['grok', 'muse'].includes(route.client)).map(route => [route.client, route.access.map(level => level.id)])
+  }
+  const all = ['confirm', 'edits', 'auto', 'full']
+  assert.deepEqual(await levels('full'), [['grok', all], ['muse', all]])
+  assert.deepEqual(await levels(undefined), [])
 })
 
 test('projects outside the allowlist, missing grants and unknown devices are refused', t => {
@@ -97,6 +107,23 @@ test('a device may answer or stop a turn only if it could have started it', t =>
   assert.equal(remote.run(phone, 'a2', 'stop', { conversationId }).error.code, 'ceiling')
   current.grants = { ...current.grants, ceiling: 'full' }
   assert.equal(remote.run(phone, 'a3', 'decide', { conversationId, attentionId: 'p1', allow: true }).ok, true)
+})
+
+test('a request that outlives its turn is answered within what it allows, not what the turn could do', t => {
+  const { remote, service, store, current } = setup(t)
+  const { conversationId, turnId } = remote.run(desktop, 'd1', 'send', sendArgs({ access: 'edits' })).result
+  service.report({ kind: 'engine.started', conversationId, turnId })
+  const ask = (id, extra) => service.report({ kind: 'engine.attention', conversationId, attention: { id, kind: 'permission', workspaceId: 'ws1', title: id, askedAt: 1, standing: true, ...extra } })
+  ask('start', { allows: 'edits' }); ask('more', { allows: 'full' }); ask('unsaid', {}); ask('elsewhere', { allows: 'edits', reads: 'ws2' })
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  assert.equal(store.summary(conversationId).activeTurnId ?? null, null)
+  const decide = (id, attentionId) => remote.run(phone, id, 'decide', { conversationId, attentionId, allow: true })
+  assert.equal(decide('a1', 'start').ok, true)
+  assert.equal(decide('a2', 'more').error.code, 'ceiling')
+  assert.equal(decide('a3', 'unsaid').error.code, 'ceiling')
+  assert.equal(decide('a4', 'elsewhere').error.code, 'forbidden')
+  current.grants = { ...current.grants, projects: ['ws1', 'ws2'] }
+  assert.equal(decide('a5', 'elsewhere').ok, true)
 })
 
 test('remote commands, refusals included, are audited; reads and the desktop are not', t => {
@@ -259,6 +286,30 @@ test('Explorer pages one indexed project, finds literal code and hands the verif
   assert.equal(opened.length, 2)
 })
 
+test('a phone searches the conversations of its own projects, and a computer without search says so', async t => {
+  const asked = []
+  const hit = { workspaceId: 'ws1', conversationId: 'c1', title: 'Limits', client: 'codex', at: 1, turnId: 't1', part: 'reply', snippet: 'the usage reset' }
+  const { remote } = setup(t, undefined, { search: async (projects, query, limit) => { asked.push([projects, query, limit]); return [hit] } })
+  // The projects come from the grant; naming others in the request changes nothing.
+  assert.deepEqual((await remote.run(phone, 'r1', 'conversation.search', { query: 'usage reset', workspaceIds: ['ws2'] })).result, { hits: [hit] })
+  assert.deepEqual(asked, [[['ws1'], 'usage reset', 40]])
+  assert.equal((await remote.run(phone, 'r2', 'conversation.search', { query: 'x'.repeat(500) })).error.code, 'invalid')
+  assert.equal((await remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'r3', 'conversation.search', { query: 'usage' })).error.code, 'forbidden')
+  assert.equal((await setup(t).remote.run(phone, 'r4', 'conversation.search', { query: 'usage' })).error.code, 'unavailable')
+  assert.equal(asked.length, 1)
+})
+
+test('an old conversation is read back only for a phone that may see its project', async t => {
+  const read = []
+  const { remote, current } = setup(t, undefined, { recall: id => id === 'old' ? { workspaceId: 'ws1', read: async () => { read.push(id) } } : undefined })
+  await remote.recall(phone, 'old')
+  assert.deepEqual(read, ['old'])
+  assert.equal(remote.recall(phone, 'unknown'), undefined)
+  current.grants = { ...current.grants, projects: ['ws2'] }
+  assert.equal(remote.recall(phone, 'old'), undefined)
+  assert.deepEqual(read, ['old'])
+})
+
 test('batched reply links only look up turns in the authorized conversation', async t => {
   const files = ['src/a.ts', 'src/b.ts'].map(relPath => ({ relPath }))
   const { remote, service } = setup(t, undefined, { archd: async () => ({ status: 200, body: { files } }) })
@@ -319,9 +370,18 @@ test('a phone steers a running turn of an agent that takes messages, and only th
   assert.equal(remote.run(phone, 's1', 'steer', { conversationId, text: 'Also the tests' }).ok, true)
   const effect = store.effects().find(item => item.kind === 'steer')
   assert.deepEqual([effect.input.turnId, effect.input.text], [turnId, 'Also the tests'])
-  // Codex takes no message while it works.
-  const codex = running(remote, service, { client: 'codex', access: 'confirm' })
-  assert.equal(remote.run(phone, 's2', 'steer', { conversationId: codex.conversationId, text: 'x' }).error.code, 'invalid')
+  // Every agent that takes messages on the computer takes them from the phone.
+  for (const client of ['codex', 'antigravity-cli', 'copilot-cli']) {
+    const other = running(remote, service, { client, access: 'confirm' })
+    assert.equal(remote.run(phone, `s-${client}`, 'steer', { conversationId: other.conversationId, text: 'x' }).ok, true, client)
+  }
+  for (const client of ['grok', 'muse']) {
+    const other = running(remote, service, { client, access: 'full' })
+    assert.equal(remote.run(phone, `s-${client}`, 'steer', { conversationId: other.conversationId, text: 'x' }).ok, true, client)
+  }
+  // Cursor takes no message while it works.
+  const cursor = running(remote, service, { client: 'cursor-cli', access: undefined })
+  assert.equal(remote.run(phone, 's2', 'steer', { conversationId: cursor.conversationId, text: 'x' }).error.code, 'invalid')
   service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
   assert.equal(remote.run(phone, 's3', 'steer', { conversationId, text: 'late' }).error.code, 'conflict')
 })
@@ -482,16 +542,30 @@ test('a phone makes a team: read from its draft, checked and saved by the comput
   assert.equal((await remote.run(phone, 'r4', 'team.save', { team: draft })).error.code, 'forbidden')
 })
 
+test('a phone reads the to-do list a conversation shows, only in its own projects', async t => {
+  const list = { items: [{ id: '1', text: 'Find it', state: 'active' }] }
+  const { remote } = setup(t, undefined, { todos: (_workspaceId, conversationId) => (conversationId === 'thread' ? list : undefined) })
+  assert.deepEqual((await remote.run(phone, 'd1', 'todo.list', { workspaceId: 'ws1', conversationId: 'thread' })).result, list)
+  assert.equal((await remote.run(phone, 'd2', 'todo.list', { workspaceId: 'ws1', conversationId: 'other' })).result, null)
+  assert.equal((await remote.run(phone, 'd3', 'todo.list', { workspaceId: 'ws2', conversationId: 'thread' })).ok, false)
+})
+
 test('a phone sees what an agent runs in the background and stops one task', async t => {
   const task = { id: 'b1', title: 'npm run dev', kind: 'command', state: 'running', stop: 'task', startedAt: 1 }
   const stopped = []
+  const done = { ...task, id: 'b0', state: 'completed', endedAt: 2 }
   const tasks = {
-    list: (workspaceId, conversationId) => (workspaceId === 'ws1' && conversationId === 'thread' ? [task] : []),
+    list: (workspaceId, conversationId, all) => (workspaceId === 'ws1' && conversationId === 'thread' ? all ? [done, task] : [task] : []),
     stop: async (...args) => { stopped.push(args) },
+    output: async (_workspaceId, _conversationId, taskId) => (taskId === 'b1' ? 'ready on 5173' : ''),
   }
   const { remote, current } = setup(t, undefined, { tasks })
   const at = { workspaceId: 'ws1', conversationId: 'thread' }
   assert.deepEqual((await remote.run(phone, 'b1', 'task.list', at)).result, [task])
+  // Ended ones too when asked, for the notes in the conversation; and what one printed.
+  assert.deepEqual((await remote.run(phone, 'b1a', 'task.list', { ...at, all: true })).result, [done, task])
+  assert.deepEqual((await remote.run(phone, 'b1b', 'task.output', { ...at, taskId: 'b1' })).result, { output: 'ready on 5173' })
+  assert.equal((await remote.run(phone, 'b1c', 'task.output', { ...at, workspaceId: 'ws2', taskId: 'b1' })).ok, false)
   assert.equal((await remote.run(phone, 'b2', 'task.list', { ...at, workspaceId: 'ws2' })).ok, false)
   assert.equal((await remote.run(phone, 'b3', 'task.stop', { ...at, taskId: 'gone' })).error.code, 'not-found')
   assert.equal((await remote.run(phone, 'b4', 'task.stop', { ...at, taskId: 'b1' })).ok, true)
@@ -499,4 +573,51 @@ test('a phone sees what an agent runs in the background and stops one task', asy
   current.grants = { ...current.grants, converse: false }
   assert.equal((await remote.run(phone, 'b5', 'task.stop', { ...at, taskId: 'b1' })).ok, false)
   assert.deepEqual(stopped, [['ws1', 'thread', 'b1']])
+})
+
+test('a phone reads its projects’ memory, and changes it only where it may edit files', async t => {
+  const calls = []
+  const record = (name, result) => (...args) => { calls.push([name, ...args]); return result }
+  const note = { id: 'a.md', clientId: 'claude-code', title: 'A', text: 'one', hash: 'h1', updatedAt: 1 }
+  const memory = {
+    list: record('list', Promise.resolve({ clients: [], files: [] })), saved: record('saved', []), note: record('note', Promise.resolve(note)),
+    file: record('file', Promise.resolve({ id: '~/.claude/CLAUDE.md', text: 'x', hash: 'h' })),
+    save: record('save', Promise.resolve({ status: 'saved', note })), create: record('create', Promise.resolve(note)), remove: record('remove', Promise.resolve({ restore: 'token' })),
+    undo: async () => { throw new Error('This note changed after the agent saved it.') }, saveFile: record('saveFile', Promise.resolve({ status: 'conflict', current: {} })),
+  }
+  const { remote, current } = setup(t, undefined, { memory })
+  let n = 0
+  const ask = (op, args) => remote.run(phone, `m${++n}`, op, { workspaceId: 'ws1', conversationId: 'c1', ...args })
+  const reads = [['memory.list', { conversationId: 'c1' }], ['memory.saved', { conversationId: 'c1' }], ['memory.note', { clientId: 'claude-code', noteId: 'a.md' }], ['memory.file', { fileId: '~/.claude/CLAUDE.md' }]]
+  const writes = [['memory.save', { clientId: 'claude-code', noteId: 'a.md', title: 'A', text: '', hash: 'h1' }], ['memory.create', { clientId: 'claude-code', title: 'B', text: 'two' }],
+    ['memory.delete', { clientId: 'claude-code', noteId: 'a.md' }], ['memory.saveFile', { fileId: 'AGENTS.md', text: 'y', hash: 'h' }]]
+  for (const [op, args] of [...reads, ...writes]) assert.equal((await ask(op, args)).ok, true, op)
+  assert.deepEqual(calls.map(call => call[0]), ['list', 'saved', 'note', 'file', 'save', 'create', 'remove', 'saveFile'])
+  assert.deepEqual(calls[4], ['save', 'ws1', 'claude-code', 'a.md', 'A', '', 'h1', 'c1'])
+  // Each is about the checkout that conversation works in.
+  assert.ok(calls.every(call => call.at(-1) === 'c1'))
+  // Why an undo was refused reaches the phone.
+  const undo = await ask('memory.undo', { run: 'r', noteId: 'a.md' })
+  assert.match(undo.error.message, /changed after the agent saved it/)
+
+  // Read only, or not allowed to converse: it still reads, and changes nothing.
+  for (const [limits, code] of [[{ ceiling: 'read-only' }, 'ceiling'], [{ converse: false }, 'forbidden']]) {
+    current.grants = { ...DEFAULT_GRANTS, projects: ['ws1'], ...limits }
+    calls.length = 0
+    for (const [op, args] of reads) assert.equal((await ask(op, args)).ok, true, op)
+    for (const [op, args] of [...writes, ['memory.undo', { run: 'r', noteId: 'a.md' }]]) assert.equal((await ask(op, args)).error.code, code, op)
+    assert.equal(calls.length, reads.length)
+  }
+  // Another project's memory is not this phone's to read.
+  current.grants = { ...DEFAULT_GRANTS, projects: ['ws2'] }
+  assert.equal((await ask('memory.list', {})).error.code, 'forbidden')
+})
+
+test('a list says which session started each one', async t => {
+  const { remote, store, service } = setup(t, undefined, { startedBy: (workspaceId, id) => (workspaceId === 'ws1' && id !== parent ? parent : undefined) })
+  let parent = ''
+  parent = service.execute({ kind: 'desktop' }, 'r1', { op: 'send', effective: 'edits', ...sendArgs() }).result.conversationId
+  const child = service.execute({ kind: 'desktop' }, 'r2', { op: 'send', effective: 'edits', ...sendArgs() }).result.conversationId
+  const rows = remote.withUnread(phone, [store.summary(parent), store.summary(child)])
+  assert.deepEqual(rows.map(row => row.parentId), [undefined, parent])
 })

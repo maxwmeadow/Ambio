@@ -108,11 +108,11 @@ func ReconcileRootQuietly(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignored []str
 // the scope change itself as drift. Files whose content changed while they
 // stayed in scope are still journaled.
 func ReconcileScope(sqlDB *sql.DB, h *hub.Hub, root db.Root, previousIgnored, ignored []string) (int, error) {
-	before, err := collectSourcePaths(root, previousIgnored)
+	before, err := collectSourcePaths(root, previousIgnored, nil)
 	if err != nil {
 		return 0, err
 	}
-	after, err := collectSourcePaths(root, ignored)
+	after, err := collectSourcePaths(root, ignored, nil)
 	if err != nil {
 		return 0, err
 	}

@@ -42,7 +42,7 @@
     background: linear-gradient(105deg, currentColor 0%, currentColor 38%, color-mix(in srgb, currentColor 24%, light-dark(#b6dbc9, var(--dark-surface-selected))) 50%, currentColor 62%, currentColor 100%) 100% 0 / 260% 100% no-repeat;
     background-clip: text;
     -webkit-text-fill-color: transparent;
-    animation: ambio-turn-shimmer 2.1s ease-in-out infinite;
+    animation: ambio-turn-shimmer 2.1s steps(28) infinite;
   }
 }
 @keyframes ambio-turn-shimmer {

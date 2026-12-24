@@ -21,3 +21,18 @@ test('read watermarks cannot swallow a newer reply, remain project-specific, and
     assert.deepEqual(JSON.parse(saved.get('ambio:conversation-presentation')), {})
   } finally { globalThis.localStorage = previous }
 })
+
+test('a pinned conversation keeps its name and read mark, and unpinning leaves nothing behind', () => {
+  const previous = globalThis.localStorage
+  globalThis.localStorage = { setItem: () => {} }
+  try {
+    useConversationPreferences.setState({ items: {} })
+    const state = useConversationPreferences.getState()
+    state.update('project', 'chat', { title: 'Formula architecture', readAt: 10 })
+    state.setPinned('project', 'chat', true, 5)
+    const item = () => useConversationPreferences.getState().items[conversationKey('project', 'chat')]
+    assert.deepEqual(item(), { title: 'Formula architecture', readAt: 10, rail: 'pinned', railAt: 5 })
+    state.setPinned('project', 'chat', false)
+    assert.deepEqual(item(), { title: 'Formula architecture', readAt: 10 })
+  } finally { globalThis.localStorage = previous }
+})

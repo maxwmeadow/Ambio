@@ -122,7 +122,10 @@ import { createSheetRelationshipRouter, sheetRelationshipBounds, type SheetRelat
 import { applyDeltaMarks, buildDeltaReview, claimFocusTargets, entryFocusTargets } from './deltaReview'
 import { applyAgentAttention, surfaceAgentAttention, surfaceAgentFileWrites } from './agentAttentionProjection'
 import { AgentCursorLayer } from './AgentCursorLayer'
-import { floorCursors, type AgentCursors } from './agentCursors'
+import { cursorOnFloor, floorCursors, type AgentCursors } from './agentCursors'
+import { QuestionTagLayer } from './QuestionTagLayer'
+import { useAgentQuestionStore } from '../store/agentQuestionStore'
+import type { PinnedQuestion } from '../../shared/agentQuestions'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { linkedFileChanges } from './agentFileActivity'
@@ -134,7 +137,6 @@ import { InfraSidebarLinks } from './InfraSidebarLinks'
 import { hostsOnMap, incomingHostingParents } from './hostingPlan'
 import { holdsSystems } from './infraRoles'
 import { dropFrameAt, type DropFrame } from './dropTarget'
-import { InfraSidebar } from '../components/InfraSidebar'
 import { runCallouts } from './runTraceProjection'
 import { createFloorSceneInspector, partitionCanvasNodeChanges } from './sceneIntegrity'
 import { CANVAS_SCOPE_ATTR, useCanvasKeyboardPan } from './useCanvasKeyboardPan'
@@ -727,6 +729,11 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     () => floorCursors(allAgentCursors, floorRootId && floorPath ? { rootId: floorRootId, path: floorPath } : undefined, checkoutPaths),
     [allAgentCursors, floorRootId, floorPath, checkoutPaths],
   )
+  // A question about a system shows on the map of the branch its agent works on.
+  const allQuestions = useAgentQuestionStore(s => isolatedScene ? NO_QUESTIONS : s.questions)
+  const pinnedQuestions = useMemo(() => allQuestions.filter(question => question.about?.kind === 'sheet'
+    || cursorOnFloor({ checkout: { rootPath: question.rootPath } }, floorRootId && floorPath ? { rootId: floorRootId, path: floorPath } : undefined, checkoutPaths)),
+  [allQuestions, floorRootId, floorPath, checkoutPaths])
   // The session square under the pointer: its agent's cursor stands out.
   const hoveredSession = useAgentSessionStore(s => s.hoveredId)
   const hasAgentCursors = Object.keys(agentCursors).length > 0
@@ -3386,6 +3393,21 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     }
   }, [handleWheel, sceneProjectId])
 
+  // Any use of the map holds back the growth fit, not only moving the camera:
+  // the depth control, a node being dragged, a key. It would otherwise zoom the
+  // map out from under the gesture.
+  useEffect(() => {
+    const element = canvasRootRef.current
+    if (!element) return
+    const inUse = (event: Event) => {
+      if (event.type === 'pointermove' && !(event as PointerEvent).buttons) return
+      lastUserMoveAtRef.current = Date.now()
+    }
+    const events = ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'wheel'] as const
+    for (const type of events) element.addEventListener(type, inUse, { capture: true, passive: true })
+    return () => { for (const type of events) element.removeEventListener(type, inUse, { capture: true }) }
+  }, [])
+
   const scheduleVisibility = useCallback(() => {
     if (zoomRafRef.current !== null) return
     zoomRafRef.current = requestAnimationFrame(() => {
@@ -4575,11 +4597,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     'view.zoomMapOut': () => { if (isActiveCanvas()) { takeCamera(); void zoomOut({ duration: 180 }) } },
     'map.tidy': () => { if (isActiveCanvas() && !readOnly) void tidyFrameRef.current() },
     'view.sheetRelationships': () => { if (isActiveCanvas() && !reviewMode && overlaySheetId) useSheetView.getState().toggleRelationships() },
-    'view.infrastructure': () => {
-      if (!isActiveCanvas() || reviewMode) return
-      const store = useGraphStore.getState()
-      store.setInfraSidebarOpen(!store.infraSidebarOpen)
-    },
   })
 
   return (<>
@@ -4704,6 +4721,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           nodes={attentionNodes}
           visibilityOptions={livingVisibilityOptions}
         />
+        <QuestionTagLayer questions={pinnedQuestions} nodes={attentionNodes} visibilityOptions={livingVisibilityOptions} sheetIds={visibleSheetIds} />
         <RunTraceOverlay
           steps={activeTrace}
           callouts={runCalloutList}
@@ -4762,17 +4780,14 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       </RenderBudgetContext.Provider>
       </FloorEditContext.Provider>
       {!isolatedScene && (
-        <>
-          <InfraSidebarLinks
-            nodes={livingDisplayNodes}
-            dependencies={sheetModel?.dependencies ?? dependencies}
-            files={files}
-            systems={systems}
-            visibilityOptions={livingVisibilityOptions}
-            containerRef={canvasRootRef}
-          />
-          <InfraSidebar />
-        </>
+        <InfraSidebarLinks
+          nodes={livingDisplayNodes}
+          dependencies={sheetModel?.dependencies ?? dependencies}
+          files={files}
+          systems={systems}
+          visibilityOptions={livingVisibilityOptions}
+          containerRef={canvasRootRef}
+        />
       )}
 
       {!reviewMode && selectedIdsRef.current.size > 1 && (
@@ -4885,3 +4900,4 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
 }
 
 const NO_AGENT_CURSORS: AgentCursors = {}
+const NO_QUESTIONS: PinnedQuestion[] = []

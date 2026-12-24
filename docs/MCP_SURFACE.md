@@ -4,23 +4,59 @@ Status: consolidated 2026-07-30. 59 advertised tools → 15 core (+1 debug).
 
 ## Why this is a budget, not a detail
 
-The tool listing is sent on **every request an agent makes**, before it has
-read a line of code. Ambio's 59 tools cost roughly **9,600 tokens** per
-request. That is both a context tax and a selection problem: a model choosing
-between `get_neighbors`, `get_family`, `get_node` and `get_systems_with_files`
-is choosing between four spellings of one question.
+A tool costs an agent twice: context for its description and schema, and one
+more choice for the model. Ambio's 59 tools once cost roughly **9,600 tokens**,
+sent with every request, and asked a model to choose between `get_neighbors`,
+`get_family`, `get_node` and `get_systems_with_files`: four spellings of one
+question. Everything Ambio offers now is about **4,200 tokens**, or 4,600 for a
+team's lead.
 
-The advertised surface was **~2,460 tokens** after the consolidation, a 74%
-reduction. Capabilities added since (investigations, infra contracts, addressed
-work orders, sheet connect/move/rename, server runs) bring it to about **3,850**
-(2026-10-20), still 60% below where it started; `mcp/toolSurface.test.mjs`
-fails the build when it passes its budget.
+## What each client pays
+
+Some clients now defer tools: a session starts with their names, and a tool's
+schema is loaded when the agent opens it. Measured on 2026-12-23 with one real
+message each, as Ambio runs them, before `screen` was added:
+
+| Client | Tools | Ambio adds at the start |
+|---|---|---|
+| Claude Code 2.1.322 | Deferred | about 750 tokens, 631 of them the guide |
+| Codex 0.171.0 | Deferred | about 55 |
+| Antigravity 1.6.2 | Deferred | not isolated; a 7,000 token server added about 100 |
+| Copilot | All loaded | about 2,450 |
+| Ambio chat | All loaded | every schema |
+
+Grok Build, Muse Code, Cursor and Devin have not been measured. In a client that
+defers, opening a tool costs its own schema, 350 to 800 tokens.
+
+So there are two budgets (DECISIONS 2026-12-23), both checked by
+`mcp/toolSurface.test.mjs`:
+
+- **At the start, where tools are deferred: under 1,000 tokens.** The guide and
+  the tools' names. Now about 920.
+- **Everything loaded: under 6,000 tokens.** Every tool a session can be
+  offered, with `team`, `sessions` and `screen`. Now about 4,600.
+
+At the start Codex shows only the guide's first sentence, cut near 247
+characters, and the rest once the agent opens Ambio's tools. So what an agent
+must know unprompted goes in that sentence (`AGENT_SUMMARY`, or
+`AGENT_IN_APP_SUMMARY` for one Ambio runs). A new tool needs a live check with a
+plain request that does not name it: `screen` went unused until the guide
+mentioned it.
+
+`node mcp/e2e/toolCost.manual.mjs` measures the installed clients again. Run it
+after adding a tool; it sends each one three short messages.
 
 ## Tools only some sessions see
 
 `team` (docs/AGENT_TEAMS_PLAN.md) is listed only by a team lead's server, so no
-other session pays for it, and never during mapping. It has its own budget of
-400 tokens in `mcp/toolSurface.test.mjs`, outside the core budget.
+other session pays for it, and never during mapping.
+
+`sessions` (list, search, read, start, send, stop) is listed for every
+conversation Ambio runs, except mapping, and not for an agent the person runs
+elsewhere. It is one tool because every op is about the person's sessions.
+
+`screen` (look, open, ask, terminal) is listed with it: what the person has open,
+showing them something, and pinning a question there that does not stop the agent.
 
 ## The merge rule
 
@@ -160,16 +196,9 @@ Ask first whether it is a new *question* or a new *selector* on an existing
 one. A selector is a scope or an op on a tool that already exists. Only a
 genuinely new question earns a new name.
 
-The guard tests enforce: core surface ≤ 15, core schema under 3,900 tokens
-(raised from 3,200 on 2026-09-28 when investigation experiments and addressed
-inbox routing landed together - each was trimmed first; later to 3,500 for
-infra contracts and structured work-order results, 3,700 for `edit_sheet`
-connect, and 3,800 on 2026-10-20 when proposals learned where they belong:
-`plan_element` parent/owns, `edit_sheet` move/rename, and 3,900 when
-investigation runs could run against a server. Raise it only for a new
-capability, never for wording),
-no merged-away name re-advertised, routing for supported operations, and no
-tool description over 460 characters.
+The guard tests enforce: core surface ≤ 15, both budgets above (raise one only
+for a new capability, never for wording), no merged-away name re-advertised,
+routing for supported operations, and no tool description over 460 characters.
 
 ## Migration
 

@@ -15,7 +15,7 @@ import { ChatEngine, chatConversationId, type ChatEngineOptions, type ChatSource
 import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
 import type { EffectHandler } from './effects/effectWorker.ts'
 import type { EffectKind } from './store/hostStore.ts'
-import { isChatConversation } from '../src/shared/remote/changes.ts'
+import { isChatConversation, type ConversationSummary } from '../src/shared/remote/changes.ts'
 import { AuditLog } from './remote/audit.ts'
 import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
 import { DeviceRegistry } from './remote/devices.ts'
@@ -27,9 +27,12 @@ import { AmbioAccount } from './remote/ambioAccount.ts'
 import { allowanceNotice, isHostedRelay, type AllowanceNotice } from '../src/shared/remote/accounts.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
+import { ConversationIndexer } from './search/conversationIndexer.ts'
+import { SearchIndex } from './search/searchIndex.ts'
+import type { ConversationHit } from '../src/shared/conversationSearch.ts'
 import { AgentPreferenceStore } from './preferences/agentPreferences.ts'
 
-export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd' | 'uploads' | 'chat'> {
+export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd' | 'uploads' | 'chat' | 'search' | 'recall'> {
   /** Where a project's attachments are kept (electron/attachments.ts); without it, phones cannot attach files. */
   attachmentsDirectory?: (workspaceId: string) => string
   /** Holds host.sqlite. */
@@ -62,7 +65,8 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
 function byConversation(delivery: Partial<Record<EffectKind, EffectHandler>>, chat: Partial<Record<EffectKind, EffectHandler>>): Partial<Record<EffectKind, EffectHandler>> {
   const kinds = new Set([...Object.keys(delivery), ...Object.keys(chat)] as EffectKind[])
   return Object.fromEntries([...kinds].map(kind => [kind, (effect: Parameters<EffectHandler>[0]) => {
-    const handler = (isChatConversation(effect.lane) ? chat : delivery)[kind]
+    // A card of the conversation's own waits on archd's desk, whoever runs the conversation.
+    const handler = (isChatConversation(effect.lane) && !(effect.input as { standing?: boolean }).standing ? chat : delivery)[kind]
     return handler ? handler(effect) : Promise.resolve({ status: 'failed' as const, error: `This conversation's agent cannot carry out ${kind}` })
   }]))
 }
@@ -81,6 +85,8 @@ export class HostRuntime {
   readonly audit: AuditLog
   readonly commands: RemoteCommands
   readonly preferences: AgentPreferenceStore
+  readonly searchIndex: SearchIndex
+  readonly indexer: ConversationIndexer
   /** Only Ambio's hosted relay needs it. */
   readonly account: AmbioAccount
   private readonly options: HostRuntimeOptions
@@ -96,11 +102,16 @@ export class HostRuntime {
     this.engine = new DeliveryEngine(this.service, options)
     this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}), ...(options.chatLead ? { lead: options.chatLead } : {}) }) : undefined
     this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
+    this.searchIndex = new SearchIndex(path.join(options.directory, 'search.sqlite'))
+    this.indexer = new ConversationIndexer(this.searchIndex, this.service, { archd: options.archd, runs: options.runs, ...(options.chat ? { chat: options.chat } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.title ? { title: options.title } : {}) })
     this.devices = new DeviceRegistry(this.store, Date.now, () => this.options.projects?.() ?? [])
     this.audit = new AuditLog(options.auditDirectory)
     this.preferences = new AgentPreferenceStore(this.store)
     this.account = new AmbioAccount({ store: this.store, vault: options.vault, ...(options.openUrl ? { openUrl: options.openUrl } : {}), onChange: () => this.accountChanged() })
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(options.projectRoot ? { projectRoot: options.projectRoot } : {}), ...(options.handoff ? { handoff: options.handoff } : {}), ...(options.rename ? { rename: options.rename } : {}), ...(options.commands ? { commands: options.commands } : {}), ...(options.usage ? { usage: options.usage } : {}), ...(options.resume ? { resume: options.resume } : {}), ...(options.teams ? { teams: options.teams } : {}), ...(this.chat ? { chat: this.chat } : {}) }, this.preferences)
+    // Everything the computer can read goes through whole, so a new kind cannot be left out here; attachments and chat become the host's own.
+    const { chat: _source, ...reads } = options
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { ...reads, ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(this.chat ? { chat: this.chat } : {}),
+      search: (workspaceIds, query, limit) => this.indexer.search(workspaceIds, query, limit, true), recall: conversationId => this.recall(conversationId) }, this.preferences)
   }
 
   /**
@@ -111,6 +122,24 @@ export class HostRuntime {
     const id = [conversationId, chatConversationId(conversationId)].find(candidate => this.store.summary(candidate)?.workspaceId === workspaceId)
     const title = id ? this.options.title?.(workspaceId, conversationId) : undefined
     if (id && title) this.service.report({ kind: 'engine.titled', conversationId: id, title })
+  }
+
+  /** Conversations in these projects that match, for the desktop. */
+  search(workspaceIds: string[], query: string, limit: number): Promise<ConversationHit[]> {
+    return this.indexer.search(workspaceIds, query, limit)
+  }
+
+  /** A conversation as the host has it, read back from its saved run when it is older than the host's own record. */
+  async find(conversationId: string): Promise<ConversationSummary | undefined> {
+    if (!this.store.summary(conversationId)) await this.recall(conversationId)?.read()
+    return this.store.summary(conversationId)
+  }
+
+  /** How to read back a conversation from before the host kept them, when it can be. */
+  private recall(conversationId: string): { workspaceId: string; read: () => Promise<void> } | undefined {
+    const workspaceId = this.indexer.recallable(conversationId)
+    if (!workspaceId) return undefined
+    return { workspaceId, read: async () => isChatConversation(conversationId) ? this.chat?.recall(conversationId) : this.engine.recall(workspaceId, conversationId) }
   }
 
   /** Opens the host and settles what the last run left unfinished. */
@@ -125,6 +154,7 @@ export class HostRuntime {
     })
     runtime.engine.start()
     runtime.chat?.start()
+    runtime.indexer.start()
     void runtime.worker.drain().catch(error => console.error('[host] effects failed', error))
     try { runtime.audit.prune() } catch { /* pruned next start */ }
     // Offline is fine: the account is fetched again before each relay connection.
@@ -264,6 +294,8 @@ export class HostRuntime {
     this.chat?.close()
     this.worker.close()
     await this.stopGateway()
+    await this.indexer.close()
+    this.searchIndex.close()
     this.store.close()
   }
 

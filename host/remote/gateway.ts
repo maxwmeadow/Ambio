@@ -469,6 +469,16 @@ export class RemoteGateway {
       return this.send(connection, { t: 'snapshot', stream, rev: 0, state: { conversations } })
     }
     if (!this.carries(connection, String(stream.conversationId))) return this.send(connection, { t: 'error', error: { code: 'allowance-used', message: 'This month’s relay is used up.' } })
+    // An old conversation is read back first, then opened like any other.
+    const recall = this.options.commands.recall(connection.principal!, String(stream.conversationId))
+    if (recall) {
+      void recall.catch(error => console.error('[host] could not read back a conversation', error)).then(() => this.openStream(connection, stream, afterRev))
+      return
+    }
+    this.openStream(connection, stream, afterRev)
+  }
+
+  private openStream(connection: Connection, stream: Extract<StreamRef, { kind: 'conversation' }>, afterRev?: number) {
     const opened = this.options.commands.open(connection.principal!, String(stream.conversationId), afterRev)
     if (!opened.ok) return this.send(connection, { t: 'error', error: opened.error })
     const result = opened.result as OpenResult

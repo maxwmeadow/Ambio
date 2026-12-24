@@ -1,15 +1,19 @@
+import { questionAnswers } from '../../shared/agentQuestions'
+import { AnswerRecord } from './PinnedQuestion'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isTeamWake } from '../../shared/agentTeams'
+import { turnNotice, type SessionSender } from '../../shared/agentSessions'
+import { Sender } from './SessionLinks'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import type { AgentFailure } from '../../shared/agentFailure'
-import { chatMessageAnswer, type ChatConversation, type ChatMessage, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
+import { CHAT_CONTEXT_MARK, chatMessageAnswer, chatRequest, type ChatConversation, type ChatMessage, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
 import { AgentTurnCard } from './AgentTurn'
 import { chatWorkItems } from '../../shared/turnPresentation'
 
 import { agentTurnDetails } from './AgentTurnDetails'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { useSheetStore, type CanvasMessage } from '../store/sheetStore'
-import { forkedRequest, forkTranscript, inboxStatus, requestText, turnLabel } from './inboxModel'
+import { forkTranscript, inboxStatus, turnLabel, turnRequest } from './inboxModel'
 import { MessageTools } from './MessageTools'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { isAmbioToolsPermission } from '../../shared/toolServers'
@@ -117,7 +121,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
       // (DECISIONS 2026-11-23); Ambio records its changes for Review Changes.
       let message = text
       if (selection.length || sheetId) {
-        message += `${CONTEXT_MARK}${selection.join('\n')}${sheetId ? `\nSheet ID: ${sheetId}. Read its current revision using Ambio's tools.` : ''}`
+        message += `${CHAT_CONTEXT_MARK}${selection.join('\n')}${sheetId ? `\nSheet ID: ${sheetId}. Read its current revision using Ambio's tools.` : ''}`
       }
       if (message.length > 32000) throw new Error('This message and its attached context exceed 32,000 characters. Shorten the message or remove the attachment.')
       await window.ambio.sendChat({ conversationId: id, text: message, plan, model, command, ...(model && thinking ? { thinking } : {}), requestId, ...(team ? { team, ...(teamAccess ? { teamAccess } : {}) } : {}) })
@@ -161,15 +165,11 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
 
 export type AgentChatState = ReturnType<typeof useAgentChat>
 
-const CONTEXT_MARK = '\n\nAttached Ambio context (read-only):\n'
-const HANDOFF = /^Check Ambio work order ([\w-]+) for project[^\n]*\n\n/
-
 /** What the person wrote, and the work order an older Build turn created, from what the agent was sent. */
-export function chatUserTurn(text: string): { text: string; workOrderId?: string } {
-  const handoff = HANDOFF.exec(text)
-  const body = handoff ? text.slice(handoff[0].length) : text
-  const context = body.indexOf(CONTEXT_MARK)
-  return { text: requestText(context >= 0 ? body.slice(0, context) : body), ...(handoff ? { workOrderId: handoff[1] } : {}) }
+export function chatUserTurn(text: string): { text: string; workOrderId?: string; forked?: boolean; from?: SessionSender } {
+  const said = chatRequest(text)
+  const { text: words, forked, from } = turnRequest({ note: said.text })
+  return { ...said, text: words, ...(forked ? { forked } : {}), ...(from ? { from } : {}) }
 }
 
 /** The service a conversation uses, as the panel names it. */
@@ -190,11 +190,10 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
     else turns[turns.length - 1].replies.push(message)
   }
   const state = snapshot.conversation.state
+  const textOf = (user?: ChatMessage) => user?.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n')
   const saidOf = (user?: ChatMessage) => {
     if (!user) return null
-    const said = chatUserTurn(user.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n'))
-    const { text, forked } = forkedRequest(said.text)
-    return { ...said, text, forked }
+    return chatUserTurn(textOf(user)!)
   }
   const answerOf = (index: number) => {
     const turn = turns[index]
@@ -207,6 +206,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
   return <>
     {turns.map((turn, index) => {
       const said = saidOf(turn.user)
+      const given = questionAnswers(textOf(turn.user))
       const plan = turn.user?.plan === true
       const order = said?.workOrderId ? workOrders.find(item => item.id === said.workOrderId) : undefined
       const current = index === turns.length - 1
@@ -217,10 +217,12 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       const lastAt = lastReply?.completedAt ?? lastReply?.createdAt
       const items = chatWorkItems(turn.replies.flatMap(reply => reply.parts))
       const details = order?.reply && agentTurnDetails({ message: order, workspaceId, currentSheet: useSheetStore.getState().sheets.find(item => item.id === order.sheetId) })
-      return <article key={turn.user?.id ?? `turn-${index}`} className="ambio-inbox__message">
+      return <article key={turn.user?.id ?? `turn-${index}`} data-turn={turn.user?.id} className="ambio-inbox__message">
         {/* Results going back to a team's lead show in their task rows. */}
         {places?.[index]?.before}
-        {said && !isTeamWake(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
+        {given && <div className="ambio-turn__answered">{given.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agentLabel} />)}</div>}
+        {said && turnNotice(said.text) && <p className="ambio-inbox__notice">{turnNotice(said.text)}</p>}
+        {said && !given && !isTeamWake(said.text) && !turnNotice(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={said.from} />{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined}
           answeredAt={answer ? lastAt : undefined} onFork={onFork && answer ? () => forkAt(index) : undefined} footer={details} />}

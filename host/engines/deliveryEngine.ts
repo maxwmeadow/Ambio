@@ -19,8 +19,8 @@
  */
 import type { DeliveryEvent, DeliveryRequest, DeliveryRun } from '../../src/shared/agentDelivery.ts'
 import { currentClientId } from '../../src/shared/agentDelivery.ts'
-import { isChatConversation, type AgentQuestion, type Attention, type Principal, type TurnItem } from '../../src/shared/remote/changes.ts'
-import { effectiveCapability } from '../../src/shared/remote/routes.ts'
+import { isChatConversation, turnItemId, type AgentQuestion, type Attention, type Principal, type TurnItem } from '../../src/shared/remote/changes.ts'
+import { CAPABILITY_ORDER, effectiveCapability } from '../../src/shared/remote/routes.ts'
 import { eventKind } from '../../src/shared/turnPresentation.ts'
 import { attachmentReference, type Attachment } from '../../src/shared/attachments.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
@@ -48,6 +48,8 @@ export interface DeliveryEngineOptions {
   runs: RunSource
   /** A conversation's name as the desktop keeps it (the person's, the agent app's, or the one the agent gave). */
   title?: (workspaceId: string, conversationId: string) => string | undefined
+  /** Projects where a session has a card of its own up (electron/agentSessions.ts). */
+  asking?: () => Array<{ workspaceId: string }>
   /** How often the permission desk is read while a host turn runs. */
   deskIntervalMs?: number
   /** The projects whose runs are ingested (the desktop's recent projects). Default: none. */
@@ -65,8 +67,9 @@ const DAY = 24 * 60 * 60 * 1000
 export const INGESTED_SINCE = 'ingest.delivery.since'
 
 interface DeskRequest {
-  id: string; workspaceId: string; messageId?: string; hostId: string
-  title: string; detail?: string; kind?: string; questions?: AgentQuestion[]
+  id: string; workspaceId: string; messageId?: string; conversationId?: string; hostId: string
+  allows?: string; reads?: string
+  title: string; detail?: string; kind?: string; questions?: AgentQuestion[]; pinned?: { about?: string; meanwhile?: string }
   askedAt: number; expiresAt?: number
 }
 
@@ -93,7 +96,7 @@ export function turnItem(runKey: string, index: number, event: DeliveryEvent): T
   if (event.live) return undefined
   // A failed tool call is the failed step, as the desktop reads it.
   const { kind, failedTool } = eventKind(event)
-  const item: TurnItem = { id: `${runKey.slice(0, 16)}:${index}`, kind, text: event.text ?? '' }
+  const item: TurnItem = { id: turnItemId(runKey, index), kind, text: event.text ?? '' }
   if (kind === 'tool') {
     item.tool = {
       name: event.text ?? '',
@@ -135,6 +138,8 @@ export class DeliveryEngine {
   private backfill: Promise<void> | undefined
   private closed = false
   private deskReading = false
+  /** Open cards that belong to a conversation rather than a turn, by id: read even while nothing runs. */
+  private readonly standing = new Map<string, { workspaceId: string; conversationId: string }>()
 
   constructor(service: ConversationService, options: DeliveryEngineOptions) {
     this.service = service
@@ -175,6 +180,10 @@ export class DeliveryEngine {
   /** Reads the permission desk while turns run, and ingests the runs of recent days. */
   start() {
     if (this.deskTimer) return
+    // Cards open when Ambio last closed are gone from the desk: the first read closes them.
+    for (const workspaceId of this.options.workspaces?.() ?? []) for (const summary of this.service.store.listConversations(workspaceId)) {
+      if (summary.waiting) for (const item of this.service.store.openAttention(summary.id)) if (item.standing) this.standing.set(item.id, { workspaceId, conversationId: summary.id })
+    }
     this.deskTimer = setInterval(() => { void this.readDesk() }, this.options.deskIntervalMs ?? 1000)
     this.deskTimer.unref?.()
     this.backfill ??= this.ingestRecent().catch(error => console.error('[host] could not read recent agent runs', error))
@@ -217,6 +226,12 @@ export class DeliveryEngine {
     if (!this.closed) store.transaction(() => store.setMeta(INGESTED_SINCE, String(began)))
   }
 
+  /** Reads back a conversation from before the host kept them, as of when it happened. */
+  async recall(workspaceId: string, conversationId: string) {
+    const runs = this.options.runs.list(workspaceId).filter(run => run.threadId === conversationId && this.ingestible(run)).sort((a, b) => a.startedAt - b.startedAt)
+    for (const run of runs) if (!this.closed) await this.ingest(run, this.options.runs.events(workspaceId, run.key).at(-1)?.at || run.startedAt)
+  }
+
   /** The runner changed a run. Bursts (text arrives several times a second) are read once. */
   runChanged(workspaceId: string, key: string) {
     if (this.pendingRuns.has(key)) return
@@ -240,15 +255,15 @@ export class DeliveryEngine {
   }
 
   /** Follows a run the host has a turn for; observes it first when the host does not. */
-  private ingest(run: DeliveryRun): Promise<void> {
+  private ingest(run: DeliveryRun, at?: number): Promise<void> {
     if (!this.ingestible(run)) return Promise.resolve()
     if (this.service.store.turn(run.threadId!, run.messageId)) {
-      this.follow(run)
+      this.follow(run, at)
       return Promise.resolve()
     }
     const pending = this.observing.get(run.key)
     if (pending) return pending
-    const work = this.observe(run)
+    const work = this.observe(run, at)
       .catch(error => console.error('[host] could not ingest an agent run', error))
       .finally(() => this.observing.delete(run.key))
     this.observing.set(run.key, work)
@@ -256,7 +271,7 @@ export class DeliveryEngine {
   }
 
   /** A turn the host did not start: read its request, record the turn, then follow it. */
-  private async observe(run: DeliveryRun) {
+  private async observe(run: DeliveryRun, at?: number) {
     const request = await this.requestOf(run)
     if (request === null) this.unrequested.add(run.key)
     if (!request || this.closed) return
@@ -264,15 +279,15 @@ export class DeliveryEngine {
     const latest = this.options.runs.list(run.workspaceId).find(item => item.key === run.key) ?? run
     const client = currentClientId(latest.hostId)
     const title = this.options.title?.(latest.workspaceId, latest.threadId!)
-    this.service.report({
+    this.service.reportAll([{
       kind: 'engine.observed', conversationId: latest.threadId!, workspaceId: latest.workspaceId, turnId: latest.messageId,
       at: request.at || latest.startedAt, by: { kind: 'desktop' }, client, request: { text: request.text, plan: request.plan },
       ...(latest.model ? { model: latest.model } : {}), ...(latest.thinking ? { thinking: latest.thinking } : {}),
       ...(latest.access ? { access: latest.access } : {}), effective: effectiveCapability(client, latest.access),
       ...(title ? { title } : {}), ...(latest.rootPath ? { rootPath: latest.rootPath } : {}),
       running: ACTIVE.has(latest.state),
-    })
-    this.follow(latest)
+    }], at)
+    this.follow(latest, at)
   }
 
   /** The canvas message a run answers. undefined: archd could not say now; try again on the next change. */
@@ -288,7 +303,7 @@ export class DeliveryEngine {
   }
 
   /** Reports a followed run's new items and how it stands, in one transaction. */
-  private follow(run: DeliveryRun) {
+  private follow(run: DeliveryRun, at?: number) {
     const { workspaceId, key } = run
     const conversationId = run.threadId!
     const turnId = run.messageId
@@ -306,6 +321,10 @@ export class DeliveryEngine {
     })
     const title = this.options.title?.(workspaceId, conversationId)
     if (title) reports.push({ kind: 'engine.titled', conversationId, title })
+    if (run.context && !this.ended.has(key)) {
+      const { compacting, ...context } = run.context
+      reports.push({ kind: 'engine.context', conversationId, context: compacting && ACTIVE.has(run.state) ? { ...context, compacting } : context })
+    }
     if (run.state === 'running') reports.push({ kind: 'engine.started', conversationId, turnId })
     if (!ACTIVE.has(run.state) && !this.ended.has(key)) {
       this.ended.add(key)
@@ -316,7 +335,7 @@ export class DeliveryEngine {
         ...(answer ? { answer } : {}), ...(run.failure ? { failure: run.failure } : {}), ...(run.usage ? { usage: run.usage } : {}),
       })
     }
-    this.service.reportAll(reports)
+    this.service.reportAll(reports, at)
   }
 
   /** Opens what agents of host turns are waiting on, and closes what was answered elsewhere. */
@@ -333,6 +352,9 @@ export class DeliveryEngine {
         turns.set(summary.activeTurnId, summary.id)
         byWorkspace.set(summary.workspaceId, turns)
       }
+      for (const { workspaceId } of [...this.standing.values(), ...(this.options.asking?.() ?? [])]) {
+        if (!byWorkspace.has(workspaceId)) byWorkspace.set(workspaceId, new Map())
+      }
       for (const [workspaceId, turns] of byWorkspace) {
         let listed: { requests?: DeskRequest[]; resolved?: DeskResolution[] }
         try {
@@ -342,16 +364,21 @@ export class DeliveryEngine {
         } catch { continue }
         const waiting = new Set<string>()
         for (const request of listed.requests ?? []) {
-          const conversationId = request.messageId ? turns.get(request.messageId) : undefined
+          const own = request.conversationId && store.summary(request.conversationId)?.workspaceId === workspaceId ? request.conversationId : undefined
+          const conversationId = own ?? (request.messageId ? turns.get(request.messageId) : undefined)
           if (!conversationId) continue
           waiting.add(request.id)
+          if (own) this.standing.set(request.id, { workspaceId, conversationId })
           if (store.openAttention(conversationId).some(item => item.id === request.id)) continue
           this.service.report({ kind: 'engine.attention', conversationId, attention: this.attentionOf(request, conversationId) })
         }
         const resolved = new Map((listed.resolved ?? []).map(item => [item.id, item]))
-        for (const conversationId of turns.values()) {
+        const standing = [...this.standing].filter(([, item]) => item.workspaceId === workspaceId)
+        for (const conversationId of new Set([...turns.values(), ...standing.map(([, item]) => item.conversationId)])) {
           for (const attention of store.openAttention(conversationId)) {
             if ((attention.kind !== 'permission' && attention.kind !== 'question') || waiting.has(attention.id)) continue
+            // Ambio chat closes its own (chatEngine.ts).
+            if (isChatConversation(conversationId) && !attention.standing) continue
             const ending = resolved.get(attention.id)
             const outcome = ending?.decision === 'allow' ? 'allowed' as const
               : ending?.decision === 'deny' ? 'denied' as const
@@ -360,6 +387,7 @@ export class DeliveryEngine {
             this.service.report({ kind: 'engine.attention-closed', conversationId, attentionId: attention.id, outcome })
           }
         }
+        for (const [id] of standing) if (!waiting.has(id)) this.standing.delete(id)
       }
     } finally {
       this.deskReading = false
@@ -368,11 +396,12 @@ export class DeliveryEngine {
 
   private attentionOf(request: DeskRequest, conversationId: string): Attention {
     const question = !!request.questions?.length
+    const allows = CAPABILITY_ORDER.find(item => item === request.allows)
     return {
       id: request.id, kind: question ? 'question' : 'permission', workspaceId: request.workspaceId, conversationId,
       title: request.title, ...(request.detail ? { detail: request.detail } : {}),
-      requestHash: deskRequestHash(request), ...(question ? { questions: request.questions } : {}),
-      askedAt: request.askedAt, ...(request.expiresAt ? { deadline: request.expiresAt } : {}),
+      requestHash: deskRequestHash(request), ...(question ? { questions: request.questions } : {}), ...(request.pinned ? { pinned: request.pinned } : {}),
+      askedAt: request.askedAt, ...(request.expiresAt ? { deadline: request.expiresAt } : {}), ...(request.conversationId ? { standing: true, ...(allows ? { allows } : {}), ...(request.reads ? { reads: request.reads } : {}) } : {}),
     }
   }
 
@@ -447,12 +476,14 @@ export class DeliveryEngine {
   private async decide(effect: OutboxEffect): Promise<EffectOutcome> {
     const input = effect.input as EffectInput & { attentionId: string; allow?: boolean; answers?: Record<string, string>; by?: Principal }
     const decidedBy = decider(input.by)
+    // Blank answers leave it to the agent.
+    const answered = Object.values(input.answers ?? {}).some(answer => answer.trim())
     const response = await this.options.archd('/api/agent/permission/decide', {
       method: 'POST',
       body: JSON.stringify({
         workspaceId: input.workspaceId, id: input.attentionId,
-        decision: input.answers ? 'answer' : input.allow ? 'allow' : 'deny',
-        ...(input.answers ? { answers: input.answers } : {}), ...(decidedBy ? { decidedBy } : {}),
+        decision: answered ? 'answer' : input.allow ? 'allow' : 'deny',
+        ...(answered ? { answers: input.answers } : {}), ...(decidedBy ? { decidedBy } : {}),
       }),
     })
     if (response.status === 200) return { status: 'done' }

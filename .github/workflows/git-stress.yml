@@ -1,0 +1,51 @@
+name: Git map stress
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Positive integer to replay, or leave blank for the run ID'
+        type: string
+        required: false
+      steps:
+        description: 'Random operations per platform (1 to 500)'
+        type: string
+        default: '200'
+
+permissions:
+  contents: read
+
+jobs:
+  stress:
+    name: Git stress (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      CGO_ENABLED: '1'
+      AMBIO_GIT_SEED: ${{ inputs.seed || github.run_id }}
+      AMBIO_GIT_STEPS: ${{ inputs.steps || '200' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: archd-go/go.sum
+      - name: Put mingw64 on PATH
+        if: runner.os == 'Windows'
+        run: echo "C:\msys64\mingw64\bin" >> $env:GITHUB_PATH
+      # The seed and step count are parsed by Go, never by a shell.
+      - name: Replay branch and map operations
+        working-directory: archd-go
+        run: go test -tags=gitreadiness -count=1 -timeout=65m -v -run '^TestGitStress$' ./internal/api
+      - name: Interrupt writes and remote operations
+        if: ${{ !cancelled() }}
+        working-directory: archd-go
+        run: go test -tags=gitreadiness -count=1 -timeout=15m -v -run '^TestGit(RecoveryAfterProcessExit|Failure)' ./internal/api

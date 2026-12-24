@@ -79,6 +79,10 @@ func (s *Server) handleArchitectureUndo(w http.ResponseWriter, r *http.Request) 
 	// Each edit is undone on the map it was made on (DECISIONS 2026-11-24).
 	unlock := s.branchLock(req.WorkspaceID)
 	defer unlock()
+	if err := s.captureNestedLocked(sqlDB, req.WorkspaceID); err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
+		return
+	}
 	groups, err := s.undoGroups(sqlDB, req.WorkspaceID, req.EventIDs)
 	if err != nil {
 		jsonError(w, err.Error(), meaningStatus(err))
@@ -94,7 +98,7 @@ func (s *Server) handleArchitectureUndo(w http.ResponseWriter, r *http.Request) 
 		} else {
 			undone, err = db.UndoMeaningEvents(sqlDB, req.WorkspaceID, *req.Actor, group.ids)
 			if err == nil {
-				s.broadcastMeaning(req.WorkspaceID, undone)
+				s.broadcastMeaning(sqlDB, req.WorkspaceID, undone)
 			}
 		}
 		if err != nil {
@@ -262,12 +266,16 @@ func (s *Server) applyMeaningAt(
 		// Another branch's map: the Floor is not drawn from it.
 		return result, true
 	}
+	if err := s.captureNestedLocked(sqlDB, workspaceID); err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
+		return db.MeaningResult{}, false
+	}
 	result, err := db.ApplyMeaningEdits(sqlDB, workspaceID, *actor, edits)
 	if err != nil {
 		jsonError(w, err.Error(), meaningStatus(err))
 		return db.MeaningResult{}, false
 	}
-	s.broadcastMeaning(workspaceID, result)
+	s.broadcastMeaning(sqlDB, workspaceID, result)
 	result.CodeFit = codeFitAfter(sqlDB, workspaceID, result)
 	return result, true
 }
@@ -290,8 +298,26 @@ func codeFitAfter(sqlDB *sql.DB, workspaceID string, result db.MeaningResult) []
 	return findings
 }
 
-func (s *Server) broadcastMeaning(workspaceID string, result db.MeaningResult) {
-	s.scheduleBranchCapture(workspaceID)
+// Callers hold the branch lock. On a branch that can merge into a parent,
+// capture before acknowledging an edit. The next command could stash or
+// discard the working files before the usual debounce fires.
+func (s *Server) broadcastMeaning(sqlDB *sql.DB, workspaceID string, result db.MeaningResult) {
+	state, err := db.GetBranchMapState(sqlDB, workspaceID)
+	if err == nil && state == nil {
+		if err := s.captureNestedLocked(sqlDB, workspaceID); err != nil {
+			log.Printf("[archd] capture nested edit: %v", err)
+		}
+	}
+	captureNow := err == nil && state != nil && state.LiveBranch != state.RootBranch && !detachedMap(state.LiveBranch)
+	if captureNow {
+		_, err = s.captureLiveBranchLocked(sqlDB, workspaceID)
+		if err != nil {
+			log.Printf("[archd] capture branch edit for %s: %v", workspaceID, err)
+		}
+	}
+	if !captureNow || err != nil {
+		s.scheduleBranchCapture(workspaceID)
+	}
 	for _, system := range result.UpsertedSystems {
 		s.broadcastPatch("system:upserted", system)
 	}

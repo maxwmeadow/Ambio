@@ -673,7 +673,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
           position: 'absolute', inset: -3,
           borderRadius: 0,
           border: '2px solid var(--trace-color)',
-          animation: 'tracePulse 1.2s ease-in-out infinite',
+          animation: 'tracePulse 1.2s steps(10) infinite',
           pointerEvents: 'none',
         }} />
       )}
@@ -693,7 +693,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
           border: `${isPerturbed || verdict ? 2 : 1.5}px solid ${runtimeColor}`,
           opacity: isPerturbed ? 0.95 : 0.7,
           boxShadow: isPerturbed ? `0 0 12px ${runtimeColor}66` : undefined,
-          animation: runtime?.injection === 'pending_confirm' ? 'tracePulse 1.2s ease-in-out infinite' : undefined,
+          animation: runtime?.injection === 'pending_confirm' ? 'tracePulse 1.2s steps(10) infinite' : undefined,
           pointerEvents: 'none',
         }} />
       )}

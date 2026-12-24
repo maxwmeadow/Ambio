@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createServer } from 'node:http'
 import { appWindow } from './appWindow'
+import { deleteSession, newConversation, openSession, sessionRow } from './drawers'
 
 test('integrated chat configures a service, streams follow-ups, keeps its agent per conversation and resumes history', async () => {
   // On Linux CI OpenCode stops answering (chat:snapshot times out) after the
@@ -229,14 +230,13 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     expect(JSON.stringify(profiles)).not.toContain('fixture-ui-key')
     await page.screenshot({ path: 'test-results/integrated-agent-chat.png' })
     // A new conversation can go to any agent again.
-    await inbox.getByRole('button', { name: 'New conversation' }).click()
+    await newConversation(page)
     await destination.open()
     await expect(destination.group('Built into Ambio')).toHaveText(['Ambio chat'])
     await destination.close()
     await pickConnection('ChatGPT')
     await expect(setup.trigger).toHaveAccessibleName('Client and model: Ambio chat, other-alternate')
-    await inbox.getByRole('button', { name: /^Conversation:/ }).click()
-    await inbox.getByRole('menuitemradio', { name: /Explain this architecture/ }).click()
+    await openSession(page, 'Explain this architecture')
     await expect(setup.trigger).toHaveAccessibleName('Client and model: Ambio chat, fixture-model')
     await app.close(); app = await launch(); page = await appWindow(app)
     await routeArchd(page)
@@ -245,12 +245,9 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await expect(page.getByLabel('Messages')).toContainText('What should we change next?', { timeout: 30000 })
     await expect(page.getByLabel('Messages')).toContainText('Your UI depends on Storage.')
     await expect(page.locator('.ambio-turn[data-state="stopped"]')).toContainText('This partial reply should stay.')
-    await page.getByRole('button', { name: /^Conversation:/ }).click()
-    const conversationRow = page.locator('.ambio-inbox__conversation-row').filter({ hasText: 'Explain this architecture.' })
+    const conversationRow = await sessionRow(page, 'Explain this architecture.')
     await expect(conversationRow).toBeVisible()
-    await conversationRow.getByLabel('Actions for Explain this architecture.').click()
-    await conversationRow.getByRole('button', { name: 'Delete conversation', exact: true }).click()
-    await conversationRow.getByRole('button', { name: 'Delete', exact: true }).click()
+    await deleteSession(page, 'Explain this architecture.')
     await expect(conversationRow).toHaveCount(0)
     await expect(page.getByLabel('Messages')).not.toContainText('What should we change next?')
     await page.reload()

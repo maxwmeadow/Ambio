@@ -1,0 +1,40 @@
+/* How menus, popovers and dialogs arrive. They share the side panels' curve
+   (--panel-enter, global.css): a short slide and fade from where they were
+   opened. They close at once, so nothing waits on an animation.
+
+   Only opacity and translate move: several of these measure themselves to find
+   their place, and a scale would change the size they read. `backwards` rather
+   than `both`, so nothing is left on the element once it has arrived. */
+
+@keyframes ambioMenuIn { from { opacity: 0; translate: 0 var(--menu-from, -4px); } }
+@keyframes ambioDialogIn { from { opacity: 0; translate: 0 8px; } }
+@keyframes ambioBackdropIn { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-menubar__dropdown,
+  .ambio-context-menu,
+  .ambio-select__popup,
+  .ambio-project-switcher,
+  .ambio-checkouts,
+  .ambio-investigations-menu,
+  .ambio-info-popover,
+  .ambio-language-menu,
+  .ambio-color-wheel,
+  .ambio-launcher__menu,
+  .ambio-palette,
+  .ambio-search-window { animation: ambioMenuIn var(--motion-menu) backwards; }
+
+  /* Opened above its button: it rises from the button instead. */
+  .ambio-select__popup[data-above],
+  .ambio-info-popover[data-side='top'],
+  .ambio-launcher__menu--up { --menu-from: 4px; }
+
+  .ambio-dialog-surface,
+  .ambio-create,
+  .ambio-remove-modal { animation: ambioDialogIn var(--panel-enter) backwards; }
+
+  .ambio-dialog-backdrop,
+  .ambio-create__scrim,
+  .ambio-search-backdrop,
+  .ambio-dialog-surface::backdrop { animation: ambioBackdropIn var(--motion-menu) backwards; }
+}

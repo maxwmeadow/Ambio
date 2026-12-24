@@ -7,6 +7,87 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+- Setting up a project no longer freezes Ambio while it looks through your folders, and both setup and indexing show how far they are. The first index of a project is several times faster.
+- Agents can ask you something without stopping. The question sits on the system or sheet it is about while the agent carries on. Answer it there, in the conversation or on your phone, whenever you like, or press **You decide**. The conversation keeps your answer, with a check once the agent has it.
+
+- Agents can see what you have open. Select some lines or a system and ask "what does this do?", or ask "why did that fail?" about your Terminal panel, with nothing to paste. Ask to be shown a system, sheet, file or their changes and it opens in Ambio, without interrupting what you are typing.
+
+- Codex no longer mistakes the notes Ambio adds to a new conversation for part of your question.
+
+- Codex 0.171 works at **Ask me** and **Auto** again. Ambio could not read its version, so turns at **Ask me** failed on Windows and **Auto** was missing.
+
+- Ask an agent to split work into its own session, with any client. The new session is yours to open and steer, and the agent hears back when it finishes. At **Ask me** and **Allow edits** you approve each one first. Sessions sit under the one that started them, on the desktop and your phone, and the starter's name above the title takes you back to it.
+
+- Agents can find and read what was said in your other sessions, with any client: "what did Codex say about the login bug?" They ask you before looking in another project.
+
+- Drawings, Sessions and Infrastructure now share one drawer on the left, with a button for each at the top. Click a button to open its list, and click it again to close the drawer. Code has the same drawer for Systems, Files and Sessions. **Sessions** lists every conversation in the project by name and shows which are working, asking you something or have a new reply. Right-click one to rename, pin or delete it. It replaces the Agents strip beside the map.
+- Start a conversation with the + above the Sessions list, or with **New Conversation** in the Agent menu (Ctrl+Shift+N, ⇧⌘N on a Mac).
+
+- Muse Code CLI can use Ambio's tools. Current versions could leave them out of the conversations Ambio starts.
+
+- When Muse Code CLI asks you a question or needs your approval, it appears as a card you can answer in the conversation, on the desktop or your phone. Before, it ended the reply.
+
+- Send Muse Code CLI a correction while it works, from the desktop or your phone. You can also choose a thinking level, attach images it sees directly, run your Muse skills by typing `/`, and see your plan's limits in `/usage`.
+
+- Muse Code CLI replies appear as they are written and are no longer cut short, and its steps show what they ran and what came back. If Muse is signed out, the reply says how to sign in.
+
+- Sign in to Grok Build CLI from Ambio, in Settings → Agents, the agent's guide or a reply that failed because you were signed out. It uses Grok's own sign-in, shared with your terminal. Sending a message while signed out no longer opens a browser page by itself.
+
+- Send Grok Build CLI a correction while it works, from the desktop or your phone.
+
+- Choose a thinking level for Grok Build CLI models that have them, and see your Grok plan's usage in `/usage` and on your phone's Usage page.
+
+- Ambio finds Grok Build 2 when it is installed under its new name, finds Cursor CLI on Windows, and no longer lists Cursor CLI when its command starts Grok Build.
+
+- Sign in to GitHub Copilot CLI from Ambio, in Settings → Agents, the agent's guide or a reply that failed because you were signed out. It uses Copilot's own GitHub sign-in, shared with your terminal, and you can sign out there too.
+
+- The GitHub Copilot CLI model menu lists only the models your account can use, instead of every model Copilot knows.
+
+- `/usage` shows how much of your monthly GitHub Copilot allowance is used and when it resets. Your phone's Usage page shows it too.
+
+- From your phone, send Codex and Antigravity a correction while they work, as you can on the desktop.
+
+- Send GitHub Copilot CLI a correction while it works, from the desktop or your phone, and it adjusts in the same reply. Needs Copilot CLI 1.0.125 or later.
+
+- GitHub Copilot CLI replies end when Copilot finishes speaking. Commands and subagents it leaves running show as background tasks, and you can send another message meanwhile. What its subagents say no longer mixes into the reply.
+
+- Choose how much GitHub Copilot CLI, Grok Build CLI, Antigravity CLI and Muse Code CLI may do without asking: Ask me, Allow edits, Auto or Full access. Each asks you to choose once. A phone allowed full access can choose the level for each of them too.
+
+- When Antigravity, Copilot or Grok asks you a question, it appears as a card you can answer in the conversation, on the desktop or your phone.
+
+- Antigravity uses one connection for every model. You can change model in the middle of a conversation, corrections and approvals always work, and you no longer add Ambio to Antigravity first. Your earlier conversations continue.
+
+- If an agent has lost its own copy of a conversation, Ambio gives it the earlier messages instead of letting it start blank.
+
+- When an agent keeps a to-do list, a button beside the client shows the step it is on and how many are done. Open it for every step. It works on iPhone too.
+
+
+- **Memory** shows what your agents remember about your project, and the instruction files each one reads, such as `AGENTS.md`, `CLAUDE.md` and Cursor's rules. Add, edit and delete the notes of Claude Code, Codex and Grok Build, and the ones Muse Code keeps in the project. GitHub Copilot and Devin keep theirs online, so Memory links to them. When an agent saves a note, it appears under the reply: click it to open it in Memory, or undo it. It is all on iPhone too, from the conversation menu.
+
+- Codex now remembers across conversations in the sessions Ambio starts. It writes its notes in the background, which uses some of your Codex plan, and uses them in all your projects. Turn it off in Memory, under Codex.
+
+- Grok Build now remembers between conversations in the sessions Ambio starts, unless you turned its memory off in Grok. Turn it off in Memory, under Grok Build.
+
+- Search now finds what was said in your conversations, however old and with any agent. Press Ctrl+K (⌘K on a Mac), type a few words, and open a result to land on them, with arrows to step through the other matches. **Search all projects** looks beyond the open one. On iPhone, **Search sessions** does the same once the desktop app is updated.
+
+- A conversation's top bar shows how full the agent's context is, on your computer and your phone. Open it to see what takes the space and when the agent compacts by itself. When an agent compacts the conversation, a note says so. Works with Claude Code, Codex, Antigravity, Copilot and Ambio chat.
+- In a team conversation, a task you opened stays open when it finishes.
+
+- Agents can leave commands and subagents running in the background. The reply ends and you can keep chatting; the turn that started them keeps shimmering and says how many still run. A Background tasks button beside the client, there only while something runs, lists each task with its output and its own Stop. When a task ends, a one-line note says so, and agents that report back do so as a new reply. Your phone shows the same, with the button beside the agent.
+- Switching branches in a multi-repository project no longer treats matching files in different repositories as a rename. This prevents a branch-only system from lingering on the map after you switch away.
+- On Windows, renaming a repository folder inside a project now preserves file identities for both styles of path separator.
+- After an interrupted Git operation, Source Control shows any saved originals and helps you check whether a commit went through. Resuming keeps backups and leaves existing Git locks alone.
+- Push sends only the reviewed commit to its tracked branch. If the remote doesn’t confirm the push, check for updates before retrying. Pull checks the branch again after fetching.
+- Manual map export, preview and import now pause while Ambio catches up with a branch switch or offline update. If a different clone took the project's place, review it in Source Control first.
+- Source Control checks the branch, staged files and edits again before applying a change. A rejected commit keeps your original staging. If a save interrupts a discard, Ambio tells you where to find any copy it couldn't restore.
+- When a remote check fails, Source Control shows “Remote status unverified” and hides the cached push and pull counts until a check succeeds.
+- Ambio follows a repository renamed inside a project when it can verify the checkout. If a different checkout takes its place, Source Control asks before reconnecting the map. If you removed a repository, you can continue without it. Setup includes independent clones and forks even when they share Git history.
+- A folder of Git repositories now shares one map. Switching branches in one repository brings back its systems and file placements while the others stay in place. Shared systems keep their names across branches. Empty automatic repository frames stay hidden.
+- Source Control groups changes by repository. Expand a row to switch branches, review files or commit to the named destination. The draft and commit button stay visible while you scroll through files. If the checkout changed since your review, Ambio pauses the commit and keeps your draft.
+- When you merge code into a checked-out parent branch, Ambio brings over matching map edits for that repository. Conflicts wait for your choice. Undo checks which branch an edit belongs to, and deleted branches with saved edits can be reviewed on their parent.
+- When Git merges a branch, Ambio keeps map edits tied to uncommitted files on that branch. It shows which file is holding them up and retries when both branches have the matching version.
 - Agents can leave commands and subagents running in the background. The reply ends, you can keep chatting, and each task stays in a row above the message box with its time, output and its own Stop. When a task ends, agents that report back do so as a new reply. Running tasks also show on your phone.
 - Ambio uses Git's local history to find the parent map of a branch created in a terminal. When it detects a reused branch name, it offers the previous map for recovery. A detached checkout remembers separate edits at each commit.
 
@@ -24,6 +105,27 @@ in the app as "What's New" after updating, so write it for users.
 
 - On iPhone, choose **Follow on Lock Screen** in a running conversation to see the agent, timer and status on the Lock Screen and Dynamic Island. Optional previews let you open a question or send a suggested answer through Ambio. Background updates require a relay with Apple push support.
 - Zooming out after selecting a connection on a sheet no longer snaps the camera back to it, and the map zoom shortcuts and Fit view are no longer undone by an automatic fit that was waiting.
+
+- Showing every connection on a large sheet is many times faster; on very large
+  maps it no longer hangs Ambio.
+- Zooming the map is smoother, most of all with every level open.
+- Ambio stays smooth while an agent works, and the map no longer zooms to fit
+  new files while you are using it.
+- The loading bar shown while switching branch maps moves again.
+- Every Settings page now shares one layout, saved teams show the lead
+  branching to every role, and MCP servers lists your servers first. Account
+  shows how much relay you have used, and dropdowns no longer cut off words.
+- Escape closes the New Project dialog, the menu bar keeps its font on the
+  Set Up Agent screen, and right-click menus match the other menus.
+- Menus, dropdowns, search and dialogs now ease into place like the side
+  panels, and still close instantly. They appear without motion when Reduce
+  motion is on.
+- Every dropdown now opens Ambio's own list, and the interface zoom slider
+  matches the map's depth control. On a planned class, each member shows
+  whether it is public or private again, and the list names each choice.
+- Agent buttons, connection cards and the account card in Settings and agent
+  setup now have the same crisp corners as the rest of Ambio, and the menu bar
+  and project switcher menus have the same solid shadow as panels on the map.
 - Images in a project's READMEs and other Markdown documents now show in the document reader instead of their alt text, when the image is a file in the project.
 - The document reader reads READMEs the way GitHub shows them. Links to other files work: documents open in the reader, code opens in the code view (at `#L10-L20` lines), folders in your file manager, and `#section` links jump to the heading. Nested and task lists, footnotes, `> [!NOTE]` callouts, math, `:emoji:` shortcodes, Mermaid diagrams and README HTML (centred logos, `<details>`, `<kbd>`, line breaks) all render. Badges and other images on the web show as their words and open in your browser, since Ambio loads nothing from the internet.
 - Fixed **Try again** on failed or unanswered agent turns so clicking it sends a fresh turn in the same conversation with your original attachments, sheet, and options while keeping the failed run in history. Expired Claude Code logins now also show Ambio's sign-in prompt and can be retried in place after signing in via Ambio or the terminal.

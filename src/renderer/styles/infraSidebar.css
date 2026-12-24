@@ -1,119 +1,15 @@
-/* ─── Infrastructure sidebar ─────────────────────────────────────────────────
-   What the code talks to lives on the canvas's left edge rather than on the
-   map (docs/INFRA.md, "Canvas placement"). Same drafting-board chrome
-   as the Drawings rail: it is part of the workbench, not a sheet on it. */
-
-/* One thin tab on the sidebar's edge, at mid-height in both states: on the
-   canvas edge when closed, on the sidebar's edge when open. */
-:is(.ambio-infra-sidebar-tab, .ambio-map-rail__infra) {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  z-index: 21;
-  transform: translateY(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 24px;
-  padding: 10px 0;
-  border: 1px solid light-dark(#718077, var(--dark-dock-border));
-  border-left: 0;
-  border-radius: 0 3px 3px 0;
-  background: light-dark(#ebe9e2, var(--dark-dock-heading));
-  box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%));
-  color: light-dark(#284841, var(--dark-ink));
-  font-family: var(--font-mono);
-  cursor: pointer;
-  /* The tab rides the sidebar's edge, so it travels with it both ways. */
-  transition: left var(--panel-exit);
-}
-.ambio-infra-sidebar-tab[data-open] {
-  left: min(300px, 80%);
-  background: light-dark(#dce8df, var(--dark-action));
-  padding: 22px 0;
-  transition: left var(--panel-enter);
-}
-:is(.ambio-infra-sidebar-tab, .ambio-map-rail__infra):hover { background: light-dark(#f6f4ee, #46494f); color: light-dark(#1d5048, #fff); }
-:is(.ambio-infra-sidebar-tab, .ambio-map-rail__infra):focus-visible { outline: 2px solid light-dark(#2f5f56, var(--dark-focus)); outline-offset: -3px; }
-.ambio-infra-sidebar-tab__chevron { font-size: 13px; line-height: 1; }
-.ambio-infra-sidebar-tab__label {
-  writing-mode: vertical-rl;
-  transform: rotate(180deg);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.065em;
-  text-transform: uppercase;
-  color: inherit;
-}
-/* Keep the tab centered even when a pending find or alert adds a dot.
-   The mounted map still owns the status while the rail is showing. */
-.ambio-infra-sidebar-tab__dot,
-.ambio-map-rail__infra::after {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: light-dark(#3f8a6f, var(--dark-green));
-}
-.ambio-project-workbench[data-map-collapsed]:has(.ambio-infra-sidebar-tab__dot) .ambio-map-rail__infra::after { content: ''; }
-.ambio-project-workbench[data-map-collapsed]:has(.ambio-infra-sidebar-tab__dot[data-kind="alert"]) .ambio-map-rail__infra::after,
-.ambio-infra-sidebar-tab__dot[data-kind="alert"] { background: light-dark(#946015, var(--dark-gold)); }
-.ambio-infra-sidebar-tab[data-arriving] { animation: ambio-infra-tab-pulse 1.4s ease-out 1; }
-@keyframes ambio-infra-tab-pulse {
-  0% { box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%)), 0 0 0 0 light-dark(rgba(45, 98, 92, 0.55), color-mix(in srgb, var(--dark-accent) 50%, transparent)); }
-  60% { box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%)), 0 0 0 8px rgba(45, 98, 92, 0); }
-  100% { box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%)), 0 0 0 0 rgba(45, 98, 92, 0); }
-}
+/* ─── Infrastructure list ────────────────────────────────────────────────────
+   What the code talks to lives in the left drawer rather than on the map
+   (docs/INFRA.md, "Canvas placement"). Same drafting-board chrome as
+   Drawings: it is part of the workbench, not a sheet on it. */
 
 .ambio-infra-sidebar {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  z-index: 20;
   display: flex;
   flex-direction: column;
-  width: min(300px, 80%);
-  border-right: 1px solid light-dark(#737d78, var(--dark-stroke));
-  background: light-dark(#e8e6df, var(--dark-dock-surface));
-  box-shadow: 4px 0 0 light-dark(rgba(29, 35, 32, 0.18), rgb(0 0 0 / 18%));
+  height: 100%;
   font-family: var(--font-mono);
   color: light-dark(#28332f, var(--dark-ink));
-  animation: ambioPanelInLeft var(--panel-enter) both;
 }
-.ambio-infra-sidebar[data-closing] { animation: ambioPanelOutLeft var(--panel-exit) both; }
-
-.ambio-infra-sidebar__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 12px 10px max(14px, calc(var(--drawings-tab-overhang, 0px) + 8px));
-  border-bottom: 1px solid light-dark(#b9bdb7, var(--dark-rule));
-  background: linear-gradient(light-dark(#efede5, var(--dark-dock-heading)), light-dark(#e3e1d9, var(--dark-surface-raised)));
-}
-.ambio-infra-sidebar__header h2 {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-}
-.ambio-infra-sidebar__header p { margin: 3px 0 0; font-size: 10px; color: light-dark(#5f6b66, var(--dark-ink-muted)); }
-.ambio-infra-sidebar__add {
-  flex: none;
-  padding: 4px 9px;
-  border: 1px solid light-dark(#2d625c, var(--dark-accent));
-  border-radius: 2px;
-  background: light-dark(#2d625c, var(--dark-action));
-  color: light-dark(#f2f7f4, var(--dark-ink));
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ambio-infra-sidebar__add:hover { background: light-dark(#1d5048, var(--dark-action-hover)); }
-.ambio-infra-sidebar__add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .ambio-infra-sidebar__list {
   flex: 1;
@@ -351,7 +247,5 @@
 .ambio-infra-links__marker:hover { background: light-dark(#1d5048, var(--dark-action-hover)); }
 
 @media (prefers-reduced-motion: reduce) {
-  .ambio-infra-sidebar,
-  .ambio-infra-sidebar-tab[data-arriving] { animation: none; }
   [data-ambio-canvas][data-infra-focus] .react-flow__node { transition: none; }
 }

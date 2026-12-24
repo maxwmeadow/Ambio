@@ -7,8 +7,8 @@ import { directTurnPrompt, turnAnswer } from './directTurn.ts'
 import { attachmentReference } from '../src/shared/attachments.ts'
 
 const place = { withConversation: true }
-/** The prompt without the images note a new session is given, which follows the request. */
-const asked = prompt => prompt.split('\n\n## Showing images\n\n')[0]
+/** The prompt without the notes Ambio adds for a new session, which follow the request. */
+const asked = prompt => prompt.split('\n\n---\n\nThe person did not write the rest')[0]
 
 test('a turn is exactly what the person wrote: no inbox, no lead-in, no reply format', () => {
   for (const note of ['How does checkout talk to payments?', 'Add a retry to the payment client']) {
@@ -30,9 +30,10 @@ test('only /plan says anything before the request', () => {
 
 test('a new session is told once that its images are shown; a continued one already knows', () => {
   const fresh = directTurnPrompt({ note: 'Chart the bundle sizes' }, place)
-  assert.ok(fresh.startsWith('Chart the bundle sizes\n\n## Showing images\n\n'), 'the request still comes first, as typed')
+  assert.match(fresh, /^Chart the bundle sizes\n\n---\n\nThe person did not write the rest of this message[^\n]*\n\n## Showing images\n\n/, 'the request still comes first, as typed')
   assert.match(fresh, /!\[short caption\]\(path\)/)
   assert.ok(!directTurnPrompt({ note: 'Chart the bundle sizes' }, { withConversation: false }).includes('Showing images'))
+  assert.equal(directTurnPrompt({ note: 'Chart the bundle sizes' }, { withConversation: false }), 'Chart the bundle sizes')
 })
 
 test('a fresh session is given the conversation so far; a continued one is not', () => {

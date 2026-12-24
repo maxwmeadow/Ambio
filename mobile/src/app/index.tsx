@@ -13,6 +13,9 @@ import { AgentMark, agentName, Lookout } from '../ui/Artwork'
 import { AttentionCard } from '../ui/AttentionCard'
 import { ConnectionBanner, useSettledStatus } from '../ui/ConnectionBanner'
 import { ConversationRow } from '../ui/ConversationRow'
+import { SearchResultRow } from '../ui/SearchResultRow'
+import { useMessageSearch } from '../remote/sessionSearch'
+import { searchSessions, type SessionResult } from '@shared/remote/sessionSearch.ts'
 import { Icon } from '../ui/Icon'
 import { useAmbioAccount } from '../remote/ambioAccount'
 import { ProjectPicker } from '../ui/ProjectPicker'
@@ -28,6 +31,13 @@ function openConversation(item: Session, answerId?: string) {
   } })
 }
 
+/** A result opens where its words are; one found by its name opens as usual. */
+function openResult({ hostId, workspaceId, conversationId, turnId, part }: SessionResult, query: string) {
+  router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: {
+    host: hostId, workspaceId, conversationId, ...(turnId ? { find: query, turn: turnId, part } : {}),
+  } })
+}
+
 /** Only follow visible, active conversations. A subscription doesn't mark a turn as read. */
 function LiveRow({ item, row, project }: {
   item: Session; row: ComponentProps<typeof ConversationRow>; project?: string
@@ -36,7 +46,9 @@ function LiveRow({ item, row, project }: {
   const { state, stale } = useConversation(item.workspaceId, item.id)
   const { busy, error, run } = useRequest()
   const palette = usePalette()
-  const request = state?.attention.find(entry => entry.kind === 'permission' || entry.kind === 'question')
+  const asks = state?.attention.filter(entry => entry.kind === 'permission' || entry.kind === 'question')
+  // One that stops the agent comes before one it carries on without.
+  const request = asks?.find(entry => !entry.pinned) ?? asks?.[0]
   if (paired?.host.id !== item.hostId || stale || status.kind !== 'online' || !state || state.summary.id !== item.id ||
       state.summary.workspaceId !== item.workspaceId || state.summary.activeTurnId !== item.activeTurnId) return <ConversationRow {...row} />
   if (!item.waiting) return <ConversationRow {...row} activity={liveActivity(item, state)} />
@@ -98,6 +110,7 @@ export default function Home() {
   const [projectId, setProjectId] = useState('')
   const { placement, file } = useFiling(computers.map(entry => entry.paired.host.id))
   const [revealed, setRevealed] = useState('')
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const [menu, setMenu] = useState<Session>()
   const [undo, setUndo] = useState<{ item: Session; pinned: boolean }>()
   const [inView, setInView] = useState(new Set<string>())
@@ -134,7 +147,7 @@ export default function Home() {
     return inboxSections(view.conversations, granted).flatMap(section => section.conversations.map(item => ({ ...item, hostId })))
   })
   const all = visible.filter(item => !project || project.id === keyOf(item.hostId, item.workspaceId)).sort((a, b) => b.updatedAt - a.updatedAt)
-  const { sections: sessions, archived } = homeSections(all, placement)
+  const { sections: sessions, archived, nesting } = homeSections(all, placement, item => folded.has(sessionKey(item)))
   const pin = (item: Session) => {
     tick()
     file(item, placement(item) === 'pinned' ? undefined : 'pinned')
@@ -148,11 +161,14 @@ export default function Home() {
     setMenu(undefined)
     setUndo({ item, pinned: placement(item) === 'pinned' })
   }
-  const search = query.trim().toLowerCase()
-  const matches = searching ? all.filter(item => [item.title, nameOf(item), agentName(item.client)]
-    .some(value => value?.toLowerCase().includes(search))) : []
-  const archivedSet = new Set(archived)
-  const matchingArchive = matches.filter(item => archivedSet.has(item))
+  const search = query.trim()
+  const namesOf = (item: Session) => [nameOf(item), agentName(item.client)]
+  const messages = useMessageSearch(searching && !archiveOnly ? query : '')
+  const found = searching && !archiveOnly && search ? searchSessions(all, messages.hits.filter(hit => {
+    const id = keyOf(hit.hostId, hit.workspaceId)
+    return project ? project.id === id : names.has(id)
+  }), search, namesOf) : []
+  const matchingArchive = archiveOnly ? archived.filter(item => [item.title, ...namesOf(item)].some(value => value?.toLowerCase().includes(search.toLowerCase()))) : []
   const unreachable = !!useSettledStatus(machine?.state.status ?? { kind: 'offline' })
 
   if (loading) return <View style={[styles.center, { backgroundColor: palette.background }]}><ActivityIndicator color={palette.accent} /></View>
@@ -180,6 +196,7 @@ export default function Home() {
     const id = sessionKey(item)
     const row = {
       summary: item, project: nameOf(item), now, first: key === 'needs' || index === 0, last: key === 'needs' || index === count - 1,
+      nesting: nesting.get(id), onFold: () => setFolded(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next }),
       onPress: () => { if (revealed) setRevealed(''); else openConversation(item) },
       actions: key === 'needs' ? undefined : {
         placement: placement(item), revealed: revealed === id, reveal: (show: boolean) => setRevealed(show ? id : ''),
@@ -274,10 +291,11 @@ export default function Home() {
       <ProjectPicker open={picking} value={project?.id ?? ''} options={options} includeAll waitingElsewhere={waitingElsewhere}
         onChoose={setProjectId} onClose={() => setPicking(false)} />
       <Sheet title={archiveOnly ? 'Archived' : 'Search sessions'} open={searching} onClose={closeSearch}
-        controls={<SheetSearch label="Search by title, project or agent" value={query} onChange={setQuery} />}>
-        {!archiveOnly && matches.filter(item => !archivedSet.has(item)).map((item, index, rows) => <ConversationRow key={sessionKey(item)} summary={item} now={now} first={!index} last={index === rows.length - 1}
+        controls={<SheetSearch label={archiveOnly ? 'Search by title, project or agent' : 'Search sessions'} value={query} onChange={setQuery} />}>
+        {!archiveOnly && search && found.map(result => <SearchResultRow key={result.key} result={result} query={search} now={now}
+          project={project ? undefined : names.get(keyOf(result.hostId, result.workspaceId))} onPress={() => { closeSearch(); openResult(result, search) }} />)}
+        {!archiveOnly && !search && all.map((item, index, rows) => <ConversationRow key={sessionKey(item)} summary={item} now={now} first={!index} last={index === rows.length - 1}
           project={nameOf(item)} onPress={() => { closeSearch(); openConversation(item) }} />)}
-        {!archiveOnly && matchingArchive.length > 0 && <Text style={[styles.heading, { color: palette.ink }]}>Archived</Text>}
         {matchingArchive.map(item => (
           <View key={sessionKey(item)} style={styles.byline}>
             <Pressable accessibilityRole="button" style={styles.name} onPress={() => { closeSearch(); openConversation(item) }}>
@@ -289,7 +307,7 @@ export default function Home() {
             </Pressable>
           </View>
         ))}
-        {!(archiveOnly ? matchingArchive : matches).length && <Text style={[styles.none, { color: palette.muted }]}>No matching sessions</Text>}
+        {!messages.searching && !(archiveOnly ? matchingArchive : search ? found : all).length && <Text style={[styles.none, { color: palette.muted }]}>No matching sessions</Text>}
       </Sheet>
     </View>
   )

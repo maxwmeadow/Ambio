@@ -11,6 +11,7 @@
  *
  * Nothing here imports Electron; main passes AgentChat in.
  */
+import { isTodoTool } from '../../src/shared/agentTodos.ts'
 import { chatMessageAnswer, chatRouteModel, type ChatConversation, type ChatMessage, type ChatPart, type ChatSnapshot } from '../../src/shared/agentChat.ts'
 import { CHAT_DELIVERY, type AgentAccess } from '../../src/shared/agentDelivery.ts'
 import { CHAT_CONVERSATION_PREFIX, isChatConversation, type Attention, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
@@ -68,6 +69,7 @@ const chatIdOf = (conversationId: string) => conversationId.slice(CHAT_CONVERSAT
 export function chatItem(part: ChatPart, settled: boolean): TurnItem | undefined {
   if (part.kind === 'text') return settled && part.text.trim() ? { id: part.id, kind: 'text', text: part.text } : undefined
   if (part.kind === 'reasoning') return part.live || !part.text.trim() ? undefined : { id: part.id, kind: 'thinking', text: part.text }
+  if (isTodoTool(part.tool)) return undefined
   const name = part.tool ?? ''
   return {
     id: part.id, kind: 'tool', text: name,
@@ -196,12 +198,18 @@ export class ChatEngine {
     }
   }
 
+  /** Reads back a conversation from before the host kept them, as of when it happened. */
+  recall(conversationId: string) {
+    const snapshot = this.options.chat.cached(chatIdOf(conversationId))
+    this.ingest(snapshot, false, snapshot.conversation.updatedAt)
+  }
+
   /**
    * Commits what a snapshot says that the store does not have. `live`: the
    * snapshot came from the harness, so its approvals and questions are
    * current; a cached one leaves attention alone.
    */
-  private ingest(snapshot: ChatSnapshot, live: boolean) {
+  private ingest(snapshot: ChatSnapshot, live: boolean, at?: number) {
     const { conversation, messages } = snapshot
     if (conversation.mappingAttemptId) return
     const conversationId = chatConversationId(conversation.id)
@@ -252,6 +260,8 @@ export class ChatEngine {
         })
       }
     })
+    // Only while it is new: reading an old conversation again must not make it look recent.
+    if (conversation.context && (working || reports.some(report => report.kind === 'engine.ended'))) reports.push({ kind: 'engine.context', conversationId, context: conversation.context })
     const title = this.titleOf(conversation)
     if (title && turns.length) reports.push({ kind: 'engine.titled', conversationId, title })
     if (live) {
@@ -260,7 +270,7 @@ export class ChatEngine {
       reports.unshift(...attention.filter(report => report.kind === 'engine.attention-closed'))
       if (working) reports.push(...attention.filter(report => report.kind !== 'engine.attention-closed'))
     }
-    this.service.reportAll(reports)
+    this.service.reportAll(reports, at)
   }
 
   private takeSender(chatId: string): Principal | undefined {
@@ -290,7 +300,7 @@ export class ChatEngine {
     const reports: EngineReport[] = waiting.filter(item => !open.has(item.id)).map(attention => ({ kind: 'engine.attention', conversationId, attention }))
     const still = new Set(waiting.map(item => item.id))
     for (const item of open.values()) {
-      if ((item.kind !== 'permission' && item.kind !== 'question') || still.has(item.id)) continue
+      if (item.standing || (item.kind !== 'permission' && item.kind !== 'question') || still.has(item.id)) continue
       // Answered on the computer: as AgentChat answered it; one it did not answer (it ended, or the harness gave up) is cancelled.
       const decided = this.options.chat.decision?.(item.id)
       reports.push({ kind: 'engine.attention-closed', conversationId, attentionId: item.id, outcome: decided ?? (item.kind === 'question' ? 'answered' : 'cancelled') })

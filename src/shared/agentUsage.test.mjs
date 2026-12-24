@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, usageWarning } from './agentUsage.ts'
+import { parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, parseCopilotUsage, parseGrokBilling, parseGrokUsage, usageWarning } from './agentUsage.ts'
 
 // Claude Code separates its fields with a middle dot; Ambio's own copy never uses one.
 const DOT = String.fromCodePoint(183)
@@ -74,6 +74,29 @@ test("Codex's account limits read as its 5-hour and weekly windows and its plan"
   assert.deepEqual(windows.map(window => [window.label, window.usedPercent]), [['5-hour', 1], ['Weekly', 5]])
   assert.equal(windows[0].resetsAt, new Date(1794476517 * 1000).toISOString())
   assert.deepEqual(parseCodexUsage({}), { windows: [] })
+})
+
+test("Copilot's quota reads as its monthly allowance; what is unlimited or not used by agents is left out", () => {
+  const quota = (used, extra = {}) => ({ isUnlimitedEntitlement: false, entitlementRequests: 200, usedRequests: used, remainingPercentage: 100 - used / 2, resetDate: '2027-01-01T00:00:00.000Z', ...extra })
+  const unlimited = { isUnlimitedEntitlement: true, entitlementRequests: -1, usedRequests: 0, remainingPercentage: 100 }
+  assert.deepEqual(parseCopilotUsage({ quotaSnapshots: { chat: unlimited, completions: quota(40), premium_interactions: quota(10) } }),
+    [{ label: 'Monthly allowance', usedPercent: 5, resetsAt: '2027-01-01T00:00:00.000Z' }])
+  assert.deepEqual(parseCopilotUsage({ quotaSnapshots: { chat: quota(100), premium_interactions: quota(250) } }).map(window => [window.label, window.usedPercent]),
+    [['Monthly allowance', 100], ['Chat, monthly', 50]])
+  assert.deepEqual(parseCopilotUsage({ quotaSnapshots: { premium_interactions: unlimited } }), [])
+  assert.deepEqual(parseCopilotUsage(undefined), [])
+})
+
+test('Grok usage is a number only when Grok gave one or left out a zero', () => {
+  const period = { type: 'USAGE_PERIOD_TYPE_WEEKLY', end: '2026-12-28T00:00:00Z' }
+  const weekly = usedPercent => [{ label: 'Weekly', usedPercent, resetsAt: period.end }]
+  assert.deepEqual(parseGrokBilling({ config: { currentPeriod: period }, subscription_tier: 'SuperGrok' }), { windows: weekly(0), plan: 'SuperGrok' })
+  assert.deepEqual(parseGrokBilling({ config: { currentPeriod: period }, subscription_tier: 'Free' }).windows, [])
+  assert.deepEqual(parseGrokBilling({ config: { currentPeriod: period } }).windows, [])
+  assert.deepEqual(parseGrokBilling({ config: { monthlyLimit: { val: 200 }, used: { val: 50 } } }), { windows: [{ label: 'Monthly', usedPercent: 25 }] })
+  assert.deepEqual(parseGrokBilling(undefined), { windows: [] })
+  assert.deepEqual(parseGrokUsage('{"status":"ok","period":"weekly","usedPercent":0,"resetsAt":"2026-12-28T00:00:00Z"}'), { windows: weekly(0) })
+  for (const output of ['', 'not json', '{"status":"unavailable"}', '{"status":"ok"}']) assert.deepEqual(parseGrokUsage(output), { windows: [] })
 })
 
 test('a window at or past 80% is called out', () => {

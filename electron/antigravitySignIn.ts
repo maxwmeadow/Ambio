@@ -66,11 +66,6 @@ export function antigravityAcpSignInRequired(error: unknown): boolean {
   return error.code === -32000 || (error.code === -32603 && error.message.startsWith('No browser is available here'))
 }
 
-/** This text starts agy's interactive OAuth prompt inside a print turn. */
-export function antigravityPrintSignInRequired(line: string): boolean {
-  return /^Authentication required\. Please visit the URL to log in:/i.test(line.trim())
-}
-
 export function antigravitySignInError(): Omit<DeliveryEvent, 'at'> {
   return { kind: 'error', text: 'Antigravity is signed out. Sign in, then send again.', signIn: HOST }
 }

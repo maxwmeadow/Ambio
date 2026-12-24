@@ -57,6 +57,18 @@ func adoptMovedFile(sqlDB *sql.DB, root db.Root, relPath, absPath string, existi
 	hash := contentHash(absPath)
 	name := path.Base(relPath)
 
+	// Independent branch switches can remove and add identical files
+	// in sibling checkouts. A match across Git boundaries would copy an
+	// assignment and could promote a branch-only system to project-wide.
+	// Only walk the parent directories for plausible move candidates.
+	sameCheckout := func(oldRel string) bool {
+		if path.Dir(oldRel) == path.Dir(relPath) {
+			return true
+		}
+		oldPath := filepath.Join(root.Path, filepath.FromSlash(oldRel))
+		return nestedRepository(root, oldPath) == nestedRepository(root, absPath)
+	}
+
 	// The old row is still here: a known file whose path no longer exists.
 	var byName []db.File
 	for oldRel, file := range existing {
@@ -65,6 +77,9 @@ func adoptMovedFile(sqlDB *sql.DB, root db.Root, relPath, absPath string, existi
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(root.Path, filepath.FromSlash(oldRel))); !os.IsNotExist(err) {
+			continue
+		}
+		if !sameCheckout(oldRel) {
 			continue
 		}
 		if sameContent {
@@ -85,14 +100,16 @@ func adoptMovedFile(sqlDB *sql.DB, root db.Root, relPath, absPath string, existi
 		if time.Since(removed.at) >= moveWindow {
 			continue
 		}
-		if hash != "" && removed.file.ContentHash == hash {
+		sameContent := hash != "" && removed.file.ContentHash == hash
+		if (!sameContent && path.Base(removed.file.RelPath) != name) || !sameCheckout(removed.file.RelPath) {
+			continue
+		}
+		if sameContent {
 			match, matches = removed, 1
 			break
 		}
-		if path.Base(removed.file.RelPath) == name {
-			match = removed
-			matches++
-		}
+		match = removed
+		matches++
 	}
 	if match == nil || matches != 1 {
 		return db.File{}, "", false

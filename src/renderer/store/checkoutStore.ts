@@ -24,7 +24,7 @@ interface CheckoutState {
   /** New files on other branches in folders no system owns. What other
    *  branches change is drawn on systems (branchMapStore.elsewhere). */
   unplaced: number
-  refresh: (workspaceId: string) => Promise<void>
+  refresh: (workspaceId: string, options?: { fresh: boolean }) => Promise<void>
   setLens: (lens: OverlayLens) => void
 }
 
@@ -67,7 +67,10 @@ export const useCheckoutStore = create<CheckoutState>((set, get) => ({
   lens: DEFAULT_OVERLAY_LENS,
   bySystem: new Map(),
   unplaced: 0,
-  refresh: async (workspaceId: string) => {
+  refresh: async (workspaceId, options) => {
+    // A completed action needs a read started after the write. Never let
+    // an earlier poll replace that result, or reopen a project we left.
+    if (options?.fresh && get().workspaceId !== workspaceId) return
     if (get().workspaceId !== workspaceId) {
       set({
         workspaceId, snapshot: null, lens: readLens(workspaceId),
@@ -75,11 +78,13 @@ export const useCheckoutStore = create<CheckoutState>((set, get) => ({
       })
     }
     if (!workspaceId) return
-    if (inFlight?.workspaceId === workspaceId) return inFlight.request
+    if (!options?.fresh && inFlight?.workspaceId === workspaceId) return inFlight.request
     const request = apiGetCheckouts(workspaceId)
       .then(snapshot => {
         const state = get()
-        if (state.workspaceId === workspaceId) set({ snapshot, ...derived(state, snapshot, state.lens) })
+        if (state.workspaceId === workspaceId && inFlight?.request === request) {
+          set({ snapshot, ...derived(state, snapshot, state.lens) })
+        }
       })
       .catch((error: unknown) => {
         console.warn('[checkouts] refresh failed:', error instanceof Error ? error.message : error)

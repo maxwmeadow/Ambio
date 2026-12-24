@@ -29,7 +29,7 @@ export function finalPhase(outcome?: TurnOutcome): Phase {
 }
 
 export function waitingUpdate(attention: Attention[], preview: boolean, now: number): LookoutUpdate | undefined {
-  const requests = attention.filter(item => item.kind === 'permission' || item.kind === 'question')
+  const requests = attention.filter(item => (item.kind === 'permission' || item.kind === 'question') && !item.pinned)
   const request = requests[0]
   if (!request) return
   const waiting: LookoutUpdate = { phase: 'waiting', at: request.askedAt }

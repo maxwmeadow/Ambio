@@ -35,6 +35,9 @@ func (s *Server) handleInitGit(w http.ResponseWriter, r *http.Request) {
 	defer s.endSync(key)
 
 	focused, _, err := s.focusedRoot(sqlDB, body.WorkspaceID)
+	if err == nil {
+		err = verifyBindings(sqlDB, focused)
+	}
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusConflict)
 		return

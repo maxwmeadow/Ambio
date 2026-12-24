@@ -1,8 +1,10 @@
 package api
 
 import (
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -47,10 +49,12 @@ type checkoutStatus struct {
 	// FetchedAt is when the repository last heard from a remote (ms; 0 if
 	// never), and PublishRemote where a branch without an upstream would be
 	// published. Both are read for the Floor's checkout only.
-	FetchedAt     int64                `json:"fetchedAt,omitempty"`
-	PublishRemote string               `json:"publishRemote,omitempty"`
-	Remotes       []gitworktree.Remote `json:"remotes,omitempty"`
-	Agents        []collision.Agent    `json:"agents"`
+	FetchedAt        int64                `json:"fetchedAt,omitempty"`
+	RemoteUnverified bool                 `json:"remoteUnverified,omitempty"`
+	PublishRemote    string               `json:"publishRemote,omitempty"`
+	Remotes          []gitworktree.Remote `json:"remotes,omitempty"`
+	RemoteRevision   string               `json:"remoteRevision,omitempty"`
+	Agents           []collision.Agent    `json:"agents"`
 	// TouchedSystems counts systems this checkout changes against the others;
 	// CollidingSystems those another checkout changes too.
 	TouchedSystems   int    `json:"touchedSystems"`
@@ -76,27 +80,31 @@ type checkoutsSnapshot struct {
 	Collisions []collision.BoundaryCollision `json:"collisions"`
 	// Repositories nested in the Floor's folder: one of several under a
 	// parent folder, or a submodule (docs/GIT_AND_PROJECT_SHAPES.md stage 6).
-	Repositories []repositoryStatus `json:"repositories"`
+	Repositories     []repositoryStatus            `json:"repositories"`
+	RepositoryIssues []repositoryIssue             `json:"repositoryIssues,omitempty"`
+	Recovery         *gitworktree.InterruptedWrite `json:"recovery,omitempty"`
 }
 
 type repositoryStatus struct {
 	// Folder is relative to the Floor's checkout.
-	Folder        string               `json:"folder"`
-	FrameID       string               `json:"frameId,omitempty"`
-	Path          string               `json:"path,omitempty"`
-	Branch        string               `json:"branch"`
-	HeadCommit    string               `json:"headCommit"`
-	HeadState     string               `json:"headState"`
-	ChangedFiles  int                  `json:"changedFiles"`
-	Upstream      string               `json:"upstream,omitempty"`
-	Ahead         int                  `json:"ahead"`
-	Behind        int                  `json:"behind"`
-	FetchedAt     int64                `json:"fetchedAt,omitempty"`
-	PublishRemote string               `json:"publishRemote,omitempty"`
-	Remotes       []gitworktree.Remote `json:"remotes,omitempty"`
-	Submodule     bool                 `json:"submodule,omitempty"`
-	Error         string               `json:"error,omitempty"`
-	Worktrees     []checkoutStatus     `json:"worktrees,omitempty"`
+	Folder           string               `json:"folder"`
+	FrameID          string               `json:"frameId,omitempty"`
+	Path             string               `json:"path,omitempty"`
+	Branch           string               `json:"branch"`
+	HeadCommit       string               `json:"headCommit"`
+	HeadState        string               `json:"headState"`
+	ChangedFiles     int                  `json:"changedFiles"`
+	Upstream         string               `json:"upstream,omitempty"`
+	Ahead            int                  `json:"ahead"`
+	Behind           int                  `json:"behind"`
+	FetchedAt        int64                `json:"fetchedAt,omitempty"`
+	RemoteUnverified bool                 `json:"remoteUnverified,omitempty"`
+	PublishRemote    string               `json:"publishRemote,omitempty"`
+	Remotes          []gitworktree.Remote `json:"remotes,omitempty"`
+	RemoteRevision   string               `json:"remoteRevision,omitempty"`
+	Submodule        bool                 `json:"submodule,omitempty"`
+	Error            string               `json:"error,omitempty"`
+	Worktrees        []checkoutStatus     `json:"worktrees,omitempty"`
 }
 
 func repositoryState(folder string) repositoryStatus {
@@ -124,6 +132,7 @@ func repositoryState(folder string) repositoryStatus {
 		return status
 	}
 	if git, err := gitworktree.ReadStatus(folder); err == nil {
+		status.RemoteUnverified = git.UpstreamGone
 		status.ChangedFiles, status.Upstream, status.Ahead, status.Behind = git.ChangedFiles, git.Upstream, git.Ahead, git.Behind
 	} else {
 		status.Error = err.Error()
@@ -133,9 +142,16 @@ func repositoryState(folder string) repositoryStatus {
 	}
 	if remotes, err := gitworktree.ListRemotes(folder); err == nil {
 		status.Remotes = remotes
+		status.RemoteRevision = remoteRevision(remotes)
 		status.PublishRemote = gitworktree.PublishRemote(remoteNames(remotes))
 	}
 	return status
+}
+
+// A remote name can stay the same while its address changes.
+func remoteRevision(remotes []gitworktree.Remote) string {
+	data, _ := json.Marshal(remotes)
+	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
 func remoteNames(remotes []gitworktree.Remote) []string {
@@ -151,6 +167,22 @@ func remoteNames(remotes []gitworktree.Remote) []string {
 // indexing. Git commands use the selected repository's own path and HEAD.
 func (s *Server) sourceControlCheckout(sqlDB *sql.DB, workspaceID, repository string, write bool) (db.Root, []db.Root, error) {
 	root, roots, err := s.focusedRoot(sqlDB, workspaceID)
+	if err == nil && write {
+		err = verifyBindings(sqlDB, root)
+	}
+	// Git can finish a switch before the worktree monitor updates the
+	// indexed root. Resolve the live branch just as for a nested checkout.
+	if err == nil && write && repository == "" && headStateOf(root) != headNone {
+		checkout, locateErr := gitworktree.Locate(root.Path)
+		if locateErr != nil {
+			return db.Root{}, nil, locateErr
+		}
+		head, readErr := checkout.ReadHead()
+		if readErr != nil {
+			return db.Root{}, nil, readErr
+		}
+		root.Branch, root.HeadCommit = head.Branch, head.Commit
+	}
 	if err != nil || repository == "" {
 		return root, roots, err
 	}
@@ -306,12 +338,15 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 		}
 		checkout.ChangedFiles = gitStatus.ChangedFiles
 		checkout.Upstream, checkout.Ahead, checkout.Behind = gitStatus.Upstream, gitStatus.Ahead, gitStatus.Behind
+		_, checkout.RemoteUnverified = s.failedFetch.Load(checkout.Path)
+		checkout.RemoteUnverified = checkout.RemoteUnverified || gitStatus.UpstreamGone
 		if checkout.IsFocused {
 			if fetched := gitworktree.FetchedAt(checkout.Path); !fetched.IsZero() {
 				checkout.FetchedAt = fetched.UnixMilli()
 			}
 			if remotes, err := gitworktree.ListRemotes(checkout.Path); err == nil {
 				checkout.Remotes = remotes
+				checkout.RemoteRevision = remoteRevision(remotes)
 				checkout.PublishRemote = gitworktree.PublishRemote(remoteNames(remotes))
 			}
 		}
@@ -348,9 +383,19 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 		}
 	}
 	if focused != nil {
+		if err := verifyBindings(sqlDB, *focused); err != nil && !errors.As(err, &snapshot.Recovery) {
+			saved, err := db.RepositoryBindings(sqlDB, focused.ID)
+			if err != nil {
+				return checkoutsSnapshot{}, err
+			}
+			snapshot.RepositoryIssues = reviewBindings(*focused, saved, observeBindings(*focused, s.nestedRepositories(*focused)))
+		}
 		var floorFiles []db.File
 		for _, folder := range s.cachedNestedRepositories(*focused) {
 			repository := repositoryState(filepath.Join(focused.Path, filepath.FromSlash(folder)))
+			if _, failed := s.failedFetch.Load(repository.Path); failed {
+				repository.RemoteUnverified = true
+			}
 			repository.Folder = folder
 			repository.FrameID = indexer.RepositoryFrameID(workspaceID, folder)
 			if !repository.Submodule && repository.HeadState == headCommit {

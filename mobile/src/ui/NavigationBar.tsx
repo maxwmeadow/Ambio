@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { router } from 'expo-router'
 import { Animated, Easing, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -92,8 +92,12 @@ export function ActionMenu({ actions, anchor, onDismiss }: {
   )
 }
 
-export function NavigationBar({ title, subtitle, actions, back = true }: {
+export function NavigationBar({ title, subtitle, parent, actions, beside, back = true }: {
+  /** The session that started this one, above its title. */
+  parent?: { title: string; onPress: () => void }
   title: string; subtitle?: string; actions?: MenuAction[]; back?: boolean
+  /** Beside the actions button. */
+  beside?: ReactNode
 }) {
   const palette = usePalette()
   const insets = useSafeAreaInsets()
@@ -101,10 +105,16 @@ export function NavigationBar({ title, subtitle, actions, back = true }: {
   return (
     <View style={[styles.bar, { paddingTop: insets.top, backgroundColor: actions ? palette.chat : palette.background }]}>
       {back ? <NavigationButton onPress={() => router.canGoBack() ? router.back() : router.replace('/')} /> : <View style={styles.target} />}
-      <View accessibilityRole="header" style={styles.title}>
-        <Text numberOfLines={1} style={[styles.name, { color: palette.ink }]}>{title}</Text>
-        {!!subtitle && <Text numberOfLines={1} style={[styles.subtitle, { color: palette.muted }]}>{subtitle}</Text>}
+      <View style={styles.title}>
+        {parent && <Pressable accessibilityRole="button" accessibilityLabel={`Started by ${parent.title}. Open it`} hitSlop={8} onPress={parent.onPress}>
+          <Text numberOfLines={1} style={[styles.subtitle, { color: palette.accent }]}>{parent.title}</Text>
+        </Pressable>}
+        <View accessibilityRole="header" style={styles.names}>
+          <Text numberOfLines={1} style={[styles.name, { color: palette.ink }]}>{title}</Text>
+          {!!subtitle && <Text numberOfLines={1} style={[styles.subtitle, { color: palette.muted }]}>{subtitle}</Text>}
+        </View>
       </View>
+      {beside}
       {actions?.length ? <NavigationButton more open={menu} onPress={() => setMenu(true)} /> : <View style={styles.target} />}
       {menu && !!actions?.length && <ActionMenu actions={actions} onDismiss={action => { setMenu(false); action?.onPress() }} />}
     </View>
@@ -116,6 +126,7 @@ const styles = StyleSheet.create({
   target: { width: 44, height: 52, alignItems: 'center', justifyContent: 'center' },
   control: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   title: { flex: 1, alignItems: 'center', gap: 1, paddingVertical: 5 },
+  names: { alignItems: 'center', gap: 1, maxWidth: '100%' },
   name: { fontSize: 16, fontWeight: '600', letterSpacing: -0.3 },
   subtitle: { fontSize: 12 },
   scrim: { backgroundColor: '#0002' },

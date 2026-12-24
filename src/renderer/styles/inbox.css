@@ -28,11 +28,20 @@
 /* Team mark in the agent menus and composer control. */
 .ambio-split-logo { position: relative; display: block; flex: none; overflow: hidden; }
 .ambio-inbox__heading { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.ambio-inbox__heading h2 { min-width: 0; overflow: hidden; margin: 0; font: 600 12px/1.25 var(--font-ui, sans-serif); letter-spacing: 0; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
+.ambio-inbox .ambio-inbox__parent { align-self: flex-start; max-width: 100%; overflow: hidden; padding: 0; border: 0; background: none; color: light-dark(#b8c9c0, var(--dark-ink-muted)); font: 500 10px/1.2 var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.ambio-inbox .ambio-inbox__parent:hover:not(:disabled) { color: #fff; text-decoration: underline; }
 .ambio-inbox .ambio-inbox__icon { width: 25px; height: 25px; flex: none; display: grid; place-items: center; color: light-dark(#496056, var(--dark-ink-muted)); }
 .ambio-inbox .ambio-inbox__icon:hover:not(:disabled) { background: light-dark(#d2ded2, var(--dark-surface-hover)); color: var(--inbox-accent); }
 .ambio-inbox__attach-anchor { position: relative; flex: none; }
 .ambio-inbox .ambio-inbox__attach-anchor > .ambio-inbox__icon { width: 28px; height: 28px; }
 .ambio-inbox .ambio-inbox__attach-anchor > .ambio-inbox__icon[aria-expanded='true']:not(:disabled) { background: light-dark(#d2ded2, var(--dark-surface)); color: var(--inbox-accent); }
+.ambio-inbox__find { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 3px; padding: 4px 8px 4px 12px; border-bottom: 1px solid light-dark(#c9cec6, var(--dark-rule)); background: light-dark(#f3f1ea, var(--dark-surface)); }
+.ambio-inbox__find > span { margin-right: auto; color: var(--inbox-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ambio-inbox .ambio-inbox__find button { width: 24px; height: 24px; display: grid; place-items: center; font-size: 16px; line-height: 1; color: light-dark(#2f5d50, var(--dark-ink-muted)); }
+.ambio-inbox .ambio-inbox__find button:hover { background: light-dark(#d2ded2, var(--dark-surface-hover)); }
+::highlight(ambio-find) { background: light-dark(#efdca4, #5f4d22); }
+::highlight(ambio-find-current) { background: light-dark(#e3b94f, var(--dark-gold)); color: light-dark(#27332f, #171b19); }
 .ambio-inbox__thread { position: relative; flex: 1; min-height: 0; }
 .ambio-inbox__history { height: 100%; min-height: 0; box-sizing: border-box; padding: 18px 18px 22px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: light-dark(#aeb8ae, var(--dark-stroke)) transparent; background: light-dark(#efeee6, var(--dark-surface-inset)); }
 /* Keep replies wrapped at their starting width while the divider is dragged.
@@ -45,7 +54,7 @@
 .ambio-inbox__empty p { margin: 0; color: light-dark(#53635a, var(--dark-ink-muted)); line-height: 1.6; }
 .ambio-inbox__earlier { align-self: center; padding: 5px 9px !important; border: 1px solid light-dark(#85968b, var(--dark-stroke)) !important; background: light-dark(#e8ece4, var(--dark-surface)) !important; color: light-dark(#3f6456, var(--dark-accent)) !important; font: 700 9px var(--font-mono, monospace) !important; text-transform: uppercase; }
 .ambio-inbox__message { padding: 0; border: 0; display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
-.ambio-inbox__message + .ambio-inbox__message { padding-top: 18px; border-top: 1px solid light-dark(#d6dcd2, var(--dark-rule)); }
+.ambio-inbox__message + .ambio-inbox__message { padding-top: 18px; }
 .ambio-inbox__user { align-self: stretch; max-width: none; min-width: 0; box-sizing: border-box; background: light-dark(#e4e7dd, var(--dark-surface-raised)); border: 1px solid light-dark(#d2d9cd, var(--dark-rule)); border-radius: 6px; padding: 10px 13px 11px; overflow-wrap: anywhere; }
 .ambio-inbox__entry-label { display: flex; align-items: center; gap: 4px; margin-bottom: 5px; color: light-dark(#366c60, var(--dark-accent)); font: 700 9px var(--font-mono, monospace); letter-spacing: .08em; }
 .ambio-inbox__user p { margin: 0; line-height: 1.5; white-space: pre-wrap; }
@@ -222,7 +231,7 @@
   border: 1.75px solid light-dark(#bfd0c6, var(--dark-rule));
   border-top-color: light-dark(#2d625c, var(--dark-accent));
   border-radius: 50%;
-  animation: ambio-dictation-spin 700ms linear infinite;
+  animation: ambio-dictation-spin 700ms steps(12) infinite;
 }
 @keyframes ambio-dictation-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
@@ -365,19 +374,6 @@
 .ambio-inbox .ambio-inbox__delivery-run button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--inbox-line); padding: 3px 6px; cursor: pointer; }
 
 /* Conversations: the header names the open one and lists the others. */
-.ambio-inbox__conversations { position: relative; }
-.ambio-inbox .ambio-inbox__conversation-button { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 25px; padding: 0 6px; border: 1px solid transparent; background: transparent; color: inherit; text-align: left; cursor: pointer; }
-.ambio-inbox .ambio-inbox__conversation-button:hover:not(:disabled), .ambio-inbox .ambio-inbox__conversation-button[aria-expanded='true'] { border-color: light-dark(#6e9183, var(--dark-stroke)); background: light-dark(#415b51, var(--dark-surface-hover)); }
-.ambio-inbox .ambio-inbox__conversation-button:disabled { cursor: default; }
-.ambio-inbox__conversation-button h2 { flex: 1 1 auto; min-width: 0; overflow: hidden; margin: 0; font: 600 12px/1.25 var(--font-ui, sans-serif); letter-spacing: 0; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
-.ambio-inbox__conversation-unread { flex: none; padding: 1px 5px; border: 1px solid light-dark(#6e9183, var(--dark-stroke)); background: light-dark(#2c3f39, var(--dark-surface-raised)); color: light-dark(#b8e1d2, var(--dark-ink)); font: 600 9.5px/1.25 var(--font-mono, monospace); white-space: nowrap; }
-.ambio-inbox__conversation-button svg { flex: none; color: light-dark(#b1c0b9, var(--dark-ink-muted)); }
-.ambio-inbox__conversation-menu { position: absolute; z-index: 9; top: calc(100% + 6px); left: 0; right: 0; max-height: min(420px, 60vh); padding: 4px; overflow-y: auto; background: light-dark(#e9e8e0, var(--dark-surface)); color: var(--inbox-ink); border: 1px solid light-dark(#596b60, var(--dark-stroke)); box-shadow: 4px 4px 0 light-dark(#182b1e59, var(--dark-shadow)); }
-.ambio-inbox .ambio-inbox__conversation-menu button { display: grid; width: 100%; gap: 2px; padding: 7px 9px; border: 0; background: transparent; color: var(--inbox-ink); text-align: left; cursor: pointer; }
-.ambio-inbox .ambio-inbox__conversation-menu button:hover, .ambio-inbox .ambio-inbox__conversation-menu button:focus-visible { background: light-dark(#d2ded2, var(--dark-surface-hover)); outline: none; }
-.ambio-inbox .ambio-inbox__conversation-menu button[aria-checked='true'] { background: light-dark(#dfeae6, var(--dark-surface)); box-shadow: inset 3px 0 light-dark(#2f6a5d, var(--dark-accent)); }
-.ambio-inbox__conversation-menu strong { overflow: hidden; font: 600 12px var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; }
-.ambio-inbox__conversation-menu small { color: light-dark(#5c6b63, var(--dark-ink-muted)); font: 10px/1.4 var(--font-mono, monospace); }
 /* Each turn says what kind of turn it was. */
 .ambio-inbox__turn-plan { margin-left: 7px; padding: 1px 5px; border: 1px solid light-dark(#b9a36c, var(--dark-gold)); color: light-dark(#6d5718, var(--dark-gold)); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 /* What a running agent is doing, under the turn it answers. */
@@ -408,7 +404,6 @@
 .ambio-inbox__question label span { display: grid; gap: 1px; }
 .ambio-inbox__question input[type="text"] { min-width: 0; padding: 4px 7px; border: 1px solid light-dark(#b9a36c, var(--dark-gold)); background: light-dark(#fbf7ea, var(--dark-surface)); color: light-dark(#3b3320, var(--dark-gold)); font: 12px var(--font-ui, sans-serif); }
 .ambio-inbox .ambio-inbox__permission button:disabled { opacity: .5; cursor: default; }
-.ambio-inbox__conversation-menu .ambio-inbox__notice { padding: 8px 9px; }
 /* What the chosen destination can do. */
 
 .ambio-inbox__delivery-title { color: light-dark(#53635c, var(--dark-ink-muted)); font: 700 9px var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
@@ -418,13 +413,13 @@
 /* How an agent works here: the info popover and the first-use introduction. */
 .ambio-guide { color: light-dark(#26362d, var(--dark-ink)); background: light-dark(#f6f4ec, var(--dark-surface)); border: 1px solid light-dark(#2f4a3c, var(--dark-stroke)); font: 13px/1.55 var(--font-ui, sans-serif); }
 .ambio-guide__header { position: relative; padding: 14px 44px 14px 16px; color: light-dark(#eef4ec, var(--dark-ink)); background: light-dark(#1f3a2e, var(--dark-surface)); }
-.ambio-guide__eyebrow { display: block; margin-bottom: 3px; color: light-dark(#9fd1bd, var(--dark-accent)); font: 700 9.5px var(--font-mono, monospace); letter-spacing: .1em; text-transform: uppercase; }
+.ambio-guide__eyebrow { display: block; margin-bottom: 3px; color: light-dark(#9fd1bd, var(--dark-accent)); font: 700 9px var(--font-mono, monospace); letter-spacing: .1em; text-transform: uppercase; }
 .ambio-guide__header h2 { margin: 0; font: 700 18px/1.25 var(--font-ui, sans-serif); }
 .ambio-guide__header p { margin: 6px 0 0; color: light-dark(#c9dccf, var(--dark-ink)); font-size: 13px; }
 :is(.ambio-inbox, .ambio-guide-backdrop) .ambio-guide__close { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; color: light-dark(#c9dccf, var(--dark-ink)); background: transparent; border: 1px solid light-dark(#4d6b5c, var(--dark-stroke)); cursor: pointer; }
 :is(.ambio-inbox, .ambio-guide-backdrop) .ambio-guide__close:hover { color: #fff; border-color: light-dark(#9fd1bd, var(--dark-stroke)); }
 .ambio-guide__picker { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid light-dark(#d3dccf, var(--dark-rule)); background: light-dark(#ebefe5, var(--dark-surface)); }
-.ambio-guide__picker > span { color: light-dark(#53635c, var(--dark-ink-muted)); font: 700 9.5px var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
+.ambio-guide__picker > span { color: light-dark(#53635c, var(--dark-ink-muted)); font: 700 9px var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
 .ambio-guide__picker select { flex: 1; min-width: 0; padding: 6px 8px; font: 600 13px var(--font-ui, sans-serif); color: inherit; background: light-dark(#fbfaf5, var(--dark-surface)); border: 1px solid light-dark(#a9b8ab, var(--dark-rule)); border-radius: 0; }
 .ambio-guide__picker .ambio-inbox__delivery-fixed { flex: 1; }
 .ambio-guide__access { padding: 14px 24px 16px; border-bottom: 1px solid light-dark(#d3dccf, var(--dark-rule)); }
@@ -444,7 +439,7 @@
 .ambio-guide--intro :is(.ambio-guide__picker, .ambio-guide__body) { padding-left: 24px; padding-right: 24px; }
 .ambio-guide--intro .ambio-guide__body { gap: 18px; padding-top: 18px; padding-bottom: 20px; }
 .ambio-guide__footer { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-top: 1px solid light-dark(#d3dccf, var(--dark-rule)); background: light-dark(#ebefe5, var(--dark-surface)); }
-.ambio-guide__footer p { display: flex; align-items: center; gap: 8px; flex: 1; margin: 0; color: light-dark(#4c5d53, var(--dark-ink-muted)); font-size: 12.5px; }
+.ambio-guide__footer p { display: flex; align-items: center; gap: 8px; flex: 1; margin: 0; color: light-dark(#4c5d53, var(--dark-ink-muted)); font-size: 12px; }
 .ambio-guide__info-mark { display: inline-grid; flex: none; place-items: center; width: 22px; height: 22px; color: light-dark(#2f6a5d, var(--dark-accent)); background: light-dark(#dde8df, var(--dark-surface)); border: 1px solid light-dark(#a9c1b2, var(--dark-rule)); border-radius: 50%; }
 .ambio-guide__confirm { flex: none; padding: 9px 22px; color: #f4f8f0; background: light-dark(#2f6a5d, var(--dark-action)); border: 1px solid light-dark(#2f6a5d, var(--dark-accent)); font: 700 13px var(--font-ui, sans-serif); cursor: pointer; }
 .ambio-guide__confirm:hover:not(:disabled) { background: light-dark(#24564b, var(--dark-action-hover)); }
@@ -453,20 +448,19 @@
 @keyframes ambio-guide-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ambio-guide-backdrop { animation: none; } }
 /* The panel's hover colour is for light buttons; the conversation title sits on the dark header. */
-.ambio-inbox .ambio-inbox__conversation-button:is(:hover, [aria-expanded='true']):not(:disabled) { color: #f4f7f2; }
-.ambio-inbox .ambio-inbox__conversation-menu button[role='menuitemradio']:is(:hover, :focus-visible) { color: var(--inbox-ink); }
 /* The stage filters are a row of chips, not menu rows. */
 /* One line under an unanswered turn says where it stands. */
 .ambio-inbox__turn-status { display: grid; gap: 6px; margin: 6px 0 0; padding: 8px 11px; border: 1px solid light-dark(#d3dccf, var(--dark-rule)); border-radius: 6px; background: light-dark(#f1f3ec, var(--dark-surface)); color: light-dark(#34463d, var(--dark-ink)); font: 12px/1.45 var(--font-ui, sans-serif); }
 .ambio-inbox__turn-status > p { display: flex; align-items: center; gap: 8px; margin: 0; }
 .ambio-inbox__turn-status[data-state='ended'] { border-color: light-dark(#dcc7b5, var(--dark-rule)); background: light-dark(#f7efe6, var(--dark-surface)); }
 .ambio-inbox__turn-pulse { width: 7px; height: 7px; flex: none; border-radius: 50%; background: light-dark(#9aa69f, var(--dark-surface-raised)); }
-.ambio-inbox__turn-status[data-state='working'] .ambio-inbox__turn-pulse { background: light-dark(#5ca877, var(--dark-surface-selected)); animation: ambio-turn-pulse 1.4s ease-in-out infinite; }
+.ambio-inbox__turn-status[data-state='working'] .ambio-inbox__turn-pulse { background: light-dark(#5ca877, var(--dark-surface-selected)); animation: ambio-turn-pulse 1.4s steps(10) infinite; }
 .ambio-inbox__turn-status[data-state='waiting'] .ambio-inbox__turn-pulse { background: light-dark(#d1b56a, var(--dark-surface-gold)); }
 .ambio-inbox__turn-status[data-state='ended'] .ambio-inbox__turn-pulse { background: light-dark(#cf9275, var(--dark-surface-red)); }
 .ambio-inbox__turn-actions { display: flex; align-items: center; gap: 12px; }
 .ambio-inbox .ambio-inbox__turn-action { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid light-dark(#8ea99a, var(--dark-rule)); background: light-dark(#fbfaf5, var(--dark-surface)); color: light-dark(#2f5d50, var(--dark-accent)); font: 600 11px var(--font-ui, sans-serif); }
 .ambio-inbox .ambio-inbox__turn-link { padding: 0; color: light-dark(#5c6b63, var(--dark-ink-muted)); font: 11px var(--font-ui, sans-serif); text-decoration: underline; text-underline-offset: 2px; }
+.ambio-inbox__sender { min-width: 0; overflow: hidden; font: 600 11px var(--font-ui, sans-serif); letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-inbox__entry-label time { margin-left: auto; color: light-dark(#6c7b72, var(--dark-ink-muted)); font: 500 9.5px var(--font-mono, monospace); letter-spacing: 0; }
 @keyframes ambio-turn-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ambio-inbox__turn-status[data-state='working'] .ambio-inbox__turn-pulse { animation: none; } }
@@ -615,24 +609,7 @@
 /* Ambio chat: the model's reasoning, collapsed above what it says. */
 
 /* Readable conversation rows: attention, activity and time have separate places. */
-.ambio-inbox__conversation-row { position: relative; border-top: 1px solid light-dark(#d2d6ce, var(--dark-rule)); padding-right: 29px; }
-.ambio-inbox .ambio-inbox__conversation-entry { grid-template-columns: minmax(0, 1fr) auto; min-height: 49px; align-items: center; gap: 5px 10px; }
-.ambio-inbox__conversation-entry strong { grid-column: 1 / -1; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.ambio-inbox__conversation-entry time { grid-column: 1; grid-row: 2; color: light-dark(#68766e, var(--dark-ink-muted)); font: 10px var(--font-ui); white-space: nowrap; }
-.ambio-inbox__conversation-entry small { display: flex; flex-wrap: wrap; gap: 3px 10px; grid-column: 2; grid-row: 2; font: 600 10px var(--font-ui); }
-.ambio-inbox__conversation-entry small[data-attention='true'] { color: light-dark(#236456, var(--dark-accent)); }
-.ambio-inbox__conversation-actions { position: absolute; top: 8px; right: 3px; z-index: 1; background: light-dark(#e9e8e0, var(--dark-surface)); }
-.ambio-inbox__conversation-actions summary { list-style: none; padding: 3px 6px; cursor: pointer; font-size: 16px; color: var(--inbox-ink); }
 /* Each row's ⋯ is its own layer; the open one rises above the others so its menu is not covered. */
-.ambio-inbox__conversation-actions[open] { z-index: 3; }
-.ambio-inbox__conversation-actions-menu { position: fixed; z-index: 10002; display: flex; flex-direction: column; min-width: 150px; padding: 3px; border: 1px solid light-dark(#8b9b90, var(--dark-stroke)); background: light-dark(#e9e8e0, var(--dark-surface-overlay)); box-shadow: 2px 3px 10px light-dark(#182b1e33, var(--dark-shadow)); }
-.ambio-inbox .ambio-inbox__conversation-actions-menu button { text-align: left; }
-.ambio-inbox .ambio-inbox__conversation-actions button { width: auto; white-space: nowrap; }
-.ambio-inbox__conversation-row form { display: flex; gap: 5px; padding: 8px; }
-.ambio-inbox__conversation-row input { min-width: 0; flex: 1; padding: 5px; font: inherit; color: var(--inbox-ink); background: light-dark(#fbfaf5, var(--dark-surface)); border: 1px solid light-dark(#77827e, var(--dark-stroke)); }
-.ambio-inbox .ambio-inbox__conversation-row form button { width: auto; padding: 5px; }
-.ambio-inbox__conversation-delete { padding: 8px; font-size: 12px; }
-.ambio-inbox .ambio-inbox__conversation-delete button { display: inline-block; width: auto; border: 1px solid light-dark(#8b9b90, var(--dark-stroke)); margin-right: 6px; }
 
 .ambio-sheet-rail__relationships { display: flex; align-items: center; gap: 6px; padding: 8px 10px; color: light-dark(#596b60, var(--dark-ink-muted)); font: 11px var(--font-ui); border-top: 1px solid light-dark(#b9bdb8, var(--dark-rule)); }
 .ambio-sheet-rail__relationships input { accent-color: light-dark(#3b7466, var(--dark-focus)); }

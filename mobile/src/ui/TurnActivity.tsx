@@ -7,6 +7,10 @@ import { AgentMark, agentName } from './Artwork'
 import { Icon } from './Icon'
 import { Markdown, type ReplyImages } from './Markdown'
 import { tick } from './feedback'
+import { MarkedText, MatchPlace } from './Marks'
+import { rowText, type Marks } from '@shared/remote/turnMatches.ts'
+import { findMatches } from '@shared/conversationSearch.ts'
+import type { TurnMarks } from './useMatches'
 import { mono, usePalette, type Palette } from './theme'
 
 const day = require('../../assets/remote/lookout-day.png')
@@ -70,13 +74,13 @@ export function Clock({ start, end, color }: { start: number; end?: number; colo
   return <Text style={[styles.time, { color }]}>{activityTime((end ?? now) - start)}</Text>
 }
 
-function ToolDetails({ step, palette, grouped }: { step: StepView; palette: Palette; grouped: boolean }) {
+function ToolDetails({ step, palette, grouped, marks }: { marks?: Marks; step: StepView; palette: Palette; grouped: boolean }) {
   const [open, setOpen] = useState(false)
   const file = ['read', 'edit', 'list'].includes(step.badge)
   const name = step.fullName ?? (file && step.about ? step.about + '/' + step.name : step.name)
   const sections = step.details.filter(section => section.text !== name)
   const toggle = grouped && sections.length > 0
-  const label = <Text selectable={!toggle} style={[styles.code, { color: palette.ink, flexShrink: 1 }]}>{name}</Text>
+  const label = <Text selectable={!toggle} style={[styles.code, { color: palette.ink, flexShrink: 1 }]}><MarkedText text={name} marks={marks} /></Text>
   return <View style={styles.detail}>
     {toggle
       ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
@@ -85,7 +89,7 @@ function ToolDetails({ step, palette, grouped }: { step: StepView; palette: Pale
           <Icon name={open ? 'down' : 'next'} size={11} color={palette.muted} />
         </Pressable>
       : label}
-    {!file && !!step.about && <Text selectable style={[styles.code, { color: palette.muted }]}>{step.about}</Text>}
+    {!file && !!step.about && <Text selectable style={[styles.code, { color: palette.muted }]}><MarkedText text={step.about} marks={marks} /></Text>}
     {(!toggle || open) && sections.map(section => <View key={section.label} style={styles.detail}>
       <Text style={{ color: palette.muted, fontSize: 12 }}>{section.label}</Text>
       <Text selectable style={[styles.code, { color: palette.ink }]}>{section.text}</Text>
@@ -93,20 +97,26 @@ function ToolDetails({ step, palette, grouped }: { step: StepView; palette: Pale
   </View>
 }
 
-function Details({ row, palette, rootPath, images }: { row: ActivityRow; palette: Palette; images?: ReplyImages; rootPath?: string }) {
+function Details({ row, palette, rootPath, images, marks }: { marks?: Marks; row: ActivityRow; palette: Palette; images?: ReplyImages; rootPath?: string }) {
   const message = row.message
   return <View style={[styles.details, { backgroundColor: palette.surface }]}>
-    {message?.kind === 'text' ? <Markdown text={message.text} rootPath={rootPath} images={images} size="small" />
-      : message ? <Text selectable style={{ color: row.state === 'failed' ? palette.danger : palette.ink }}>{message.kind === 'error' ? row.label : message.text}</Text>
-        : row.steps.map((step, i) => <ToolDetails key={i} step={step} palette={palette} grouped={row.steps.length > 1} />)}
+    {message?.kind === 'text' ? <Markdown text={message.text} rootPath={rootPath} images={images} marks={marks} size="small" />
+      : message ? <Text selectable style={{ color: row.state === 'failed' ? palette.danger : palette.ink }}><MarkedText text={message.kind === 'error' ? row.label : message.text} marks={marks} /></Text>
+        : row.steps.map((step, i) => <ToolDetails key={i} step={step} palette={palette} grouped={row.steps.length > 1} marks={marks} />)}
   </View>
 }
 
-function Step({ row, last, palette, rootPath, images, live }: {
+function Step({ row, last, palette, rootPath, images, live, running, marks, here }: {
+  marks?: Marks
+  /** The current match is in this row. */
+  here?: boolean
   row: ActivityRow; last: boolean; palette: Palette; images?: ReplyImages; rootPath?: string; live: boolean
+  /** Its command still runs in the background. */
+  running?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const active = row.state === 'live'
+  useEffect(() => { if (here) setOpen(true) }, [here])
+  const active = row.state === 'live' || !!running
   const failed = row.state === 'failed'
   const icon = failed ? 'close' : row.state === 'waiting' ? 'later' : row.state === 'interrupted' ? 'stop' : 'check'
   const color = failed ? palette.danger : active ? palette.ink : palette.muted
@@ -120,11 +130,13 @@ function Step({ row, last, palette, rootPath, images, live }: {
       <Text numberOfLines={1} style={[styles.label, { color, fontWeight: active ? '600' : '400' }]}>{row.label}</Text>
       <Icon name={open ? 'down' : 'next'} size={12} color={palette.muted} />
     </Pressable>
-    {open && <Details row={row} palette={palette} rootPath={rootPath} images={images} />}
+    {open && <MatchPlace at={here ? row.key : undefined}><Details row={row} palette={palette} rootPath={rootPath} images={images} marks={marks} /></MatchPlace>}
   </Motion.View>
 }
 
 interface Props {
+  /** The words a search lights up here. */
+  marks?: TurnMarks
   client: string
   start?: number
   end?: number
@@ -133,14 +145,18 @@ interface Props {
   work?: WorkItem[]
   waiting?: boolean
   onMenu?: () => void
+  /** What this turn left running after its reply: it says so, and the steps that started them stay live. */
+  background?: { count: number; steps: ReadonlySet<string> }
 }
 
-export function TurnActivity({ client, start, end, rootPath, images, work, waiting, onMenu }: Props) {
+export function TurnActivity({ client, start, end, rootPath, images, work, waiting, onMenu, background, marks }: Props) {
   const palette = usePalette()
   const working = end === undefined
   const phase = waiting ? 'waiting' : working ? 'running' : 'finished'
   const [expandedFor, setExpandedFor] = useState<typeof phase>()
   const expanded = expandedFor === phase
+  const wanted = marks?.current?.part === 'step' ? marks.current.row : undefined
+  useEffect(() => { if (wanted) setExpandedFor(phase) }, [wanted, phase])
   const showRows = (working && !waiting) || expanded
   const all = useMemo(() => showRows && work ? activityRows(work, rootPath, working) : [],
     [work, rootPath, working, showRows])
@@ -162,7 +178,15 @@ export function TurnActivity({ client, start, end, rootPath, images, work, waiti
       </Pressable>}
       {working && !waiting && <Lookout />}
     </View>
-    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} images={images} live={working} />)}
+    {!working && !!background?.count && (
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityHint="Toggle activity details"
+        onPress={() => { tick(); setExpandedFor(expanded ? undefined : phase) }} style={styles.task}>
+        <View style={styles.indicator}><LiveDot color={palette.accent} /></View>
+        <Text style={[styles.label, { color: palette.ink }]}>{background.count === 1 ? '1 background task running' : `${background.count} background tasks running`}</Text>
+      </Pressable>
+    )}
+    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} images={images} live={working}
+      running={!working && !!background?.steps.has(row.key)} here={wanted === row.key} marks={wanted === row.key ? { query: marks!.query, at: 0 } : marks && findMatches(rowText(row), marks.query).length ? { query: marks.query } : undefined} />)}
     {working && !waiting && !rows.length && <Text style={[styles.starting, { color: palette.muted }]}>{start === undefined ? 'Sending…' : 'Starting…'}</Text>}
   </View>
 }

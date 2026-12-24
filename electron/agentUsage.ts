@@ -6,18 +6,25 @@ import { StringDecoder } from 'node:string_decoder'
 import { ANTIGRAVITY_CLI_ENV, type DriverLauncher } from './agentDrivers.ts'
 import { AcpClient } from './acpClient.ts'
 import { CodexAppServer } from './codexAppServer.ts'
-import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
+import { askCopilot } from './copilotHeadless.ts'
+import { askGrok } from './grokHeadless.ts'
+import { museAtLeast } from './museClient.ts'
+import { askMuse } from './museHeadless.ts'
+import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, parseCopilotUsage, parseGrokBilling, parseGrokUsage, parseMuseUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
 
 /**
  * Each client's plan limits for /usage, read the way it allows without
  * spending a request (src/shared/agentUsage.ts):
  *  - Claude Code: `claude -p "/usage"` (no turn, $0), checked on 2.1.322.
- *  - Antigravity: `agy usage --json` (no turn), checked on 1.5.22, with
- *    fallback to `agy -p "/usage" --output-format stream-json` for older installs (1.5.6).
+ *  - Antigravity: `agy usage --json` (no turn), checked on 1.5.22.
  *  - Codex: App Server account/rateLimits/read (no turn), checked on 0.162.1.
+ *  - Copilot: account.getQuota over its headless connection (no turn), checked on 1.0.129.
  *  - Devin and Cursor: their own /usage over ACP, only when the agent lists it
  *    (documented by both; not run on a real install here).
- *  - Copilot, Grok and Muse give no plan numbers headlessly; the panel says where to look.
+ *  - Grok: `grok usage --json` on 2.x, or its account's billing over ACP on 1.x
+ *    (no turn; from its published source, not run signed in here).
+ *  - Muse: usage/read over its own protocol, else `muse usage` (no turn; from its
+ *    published protocol, not run on a real install here).
  */
 
 type Launcher = DriverLauncher & { bundledNode?: boolean }
@@ -65,13 +72,9 @@ async function claudeUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostI
 
 async function antigravityUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
   const direct = await runOutput(launcher, ['usage', '--json'], 30_000, ANTIGRAVITY_CLI_ENV)
-  let windows = parseAntigravityUsage(direct.stdout)
-  if (!windows.length && /unexpected argument|unknown command|unrecognized/i.test(direct.stderr)) {
-    const legacy = await runOutput(launcher, ['-p', '/usage', '--output-format', 'stream-json'], 30_000, ANTIGRAVITY_CLI_ENV)
-    windows = parseAntigravityUsage(legacy.stdout)
-  }
+  const windows = parseAntigravityUsage(direct.stdout)
   return windows.length ? { state: 'read', windows, note: 'From Antigravity’s usage.' }
-    : { state: 'error', windows: [], note: 'Antigravity did not report its usage. Is it signed in?' }
+    : { state: 'error', windows: [], note: 'Antigravity did not report its usage. Is it up to date and signed in?' }
 }
 
 function codexUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
@@ -97,6 +100,32 @@ function codexUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'l
       }, failed)
     })
   })
+}
+
+async function copilotUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
+  const { result } = await askCopilot(launcher, 'account.getQuota')
+  if (!result) return { state: 'error', windows: [], note: 'Copilot did not report its allowance. Is it up to date and signed in?' }
+  const windows = parseCopilotUsage(result)
+  return windows.length ? { state: 'read', windows, note: 'From Copilot’s account allowance.' }
+    : { state: 'none', windows: [], note: 'Copilot reported no limits for this account.' }
+}
+
+async function grokUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
+  // On 1.x this command is about one session's tokens, and refuses at once without its ID.
+  let usage = parseGrokUsage((await runOutput(launcher, ['usage', '--json'], 15_000)).stdout)
+  if (!usage.windows.length) usage = parseGrokBilling(await askGrok(launcher, ({ ask }) => ask('_x.ai/billing')))
+  return usage.windows.length ? { state: 'read', ...usage, note: 'From Grok Build’s usage.' }
+    : { state: 'none', windows: [], note: USAGE_ELSEWHERE.grok }
+}
+
+/** Muse's limits: its protocol gives what it last saw, and `muse usage` (1.4.13) reads them afresh in its own words. */
+async function museUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
+  let version = ''
+  const usage = parseMuseUsage(await askMuse(launcher, async client => { try { return await client.limits() } finally { version = client.serverVersion } }))
+  if (usage.windows.length) return { state: 'read', ...usage, note: 'From Muse Code’s plan limits, as it last saw them.' }
+  // An older Muse would take the word as a message to its model.
+  const text = museAtLeast(version, [1, 4, 13]) ? (await runOutput(launcher, ['usage'], 20_000)).stdout.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').trim().slice(0, 4000) : ''
+  return text ? { state: 'text', windows: [], text, note: 'From muse usage.' } : { state: 'none', windows: [], note: USAGE_ELSEWHERE.muse }
 }
 
 /** An ACP agent's own /usage, only when it lists the command: otherwise it would reach the model. */
@@ -139,6 +168,9 @@ export async function clientUsage(hostId: string, label: string, launcher: Launc
       : hostId === 'claude-code' ? await claudeUsage(launcher)
       : hostId === 'antigravity-cli' ? await antigravityUsage(launcher)
       : hostId === 'codex' ? await codexUsage(launcher)
+      : hostId === 'copilot-cli' ? await copilotUsage(launcher)
+      : hostId === 'grok' ? await grokUsage(launcher)
+      : hostId === 'muse' ? await museUsage(launcher)
       : hostId === 'devin-cli' ? await acpUsage(launcher, ['acp'], hostId)
       : hostId === 'cursor-cli' ? await acpUsage(launcher, ['acp'], hostId)
       : elsewhere

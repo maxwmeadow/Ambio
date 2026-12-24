@@ -62,7 +62,6 @@ img[data-mono][data-on-dark] { filter: brightness(0) invert(1) opacity(.92); }
 
 @media (prefers-color-scheme: dark) {
   img[data-mono] { filter: brightness(0) invert(1) opacity(.92); }
-  .ambio-settings__zoom input { accent-color: var(--dark-accent); }
   ::selection { background: #264f78; color: #ffffff; }
 }
 

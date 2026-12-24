@@ -280,7 +280,7 @@ func TestAgentPermissionWithoutABoundWaitsUntilAnswered(t *testing.T) {
 	asked := make(chan reply, 1)
 	go func() {
 		response, err := http.Post(server.URL+"/api/agent/permission", "application/json",
-			strings.NewReader(`{"workspaceId":"ws","hostId":"claude-code","title":"Run the migration"}`))
+			strings.NewReader(`{"workspaceId":"ws","conversationId":"thread-1","allows":"edits","reads":"other","hostId":"claude-code","title":"Run the migration"}`))
 		if err != nil {
 			asked <- reply{err: err}
 			return
@@ -304,6 +304,12 @@ func TestAgentPermissionWithoutABoundWaitsUntilAnswered(t *testing.T) {
 	if pending.ID == "" || pending.ExpiresAt != 0 {
 		t.Fatalf("pending = %#v, want a request with no deadline", pending)
 	}
+	if pending.Allows != "edits" || pending.Reads != "other" {
+		t.Fatalf("allows %q and reads %q, want what the asker said", pending.Allows, pending.Reads)
+	}
+	if pending.ConversationID != "thread-1" {
+		t.Fatalf("conversation = %q, want the one that asked", pending.ConversationID)
+	}
 	time.Sleep(60 * time.Millisecond) // several heartbeats
 	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission/decide", map[string]string{"workspaceId": "ws", "id": pending.ID, "decision": "allow"}); r.Code != 200 {
 		t.Fatal(r.Code, r.Body.String())
@@ -321,5 +327,44 @@ func TestAgentPermissionWithoutABoundWaitsUntilAnswered(t *testing.T) {
 	}
 	if err := json.Unmarshal(got.raw, &answer); err != nil || answer.Decision != "allow" || !answer.Answered {
 		t.Fatalf("answer = %#v %v", answer, err)
+	}
+}
+
+func TestPinnedQuestionKeepsItsAskersIDAndSaysWhoAnswered(t *testing.T) {
+	_, mux, _ := inboxServer(t)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	const id = "7b1f3c1e-6f0a-4c55-9d0e-3f1f5a3f8a10"
+	question := `{"id":"` + id + `","workspaceId":"ws","conversationId":"thread-1","title":"How long?","questions":[{"question":"How long?"}],"pinned":{"about":"Checkout","meanwhile":"Building 30 days"}}`
+	for name, body := range map[string]string{
+		"without a conversation": strings.Replace(question, `"conversationId":"thread-1",`, "", 1),
+		"with an id of no kind":  strings.Replace(question, id, "x", 1),
+	} {
+		if r := inboxHTTP(t, mux, "POST", "/api/agent/permission", json.RawMessage(body)); r.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", name, r.Code, r.Body.String())
+		}
+	}
+	asked := make(chan string, 1)
+	go func() {
+		response, err := http.Post(server.URL+"/api/agent/permission", "application/json", strings.NewReader(question))
+		if err != nil {
+			asked <- err.Error()
+			return
+		}
+		defer response.Body.Close()
+		raw, _ := io.ReadAll(response.Body)
+		asked <- string(raw)
+	}()
+	for attempt := 0; attempt < 400 && !strings.Contains(inboxHTTP(t, mux, "GET", "/api/agent/permission?workspace=ws", nil).Body.String(), `"about":"Checkout"`); attempt++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission", json.RawMessage(question)); r.Code != http.StatusConflict {
+		t.Fatalf("asked twice: %d %s", r.Code, r.Body.String())
+	}
+	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission/decide", map[string]any{"workspaceId": "ws", "id": id, "decision": "answer", "answers": map[string]string{"How long?": "7 days"}, "decidedBy": "A phone"}); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	if got := <-asked; !strings.Contains(got, `"decidedBy":"A phone"`) || !strings.Contains(got, `"7 days"`) {
+		t.Fatalf("answer = %s", got)
 	}
 }

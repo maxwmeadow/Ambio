@@ -8,6 +8,7 @@
 import { CHAT_DELIVERY, type AgentAccess } from '../../src/shared/agentDelivery.ts'
 import { failureFrom, type AgentFailure } from '../../src/shared/agentFailure.ts'
 import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
+import type { ContextReading } from '../../src/shared/agentContext.ts'
 import { QUEUE_LIMIT, STEER_MAX, type Attention, type ConversationChange, type ConversationSummary, type EffectiveCapability, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
 import type { SentAttachment } from '../../src/shared/remote/attachments.ts'
 import { route } from '../../src/shared/remote/routes.ts'
@@ -76,6 +77,8 @@ export type EngineReport =
   | { kind: 'engine.attention'; conversationId: string; attention: Attention }
   /** The conversation's name, as the desktop keeps it. */
   | { kind: 'engine.titled'; conversationId: string; title: string }
+  /** How full the agent's context window is. */
+  | { kind: 'engine.context'; conversationId: string; context: ContextReading }
   | { kind: 'engine.attention-closed'; conversationId: string; attentionId: string; outcome: 'allowed' | 'denied' | 'answered' | 'expired' | 'cancelled' }
   | {
     kind: 'engine.ended'; conversationId: string; turnId: string; outcome: TurnOutcome
@@ -134,7 +137,7 @@ const refuse = (code: ErrorCode, message: string, outcome: 'rejected' | 'conflic
   ({ changes: [], effects: [], error: { code, message, outcome } })
 
 const ended = (turnId: string, now: number, outcome: TurnOutcome, extra: Partial<Extract<ConversationChange, { kind: 'turn.ended' }>> = {}, attention: Attention[] = []): ConversationChange[] => [
-  ...attention.map(item => ({ kind: 'attention.closed' as const, id: item.id, outcome: 'cancelled' as const, delivered: true })),
+  ...attention.filter(item => !item.standing).map(item => ({ kind: 'attention.closed' as const, id: item.id, outcome: 'cancelled' as const, delivered: true })),
   { kind: 'turn.ended', turnId, at: now, outcome, ...extra },
   { kind: 'conversation.updated', patch: { status: 'idle', activeTurnId: null, lastOutcome: outcome, lastEndedAt: now } },
 ]
@@ -163,9 +166,11 @@ function withWaiting(state: DecisionState | undefined, decision: Decision): Deci
     if (change.kind === 'attention.opened') open.set(change.attention.id, change.attention)
     else if (change.kind === 'attention.closed') open.delete(change.id)
   }
-  const waiting = [...open.values()].filter(item => item.kind === 'permission' || item.kind === 'question').length
-  if (waiting === (state?.summary.waiting ?? 0)) return decision
-  return { ...decision, changes: [...decision.changes, { kind: 'conversation.updated', patch: { waiting } }] }
+  const asked = [...open.values()].filter(item => item.kind === 'permission' || item.kind === 'question')
+  const waiting = asked.length, pinned = asked.filter(item => item.pinned).length
+  const before = state?.summary.pinned ?? 0
+  if (waiting === (state?.summary.waiting ?? 0) && pinned === before) return decision
+  return { ...decision, changes: [...decision.changes, { kind: 'conversation.updated', patch: { waiting, ...(pinned || before ? { pinned } : {}) } }] }
 }
 
 function commandDecision(state: DecisionState | undefined, command: HostCommand, ctx: DecideContext): Decision {
@@ -278,7 +283,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
         changes: [{ kind: 'attention.closed', id: attention.id, outcome, by: ctx.by, delivered: false }],
         effects: [{
           kind: 'decide',
-          input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId: state.summary.activeTurnId ?? undefined, attentionId: attention.id, by: ctx.by, ...decision },
+          input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId: state.summary.activeTurnId ?? undefined, attentionId: attention.id, by: ctx.by, ...(attention.standing ? { standing: true } : {}), ...decision },
           idempotencyKey: `${attention.id}:decide`,
         }],
         result: { outcome },
@@ -301,8 +306,10 @@ function reportDecision(state: DecisionState | undefined, report: EngineReport, 
       return { changes: [{ kind: 'item.settled', turnId: report.turnId, item: report.item }], effects: [] }
     case 'engine.titled':
       return { changes: summary.title === report.title ? [] : [{ kind: 'conversation.updated', patch: { title: report.title } }], effects: [] }
+    case 'engine.context':
+      return { changes: JSON.stringify(summary.context) === JSON.stringify(report.context) ? [] : [{ kind: 'conversation.updated', patch: { context: report.context } }], effects: [] }
     case 'engine.attention':
-      if (!summary.activeTurnId || summary.status === 'idle') return { changes: [], effects: [] }
+      if (!report.attention.standing && (!summary.activeTurnId || summary.status === 'idle')) return { changes: [], effects: [] }
       return { changes: [{ kind: 'attention.opened', attention: report.attention }], effects: [] }
     case 'engine.attention-closed':
       if (!state.attention.some(item => item.id === report.attentionId)) return { changes: [], effects: [] }

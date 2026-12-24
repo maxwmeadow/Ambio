@@ -13,21 +13,75 @@ export function archiveStamp(item: ConversationSummary) {
   return item.activeTurnId ? 'turn:' + item.activeTurnId : 'ended:' + (item.lastEndedAt ?? item.updatedAt)
 }
 
-/** A question always takes priority, even in an archived conversation. */
-export function homeSections(items: Session[], placement: (item: Session) => Placement | undefined) {
+/** Where a row stands among the sessions that started each other. */
+export interface Nesting {
+  depth: number
+  /** Sessions under it in the same section, folded away or not. */
+  children: number
+  folded: boolean
+  /** The most urgent of the sessions a folded row hides, when it is more urgent than its own. */
+  speaks?: Session
+}
+
+const parentKey = (item: Session) => JSON.stringify([item.hostId, item.workspaceId, item.parentId])
+const urgency = (item: Session) => {
+  const { tone } = standing(item)
+  return tone === 'failed' ? 3 : tone === 'working' ? 2 : item.unread ? 1 : 0
+}
+
+/** Each session followed by those it started, oldest first, as one family per topmost session. */
+function families(items: Session[]) {
+  const byKey = new Map(items.map(item => [sessionKey(item), item]))
+  const children = new Map<string, Session[]>()
+  const roots: Session[] = []
+  for (const item of items) {
+    const seen = new Set([sessionKey(item)])
+    let key = item.parentId ? parentKey(item) : ''
+    // One that would loop back to itself stands on its own.
+    while (key && byKey.has(key) && !seen.has(key)) { seen.add(key); const next = byKey.get(key)!; key = next.parentId ? parentKey(next) : '' }
+    if (item.parentId && byKey.has(parentKey(item)) && !seen.has(key)) children.set(parentKey(item), [...(children.get(parentKey(item)) ?? []), item])
+    else roots.push(item)
+  }
+  const under = (item: Session, depth: number): { item: Session; depth: number }[] => [{ item, depth },
+    ...(children.get(sessionKey(item)) ?? []).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)).flatMap(child => under(child, depth + 1))]
+  return roots.map(root => under(root, 0))
+}
+
+/**
+ * A question always takes priority, even in an archived conversation. The
+ * rest stay under the session that started them, in one section: Working
+ * while any of them works.
+ */
+export function homeSections(items: Session[], placement: (item: Session) => Placement | undefined, isFolded: (item: Session) => boolean = () => false) {
+  const nesting = new Map<string, Nesting>()
+  const listed: Session[] = []
   const needs: Session[] = [], working: Session[] = [], pinned: Session[] = [], recent: Session[] = [], archived: Session[] = []
   for (const item of items) {
-    const { tone } = standing(item)
-    const saved = placement(item)
-    if (tone === 'attention') needs.push(item)
-    else if (saved === 'archived') archived.push(item)
-    else if (tone === 'working') working.push(item)
-    else if (saved === 'pinned') pinned.push(item)
-    else recent.push(item)
+    if (standing(item).tone === 'attention') needs.push(item)
+    else if (placement(item) === 'archived') archived.push(item)
+    else listed.push(item)
   }
-  working.sort((a, b) => Number(placement(b) === 'pinned') - Number(placement(a) === 'pinned'))
+  const placed = families(listed).map(family => ({
+    family, pinned: placement(family[0].item) === 'pinned', working: family.some(({ item }) => standing(item).tone === 'working'),
+  }))
+  for (const { family, working: busy, pinned: kept } of [...placed].sort((a, b) => Number(b.working && b.pinned) - Number(a.working && a.pinned))) {
+    const section = busy ? working : kept ? pinned : recent
+    let hiddenBelow = Infinity
+    family.forEach(({ item, depth }, index) => {
+      if (depth > hiddenBelow) return
+      hiddenBelow = Infinity
+      const after = family.slice(index + 1)
+      const end = after.findIndex(row => row.depth <= depth)
+      const below = (end < 0 ? after : after.slice(0, end)).map(row => row.item)
+      const folded = below.length > 0 && isFolded(item)
+      if (folded) hiddenBelow = depth
+      const speaks = folded ? below.reduce((top, next) => urgency(next) > urgency(top) ? next : top, item) : item
+      if (depth || below.length) nesting.set(sessionKey(item), { depth, children: below.length, folded, ...(speaks !== item ? { speaks } : {}) })
+      section.push(item)
+    })
+  }
   return {
-    archived,
+    archived, nesting,
     sections: [
       { key: 'needs', title: 'Needs you', data: needs },
       { key: 'working', title: 'Working', data: working },
@@ -47,7 +101,8 @@ export function singleQuestion(request: Attention): AgentQuestion | undefined {
 
 export function answerRequest(conversationId: string, request: Attention, text: string) {
   const question = singleQuestion(request)
-  if (!question || !text.trim() || text.length > 10_000 || (request.conversationId && request.conversationId !== conversationId)) return
+  // Blank leaves it to the agent, which only one that carries on can take.
+  if (!question || !text.trim() && !request.pinned || text.length > 10_000 || (request.conversationId && request.conversationId !== conversationId)) return
   return { conversationId, attentionId: request.id, answers: { [question.question]: text } }
 }
 

@@ -10,6 +10,7 @@ import { useGraphStore } from '../store/graphStore'
 import { useSheetStore, type SheetAnnotation, type SheetLayerData } from '../store/sheetStore'
 import { sourceTabId, useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { usePanelStore } from '../store/panelStore'
+import { useDrawerStore } from '../store/drawerStore'
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu'
 import { folderSystem, systemFolders } from './explorerNewFile'
 import { ExplorerNewFileRow, type NewFileDraft } from './ExplorerNewFileRow'
@@ -19,6 +20,9 @@ import { canvasReference, codeReference } from './inboxModel'
 import { InboxIcon } from './InboxIcon'
 import { noteTitle } from './NoteMarkdown'
 import { Chevron } from './ui/Chevron'
+import { CodeDrawerButtons, DRAWERS } from './ui/DrawerButtons'
+import { NewSessionButton } from './MapDrawer'
+import { SessionList } from './SessionList'
 import { useGitFileStatuses } from './useGitFileStatuses'
 
 type Entry = { id: string; label: string; parent: string | null } & (
@@ -37,8 +41,7 @@ const EXPLORER_WIDTH_KEY = 'ambio:source-explorer-width'
 const DEFAULT_EXPLORER_WIDTH = 250
 const MIN_EXPLORER_WIDTH = 160
 const MAX_EXPLORER_WIDTH = 520
-const VIEWS = { systems: 'Systems', files: 'Files' } as const
-type View = keyof typeof VIEWS
+type View = 'systems' | 'files'
 const views: View[] = ['systems', 'files']
 type Tree = Map<string | null, Entry[]>
 type Menu = { x: number; y: number; label: string; trigger: HTMLButtonElement; entries: ContextMenuEntry[] }
@@ -199,11 +202,16 @@ export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOp
   const [expanded, setExpanded] = useState<Record<View, Set<string>>>(() => ({
     systems: ancestorsOf(parents, activeId), files: new Set(),
   }))
-  const [view, setView] = useState<View>(() => activeFile || project?.openedForCode && !project.reviewCompletedAt ? 'files' : 'systems')
+  // Which list is open is remembered; a project with nothing mapped yet has only files to show.
+  const drawer = useDrawerStore(state => state.code)
+  const setView = useDrawerStore(state => state.setCode)
+  useEffect(() => {
+    if (drawer === 'systems' && (activeFile || project?.openedForCode && !project.reviewCompletedAt)) setView('files')
+  }, [])
   const codeVisible = useSourcePreviewStore(state => state.visible)
   const expandedFiles = expanded.files
   useEffect(() => {
-    if (!codeVisible || view !== 'files' || !rootPath || !window.ambio?.listEditorDirectory) return
+    if (!codeVisible || drawer !== 'files' || !rootPath || !window.ambio?.listEditorDirectory) return
     let current = true
     let running = false
     const load = async () => {
@@ -233,10 +241,8 @@ export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOp
     const timer = window.setInterval(() => { if (document.hasFocus()) void load() }, 3500)
     window.addEventListener('focus', load)
     return () => { current = false; window.clearInterval(timer); window.removeEventListener('focus', load) }
-  }, [codeVisible, expandedFiles, rootPath, view, workspaceId])
-  const visible = useSourcePreviewStore(state => state.explorerOpen)
-  const setVisible = useSourcePreviewStore(state => state.setExplorerOpen)
-  useEffect(() => { setVisible(true) }, [workspaceId, setVisible])
+  }, [codeVisible, expandedFiles, rootPath, drawer, workspaceId])
+  const visible = drawer !== null
   const explorer = useRef<HTMLElement>(null)
   const dragStart = useRef({ x: 0, width: 0 })
   const [space, setSpace] = useState<number | null>(null)
@@ -371,7 +377,7 @@ export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOp
         { label: 'Open', run: () => openFile(file) },
         { label: 'New File Beside This', run: () => startFile(panel, entry.parent,
           [file.relPath.replace(/\\/g, '/').split('/').slice(0, -1).join('/')], file.systemId) },
-        { label: `Show in ${VIEWS[target]}`, run: () => revealFile(file, target) },
+        { label: `Show in ${DRAWERS[target].name}`, run: () => revealFile(file, target) },
         ...(canShowFileOnMap(file.id) ? [
           { label: 'Show on Map', run: () => void mapTarget(file.id, false) },
           { label: 'Properties', run: () => void mapTarget(file.id, true) },
@@ -506,7 +512,9 @@ export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOp
     </ul>
   )
 
-  return <aside ref={explorer} className="source-explorer" aria-label="Editor explorer" data-collapsed={!visible || undefined}
+  return <>
+    <CodeDrawerButtons />
+    <aside ref={explorer} className="source-explorer" aria-label="Editor explorer" data-collapsed={!visible || undefined}
     style={visible ? { flexBasis: width } : undefined}>
     {visible && <div className="source-explorer__resize" role="separator" aria-label="Editor explorer width"
       aria-orientation="vertical" aria-valuenow={width} aria-valuemin={minWidth} aria-valuemax={maxWidth}
@@ -533,39 +541,22 @@ export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOp
         event.preventDefault()
         resize(next)
       }} />}
-    <div className="source-explorer__header">
-      <button className="source-explorer__toggle" type="button" aria-expanded={visible}
-        aria-label={visible ? 'Hide editor explorer' : 'Show editor explorer'}
-        title={visible ? 'Hide explorer' : 'Show explorer'} onClick={() => setVisible(!visible)}>
-        <InboxIcon name="canvas" size={15} />
-      </button>
-      {visible && <div className="source-explorer__tabs" role="tablist" aria-label="Explorer views"
-        onKeyDown={event => {
-          const next = event.key === 'Home' ? 'systems' : event.key === 'End' ? 'files'
-            : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? (view === 'systems' ? 'files' : 'systems') : null
-          if (!next) return
-          event.preventDefault()
-          setView(next)
-          setRevealed(null)
-          event.currentTarget.querySelector<HTMLButtonElement>(`[data-view="${next}"]`)?.focus()
-        }}>
-        {views.map(panel => <button key={panel} className="source-explorer__tab" type="button" role="tab"
-          id={`${id}-tab-${panel}`} aria-controls={`${id}-panel-${panel}`} aria-selected={view === panel}
-          tabIndex={view === panel ? 0 : -1} data-view={panel} onClick={() => { setView(panel); setRevealed(null) }}>
-          {VIEWS[panel]}
-        </button>)}
-      </div>}
-    </div>
+    {drawer && <header className="ambio-drawer__title">
+      <h2>{DRAWERS[drawer].name}</h2>
+      {drawer === 'sessions' && <NewSessionButton />}
+    </header>}
     {views.map(panel => {
       const tree = panel === 'systems' ? systemsTree : filesTree
-      return <div key={panel} className="source-explorer__scroll" role="tabpanel"
-        id={`${id}-panel-${panel}`} aria-labelledby={`${id}-tab-${panel}`} hidden={!visible || view !== panel} onScroll={closeMenu}>
+      return <div key={panel} className="source-explorer__scroll" role="region"
+        aria-label={DRAWERS[panel].name} hidden={drawer !== panel} onScroll={closeMenu}>
         {tree.has(null) ? renderEntries(tree, panel, null, 0) : <p className="source-explorer__empty">
           {panel === 'systems' ? 'No files or notes on the map.' : 'No files in this folder.'}
         </p>}
       </div>
     })}
+    {drawer === 'sessions' && <div className="source-explorer__scroll"><SessionList dark /></div>}
     {menu && <ContextMenu x={menu.x} y={menu.y} entries={menu.entries} label={menu.label}
       onClose={closeMenu} onEscape={returnToMenuRow} />}
-  </aside>
+    </aside>
+  </>
 }

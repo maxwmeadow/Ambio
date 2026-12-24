@@ -24,11 +24,12 @@ import type {
   FileUpdatePatch,
   LivingRelationshipChange,
   DeltaWorkSession,
+  IndexingProgress,
 } from '../../shared/types'
 import { apiGetActiveWork, apiGetAgentActions } from '../canvas/arcdApi.ts'
 import { HISTORY_REFRESH } from '../../shared/changeHistory.ts'
 import { isCanvasSourceFile } from '../../shared/fileKinds.ts'
-import { createLooseFileLookup, isShownSystem } from '../../shared/floorPlacement.ts'
+import { createLooseFileLookup, isShownSystem, visibleMapSystems } from '../../shared/floorPlacement.ts'
 import {
   CASE_EVENT_TYPES,
   caseFromState,
@@ -51,7 +52,8 @@ import {
   type AgentAttention,
 } from '../canvas/agentActionVisual.ts'
 import { checkoutAgentFile, nearAgentTarget, indexedAgentFile, type ObservedFileChange } from '../canvas/agentFileActivity.ts'
-import { OFF_MAP, actionCursorId, agentIdentity, applyActionToCursors, applyStepToCursors, nextCursorChangeIn, resolvePendingCursors, settleCursors, type AgentCursors } from '../canvas/agentCursors.ts'
+import type { PinnedQuestion } from '../../shared/agentQuestions.ts'
+import { OFF_MAP, actionCursorId, agentIdentity, applyActionToCursors, applyQuestionToCursors, applyStepToCursors, nextCursorChangeIn, resolvePendingCursors, settleCursors, type AgentCursors } from '../canvas/agentCursors.ts'
 import { cursorArrived, cursorInFlight, cursorPresenting, layerDrawing, onCursorArrival } from '../canvas/cursorArrivals.ts'
 import { useSourcePreviewStore } from './sourcePreviewStore.ts'
 import type { AgentFileStep } from '../../shared/agentFileActivity.ts'
@@ -265,7 +267,7 @@ interface GraphState {
   selectedNodeId: string | null
   inspectedNodeId: string | null
   infraPickerNodeId: string | null
-  indexingProgress: { indexed: number; total: number } | null
+  indexingProgress: IndexingProgress | null
   isIndexing: boolean
   connectionStatus: 'disconnected' | 'connecting' | 'connected'
   selectionMode: boolean
@@ -324,6 +326,8 @@ interface GraphState {
   clearAgentAttention: (key: number) => void
   /** Each agent thread's cursor on the map: who is working where. See agentCursors.ts. */
   agentCursors: AgentCursors
+  /** Sends an agent's cursor to the system it pins a question to. */
+  showAgentAsking: (question: PinnedQuestion) => void
   settleAgentCursors: () => void
   loadAgentActions: () => Promise<void>
   deltaReviewing: boolean
@@ -405,7 +409,7 @@ interface GraphState {
   setSelectedNode: (id: string | null) => void
   setInspectedNode: (id: string | null) => void
   setInfraPickerNode: (id: string | null) => void
-  setIndexingProgress: (progress: { indexed: number; total: number } | null) => void
+  setIndexingProgress: (progress: IndexingProgress | null) => void
   beginIndexing: () => void
   setIndexingComplete: () => void
   setConnectionStatus: (s: 'disconnected' | 'connecting' | 'connected') => void
@@ -422,10 +426,7 @@ interface GraphState {
   /** A document to show in the reader, and the heading to scroll to in it. */
   requestedDocument: { fileId: string; seq: number; anchor?: string } | null
   openDocument: (fileId: string, anchor?: string) => void
-  /** The infrastructure sidebar on the canvas's left edge (docs/INFRA.md). */
-  infraSidebarOpen: boolean
-  setInfraSidebarOpen: (open: boolean) => void
-  /** A sidebar item whose relationships are drawn out onto the canvas. */
+  /** A row of the Infrastructure list whose relationships are drawn out onto the canvas. */
   selectedInfraId: string | null
   setSelectedInfra: (id: string | null) => void
   /**
@@ -603,6 +604,13 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }
   }); scheduleCursorSettle() },
   agentCursors: {},
+  showAgentAsking: question => {
+    const { about } = question
+    if (about?.kind !== 'system') return
+    set(state => state.replay || !state.systems.some(system => system.id === about.id) ? state
+      : { agentCursors: applyQuestionToCursors(state.agentCursors, { ...question, about, threadId: question.threadId.replace(/^chat:/, '') }, nextFxKey(), Date.now()) })
+    scheduleCursorSettle()
+  },
   settleAgentCursors: () => {
     set(state => {
       const agentCursors = settleCursors(state.agentCursors, Date.now())
@@ -933,7 +941,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const files = snap.files ?? []
     const fileIds = new Set(files.map(file => file.id))
     set(state => ({
-      systems: systems.filter(isShownSystem),
+      systems: visibleMapSystems(systems, files),
       files,
       // Membership in the snapshot is newer than anything held for its files.
       pendingAssignments: Object.fromEntries(Object.entries(state.pendingAssignments)
@@ -974,7 +982,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const animateIndividualFiles = shouldAnimateIndividualClassification(classificationMoveCount)
 
     // Apply the same system visibility rule to the watcher batch as to a snapshot.
-    const shownSystems = systems.filter(isShownSystem)
+    const shownSystems = visibleMapSystems(systems, nextFiles)
     for (const system of shownSystems) {
       if (previousSystems.has(system.id)) continue
       const key = nextFxKey()
@@ -1080,7 +1088,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         case 'system:upserted': {
           const sys = patch.payload as DbSystem
           const exists = state.systems.some(system => system.id === sys.id)
-          if (!isShownSystem(sys)) {
+          if (!isShownSystem(sys) || (sys.source === 'repository' && !sys.parentId &&
+            !state.systems.some(child => child.parentId === sys.id) && !state.files.some(file => file.systemId === sys.id))) {
             return exists ? { systems: state.systems.filter(system => system.id !== sys.id) } : state
           }
           const systems = exists
@@ -1462,11 +1471,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   setDocumentsOpen: (open) => set(open ? { documentsOpen: true } : { documentsOpen: false, requestedDocument: null }),
   requestedDocument: null,
   openDocument: (fileId, anchor) => set({ documentsOpen: true, requestedDocument: { fileId, seq: nextFxKey(), anchor } }),
-  infraSidebarOpen: false,
-  setInfraSidebarOpen: (open) => set(state => ({
-    infraSidebarOpen: open,
-    selectedInfraId: open ? state.selectedInfraId : null,
-  })),
   selectedInfraId: null,
   setSelectedInfra: (id) => set({ selectedInfraId: id }),
   unsortedArrivalKey: 0,
@@ -2023,7 +2027,7 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
         String((msg.payload as DbGraphPatch).type).startsWith('infra:')) scheduleInfraDetails()
       break
     case 'indexing:progress':
-      store.setIndexingProgress(msg.payload as { indexed: number; total: number })
+      store.setIndexingProgress(msg.payload as IndexingProgress)
       break
     case 'indexing:complete':
       store.setIndexingComplete()

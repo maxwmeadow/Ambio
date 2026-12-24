@@ -18,6 +18,8 @@ import { ModelExplorer } from './components/ModelExplorer'
 import { InjectConfirmBanner } from './components/InjectConfirmBanner'
 import { PaperTextureDefs } from './canvas/nodes/PaperTexture'
 import { ReviewChangesPanel } from './components/ReviewChangesPanel'
+import { MemoryPanel } from './components/MemoryPanel'
+import { useMemoryStore } from './store/memoryStore'
 import { useHistoryStore } from './store/historyStore'
 import { HISTORY_REFRESH } from '../shared/changeHistory'
 import { ArchitectureProposalPanel } from './components/ArchitectureProposalPanel'
@@ -48,9 +50,10 @@ import { useSheetStore } from './store/sheetStore'
 import { resumeDecision } from '../shared/sessionResume.ts'
 import { useRegistryStore } from './store/registryStore'
 import { useProposalStore } from './store/architectureProposalStore'
-import { SheetRail } from './components/SheetRail'
+import { MapDrawer } from './components/MapDrawer'
 import { SheetMarkdown } from './components/SheetMarkdown'
 import { usePanelStore } from './store/panelStore'
+import { useDrawerStore } from './store/drawerStore'
 import type { ProjectConfig } from '../shared/types'
 import {
   completeSourceBoundaries,
@@ -187,10 +190,8 @@ export default function App() {
     if (id === 'find') setSearchOpen(false)
     if (id === 'zoom' || id === 'find') useSourcePreviewStore.getState().hide()
   }), [])
-  const panels = {
-    sheetRail: usePanelStore(s => s.sheetRail),
-    detailPanel: usePanelStore(s => s.detailPanel),
-  }
+  const detailPanelShown = usePanelStore(s => s.detailPanel)
+  const mapDrawer = useDrawerStore(s => s.map)
   const [explorerOpen, setExplorerOpen] = useState(false)
   // Shared with the canvas documents bin, so both entry points open one browser.
   const documentsOpen = useGraphStore(state => state.documentsOpen)
@@ -273,6 +274,7 @@ export default function App() {
       ;(window as unknown as { __ambioGraphStore?: unknown }).__ambioGraphStore = useGraphStore
       ;(window as unknown as { __ambioConnectToArchd?: unknown }).__ambioConnectToArchd = connectToArchd
       ;(window as unknown as { __ambioDecodeSnapshot?: unknown }).__ambioDecodeSnapshot = decodeCanvasSnapshot
+      ;(window as unknown as { __ambioDrawerStore?: unknown }).__ambioDrawerStore = useDrawerStore
       ;(window as unknown as { __ambioSourcePreviewStore?: unknown }).__ambioSourcePreviewStore = useSourcePreviewStore
       ;(window as unknown as { __ambioHistoryStore?: unknown }).__ambioHistoryStore = useHistoryStore
       // A move reaches Edit → Undo once it is saved, a beat after it shows,
@@ -846,7 +848,6 @@ export default function App() {
   }
 
   useCommandHandlers({
-    'view.panelSheetRail': () => usePanelStore.getState().toggle('sheetRail'),
     'view.panelDetail': () => usePanelStore.getState().toggle('detailPanel'),
     'project.new': () => {
       void (async () => {
@@ -888,6 +889,10 @@ export default function App() {
     'view.reviewChanges': () => {
       const workspaceId = useGraphStore.getState().currentProject?.id
       if (workspaceId) useHistoryStore.getState().toggle(workspaceId)
+    },
+    'view.memory': () => {
+      const workspaceId = useGraphStore.getState().currentProject?.id
+      if (workspaceId) useMemoryStore.getState().toggle(workspaceId)
     },
     'agent.message': () => { window.dispatchEvent(new Event('ambio:open-agent-dispatch')) },
     'agent.guidedSetup': () => { if (currentProject) setAgentSetupOpen(true) },
@@ -1190,7 +1195,7 @@ export default function App() {
   return (
     <>
     <ReactFlowProvider>
-      <div className="ambio-project-workbench" data-covered={!!projectSurface || undefined}
+      <div className="ambio-project-workbench" data-drawer-open={mapDrawer !== null || undefined} data-covered={!!projectSurface || undefined}
         ref={element => { if (element) element.inert = !!projectSurface }}>
         {/* Top toolbar */}
         <Toolbar
@@ -1199,11 +1204,11 @@ export default function App() {
           onManageAgentConnections={() => emitCommand('agent.connect')}
         />
 
-        <div className="ambio-workspace" data-drawings-open={panels.sheetRail || undefined}>
+        <div className="ambio-workspace">
         {/* Keep the map measured and mounted while the editor is in front. */}
         <div className="ambio-map-workspace" style={{ visibility: codeOpen ? 'hidden' : undefined }}
           aria-hidden={codeOpen || undefined} ref={element => { if (element) element.inert = codeOpen }}>
-          <SheetRail open={panels.sheetRail} />
+          <MapDrawer />
           <SheetMarkdown />
           {/* Follow the visible edge of the right sidebars, and of the properties panel, as they move. */}
           <div data-tutorial-target="canvas" style={{ flex: 1, position: 'relative', overflow: 'hidden', marginRight: 'calc(var(--workbench-sidebar-inset, 0px) + var(--detail-panel-inset, 0px))' }}>
@@ -1227,12 +1232,14 @@ export default function App() {
 
           {/* Review Changes: what each turn and commit changed, on the map and in the code */}
           <ReviewChangesPanel placement="map" />
+          {/* Memory: what each client remembers and the files that instruct it */}
+          <MemoryPanel placement="map" />
 
           {/* The architecture an agent proposed, for you to confirm */}
           <ArchitectureProposalPanel />
 
           {/* Detail panel (right side) */}
-          {panels.detailPanel && <DetailPanel />}
+          {detailPanelShown && <DetailPanel />}
           <SystemColorWheelHost />
 
           {/* Raises a decision when an agent asks to override a runtime value */}
@@ -1259,7 +1266,7 @@ export default function App() {
         {/* The primary canvas supplies the editor's live notes and map actions;
             its host portals here so the shell owns the workspace geometry. */}
         <div id="ambio-code-workspace" className="ambio-code-workspace" hidden={!codeOpen} />
-        <div className="ambio-workspace-overlays" style={{ left: codeOpen ? 0 : 'var(--drawings-inset)' }}>
+        <div className="ambio-workspace-overlays" style={{ left: codeOpen ? 0 : 'var(--drawer-inset)' }}>
           <InterruptionLane />
         </div>
         {!projectSurface && documentsPanel}

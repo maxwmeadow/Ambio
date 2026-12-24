@@ -8,9 +8,19 @@ import { bubblePlacement, cursorAnchor, cursorSpring, edgePoint, type CursorMoti
 import { openAgentFileStep } from '../store/conversationPreferences'
 import { holdCursor, markCursorArrived, markCursorMoving, markLayerFrame, releaseCursor } from './cursorArrivals'
 import { OFF_MAP } from './agentCursors.ts'
+import { onQuestionSpace, questionSpace } from './questionSpace'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { ConnectorLogo } from '../components/ConnectorLogo'
 import '../styles/agentCursors.css'
+
+/** Where a conversation is on the left: its row, or the Sessions button while its row is not showing. */
+function sessionHome(cursorId: string): Element | null {
+  if (!cursorId.startsWith('thread:')) return null
+  const id = cursorId.slice('thread:'.length)
+  if (!useAgentSessionStore.getState().sessions.some(session => session.id === id)) return null
+  return document.querySelector(`.ambio-map-workspace [data-session="${CSS.escape(id)}"] .ambio-session-row__logo`)
+    ?? document.querySelector('.ambio-map-workspace .ambio-drawer-buttons [data-drawer="sessions"]')
+}
 
 /**
  * Agent cursors, drawn over the map like collaborators' pointers.
@@ -25,7 +35,8 @@ import '../styles/agentCursors.css'
  *  - the cursor itself, gliding on a critically damped spring that keeps its
  *    speed when a new step arrives mid-flight;
  *  - a dotted trail of where it has actually been, fading out behind it;
- *  - a home: the conversation's square on the session strip. A cursor sets
+ *  - a home: the conversation's row in the Sessions list, or the
+ *    Sessions button while it is not showing. A cursor sets
  *    out from it to the work, or to a clear spot on the map while it has
  *    nowhere to be yet, and flies back into it when its turn ends; one
  *    without a square fades where it is;
@@ -61,6 +72,8 @@ const TRACE_STEP = 7
 /** A card's beat, one thing after another: it folds open, stays open long enough to read, folds shut. */
 const FOLD_MOTION_MS = 320
 const FOLD_HOLD_MS = 950
+/** About the room an open card adds to its bubble. */
+const FOLD_WIDTH = 235, FOLD_HEIGHT = 96
 /** Never shorter than this, however far behind the agent is. */
 const FOLD_HOLD_MIN_MS = 380
 
@@ -140,33 +153,33 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
     let busy = false
 
     // The page around the map, re-read now and then: the layer, the chrome
-    // bubbles keep clear of, and each conversation's square on the strip (in
+    // bubbles keep clear of, and each conversation's place on the left (in
     // the layer's own pixels).
     if (now - measured.current.at > MEASURE_MS) {
       const layerBox = layerRef.current?.getBoundingClientRect() ?? null
       const chrome: LivingRect[] = []
       const homes = new Map<string, { x: number; y: number } | null>()
       if (layerBox) {
-        for (const element of document.querySelectorAll('.ambio-session-strip, .react-flow__minimap, .react-flow__controls, .ambio-canvas-depth')) {
+        for (const element of document.querySelectorAll('.ambio-drawer-buttons, .react-flow__minimap, .react-flow__controls, .ambio-canvas-view')) {
           const box = element.getBoundingClientRect()
           if (box.width && box.height) chrome.push({ x: box.left - layerBox.left, y: box.top - layerBox.top, width: box.width, height: box.height })
         }
-        for (const slot of document.querySelectorAll<HTMLElement>('.ambio-session-strip__slot[data-session]')) {
-          const box = slot.querySelector('.ambio-session-strip__square')?.getBoundingClientRect()
-          homes.set(`thread:${slot.dataset.session}`, box ? { x: box.left + box.width / 2 - layerBox.left, y: box.top + box.height / 2 - layerBox.top } : null)
+        for (const { cursor } of plansRef.current) {
+          const box = sessionHome(cursor.id)?.getBoundingClientRect()
+          if (box) homes.set(cursor.id, { x: box.left + box.width / 2 - layerBox.left, y: box.top + box.height / 2 - layerBox.top })
         }
       }
       measured.current = { at: now, layer: layerBox, chrome, homes }
     }
     const { layer } = measured.current
-    // Where each conversation's square is on the strip, in flow coordinates.
+    // Where each conversation's place is, in flow coordinates.
     const homeOf = (id: string) => {
       const home = layer && measured.current.homes.get(id)
       return home ? { x: (home.x - tx) / zoom, y: (home.y - ty) / zoom } : null
     }
 
     // A cursor with nowhere on the map yet thinks in the open, in the upper
-    // middle of the map, never parked under the strip and minimap.
+    // middle of the map, never parked under the minimap.
     let waiting = 0
     const openSpot = () => ({ x: (width * 0.42 - tx) / zoom, y: (height * 0.22 + 64 * waiting++ - ty) / zoom })
 
@@ -186,7 +199,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
         : spot ?? (offMap || !worked.current.has(plan.cursor.id) ? openSpot() : null)
       let m = motion.current.get(plan.cursor.id)
       if (!m) {
-        // It sets out from its square when it has one.
+        // It sets out from its conversation when that has a place.
         const start = home ?? target
         if (start) {
           m = { x: start.x, y: start.y, vx: 0, vy: 0 }
@@ -195,7 +208,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
       }
       if (!m) { el.dataset.placed = 'false'; continue }
       el.dataset.placed = 'true'
-      // Its home square and the open spot are fixed on the screen, not the
+      // Its home and the open spot are fixed on the screen, not the
       // map: panning or zooming moves them in map terms. A cursor bound for
       // one is carried along by exactly that, trail and all, so the camera
       // never sets it moving; only a new place to be does.
@@ -259,7 +272,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
     // side while it stays clear, and glides when it has to move.
     const leaders: string[] = []
     if (placed.length) {
-      const blocked: LivingRect[] = [...measured.current.chrome]
+      const blocked: LivingRect[] = [...measured.current.chrome, ...questionSpace()]
       // Other cursors: a bubble never sits on one.
       const dots = placed.map(item => ({ id: item.id, rect: { x: item.at.x - 9, y: item.at.y - 9, width: 18, height: 18 } }))
       const ease = reduce ? 1 : 1 - Math.exp(-dt * 14)
@@ -347,6 +360,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
 
   // Panning and zooming redraw the layer, without React.
   React.useEffect(() => store.subscribe(kick), [store, kick])
+  React.useEffect(() => onQuestionSpace(kick), [kick])
   // Mounting again (React's development StrictMode does it straight away)
   // must be able to draw: a cancelled frame id left behind would read as a
   // frame still pending, and nothing would ever be positioned.
@@ -371,6 +385,15 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
     const total = FOLD_MOTION_MS + hold + FOLD_MOTION_MS
     foldTimers.current.get(id)?.forEach(clearTimeout)
     holdCursor(id, total + 1500)
+    // Beside a question pinned here there may be no room for the card: the bubble alone says what it does.
+    const m = motion.current.get(id), tag = cursorEls.current.get(id)?.querySelector('.ambio-agent-cursor__tag')
+    const { transform: [tx, ty, zoom], width, height } = store.getState()
+    if (m && questionSpace().length && !bubblePlacement({ x: m.x * zoom + tx, y: m.y * zoom + ty },
+      { width: Math.max(FOLD_WIDTH, tag ? tagSizes.current.get(tag)?.width ?? 0 : 0), height: (tag ? tagSizes.current.get(tag)?.height ?? 26 : 26) + FOLD_HEIGHT },
+      { width, height }, [...measured.current.chrome, ...questionSpace()]).clear) {
+      releaseCursor(id)
+      return
+    }
     const names = [...new Set(plan.hidden.map(hidden => hidden.name).reverse())]
     foldMovingUntil.current = performance.now() + FOLD_MOTION_MS
     setFolds(all => ({ ...all, [id]: { open: true, crumbs: plan.hidden[0].crumbs, verb: cursor.verb, names, pulse: (all[id]?.pulse ?? 0) + 1 } }))
@@ -384,7 +407,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
       releaseCursor(id)
     }, total)
     foldTimers.current.set(id, [shut, done])
-  }, [kick])
+  }, [kick, store])
   const presentRef = React.useRef(present)
   presentRef.current = present
 

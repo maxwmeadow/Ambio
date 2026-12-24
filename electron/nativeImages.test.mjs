@@ -96,7 +96,7 @@ test('the message box says how the chosen agent receives an image', () => {
   assert.equal(imageDelivery('codex'), 'direct')
   assert.equal(imageDelivery('antigravity-cli'), 'if-supported')
   assert.equal(imageDelivery('copilot-cli'), 'if-supported')
-  assert.equal(imageDelivery('muse'), 'path')
+  assert.equal(imageDelivery('muse'), 'direct')
   assert.equal(imageDeliveryHint('codex', 'Codex CLI'), 'Codex CLI sees this image directly.')
   assert.equal(imageDeliveryHint('', ''), 'The agent opens this image from its file.')
 })

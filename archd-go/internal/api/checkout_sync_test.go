@@ -52,6 +52,23 @@ func focusedStatus(t *testing.T, server *Server) checkoutStatus {
 	return checkoutStatus{}
 }
 
+func TestFailedFetchDoesNotCertifyCachedUpstream(t *testing.T) {
+	remote, repo, _ := newSyncedCheckout(t)
+	server := auditOpen(t, repo)
+	syncAction(t, server, "fetch", http.StatusOK)
+	postRun(t, server.handleCheckoutSync, "/api/checkouts/sync", map[string]any{"workspaceId": "ws", "action": "push", "expected": map[string]string{"branch": "main", "commit": "old"}}, http.StatusConflict)
+	runWorktreeGit(t, repo, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
+	syncAction(t, server, "fetch", http.StatusConflict)
+	if status := focusedStatus(t, server); !status.RemoteUnverified || status.Upstream != "origin/main" {
+		t.Fatalf("cached refs reported as verified: %+v", status)
+	}
+	runWorktreeGit(t, repo, "remote", "set-url", "origin", remote)
+	syncAction(t, server, "fetch", http.StatusOK)
+	if status := focusedStatus(t, server); status.RemoteUnverified {
+		t.Fatal("successful retry did not clear failed check")
+	}
+}
+
 func TestFetchPullAndPushKeepTheCheckoutInStepWithItsRemote(t *testing.T) {
 	t.Parallel()
 	remote, repo, teammate := newSyncedCheckout(t)

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import { describeIndexing } from '../../shared/indexingProgress'
 import { archdApi } from '../archdEndpoint'
 import { emitCommand, useCommandHandlers } from '../app/commands'
 import { useGraphStore } from '../store/graphStore'
@@ -45,10 +46,11 @@ export function ProjectActivity({ workspaceId }: { workspaceId: string }) {
 
   useEffect(() => {
     if (!reading || !showReading) { resolveInterruption('map-reading'); return }
+    const { title, detail, value, max } = describeIndexing(progress)
     useInterruptionStore.getState().raise({
-      id: 'map-reading', kind: 'progress', title: 'Updating your map…', body: 'Reading project files.',
+      id: 'map-reading', kind: 'progress', title: 'Updating your map…', body: detail ? `${title}, ${detail}` : title,
       createdAt: readingStartedAt.current, dismissible: false,
-      progress: progress && progress.total > 0 ? { value: Math.max(0, Math.min(progress.indexed, progress.total)), max: progress.total } : undefined,
+      progress: value !== undefined && max !== undefined ? { value, max } : undefined,
       actions: [{ label: 'Stop', run: stop }],
     })
   }, [reading, showReading, progress, workspaceId])

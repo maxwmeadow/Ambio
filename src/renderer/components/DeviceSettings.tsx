@@ -128,8 +128,6 @@ function Setup({ status, mode, projects, busy, act }: PageProps) {
   const current = steps.findIndex(step => !step.done)
   return (
     <section className="ambio-devices__setup" aria-label="Set up remote access">
-      <h3 className="ambio-devices__title">Use Ambio from your phone</h3>
-      <p className="ambio-settings__text">Follow your agents, answer their questions and send new work from anywhere, while Ambio is open on this computer.</p>
       <ol className="ambio-devices__steps">
         {steps.map((step, index) => {
           const state = step.done ? 'done' : index === current ? 'current' : 'later'
@@ -285,7 +283,7 @@ function StatusHeader({ status, mode, busy, act }: { status: RemoteStatus; mode:
     : ok ? connectedText(status, mode)
     : trouble ?? (mode === 'tailscale' ? 'Starting remote access.' : 'Connecting to the relay.')
   return (
-    <div className="ambio-devices__status" data-tone={tone}>
+    <div className="ambio-settings__card ambio-devices__status" data-tone={tone}>
       <span className="ambio-devices__dot" aria-hidden="true" />
       <div>
         <strong>{title}</strong>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
+import { answerMessage } from './agentQuestions.ts'
+import { answeredInTurn, compactionNotes, deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
 import { classifyFailure, failureFrom } from './agentFailure.ts'
 
 const agent = 'Claude Code'
@@ -72,4 +73,23 @@ test('the answer is not repeated in the work, and a finished turn sums its work 
   assert.equal(workSummary(work, 0, 125_000), 'Worked for 2 min, 1 step')
   // While the turn may still answer, trailing prose waits.
   assert.deepEqual(turnWork(items, { settling: true }).map(item => item.kind), ['text', 'tool'])
+})
+
+test('a compaction is a note beside the work, not a step, and is all a /compact turn has to say', () => {
+  const compacted = { at: 2, kind: 'compacted', text: 'Claude Code compacted the conversation: 171K to 22K tokens' }
+  const items = deliveryWorkItems([{ at: 1, id: 't', kind: 'tool', text: 'Bash', input: 'npm test', status: 'completed' }, compacted])
+  assert.deepEqual(turnWork(items, { settling: false }).map(item => item.kind), ['tool'])
+  assert.deepEqual(compactionNotes(items), [compacted.text])
+  assert.equal(turnEnding({ outcome: 'completed', items: deliveryWorkItems([compacted]), agent }), undefined)
+})
+
+test('an answer given mid-turn stays beside the folded work, with what the agent said on hearing it', () => {
+  const sent = answerMessage({ id: 'q1', about: 'Checkout', question: 'How long?', answer: '7 days' })
+  const items = [{ key: '1', kind: 'tool', text: 'Edit a.ts' }, { key: '2', kind: 'sent', text: sent }, { key: '3', kind: 'text', text: 'Switching to 7 days.' }, { key: '4', kind: 'tool', text: 'Edit b.ts' }, { key: '5', kind: 'text', text: 'Done.' }]
+  assert.deepEqual(answeredInTurn(items, 'Done.'), [{ answer: { id: 'q1', about: 'Checkout', question: 'How long?', answer: '7 days' }, said: 'Switching to 7 days.' }])
+  assert.equal(answeredInTurn([items[1], items[4]], 'Done.')[0].said, undefined)
+  assert.ok(turnWork(items, { settling: true }).some(item => item.kind === 'sent'))
+  assert.ok(!turnWork(items, { answer: 'Done.', settling: false }).some(item => item.kind === 'sent'))
+  const step = stepView({ key: '6', kind: 'tool', text: 'Ambio · screen', input: JSON.stringify({ op: 'ask', target: 'Checkout', question: 'How long?' }) }, undefined, false)
+  assert.deepEqual([step.name, step.about], ['Asked you', 'How long?'])
 })

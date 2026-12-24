@@ -42,6 +42,8 @@ const unenforced = (client: string): RouteCapabilities => ({
   canSteer: false, canInterrupt: true, approvalsSurviveRestart: false, approvalWait: 'open',
 })
 
+const ALL_FULL: RouteCapabilities['levels'] = { confirm: 'full', edits: 'full', auto: 'full', full: 'full' }
+
 /**
  * Every route Ambio runs, with what each level really lets the agent do
  * (plan §4.2, read from `electron/agentDrivers.ts`). Main refuses a level a
@@ -68,19 +70,31 @@ export const ROUTES: readonly RouteCapabilities[] = [
     enforcesAccess: true,
     levels: { confirm: 'commands', auto: 'full', full: 'full' },
     unset: 'full',
-    canSteer: false,
+    canSteer: true,
     canInterrupt: true,
     approvalsSurviveRestart: false,
     approvalWait: 'open',
   },
   {
-    // Over ACP, Ask me sends every edit and command to the desk. Print turns take
-    // only Full access; main refuses Ask me on them.
+    // Ask me follows the person's own Antigravity settings, which as installed let
+    // it edit the project without asking, so it counts as editing (agy 1.6.1).
     client: 'antigravity-cli',
     enforcesAccess: true,
-    levels: { confirm: 'read-only', full: 'full' },
+    levels: { confirm: 'edits', edits: 'edits', auto: 'commands', full: 'full' },
     unset: 'full',
-    canSteer: false,
+    canSteer: true,
+    canInterrupt: true,
+    approvalsSurviveRestart: false,
+    approvalWait: 'open',
+  },
+  {
+    // Copilot asks before edits and commands with its approvals on; Auto lets its
+    // own review approve what it judges safe. With no level it runs with --yolo.
+    client: 'copilot-cli',
+    enforcesAccess: true,
+    levels: { confirm: 'read-only', edits: 'edits', auto: 'commands', full: 'full' },
+    unset: 'full',
+    canSteer: true,
     canInterrupt: true,
     approvalsSurviveRestart: false,
     approvalWait: 'open',
@@ -96,13 +110,12 @@ export const ROUTES: readonly RouteCapabilities[] = [
     approvalsSurviveRestart: false,
     approvalWait: 'open',
   },
-  // Copilot passes --yolo, Cursor --force, Grok turns off its sandbox, Devin and
-  // Muse approve everything themselves.
-  unenforced('copilot-cli'),
+  // Cursor passes --force; Devin approves everything itself. Grok and
+  // Muse offer levels, but each counts as full access until checked against a real install.
   unenforced('cursor-cli'),
-  unenforced('grok'),
+  { ...unenforced('grok'), levels: ALL_FULL, canSteer: true },
   unenforced('devin-cli'),
-  unenforced('muse'),
+  { ...unenforced('muse'), levels: ALL_FULL, canSteer: true },
 ]
 
 /** Routes a device may start a new conversation on through the host: every one, Ambio chat included. */

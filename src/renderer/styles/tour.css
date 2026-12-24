@@ -67,7 +67,7 @@ button.ambio-tour__close--floating[data-dialog] {
   border-left: 2px solid light-dark(#e2b552, var(--dark-rule));
   background: light-dark(#1d2523, var(--dark-surface-inset));
   color: #e9dfc4;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 .ambio-tour__body p + p { margin-top: 8px; }
 
@@ -110,7 +110,7 @@ button.ambio-tour__close--floating[data-dialog] {
   border: 1px solid light-dark(#5f6d68, var(--dark-stroke));
   background: transparent;
   color: light-dark(#dfe7e3, var(--dark-ink));
-  font-size: 12.5px;
+  font-size: 12px;
 }
 .ambio-tour__button:hover:not(:disabled) { border-color: light-dark(#9fb0a9, var(--dark-stroke)); }
 .ambio-tour__button:disabled { opacity: 0.35; cursor: default; }
@@ -123,7 +123,7 @@ button.ambio-tour__close--floating[data-dialog] {
 [data-tutorial-target='pricing-file'] .ambio-file-node__normal { cursor: pointer; }
 
 .ambio-project-workbench:has(.ambio-tour[data-tour-phase='map']:is([data-tour-step='floor'], [data-tour-step='zoom']))
-  :is(.ambio-infra-sidebar-tab, .ambio-bins, .ambio-session-strip) {
+  :is(.ambio-drawer-buttons, .ambio-bins) {
   opacity: .5;
   pointer-events: none;
 }

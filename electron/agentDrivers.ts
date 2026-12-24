@@ -1,9 +1,12 @@
+import { GROK_ENV } from './grokHeadless.ts'
 import { CODEX_SIGN_IN_MESSAGE } from './codexProtocol.ts'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
+import { isTodoTool } from '../src/shared/agentTodos.ts'
+import type { Compaction } from '../src/shared/agentContext.ts'
 import type { AgentAccess, MappingBinding } from '../src/shared/agentDelivery.ts'
 import { followCodexTranscript } from './codexTranscript.ts'
 import { attachedImagesNote } from './attachments.ts'
@@ -11,6 +14,8 @@ import type { Attachment } from '../src/shared/attachments.ts'
 import type { CommandCall } from '../src/shared/agentCommands.ts'
 import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
 import { startClaudeSdk, claudeSdkOptions, type ClaudeSdkPlan } from './claudeAgentSdk.ts'
+import type { AcpAccess } from './acpClient.ts'
+import type { MuseAccess } from './museClient.ts'
 import { commandReadTargets, nativeFileTargets, patchFileTargets } from './agentFileTargets.ts'
 import { classifyFailure } from '../src/shared/agentFailure.ts'
 
@@ -66,12 +71,16 @@ export interface DriverTurn {
   mapping?: MappingBinding
   /** A team's lead: its MCP server reaches Ambio's team endpoint with this session's token (AGENT_TEAMS_PLAN §7.2). */
   team?: { url: string; token: string }
+  /** Its MCP server reaches Ambio's sessions with this conversation's token (electron/agentSessions.ts). */
+  sessions?: { url: string; token: string }
   /** How much the agent may do without asking, for a driver that offers levels (AgentDriver.access). */
   access?: AgentAccess
   /** What the person attached from outside the map; a driver that takes images inline sends them with the turn. */
   attachments?: Attachment[]
   /** One of the agent's own commands, run before Ambio's request. */
   command?: CommandCall
+  /** Whether Codex remembers across conversations; it is off in Codex itself until asked for. */
+  codexMemory?: boolean
 }
 
 /** The usual flag for choosing a model, for hosts that take one. */
@@ -92,11 +101,8 @@ export interface DriverOutput {
   events: Array<Omit<DeliveryEvent, 'at'>>
   /** The turn is over and accepts no more messages. */
   ended?: boolean
-  /**
-   * A one-shot CLI's reply is over. Its process can stay open for what still
-   * runs in the background: 'waiting' when it says so itself.
-   */
-  replied?: 'done' | 'waiting'
+  /** A one-shot CLI's reply is over. Its process can stay open for what still runs in the background. */
+  replied?: boolean
   /** The host has taken in the message Ambio sent with this ID. */
   delivered?: string
   /** More of the text the agent is writing, before its message is complete. */
@@ -105,6 +111,12 @@ export interface DriverOutput {
   partialThinking?: string
   /** What this turn used, as the host reports it at the end. */
   usage?: DeliveryUsage
+  /** The agent's to-do list: all of it, or with `merge` only the steps that changed. */
+  todos?: { items: unknown; merge?: boolean }
+  /** The host began compacting the conversation, or is done. */
+  compacting?: boolean
+  /** The host compacted the conversation. */
+  compacted?: Compaction & { id?: string }
   /** The host said why it is stopping (a rate-limit event with its reset), ahead of the error itself. */
   failure?: import('../src/shared/agentFailure.ts').AgentFailure
   /** A launch requirement failed even if the agent process is still running. */
@@ -129,6 +141,14 @@ export interface AgentDriver {
    */
   acp?: boolean
   acpAuthentication?: 'grok'
+  /** Copilot's own additions to the protocol (AcpTurn.copilot). */
+  acpCopilot?: boolean
+  /** How each level below full access is asked of an ACP agent (AcpTurn.access). */
+  acpAccess?: Partial<Record<AgentAccess, AcpAccess>>
+  /** Only the agent's plan mode keeps a /plan turn from editing (AcpTurn.planModeRequired). */
+  acpPlanModeRequired?: boolean
+  /** Each level as Muse's own settings (MuseTurn.museAccess). */
+  museAccess?: Record<AgentAccess, MuseAccess>
   /** Muse Session Protocol over muse serve. */
   muse?: boolean
   /** A transport that owns the wire protocol and starts the process through the runner. */
@@ -213,12 +233,13 @@ function parse(line: string): Record<string, any> | null {
  * not another session's of the same agent), and on a mapping turn the attempt
  * and its scoped credential.
  */
-export function mcpEnvironment(_hostId: string, workspaceId: string, threadId?: string, mapping?: MappingBinding, team?: { url: string; token: string }): Record<string, string> {
+export function mcpEnvironment(_hostId: string, workspaceId: string, threadId?: string, mapping?: MappingBinding, team?: { url: string; token: string }, sessions?: { url: string; token: string }): Record<string, string> {
   return {
     AMBIO_WORKSPACE_ID: workspaceId,
     ...(threadId ? { AMBIO_THREAD_ID: threadId } : {}),
     // A team's lead gets the `team` tool; nobody else does (and a mapping never).
     ...(team && !mapping ? { AMBIO_TEAM_URL: team.url, AMBIO_TEAM_TOKEN: team.token } : {}),
+    ...(sessions && !mapping ? { AMBIO_SESSIONS_URL: sessions.url, AMBIO_SESSIONS_TOKEN: sessions.token } : {}),
     ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : {}),
   }
 }
@@ -226,7 +247,7 @@ export function mcpEnvironment(_hostId: string, workspaceId: string, threadId?: 
 function mcpServer(turn: DriverTurn) {
   return {
     command: turn.mcp.command, args: [...turn.mcp.args, `--ambio-host=${turn.hostId}`],
-    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.threadId ?? turn.messageId, turn.mapping, turn.team),
+    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.threadId ?? turn.messageId, turn.mapping, turn.team, turn.sessions),
   }
 }
 
@@ -300,7 +321,7 @@ function claudeIntendedDiff(name: string, input: any): string | undefined {
 }
 
 /** Tools whose row already says everything they were asked: no input to open. */
-const SELF_EXPLAINING_TOOLS = new Set([...COMMAND_TOOLS, ...EDIT_TOOLS, 'Read', 'Glob', 'LS', 'TodoWrite'])
+const SELF_EXPLAINING_TOOLS = new Set([...COMMAND_TOOLS, ...EDIT_TOOLS, 'Read', 'Glob', 'LS'])
 
 /** Arguments as readable text, for tools whose row cannot say them all. */
 function claudeInput(name: string, input: unknown): string | undefined {
@@ -411,7 +432,7 @@ export function readClaudeMessage(message: any): DriverOutput {
     }
     const block = event?.type === 'content_block_start' ? event.content_block : undefined
     if (block?.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string') {
-      return { sessionId, events: [claudeToolStart(block, !!message.parent_tool_use_id)] }
+      return { sessionId, events: isTodoTool(block.name) ? [] : [claudeToolStart(block, !!message.parent_tool_use_id)] }
     }
     return { sessionId, events: [] }
   }
@@ -425,7 +446,7 @@ export function readClaudeMessage(message: any): DriverOutput {
     if (message.parent_tool_use_id) {
       return {
         sessionId,
-        events: message.message.content.filter((block: any) => block?.type === 'tool_use').map((block: any) => claudeToolUse(block, true)),
+        events: message.message.content.filter((block: any) => block?.type === 'tool_use' && !isTodoTool(block.name)).map((block: any) => claudeToolUse(block, true)),
       }
     }
     return {
@@ -434,10 +455,15 @@ export function readClaudeMessage(message: any): DriverOutput {
         if (block?.type === 'text' && block.text?.trim()) return [{ kind: 'text' as const, text: prose(block.text) }]
         // A thinking block carries its text when the model shows it; some leave it empty.
         if (block?.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) return thinkingEvents(block.thinking)
-        if (block?.type === 'tool_use') return [claudeToolUse(block, false)]
+        if (block?.type === 'tool_use') return isTodoTool(block.name) ? [] : [claudeToolUse(block, false)]
         return []
       }),
     }
+  }
+  if (message.type === 'system' && message.subtype === 'status') return { sessionId, compacting: message.status === 'compacting', events: [] }
+  if (message.type === 'system' && message.subtype === 'compact_boundary') {
+    const { pre_tokens: before, post_tokens: after } = message.compact_metadata ?? {}
+    return { sessionId, compacting: false, compacted: { id: `claude:compact:${message.uuid}`, before, after }, events: [] }
   }
   // Claude's own word that the plan is spent, with when it resets; the
   // result that follows only says the turn failed (AGENT_TEAMS_PLAN §6.1).
@@ -495,7 +521,6 @@ export function thinkingEvents(text: unknown): DriverOutput['events'] {
 
 /** Cursor streams thinking in pieces; each session's is said whole when it completes. */
 const cursorThinking = new Map<string, string>()
-const antigravityToolSteps = new Map<string, Omit<DeliveryEvent, 'at'>>()
 
 const codex: AgentDriver = {
   resumable: true,
@@ -523,6 +548,7 @@ const codex: AgentDriver = {
       '-c', `mcp_servers.ambio.args=${JSON.stringify(server.args)}`,
       '-c', `mcp_servers.ambio.env.AMBIO_WORKSPACE_ID=${JSON.stringify(turn.workspaceId)}`,
       ...(turn.team ? ['-c', `mcp_servers.ambio.env.AMBIO_TEAM_URL=${JSON.stringify(turn.team.url)}`, '-c', `mcp_servers.ambio.env.AMBIO_TEAM_TOKEN=${JSON.stringify(turn.team.token)}`] : []),
+      ...(turn.sessions ? ['-c', `mcp_servers.ambio.env.AMBIO_SESSIONS_URL=${JSON.stringify(turn.sessions.url)}`, '-c', `mcp_servers.ambio.env.AMBIO_SESSIONS_TOKEN=${JSON.stringify(turn.sessions.token)}`] : []),
       '-c', 'mcp_servers.ambio.enabled=true',
       '-c', 'mcp_servers.ambio.default_tools_approval_mode="approve"',
       // Ambio tools keeps Codex's own approvals: they are other people's tools.
@@ -554,6 +580,7 @@ const codex: AgentDriver = {
         // approval, including Ambio's own (codex-cli 0.162). Ambio's server, and
         // only it, is approved; shell and edits stay under the sandbox.
         ...mcpConfig,
+        ...(turn.codexMemory === undefined || turn.mapping ? [] : ['-c', `features.memories=${turn.codexMemory}`]),
         // Factory app/browser/plugin endpoints and the runtime's default Node
         // server must not reintroduce tools into a scoped mapping session.
         ...(turn.mapping ? ['-c', 'features.apps=false', '-c', 'features.plugins=false', '-c', 'features.computer_use=false', '-c', 'features.browser_use=false', '-c', 'features.in_app_browser=false'] : []),
@@ -572,7 +599,7 @@ const codex: AgentDriver = {
       }
       return { events: [{ kind: 'error', text: prose(text) }] }
     }
-    if (message.type === 'turn.completed') return { events: [], replied: 'done' }
+    if (message.type === 'turn.completed') return { events: [], replied: true }
     const item = message.type === 'item.completed' || message.type === 'item.started' ? message.item : undefined
     if (!item) return NOTHING
     const finished = message.type === 'item.completed'
@@ -596,10 +623,14 @@ const codex: AgentDriver = {
   follow: session => followCodexTranscript(session),
 }
 
-/** Copilot CLI: everything for a turn; every tool but writing files for a /plan turn. */
-const copilotAccess = (turn: DriverTurn): string[] => !turn.readOnly
-  ? ['--yolo']
-  : ['--allow-all-tools', '--allow-all-paths', '--allow-all-urls', '--deny-tool', 'write']
+/**
+ * Copilot CLI: everything for a turn; every tool but writing files for a /plan
+ * turn. Below full access it is allowed only Ambio's own tools here, and asks
+ * for the rest over ACP (acpAccess below).
+ */
+const copilotAccess = (turn: DriverTurn): string[] => turn.access && turn.access !== 'full' && !turn.mapping
+  ? ['--allow-tool', 'ambio', ...(turn.readOnly ? ['--deny-tool', 'write'] : turn.access === 'edits' ? ['--allow-tool', 'write'] : [])]
+  : !turn.readOnly ? ['--yolo'] : ['--allow-all-tools', '--allow-all-paths', '--allow-all-urls', '--deny-tool', 'write']
 
 /** Image types Copilot's --attachment takes (docs.github.com, Copilot CLI overview). */
 const COPILOT_IMAGE = /\.(png|jpe?g|gif|webp|heic|heif)$/i
@@ -611,6 +642,14 @@ const copilotCalls = new Map<string, Omit<DeliveryEvent, 'at'>>()
 const copilotCli: AgentDriver = {
   // ACP keeps sessions, so it is tried first. Print mode is the fallback.
   resumable: true,
+  acpCopilot: true,
+  access: ['confirm', 'edits', 'auto', 'full'],
+  // Copilot's own switch for what it asks about (1.0.129). Off is its default, so a build without the switch asks too.
+  acpAccess: {
+    confirm: { option: { id: 'allow_all', value: 'off' } },
+    edits: { option: { id: 'allow_all', value: 'off' } },
+    auto: { option: { id: 'allow_all', value: 'auto' } },
+  },
   // Copilot's ACP server does not load MCP servers a client names in
   // session/new (copilot 1.0.98: the session had none of Ambio's tools), so
   // Ambio's is given on its command line, as print mode does.
@@ -633,7 +672,7 @@ const copilotCli: AgentDriver = {
     const data = message.data ?? {}
     if (message.type === 'assistant.message_delta' && typeof data.deltaContent === 'string') return { partial: data.deltaContent, events: [] }
     if (message.type === 'assistant.message' && typeof data.content === 'string' && data.content.trim()) return { events: [{ kind: 'text', text: prose(data.content) }] }
-    if (message.type === 'result') return { events: [], replied: 'done' }
+    if (message.type === 'result') return { events: [], replied: true }
     if (typeof data.toolCallId !== 'string') return NOTHING
     const id = `copilot:${data.toolCallId}`
     if (message.type === 'tool.execution_start') {
@@ -700,144 +739,21 @@ const cursorCli: AgentDriver = {
       const name = Object.keys(call)[0] ?? 'tool'
       const text = [name.replace(/ToolCall$/, ''), toolTarget(call[name]?.args)].filter(Boolean).join(' · ')
       const id = typeof message.call_id === 'string' ? `cursor:${message.call_id}` : undefined
+      if (isTodoTool(name)) {
+        const result = call[name]?.result
+        if (message.subtype === 'started' || result?.error) return { sessionId, events: [] }
+        // Its answer can carry the whole list; the request can be only the steps that changed.
+        const whole = result?.success?.todos
+        return { sessionId, events: [], todos: Array.isArray(whole) ? { items: whole } : { items: call[name]?.args?.todos, merge: call[name]?.args?.merge === true } }
+      }
       const files = nativeFileTargets(name, call[name]?.args)
       if (message.subtype === 'started') return { sessionId, events: [{ kind: 'tool', text, ...(id ? { id, status: 'inProgress', ...(files.length ? { fileTargets: files } : {}) } : {}) }] }
       const result = call[name]?.result
       if (!id && (!files.length || !result || (result.success === undefined && !result.error))) return { sessionId, events: [] }
       return { sessionId, events: [{ kind: 'tool', text, id, status: result?.error || result?.success === false ? 'failed' : 'completed', ...(files.length ? { fileTargets: files } : {}) }] }
     }
-    if (message.type === 'result') return { sessionId, replied: 'done', events: message.is_error ? [{ kind: 'error', text: prose(String(message.result ?? 'The run ended with an error.')) }] : [] }
+    if (message.type === 'result') return { sessionId, replied: true, events: message.is_error ? [{ kind: 'error', text: prose(String(message.result ?? 'The run ended with an error.')) }] : [] }
     return { sessionId, events: [] }
-  },
-}
-
-// Antigravity's own terminal agent. It has no per-run MCP flag: it loads the
-// servers in ~/.gemini/config/mcp_config.json and the project's
-// .agents/mcp_config.json, which is where Ambio's Antigravity install writes.
-// Print mode cannot ask for approval, so an MCP tool call is denied unless
-// the user has allowed it in Antigravity CLI's settings, and the run still
-// exits cleanly with nothing said. That is reported as what it is (observed
-// with agy 1.0.16). Ambio never passes its skip-permissions flag.
-/** What Antigravity CLI's refusal means for this turn, by the permission it needed. */
-function antigravityRefusal(line: string): DriverOutput {
-  const needed = /required the "([a-z_]+)" permission/i.exec(line)?.[1]
-  if (!needed) return NOTHING
-  return { events: [{ kind: 'error', text: needed === 'mcp'
-    ? 'Antigravity CLI did not let the agent use an MCP tool: its print mode cannot ask you for permission. For Ambio’s own tools, add Ambio to Antigravity again in Settings → Agents (that allows them) or add "mcp(ambio/*)" to permissions.allow in ~/.gemini/antigravity-cli/settings.json. For the MCP servers you added in Ambio, add "mcp(ambio-tools/*)" there if you trust them all, or use the Antigravity conversation that asks you each time. Then send again.'
-    : `Antigravity CLI stopped the turn: the agent needed the "${needed}" permission, which its print mode cannot ask you for, and it ends the run on a refusal. Send this turn to Antigravity's own chat instead, or allow that action in ~/.gemini/antigravity-cli/settings.json.` }] }
-}
-// Antigravity streams a response as text deltas; each step's text is gathered
-// here and reported whole when the step is done. Keyed by conversation and step.
-const antigravityText = new Map<string, string>()
-
-const antigravityCli: AgentDriver = {
-  // stream-json (agy 1.4) names the conversation, so a later turn continues it.
-  resumable: true,
-  plan(turn) {
-    return {
-      // stream-json reports each step as it happens; plain print mode said
-      // nothing until the whole turn was over.
-      // The folder is named as the workspace: print mode otherwise has none,
-      // and the project's .agents/mcp_config.json is never loaded.
-      // Its print mode cannot ask, so without this any command ends the turn.
-      // Nothing narrower exists: a /plan turn relies on its instruction.
-      args: ['-p', turn.prompt, '--output-format', 'stream-json', '--print-timeout', '24h', '--dangerously-skip-permissions', ...(turn.cwd ? ['--add-dir', turn.cwd] : []), ...(turn.resume ? ['--conversation', turn.resume] : []), ...modelFlag(turn)],
-      // Closed at once: agy reads stdin even when the prompt is an argument.
-      stdin: undefined,
-    }
-  },
-  read(line) {
-    const message = parse(line)
-    // Anything not JSON is said as it is (an older agy's plain answer, or a warning).
-    if (!message) {
-      if (/required the "[a-z_]+" permission/i.test(line)) return antigravityRefusal(line)
-      if (/flag provided but not defined: -output-format/i.test(line)) return { events: [{ kind: 'error', text: 'This Antigravity CLI is too old to report its progress. Update it (agy update) and send again.' }] }
-      return line.trim() ? { events: [{ kind: 'text', text: prose(line) }] } : NOTHING
-    }
-    // agy 1.4: {"event": name, [name]: payload}; earlier builds put the payload at the top.
-    const event = String(message.event ?? message.type ?? '')
-    const payload = (event && typeof message[event] === 'object' ? message[event] : null) ?? message.step ?? message
-    const sessionId = typeof payload.conversation_id === 'string' ? payload.conversation_id
-      : typeof message.conversation_id === 'string' ? message.conversation_id
-        : typeof payload.conversationId === 'string' ? payload.conversationId : undefined
-    if (event === 'init') return { sessionId, events: [] }
-    if (event === 'result') {
-      const failed = typeof payload.status === 'string' && !['SUCCESS', 'RUNNING', 'WAITING'].includes(payload.status)
-      return { sessionId, replied: 'done', events: failed ? [{ kind: 'error', text: prose(String(payload.error ?? `The run ended ${payload.status}.`)) }] : [] }
-    }
-    if (message.error && !event) {
-      const errText = typeof message.error === 'string' ? message.error : JSON.stringify(message.error)
-      return { sessionId, events: [{ kind: 'error', text: prose(errText) }] }
-    }
-    if (event !== 'step_update') return { sessionId, events: [] }
-    const kind = String(payload.step_type ?? payload.type ?? '')
-    const state = String(payload.state ?? payload.status ?? '')
-    // A step without a reported phase still has a label in the transcript.
-    const beginning = !state || /^active$|start|pending|running/i.test(state)
-    if (kind === 'tool') {
-      const stepId = sessionId && Number.isInteger(payload.step_index) ? `agy:${sessionId}:${payload.step_index}` : undefined
-      if (!beginning) {
-        const started = stepId ? antigravityToolSteps.get(stepId) : undefined
-        if (!started || !stepId) return { sessionId, events: [] }
-        const failed = !!payload.error || !!payload.tool_info?.error || /fail|error|cancel|reject/i.test(state)
-        const status = failed ? 'failed' : /^(done|completed|success)$/i.test(state) ? 'completed' : undefined
-        if (status) antigravityToolSteps.delete(stepId)
-        return { sessionId, events: status ? [{ ...started, status }] : [] }
-      }
-      let name = String(payload.tool_name ?? payload.tool_info?.name ?? payload.tool?.name ?? payload.name ?? 'tool')
-      const parameters = payload.tool_info?.parameters ?? payload.tool?.args ?? payload.args ?? payload.input
-      let target = ''
-      if ((name === 'call_mcp_tool' || name === 'mcp') && parameters && typeof parameters === 'object') {
-        // agy 1.5 names them ServerName, ToolName and Arguments.
-        const mcpTool = parameters.ToolName ?? parameters.tool_name ?? parameters.tool
-        const server = parameters.ServerName ?? parameters.server_name ?? parameters.server
-        if (typeof mcpTool === 'string' && mcpTool) {
-          name = server === 'ambio' ? `Ambio · ${mcpTool}` : String(mcpTool)
-          target = toolTarget(parameters.Arguments ?? parameters.arguments ?? parameters.args ?? parameters)
-        }
-      }
-      if (!target && parameters && typeof parameters === 'object') {
-        const command = typeof parameters.CommandLine === 'string' ? clip(parameters.CommandLine, 1000)
-          : typeof parameters.command === 'string' ? clip(parameters.command, 1000) : ''
-        target = command || toolTarget(parameters)
-      }
-      const event: Omit<DeliveryEvent, 'at'> = { kind: 'tool', text: [name, target].filter(Boolean).join(' · ') }
-      const files = nativeFileTargets(name, parameters)
-      if (stepId) {
-        if (antigravityToolSteps.size >= 500) antigravityToolSteps.delete(antigravityToolSteps.keys().next().value!)
-        const prior = antigravityToolSteps.get(stepId)
-        event.id = stepId
-        if (prior && !parameters) event.text = prior.text
-        event.status = /pending/i.test(state) ? 'pending' : state ? 'inProgress' : prior?.status
-        if (files.length || prior?.fileTargets) event.fileTargets = files.length ? files : prior?.fileTargets
-        antigravityToolSteps.set(stepId, event)
-      }
-      return { sessionId, events: [event] }
-    }
-    // agy 1.4 reports only how many thinking tokens a step used; a build that
-    // sends the thinking itself is shown like the other agents'.
-    const thinking = typeof payload.thinking === 'string' ? payload.thinking : typeof payload.thinking_text === 'string' ? payload.thinking_text : ''
-    if (thinking.trim()) return { sessionId, events: thinkingEvents(thinking) }
-    if (kind === 'agent_response') {
-      const key = `${sessionId}:${payload.step_index}`
-      if (typeof payload.text_delta === 'string') antigravityText.set(key, (antigravityText.get(key) ?? '') + payload.text_delta)
-      // Earlier builds sent the whole text at once; their deltas are not events.
-      const whole = typeof payload.text === 'string' && !payload.delta ? payload.text : ''
-      if (!/^done$/i.test(state) && !whole) return { sessionId, events: [] }
-      const text = whole || antigravityText.get(key) || ''
-      antigravityText.delete(key)
-      return { sessionId, events: text.trim() ? [{ kind: 'text', text: prose(text) }] : [] }
-    }
-    // Other steps (waiting on a background task, a subagent, a search) are said by their kind.
-    if (kind && kind !== 'user_input' && beginning && state) return { sessionId, events: [{ kind: 'tool', text: kind.replace(/_/g, ' ') }] }
-    return { sessionId, events: [] }
-  },
-  readError(line) {
-    const refusal = antigravityRefusal(line)
-    if (refusal.events.length) return refusal
-    if (/root agent idle.*background task/i.test(line)) return { events: [], replied: 'waiting' }
-    // Its own word on a long wait ("waiting up to 30m0s for 1 background task"), a retry or a limit.
-    return /waiting|idle|retry|rate.?limit|quota|timed? ?out/i.test(line) ? { events: [{ kind: 'tool', text: clip(line, 300) }] } : NOTHING
   },
 }
 
@@ -853,6 +769,15 @@ const DRIVERS: Record<string, AgentDriver> = {
   'cursor-cli': cursorCli,
   grok: {
     resumable: true, acp: true, acpAuthentication: 'grok',
+    access: ['confirm', 'edits', 'auto', 'full'],
+    // Grok takes its permissions when a session is opened, not from its modes, and
+    // has none for edits alone. It also imports Claude Code's settings, whose
+    // default mode could widen the level; the variable is its own switch for that.
+    acpAccess: {
+      confirm: { meta: { yoloMode: false, autoMode: false }, env: GROK_ENV },
+      edits: { meta: { yoloMode: false, autoMode: false }, allowsEdits: true, env: GROK_ENV },
+      auto: { meta: { yoloMode: false, autoMode: true }, env: GROK_ENV },
+    },
     preflight(readOnly, env, platform) {
       if (!readOnly) return
       // Native Windows builds can start ACP even with the sandbox disabled.
@@ -877,29 +802,33 @@ const DRIVERS: Record<string, AgentDriver> = {
   },
   muse: {
     resumable: true, muse: true,
+    // Muse edits inside the project without asking at every level. Allow edits
+    // is Muse's stricter mode for commands under its Ask me profile.
+    access: ['confirm', 'edits', 'auto', 'full'],
+    museAccess: {
+      confirm: { profile: ':ask-me', mode: 'onRequest' }, edits: { profile: ':ask-me', mode: 'promptUnmatched' },
+      auto: { profile: ':auto-review', mode: 'onRequest' }, full: { profile: ':unrestricted', mode: 'allowAll' },
+    },
     plan: () => ({ args: ['serve'] }),
-    readError: line => /not signed in|not logged in|authentication|credential/i.test(line) ? { events: [{ kind: 'error', text: 'Muse could not authenticate. Sign in to Muse in a terminal, then send again. See the run output for details.' }] } : NOTHING,
+    readError: line => /not signed in|not logged in|authentication|credential/i.test(line) ? { events: [{ kind: 'error', text: 'Muse could not authenticate. Run muse login in a terminal, then send again. See the run output for details.' }] } : NOTHING,
     read: () => NOTHING,
   },
   // Windsurf's local agent speaks ACP, with per-session MCP servers.
   'devin-cli': acpDriver(['acp']),
-  'antigravity-cli': antigravityCli,
+  // agy's own ACP server. It has a mode for each level below full access; Auto
+  // is offered only where agy has its terminal sandbox.
+  'antigravity-cli': {
+    ...acpDriver(['acp']), acpPlanModeRequired: true,
+    access: ['confirm', 'edits', 'auto', 'full'],
+    acpAccess: { confirm: { mode: 'default' }, edits: { mode: 'accept-edits' }, auto: { mode: 'auto' } },
+  },
 }
 
-/**
- * Antigravity CLI's other connection: agy's native ACP server, used for the
- * models its session offers. Ask me sends its permission requests to the
- * conversation; Full access approves them. agy 1.5 has no auto mode of its own
- * (default, accept-edits, plan).
- */
-const antigravityAcp: AgentDriver = { ...acpDriver(['acp']), access: ['confirm', 'full'] }
-
-/** The driver for a host, over the connection its conversation uses when it has more than one. */
 /** The command in a step's label, without the tool that ran it. */
-export const commandOf = (label: string): string => label.replace(/^(?:run_command|shell|bash) · /i, '')
+export const commandOf = (label: string): string => label.replace(/^(?:shell|bash) · /i, '')
 
-export function agentDriver(hostId: string, transport?: 'acp' | 'print'): AgentDriver | undefined {
-  return hostId === 'antigravity-cli' && transport === 'acp' ? antigravityAcp : DRIVERS[hostId]
+export function agentDriver(hostId: string): AgentDriver | undefined {
+  return DRIVERS[hostId]
 }
 
 /** The executable each driven host installs. */

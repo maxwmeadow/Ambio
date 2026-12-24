@@ -1,6 +1,9 @@
 package gitworktree
 
 import (
+	"context"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -47,6 +50,55 @@ func TestSafePathRefusesOptionsAndPathsOutsideTheFolder(t *testing.T) {
 		if SafePath(name) {
 			t.Errorf("SafePath(%q) = true", name)
 		}
+	}
+}
+
+func TestLongPathSelectionStaysLiteralAndExcludesOtherFiles(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "main")
+	var paths []string
+	for i := 0; i < 350; i++ {
+		path := fmt.Sprintf("group %03d/[file] %s.go", i, strings.Repeat("a", 84))
+		writeGitFile(t, dir, path, "package sample\n")
+		paths = append(paths, path)
+	}
+	writeGitFile(t, dir, "unseen.go", "package sample\n")
+	if err := prepareReview(t, dir).Stage(context.Background(), paths, true); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := ReadChanges(dir)
+	if err != nil || len(changes) != len(paths)+1 {
+		t.Fatalf("changes: %d %v", len(changes), err)
+	}
+	for _, change := range changes {
+		if (change.Staged != "") != (change.Path != "unseen.go") {
+			t.Fatalf("wrong selection: %+v", change)
+		}
+	}
+	if err := prepareReview(t, dir).Stage(context.Background(), paths, false); err != nil {
+		t.Fatal(err)
+	}
+	if index, err := gitOutput(dir, "ls-files"); err != nil || len(index) > 0 {
+		t.Fatalf("index: %v %v", len(index), err)
+	}
+}
+
+func TestCommitScopeRefusesStagedFilesOutsideTheProject(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "main")
+	writeGitFile(t, dir, "app/main.go", "package app\n")
+	writeGitFile(t, dir, "app-other/main.go", "package other\n")
+	project := filepath.Join(dir, "app")
+	runGit(t, dir, "add", "app")
+	if err := CheckCommitScope(project); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "app-other")
+	if err := CheckCommitScope(project); err == nil {
+		t.Fatal("allowed staged changes in sibling folder")
+	}
+	if err := CheckCommitScope(dir); err != nil {
+		t.Fatal(err)
 	}
 }
 

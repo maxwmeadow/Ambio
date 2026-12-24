@@ -49,8 +49,8 @@ export function commandConnection(hostId: string, scope: AgentCommandScope): 'co
   if (hostId === 'claude-code') return 'claude'
   if (hostId === 'codex' && scope.codexTransport !== 'exec') return 'codex'
   if (hostId === 'muse') return 'muse'
-  if (hostId === 'antigravity-cli') return scope.transport === 'acp' ? 'acp' : undefined
-  if (['copilot-cli', 'devin-cli', 'grok'].includes(hostId) && scope.transport !== 'print') return 'acp'
+  if (['antigravity-cli', 'devin-cli', 'grok'].includes(hostId)) return 'acp'
+  if (hostId === 'copilot-cli' && scope.transport !== 'print') return 'acp'
 }
 
 export function nativeMaintenance(connection: string | undefined, hasSession: boolean): AgentCommand[] {

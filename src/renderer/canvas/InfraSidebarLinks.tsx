@@ -6,8 +6,9 @@ import { absoluteRects, bodyRect, folderTabOf } from './folderAnchors.ts'
 import type { LivingRect } from './livingEdgeGeometry.ts'
 import { livingVisibilityIndex, type LivingVisibilityOptions } from './livingVisibility.ts'
 import { infraLinks, type InfraLink } from './infraLinks.ts'
-import { infraFramePadding } from './infraFraming.ts'
+import { INFRA_FRAME_PADDING } from './infraFraming.ts'
 import { useGraphStore } from '../store/graphStore'
+import { useDrawerStore } from '../store/drawerStore'
 
 interface InfraSidebarLinksProps {
   nodes: Node[]
@@ -55,9 +56,9 @@ const zoomStep = (state: ReactFlowState) => {
  * brings them into view. Nothing remains once the selection moves on.
  */
 export function InfraSidebarLinks(props: InfraSidebarLinksProps) {
-  // Only an open sidebar with a row selected highlights; nothing else should
+  // Only an open list with a row selected highlights; nothing else should
   // re-render on every frame of a pan.
-  const open = useGraphStore(s => s.infraSidebarOpen)
+  const open = useDrawerStore(s => s.map === 'infra')
   const selectedInfraId = useGraphStore(s => s.selectedInfraId)
   if (!open || !selectedInfraId) return null
   return <ActiveInfraHighlight {...props} selectedInfraId={selectedInfraId} />
@@ -188,7 +189,7 @@ function OffscreenMarkers({ links, nodes, files, systems, containerRef, infraNam
   const flow = useStoreApi()
   const bringIntoView = (bounds: Marker['bounds']) => {
     const { width, height, minZoom, maxZoom } = flow.getState()
-    void setViewport(getViewportForBounds(atLeast(bounds, 720, 480), width, height, minZoom, maxZoom, infraFramePadding()), { duration: 500 })
+    void setViewport(getViewportForBounds(atLeast(bounds, 720, 480), width, height, minZoom, maxZoom, INFRA_FRAME_PADDING), { duration: 500 })
   }
 
   const nameOf = React.useMemo(() => {
@@ -215,8 +216,7 @@ function OffscreenMarkers({ links, nodes, files, systems, containerRef, infraNam
   const [markers, setMarkers] = React.useState<Marker[]>([])
   React.useLayoutEffect(() => {
     const container = containerRef.current
-    const sidebar = container?.querySelector('.ambio-infra-sidebar')?.getBoundingClientRect()
-    if (!container || !sidebar || worldRects.size === 0) {
+    if (!container || worldRects.size === 0) {
       setMarkers(current => current.length === 0 ? current : [])
       return
     }
@@ -224,7 +224,7 @@ function OffscreenMarkers({ links, nodes, files, systems, containerRef, infraNam
     // their width from the canvas, so the view ends at the canvas's edge.
     const box = container.getBoundingClientRect()
     const region = {
-      left: sidebar.right - box.left + EDGE_INSET,
+      left: EDGE_INSET,
       top: EDGE_INSET,
       right: box.width - EDGE_INSET,
       bottom: box.height - EDGE_INSET,

@@ -83,6 +83,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CGO_ENABLED: '1'
+      # PRs keep all 13 core Git scenarios. Main and manual CI also
+      # exercise two devices, real process exits and transport failures.
+      # Random runs have a separate schedule and a replayable seed.
+      GIT_TEST_SKIP: ${{ github.event_name == 'pull_request' && '^TestGit(Stress|Devices|Failure|RecoveryAfterProcessExit)' || '^TestGitStress$' }}
     strategy:
       fail-fast: false
       matrix:
@@ -105,7 +109,7 @@ jobs:
           if [ -n "$unformatted" ]; then echo "Run gofmt -w on:"; echo "$unformatted"; exit 1; fi
       - name: Vet archd
         working-directory: archd-go
-        run: go vet ./...
+        run: go vet -tags=gitreadiness ./...
       # Exercise Go and C++ tracing with the real debuggers on Linux.
       - name: Install delve and gdb
         if: runner.os == 'Linux'
@@ -116,11 +120,11 @@ jobs:
       - name: Test archd with the race detector
         if: runner.os == 'Linux'
         working-directory: archd-go
-        run: go test -race ./...
+        run: go test -race -tags=gitreadiness -skip="${{ env.GIT_TEST_SKIP }}" -timeout=40m ./...
       - name: Test archd
         if: runner.os != 'Linux'
         working-directory: archd-go
-        run: go test ./...
+        run: go test -tags=gitreadiness -skip="${{ env.GIT_TEST_SKIP }}" -timeout=40m ./...
 
   units:
     name: JS units (${{ matrix.os }})
@@ -176,11 +180,15 @@ jobs:
         run: npm run test:chat:built
       - name: Test desktop appearance and integrated terminal
         run: npx playwright test tests/e2e/theme.spec.ts tests/e2e/terminal.spec.ts
-      - name: Upload terminal test results
+      # Linux already runs these in the Playwright shards on every app run.
+      - name: Test Git recovery, branches and multi-repository Source Control
+        if: github.event_name != 'pull_request'
+        run: npx playwright test tests/e2e/branches.spec.ts tests/e2e/multi-repo.spec.ts --workers=1 --retries=0
+      - name: Upload native desktop test results
         if: failure()
         uses: actions/upload-artifact@v5
         with:
-          name: terminal-results-${{ matrix.os }}
+          name: native-desktop-results-${{ matrix.os }}
           overwrite: true
           path: test-results/
           if-no-files-found: ignore

@@ -3,7 +3,7 @@ import test from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { antigravityModels, codexModels, copilotModels, grokModels, validModel, codexAvailableAccess, codexAccessPending, inspectCodex, listModels } from './agentModels.ts'
+import { codexModels, copilotModels, grokModels, validModel, codexAvailableAccess, codexAccessPending, inspectCodex, listModels } from './agentModels.ts'
 import { deliveryPlan } from './agentDelivery.ts'
 
 test('each agent’s own model list is read the way it publishes it', () => {
@@ -19,7 +19,6 @@ test('each agent’s own model list is read the way it publishes it', () => {
     '  `other`: something', '    - "not-a-model"',
   ].join('\n')
   assert.deepEqual(copilotModels(help).map(model => model.id), ['claude-sonnet-5.5', 'gpt-6.1-sol'])
-  assert.deepEqual(antigravityModels('Fetching available models...\ngemini-3.8-flash-high\tGemini 3.8 Flash (High)\n'), [{ id: 'gemini-3.8-flash-high', label: 'Gemini 3.8 Flash (High)' }])
   assert.equal(validModel('claude-opus-5-5'), true)
   assert.equal(validModel('x; rm -rf /'), false)
 })
@@ -28,7 +27,7 @@ test('a chosen model reaches each agent with its own flag, and none is passed by
   const mcp = { command: 'node', args: ['mcp.js'] }
   const turn = { readOnly: true, model: 'opus' }
   const args = host => deliveryPlan(host, mcp, 'ws', 'p', turn).args
-  for (const host of ['copilot-cli', 'cursor-cli', 'antigravity-cli', 'grok']) assert.equal(args(host)[args(host).indexOf('--model') + 1], 'opus', host)
+  for (const host of ['copilot-cli', 'cursor-cli', 'grok']) assert.equal(args(host)[args(host).indexOf('--model') + 1], 'opus', host)
   assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', turn).sdk.options.model, 'opus')
   assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { readOnly: true }).sdk.options.model, undefined)
   assert.ok(args('codex').includes('model="opus"'))

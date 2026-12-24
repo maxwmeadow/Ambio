@@ -87,7 +87,7 @@ export function OrthogonalEdge({
           stroke,
           animation: isLiving
             ? `ambioLivingFlowTravel ${livingTravelMs}ms cubic-bezier(0.22, 1, 0.36, 1) both`
-            : isTraced ? 'traceFlow 0.6s linear infinite' : undefined,
+            : isTraced ? 'traceFlow 0.6s steps(12) infinite' : undefined,
           animationDelay: isLiving ? `${livingDelayMs}ms` : undefined,
           filter: isLiving
             ? `drop-shadow(0 0 5px ${livingColor})`

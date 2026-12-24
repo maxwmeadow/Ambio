@@ -95,6 +95,9 @@ Ambio's mobile app is worth building for what those cannot do:
    access. A phone's permissions must be decided on what the chosen route will
    **actually** be able to do, not on a label.
 
+   *Update 2026-12-22:* Copilot, Antigravity and Grok now offer levels, and Antigravity's
+   print route is gone; `ROUTES` holds the current values.
+
 **Sequencing (revised):** do not make a desktop-wide migration the price of the
 first phone session. Build a **vertical slice through the real architecture**:
 

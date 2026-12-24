@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { COMMANDS, buildMenu, formatAccelerator, type MenuSection } from '../../shared/appMenu'
+import { COMMANDS, buildMenu, formatAccelerator, type CommandId, type MenuSection } from '../../shared/appMenu'
 import { useGraphStore } from '../store/graphStore'
-import { PANEL_COMMANDS, usePanelStore } from '../store/panelStore'
+import { usePanelStore } from '../store/panelStore'
+import { useDrawerStore } from '../store/drawerStore'
+import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { currentPlatform, emitCommand, requestOpenRecent } from './commands'
 import type { ProjectConfig } from '../../shared/types'
 
@@ -13,9 +15,15 @@ import type { ProjectConfig } from '../../shared/types'
 export function AppMenuBar() {
   const platform = currentPlatform()
   const projectOpen = useGraphStore(state => state.currentProject !== null)
-  const panelsShown = {
-    sheetRail: usePanelStore(state => state.sheetRail),
-    detailPanel: usePanelStore(state => state.detailPanel),
+  const mapDrawer = useDrawerStore(state => state.map)
+  const codeDrawer = useDrawerStore(state => state.code)
+  const codeOpen = useSourcePreviewStore(state => state.visible)
+  // The panels that show or hide, for their check marks.
+  const panelsShown: Partial<Record<CommandId, boolean>> = {
+    'view.panelSheetRail': !codeOpen && mapDrawer === 'drawings',
+    'view.sessions': (codeOpen ? codeDrawer : mapDrawer) === 'sessions',
+    'view.infrastructure': !codeOpen && mapDrawer === 'infra',
+    'view.panelDetail': usePanelStore(state => state.detailPanel),
   }
   const [developer, setDeveloper] = useState(false)
   const [open, setOpen] = useState<MenuSection['id'] | null>(null)
@@ -145,18 +153,18 @@ export function AppMenuBar() {
                   <span className="ambio-menubar__group-label">{entry.label}</span>
                   {entry.entries.map(id => {
                     const spec = COMMANDS[id]
-                    const panel = PANEL_COMMANDS[id as keyof typeof PANEL_COMMANDS]
+                    const shown = panelsShown[id]
                     return (
                       <button
                         key={`${section.id}-${spec.id}`}
                         type="button"
-                        role={panel ? 'menuitemcheckbox' : 'menuitem'}
-                        aria-checked={panel ? panelsShown[panel] : undefined}
+                        role={shown === undefined ? 'menuitem' : 'menuitemcheckbox'}
+                        aria-checked={shown}
                         disabled={Boolean(spec.needsProject && !projectOpen)}
                         onMouseDown={event => event.preventDefault()}
                         onClick={() => { setOpen(null); emitCommand(spec.id) }}
                       >
-                        <span>{panel ? `${panelsShown[panel] ? '✓ ' : ''}${spec.label}` : spec.label}</span>
+                        <span>{shown ? `✓ ${spec.label}` : spec.label}</span>
                         {spec.accelerator && <kbd>{formatAccelerator(spec.accelerator, platform)}</kbd>}
                       </button>
                     )

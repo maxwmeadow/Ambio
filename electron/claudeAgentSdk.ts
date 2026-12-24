@@ -1,8 +1,9 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
-import type { CanUseTool, Options, SDKMessage, SDKUserMessage, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, Options, SDKControlGetContextUsageResponse, SDKMessage, SDKUserMessage, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentAccess } from '../src/shared/agentDelivery.ts'
+import { contextReading, type ContextReading } from '../src/shared/agentContext.ts'
 import { commandLine, type AgentCommand, type CommandCall } from '../src/shared/agentCommands.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import { attachedImagesNote, inlineImage } from './attachments.ts'
@@ -171,6 +172,27 @@ export async function claudeSdkCommands(launcher: { command: string; args: strin
   finally { clearTimeout(timer); prompt.close(); session.close() }
 }
 
+const PART_LABELS: Record<string, string> = {
+  system_prompt: 'System prompt', system_tools: 'Tools', mcp_tools: 'MCP tools', mcp_instructions: 'MCP instructions',
+  custom_agents: 'Agents', memory_files: 'Memory files', skills: 'Skills', messages: 'Messages',
+}
+
+/** Claude's own /context figures. */
+export function claudeContext(usage: Partial<SDKControlGetContextUsageResponse> | undefined): ContextReading | undefined {
+  const rows = usage?.categories ?? []
+  const buffer = rows.find(row => row.id === 'autocompact_buffer')?.tokens
+  const compactsAt = usage?.isAutoCompactEnabled === false ? undefined
+    : usage?.autoCompactThreshold ?? (buffer && usage?.maxTokens ? usage.maxTokens - buffer : undefined)
+  const parts = rows.filter(row => row.kind === 'used' && row.tokens > 0)
+    .map(row => ({ id: row.id ?? row.name, label: PART_LABELS[row.id ?? ''] ?? row.name, tokens: row.tokens }))
+  return contextReading(usage?.totalTokens, usage?.maxTokens, { ...(compactsAt ? { compactsAt } : {}), ...(parts.length ? { parts } : {}) })
+}
+
+/** While Claude works, its context is read at most this often. */
+const CONTEXT_EVERY = 5000
+/** How long the end of a turn waits for the last reading. */
+const CONTEXT_WAIT = 1500
+
 export interface ClaudeSdkStream {
   send(id: MessageId, text: string): void
   interrupt(): void
@@ -194,12 +216,17 @@ export async function startClaudeSdk(config: {
   spawn(options: SpawnOptions): ChildProcessWithoutNullStreams
   onMessage(message: SDKMessage): { ended?: boolean; failed?: boolean }
   onCommands?(commands: AgentCommand[]): void
+  onContext?(reading: ContextReading): void
   /** The reply is over. True keeps the session open for what still runs in the background. */
   onEnded?(): boolean
   /** Whether background tasks would keep the session open if the reply ended now. */
   holds?(): boolean
   /** Whether the turn under way may not change files; a background agent started before it still may. */
   readOnly?(agentId?: string): boolean
+  /** A tool that may run is about to write this file. */
+  onEditing?(path: string): void
+  /** Claude Code loaded this instruction file. */
+  onInstructions?(path: string): void
   onClosed(): void
   onError(error: unknown): void
   onStream(stream: ClaudeSdkStream): void
@@ -220,13 +247,39 @@ export async function startClaudeSdk(config: {
       // Stopping a reply leaves its background tasks alone: each has its own Stop.
       perTaskStopAffordance: true,
       // A /plan turn can follow an ordinary one in the same session, whose tools were settled when it opened.
-      ...(config.readOnly ? { hooks: { PreToolUse: [{ matcher: CHANGES_FILES.join('|'), hooks: [async input => config.readOnly!(input.agent_id)
-        ? { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: 'This turn does not change files.' } } : {}] }] } } : {}),
+      hooks: {
+        PreToolUse: [{ matcher: CHANGES_FILES.join('|'), hooks: [async input => {
+          if (config.readOnly?.(input.agent_id)) return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'deny' as const, permissionDecisionReason: 'This turn does not change files.' } }
+          const path = input.hook_event_name === 'PreToolUse' ? (input.tool_input as { file_path?: unknown } | undefined)?.file_path : undefined
+          if (typeof path === 'string') try { config.onEditing?.(path) } catch { /* the edit goes on */ }
+          return {}
+        }] }],
+        InstructionsLoaded: [{ hooks: [async input => {
+          if (input.hook_event_name === 'InstructionsLoaded') config.onInstructions?.(input.file_path)
+          return {}
+        }] }],
+      },
     },
   })
   let settings = config.plan.options
   let currentCommands: AgentCommand[] | undefined
   let open = true
+  let reading: Promise<void> | undefined
+  let readAt = 0
+  let contextAnswers = true
+  const readContext = (): Promise<void> => reading ??= session.getContextUsage({ detail: 'summary' }).then(usage => {
+    const context = claudeContext(usage)
+    if (context) config.onContext?.(context)
+  }).catch(() => { /* a version that cannot say has no gauge */ }).finally(() => { reading = undefined; readAt = Date.now() })
+  /** The reading a finished turn leaves, taken before its process closes. */
+  const lastContext = async () => {
+    if (!config.onContext || !contextAnswers || !open) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<void>(resolve => { timer = setTimeout(() => { contextAnswers = false; resolve() }, CONTEXT_WAIT) })
+    // One already under way was asked before the reply was whole.
+    await Promise.race([(reading ?? Promise.resolve()).then(readContext), late])
+    clearTimeout(timer)
+  }
   const close = () => {
     if (!open) return
     open = false
@@ -248,7 +301,10 @@ export async function startClaudeSdk(config: {
           config.onCommands?.(currentCommands)
         }
         const outcome = config.onMessage(message)
+        if (config.onContext && contextAnswers && open && (message.type === 'system' && message.subtype === 'compact_boundary'
+          || message.type === 'assistant' && !message.parent_tool_use_id && Date.now() - readAt > CONTEXT_EVERY)) void readContext()
         if (!outcome.ended) continue
+        if (!followUp || outcome.failed) await lastContext()
         if (followUp && !outcome.failed) {
           input.send(followUp)
           followUp = undefined

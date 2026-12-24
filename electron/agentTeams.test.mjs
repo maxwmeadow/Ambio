@@ -281,3 +281,38 @@ test('each member runs at the access level the person set for its agent, else th
   await f.engine.delegate(unset.id, { role: 'executor', task: 'Fix that.' })
   assert.equal(f.turns.at(-1).access, 'auto')
 })
+
+test('the sessions endpoint knows the caller by its token; only Ambio chat names its own', async t => {
+  const f = fixture(t)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-sessions-discovery-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const calls = []
+  const endpoint = new TeamEndpoint(f.engine, {
+    discoveryFile: path.join(dir, 'team-endpoint.json'),
+    findSession: host => host === 'cursor-cli' ? { workspaceId: 'ws', threadId: 'cursor-thread' } : undefined,
+    sessions: async (...call) => { calls.push(call); if (call[2] === 'bad') throw new Error('No such op.'); return { ok: true } },
+  })
+  t.after(() => endpoint.stop())
+  const url = await endpoint.start()
+  const post = (route, token, body) => fetch(url + route, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const own = endpoint.conversationToken('ws', 'mine')
+  assert.equal(endpoint.conversationToken('ws', 'mine'), own)
+  assert.equal((await post('/sessions', 'nope', { op: 'list' })).status, 401)
+  assert.equal((await post('/sessions', own, { op: 'list', from: 'chat:other', args: { project: 'x' } })).status, 200)
+  assert.deepEqual(calls.at(-1), ['ws', 'mine', 'list', { project: 'x' }], 'a token\u2019s conversation is not the caller\u2019s to choose')
+  const chat = endpoint.conversationToken('ws')
+  assert.equal((await post('/sessions', chat, { op: 'list' })).status, 400)
+  assert.equal((await post('/sessions', chat, { op: 'list', from: 'mine' })).status, 400)
+  assert.equal((await post('/sessions', chat, { op: 'list', from: 'chat:1' })).status, 200)
+  assert.deepEqual(calls.at(-1), ['ws', 'chat:1', 'list', {}])
+  assert.match((await (await post('/sessions', own, { op: 'bad' })).json()).error, /No such op/)
+  // Neither kind of token does the other's work.
+  assert.equal((await post('/team', own, { op: 'roles' })).status, 401)
+  assert.equal((await post('/sessions', endpoint.projectToken('ws'), { op: 'list' })).status, 401)
+  const { token } = JSON.parse(fs.readFileSync(path.join(dir, 'team-endpoint.json'), 'utf8'))
+  const claimed = await (await post('/team/claim', token, { host: 'cursor-cli', cwd: '/repo' })).json()
+  assert.deepEqual(Object.keys(claimed), ['sessions'])
+  await post('/sessions', claimed.sessions, { op: 'list' })
+  assert.equal(calls.at(-1)[1], 'cursor-thread')
+  assert.equal((await post('/team/claim', token, { host: 'codex', cwd: '/repo' })).status, 404)
+})

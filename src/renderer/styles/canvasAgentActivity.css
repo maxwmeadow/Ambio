@@ -26,7 +26,7 @@
 .ambio-agent-file-outline--after { stroke-width: 1.3px; stroke-dasharray: 2 3; opacity: 0; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ambio-agent-file-scan { animation: ambio-agent-file-scan 0.85s ease-in-out 2 alternate both; }
+  .ambio-agent-file-scan { animation: ambio-agent-file-scan 0.85s steps(18) 2 alternate both; }
   .ambio-agent-file-scan[data-running='true'] { animation-iteration-count: infinite; }
   .ambio-agent-file-outline--after { animation: ambio-agent-file-after 4.5s ease-in both; }
 }

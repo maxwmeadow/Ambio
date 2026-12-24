@@ -1,18 +1,7 @@
 import type { FitViewOptions } from '@xyflow/react'
 
-/**
- * Padding for bringing something into view while the infrastructure sidebar
- * is open. The sidebar lies over the canvas's left edge, so whatever is
- * framed is centred in the part of the canvas still showing.
- */
-export function infraFramePadding(margin = 56): NonNullable<FitViewOptions['padding']> {
-  const sidebar = document.querySelector('.ambio-infra-sidebar:not([data-closing])')
-  const canvas = sidebar?.closest('[data-ambio-canvas]')
-  const covered = sidebar && canvas
-    ? Math.max(0, sidebar.getBoundingClientRect().right - canvas.getBoundingClientRect().left)
-    : 0
-  return { top: `${margin}px`, right: `${margin}px`, bottom: `${margin}px`, left: `${Math.round(covered + margin)}px` }
-}
+/** Room around what choosing an infrastructure row brings into view. */
+export const INFRA_FRAME_PADDING: NonNullable<FitViewOptions['padding']> = '56px'
 
 /**
  * Runs `frame` once the canvas has stopped changing width. Choosing a row

@@ -157,7 +157,7 @@ before inspection; evidence stores names and hosts, never values.
 | Surface | What infra adds |
 |---|---|
 | **Floor** | only infra that *runs code* is on the canvas, as frames: platforms (Railway, Vercel, Fly), containers (one per Dockerfile), nested as they really are ("backend, in a Docker image, on Fly"). See "Canvas placement" below |
-| **Infra sidebar** | everything code *talks to* (databases, caches, queues, APIs, email, auth, flags, observability, schedulers) lives in a sidebar on the canvas's left edge. Selecting an item highlights what uses it on the canvas; selecting a file or system with the sidebar open lights the items it touches. Detection's proposals wait at the top |
+| **Infra sidebar** | everything code *talks to* (databases, caches, queues, APIs, email, auth, flags, observability, schedulers) is listed in the left drawer beside the map. Selecting an item highlights what uses it on the canvas; selecting a file or system with the list open lights the items it touches. Detection's proposals wait at the top |
 | **Inspector** | who touches it, grouped by relationship and contents item, with `file:line` evidence; the contract; implementations per environment; requirements; policies |
 | **Detection** | the map arrives populated: proposals from manifests, imports, env names and config files, confirmed by the person or the agent |
 | **Agent reads** | `get_architecture` answers "which files write orders", "what does this system talk to", "what does this need to run" |
@@ -190,7 +190,7 @@ good automatic place for a database on a map of code, so it is not on the map.
   frames holding them lit and dims the rest; hovering an outlined box says
   what it does with the resource. Touching boxes out of view are counted per
   edge of the view, and clicking a count brings them into view. Selecting a
-  system or file with the sidebar open lights the rows it touches, each
+  system or file with the list open lights the rows it touches, each
   saying what the selection does with it on hover. It lasts as long as the
   selection. Relationship kinds read as six questions (reads or writes its
   data, sends or receives messages, calls it, signs in with it, runs on or

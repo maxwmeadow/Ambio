@@ -29,7 +29,7 @@ const BUBBLE_PAD = 6
 export function bubblePlacement(
   cursor: Point, size: { width: number; height: number }, view: { width: number; height: number },
   blocked: readonly LivingRect[], previous?: number,
-): { x: number; y: number; side: number } {
+): { x: number; y: number; side: number; clear: boolean } {
   const { width: w, height: h } = size
   const offset = (side: number) => {
     const g = BUBBLE_REACH[Math.floor(side / BUBBLE_SIDES)]
@@ -65,11 +65,11 @@ export function bubblePlacement(
       const ring = Math.floor(side / BUBBLE_SIDES)
       const keep = previous !== undefined && Math.floor(previous / BUBBLE_SIDES) === ring && previous < count && cost(previous) === 0
       const chosen = keep ? previous : side
-      return { ...offset(chosen), side: chosen }
+      return { ...offset(chosen), side: chosen, clear: true }
     }
     if (c < bestCost) { best = side; bestCost = c }
   }
-  return { ...offset(best), side: best }
+  return { ...offset(best), side: best, clear: false }
 }
 
 /**

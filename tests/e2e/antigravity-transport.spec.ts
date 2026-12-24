@@ -4,11 +4,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, agentSetup, setAgentAccess, skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
+import { newConversation } from './drawers'
 
 // /usage-all must only reach the fixture, including on machines with real agents on PATH.
 const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ELECTRON_RUN_AS_NODE|PATH)$/i.test(name)))
 
-test('Antigravity uses its reported model route, asks permission and finishes steered work', async () => {
+test('Antigravity uses its reported models, asks permission and finishes steered work', async () => {
   test.setTimeout(120000)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-agy-ui-'))
   const root = path.join(home, 'project'), capture = path.join(home, 'capture.jsonl')
@@ -17,13 +18,6 @@ test('Antigravity uses its reported model route, asks permission and finishes st
   const fixture = path.resolve(__dirname, 'fixtures', 'antigravity-agent.cjs')
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Antigravity fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
   fs.writeFileSync(path.join(home, '.ambio', 'agent-executable-overrides.json'), JSON.stringify({ 'antigravity-cli': fixture }))
-  const config = path.join(home, '.gemini', 'config')
-  const mcpConfig = path.join(config, 'mcp_config.json')
-  const existing = { command: 'fixture' }
-  fs.mkdirSync(config, { recursive: true }); fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { existing } }))
-  const cliConfig = path.join(home, '.gemini', 'antigravity-cli')
-  fs.mkdirSync(cliConfig, { recursive: true })
-  fs.writeFileSync(path.join(cliConfig, 'settings.json'), JSON.stringify({ permissions: { allow: ['mcp(existing/*)'] } }))
   const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
   const app = await electron.launch({ args: ['.'], env: { ...fixtureEnv, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_ROOT: root, AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_AGY_ACTIVITY_GATE: activityGate, AMBIO_AGY_FIXTURE_SCOPED_MODELS: '1', AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
@@ -70,42 +64,17 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await agentMenu(panel).choose('antigravity-cli')
     const setup = agentSetup(panel)
     await setup.close()
-    const readiness = panel.getByRole('region', { name: 'Agent readiness' })
-    const setUpAntigravity = readiness.getByRole('button', { name: 'Set up Antigravity' })
-    await expect(setUpAntigravity).toBeVisible()
-    // A registration written by another process has no same-window IPC event.
-    const projectConfig = path.join(root, '.agents', 'mcp_config.json')
-    fs.mkdirSync(path.dirname(projectConfig), { recursive: true })
-    fs.writeFileSync(projectConfig, JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
-    await expect(setUpAntigravity).toBeHidden()
-    fs.writeFileSync(projectConfig, '{"mcpServers":{}}')
-    await expect(setUpAntigravity).toBeVisible()
-    // A hot-reloaded preload may expose the new read before main has picked it up.
-    await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('agent:required-tool-setup') })
-    await setUpAntigravity.click()
-    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-    const client = settings.getByRole('button', { name: /^Antigravity CLI.*Ambio not added/ })
-    await expect(client).toHaveAttribute('aria-pressed', 'true')
-    await expect(client).toHaveAttribute('data-tone', 'attention')
-    await settings.getByRole('button', { name: 'Add Ambio', exact: true }).click()
-    await expect(settings.getByRole('button', { name: 'Repair Ambio', exact: true })).toBeVisible()
-    const servers = JSON.parse(fs.readFileSync(mcpConfig, 'utf8')).mcpServers
-    expect(servers.ambio?.command).toBeTruthy()
-    expect(servers.existing).toEqual(existing)
-    const cliSettings = JSON.parse(fs.readFileSync(path.join(cliConfig, 'settings.json'), 'utf8'))
-    expect(cliSettings.permissions.allow).toEqual(['mcp(existing/*)', 'mcp(ambio/*)'])
-    await settings.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(settings).toBeHidden()
-    await expect(setUpAntigravity).toBeHidden()
+    // It is given Ambio with each run, so it is ready without adding Ambio to it.
+    await expect(panel.getByRole('button', { name: 'Set up Antigravity' })).toHaveCount(0)
     // Selecting the client should load the cold catalog without a manual refresh.
     // Cold means starting the ACP route too, which can take longer than 8s after other journeys.
-    await expect.poll(() => captured().flatMap(item => item.catalog ?? []).sort(), { timeout: 20000 }).toEqual(['acp', 'print'])
+    await expect.poll(() => captured().flatMap(item => item.catalog ?? []).sort(), { timeout: 20000 }).toEqual(['acp'])
     await setup.chooseModel('Gemini Fixture')
     // The thinking level is chosen in the same control, back on its rows.
     await setup.chooseThinking('Low')
     await expect(setup.trigger).toHaveAccessibleName('Client and model: Antigravity CLI, Gemini Fixture, Low thinking')
-    // The ACP connection offers the shared access levels; Ask me sends requests to the conversation.
-    expect(await setAgentAccess(panel, 'Antigravity CLI', 'Ask me')).toEqual(['confirm', 'full'])
+    // Ask me sends its requests to the conversation.
+    expect(await setAgentAccess(panel, 'Antigravity CLI', 'Ask me')).toEqual(['confirm', 'edits', 'auto', 'full'])
     // The message box says nothing about the connection or its access.
     await expect(panel.locator('.ambio-inbox__transport')).toHaveCount(0)
     // An attached image goes to Antigravity with its turn: it says it takes images.
@@ -124,7 +93,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect(commands.getByRole('option', { name: /^\/plan/ })).toHaveCount(1)
     await expect(commands.getByRole('option', { name: /^\/agent:plan/ })).toHaveCount(1)
     await expect(commands.getByRole('button', { name: 'Refresh commands' })).toBeEnabled()
-    expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'print'])
+    expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp'])
     await commands.getByRole('button', { name: 'Refresh commands' }).click()
     await expect.poll(() => captured().filter(item => item.catalog === 'acp').length).toBe(2)
     await expect(commands.getByRole('option', { name: /^\/goal/ })).toBeVisible()
@@ -139,6 +108,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect(plan).toBeVisible()
     await plan.click()
     await expect(plan).toHaveCount(0)
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
     // /mcp opens Settings at the MCP servers every agent gets.
     await textbox.fill('/mcp')
     await textbox.press('Enter')
@@ -215,7 +185,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await page.reload()
     await page.getByRole('button', { name: /^Message agent/ }).click()
     await panel.getByRole('group', { name: 'Permission request: Edit fixture.txt' }).getByRole('button', { name: 'Allow', exact: true }).click()
-    expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'acp', 'print'])
+    expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'acp'])
     await expect.poll(() => fs.existsSync(path.join(root, 'fixture.txt'))).toBe(true)
     // The tool call's update replaced it in place, with its change behind one expandable diff.
     const activity = panel.getByRole('list', { name: 'What the agent is doing' })
@@ -310,36 +280,33 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect(finished.getByText('Corrected fixture reply.')).toHaveCount(1)
     await expect(panel).not.toContainText('output tokens')
     const server = captured().find(item => item.mcpServers)?.mcpServers[0]
-    // The project and the conversation whose cursor its calls move; no team or mapping credentials.
-    expect(server.env).toEqual([{ name: 'AMBIO_WORKSPACE_ID', value: 'demo' }, { name: 'AMBIO_THREAD_ID', value: expect.any(String) }])
+    // The project and the conversation whose cursor its calls move; its own way to the person's other sessions; no team or mapping credentials.
+    expect(server.env).toEqual([{ name: 'AMBIO_WORKSPACE_ID', value: 'demo' }, { name: 'AMBIO_THREAD_ID', value: expect.any(String) },
+      { name: 'AMBIO_SESSIONS_URL', value: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/) }, { name: 'AMBIO_SESSIONS_TOKEN', value: expect.any(String) }])
     expect(server.args).toContain('--ambio-host=antigravity-cli')
     await setup.openModels()
     await expect(setup.models.getByRole('menuitemradio')).toHaveText([
       /Default/, /Gemini Fixture/, /Plain Fixture/, /Claude Fixture/,
     ])
+    // Any model it offers can be used, in a conversation that began with another one too.
     await setup.chooseModel('Claude Fixture')
     await setup.close()
     await textbox.fill('Switch the model')
     await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
-    await expect(panel.getByRole('alert')).toContainText('Start a new conversation')
-    expect(orders).toHaveLength(1)
-    expect(captured().some(item => item.transport === 'print')).toBe(false)
-    await panel.getByRole('button', { name: 'New conversation', exact: true }).click()
-    await setup.chooseModel('Claude Fixture')
-    await textbox.fill('Use the other model')
-    await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
-    await expect.poll(() => captured().some(item => item.transport === 'print')).toBe(true)
-    expect(captured().find(item => item.transport === 'print').args).toEqual(expect.arrayContaining(['--model', 'claude-fixture', '--dangerously-skip-permissions']))
-    await expect(panel.locator('.ambio-inbox__transport')).toHaveCount(0)
-    // Full access on the ACP connection approves the agent's request without a card.
-    await panel.getByRole('button', { name: 'New conversation', exact: true }).click()
+    await expect.poll(() => captured().filter(item => item.configId === 'model' && item.value === 'claude-fixture' || item.prompt?.includes('Switch the model')).at(-2)?.value).toBe('claude-fixture')
+    await expect.poll(() => app.evaluate(() => !!(globalThis as any).agyPermission)).toBe(true)
+    await app.evaluate(() => (globalThis as any).agyDecide('allow'))
+    await expect.poll(async () => (await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))).filter(run => run.state === 'completed').length).toBe(2)
+    expect(captured().filter(item => item.transport === 'acp').at(-1).resumed).toBe(true)
+    // Full access approves the agent's request without a card.
+    await newConversation(page)
     await setup.chooseModel('Gemini Fixture')
     await setAgentAccess(panel, 'Antigravity CLI', 'Full access')
     await textbox.fill('Edit without asking')
     await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
-    await expect.poll(() => captured().filter(item => item.permission?.optionId === 'yes').length).toBe(2)
+    await expect.poll(() => captured().filter(item => item.permission?.optionId === 'yes').length).toBe(3)
     expect(await app.evaluate(() => (globalThis as any).agyPermission)).toBe(null)
-    await expect.poll(async () => (await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))).filter(run => run.transport === 'acp').every(run => run.state === 'completed')).toBe(true)
+    await expect.poll(async () => (await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))).every(run => run.state === 'completed')).toBe(true)
     await textbox.fill('/project-con')
     const liveCommand = commands.getByRole('option', { name: /\/project-context/ })
     await expect(liveCommand).toContainText('<scope>')
@@ -349,13 +316,6 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect.poll(() => captured().filter(item => item.command === '/project-context').length).toBe(1)
     await expect.poll(() => app.evaluate(() => (globalThis as any).agyReply)).toBe('Project context from the native command.')
     expect(captured().filter(item => item.blocks)).toHaveLength(promptCount)
-    const orderCount = orders.length
-    await panel.getByRole('button', { name: 'New conversation', exact: true }).click()
-    await setup.chooseModel('Claude Fixture')
-    await textbox.fill('/goal should stay in the draft')
-    await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
-    await expect(panel.getByRole('alert')).toContainText('/goal is unavailable on this connection')
-    expect(orders).toHaveLength(orderCount)
     await page.screenshot({ path: 'test-results/antigravity-transport.png' })
   } finally { await app.close(); fs.rmSync(home, { recursive: true, force: true }) }
 })
@@ -367,8 +327,6 @@ test('Antigravity reopens without an introduction and setup replaces a partial c
   fs.mkdirSync(root); fs.mkdirSync(path.join(home, '.ambio'))
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Antigravity fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
   fs.writeFileSync(path.join(home, '.ambio', 'agent-executable-overrides.json'), JSON.stringify({ 'antigravity-cli': path.resolve(__dirname, 'fixtures', 'antigravity-agent.cjs') }))
-  const config = path.join(home, '.gemini', 'config')
-  fs.mkdirSync(config, { recursive: true }); fs.writeFileSync(path.join(config, 'mcp_config.json'), JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
   const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env

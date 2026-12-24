@@ -18,12 +18,16 @@ export interface AgentPermissionRequest {
   workspaceId: string
   /** The turn the agent is working on, when it said. */
   messageId?: string
+  /** Set when it belongs to the conversation, by the host's id, and outlives the turn that asked. */
+  conversationId?: string
   hostId: string
   title: string
   detail?: string
   kind?: string
   /** Present when the agent is asking rather than asking permission. */
   questions?: AgentQuestion[]
+  /** The agent carries on without it: agentQuestionStore has it instead. */
+  pinned?: object
   askedAt: number
   /** Only when the agent gave a bound; otherwise it waits until answered. */
   expiresAt?: number
@@ -66,7 +70,7 @@ function drop(id: string): void {
 }
 
 function add(request: AgentPermissionRequest): void {
-  if (request.expiresAt && request.expiresAt <= Date.now()) return
+  if (request.pinned || (request.expiresAt && request.expiresAt <= Date.now())) return
   useAgentPermissionStore.setState(state => state.requests.some(item => item.id === request.id)
     ? state
     : { requests: [...state.requests, request].sort((a, b) => a.askedAt - b.askedAt) })

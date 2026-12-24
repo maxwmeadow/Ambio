@@ -92,7 +92,6 @@ export type WsMessage =
   | { type: 'indexing:complete'; payload: { totalNodes: number } }
   | { type: 'indexing:agent_ready'; payload: { totalFiles: number; totalNodes: number; mcpEndpoint: string } }
   // Go archd messages
-  | { type: 'indexing:progress'; payload: { indexed: number; total: number } }
   | { type: 'indexing:complete'; payload: { workspaceId: string } }
 
 export interface GraphPatch {
@@ -112,9 +111,10 @@ export interface AgentActivity {
 }
 
 export interface IndexingProgress {
-  filesProcessed: number
-  filesTotal: number
-  currentFile: string
+  /** Finding files (total still 0), reading them, then linking imports and calls. */
+  phase?: 'finding' | 'reading' | 'linking'
+  indexed: number
+  total: number
 }
 
 // ─── GQP Protocol Types ────────────────────────────────────────────────────
@@ -782,10 +782,12 @@ export interface CheckoutStatus {
   behind: number
   /** When the repository last heard from a remote (ms); the Floor's checkout only. */
   fetchedAt?: number
+  remoteUnverified?: boolean
   /** Where a branch with no upstream would be published; the Floor's checkout only. */
   publishRemote?: string
   /** Configured remotes for the Floor's checkout. */
   remotes?: CheckoutRemote[]
+  remoteRevision?: string
   agents: Array<{ sessionId: string; agent?: string; goal: string; startedAt: number }>
   touchedSystems: number
   collidingSystems: number
@@ -836,8 +838,10 @@ export interface RepositoryStatus {
   ahead: number
   behind: number
   fetchedAt?: number
+  remoteUnverified?: boolean
   publishRemote?: string
   remotes?: CheckoutRemote[]
+  remoteRevision?: string
   submodule?: boolean
   worktrees?: CheckoutStatus[]
   error?: string
@@ -851,4 +855,22 @@ export interface CheckoutsSnapshot {
   /** Systems more than one checkout is changing. */
   collisions: BranchCollision[]
   repositories?: RepositoryStatus[]
+  recovery?: {
+    action: string
+    branch: string
+    before: string
+    current: string
+    originals?: string
+    problem?: string
+    gitDir: string
+    locks: string[]
+    revision: string
+  }
+  repositoryIssues?: Array<{
+    folder: string
+    replaced: boolean
+    choices: Array<{ folder: string; branch: string; revision: string }>
+    /** Approves going on without a repository that is no longer there. */
+    release?: string
+  }>
 }

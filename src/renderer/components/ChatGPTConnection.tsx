@@ -1,4 +1,5 @@
 import { DisclosureSummary } from './ui/Chevron'
+import { Select } from './ui/Select'
 import { useEffect, useRef, useState } from 'react'
 import type { ChatGPTModel, ChatGPTState } from '../../shared/chatgpt'
 import { CHAT_PROVIDERS_CHANGED } from './AgentChatPanel'
@@ -37,7 +38,7 @@ export function ChatGPTConnection() {
       if (active.current) setNotice(error instanceof Error ? error.message : String(error))
     } finally { if (active.current) setBusy('') }
   }
-  return <section aria-label="ChatGPT connection" className="ambio-chatgpt">
+  return <section aria-label="ChatGPT connection" className="ambio-settings__card ambio-chatgpt">
     <header className="ambio-agent-settings__card-heading">
       <img src={openaiLogo} width="28" height="28" alt="" aria-hidden="true" />
       <div><h3>ChatGPT subscription</h3></div>
@@ -56,17 +57,14 @@ export function ChatGPTConnection() {
     {profile && <details className="ambio-agent-settings__advanced">
       <DisclosureSummary>Account and model settings</DisclosureSummary>
       <div className="ambio-settings__row">
-      <label htmlFor="chatgpt-account">ChatGPT account</label>
-      <select id="chatgpt-account" value={state?.activeId ?? ''} disabled={!!busy} onChange={event => void act('switch', () => window.ambio.selectChatGPTProfile(event.target.value))}>
-        {state?.profiles.map(item => <option key={item.id} value={item.id}>{item.label}{item.email ? `, ${item.email}` : ''}{item.connected ? '' : ', signed out'}</option>)}
-      </select>
+      <span>ChatGPT account</span>
+      <Select label="ChatGPT account" value={state?.activeId ?? ''} disabled={!!busy} onChange={id => void act('switch', () => window.ambio.selectChatGPTProfile(id))}
+        options={(state?.profiles ?? []).map(item => ({ value: item.id, label: item.label, detail: [item.email, !item.connected && 'signed out'].filter(Boolean).join(', ') }))} />
     </div>
     {profile?.sharing && <div className="ambio-settings__row">
-      <label htmlFor="chatgpt-model">Default model</label>
-      <select id="chatgpt-model" disabled={!!busy || !models.length} value={state?.model ?? models[0]?.slug ?? ''} onChange={event => void act('model', () => window.ambio.selectChatGPTModel(event.target.value))}>
-        {!models.length && <option value="">Models unavailable</option>}
-        {models.map(model => <option key={model.slug} value={model.slug}>{model.displayName}</option>)}
-      </select>
+      <span>Default model</span>
+      <Select label="Default model" disabled={!!busy || !models.length} value={state?.model ?? models[0]?.slug ?? ''} onChange={slug => void act('model', () => window.ambio.selectChatGPTModel(slug))}
+        placeholder={models.length ? 'Choose' : 'Models unavailable'} options={models.map(model => ({ value: model.slug, label: model.displayName }))} />
     </div>}
     <div className="ambio-chatgpt__actions">
       <button type="button" disabled={!!busy} onClick={() => void act('add', () => window.ambio.signInChatGPT())}>Add account or workspace</button>

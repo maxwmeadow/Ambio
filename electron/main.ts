@@ -3,13 +3,24 @@ import { pathToFileURL } from 'node:url'
 import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
 import { ResumeScheduler } from './resumeScheduler'
-import { TeamEngine, TeamEndpoint } from './agentTeams'
+import { TeamEngine, TeamEndpoint, type EndedTurn } from './agentTeams'
+import { AgentSessions, cardAllows, type SessionCaller } from './agentSessions'
+import { AgentScreen } from './agentScreen'
+import type { ScreenReply } from '../src/shared/agentScreen'
+import { AgentQuestions } from './agentQuestions'
+import { saidRequest } from '../src/shared/agentSessions'
 import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
+import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
+import { memoryClientName, type MemoryView } from '../src/shared/memory'
 import { taskRunning, taskWakeNote } from '../src/shared/backgroundTasks'
+import { deskConversationId, isChatConversation, remoteTasks } from '../src/shared/remote/changes'
+import { chatTodoTurns, currentTodos } from '../src/shared/agentTodos'
 import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
+import { CopilotSignIn } from './copilotSignIn'
+import { GrokSignIn } from './grokSignIn'
 import { isAgentSignInHost, type AgentSignInHost } from '../src/shared/agentSignIn'
 import { ChatGPTAuth } from './chatgptAuth'
 import { CHATGPT_USAGE_URL } from '../src/shared/chatgpt'
@@ -22,19 +33,19 @@ import { detectTerminalProfiles } from './terminalProfiles'
 import type { TerminalStart } from '../src/shared/terminal'
 import { isLocalUrl, type BrowserBounds } from '../src/shared/browser'
 import { listModels, validModel, codexAvailableAccess, codexAccessPending } from './agentModels'
-import { antigravityRoute } from './antigravityTransport'
+import { antigravityChoice } from './antigravityTransport'
 import { AntigravityCatalog } from './antigravityCatalog'
 import { AntigravitySignIn } from './antigravitySignIn'
 import type { AgentSignInPhase } from '../src/shared/agentSignIn'
 import { AgentChat } from './agentChat'
 import { ChatProviders } from './chatProviders'
 import { ChatProviderProxy } from './chatProviderProxy'
-import { chatProviderUsable, chatRouteModels, type ChatProviderInput, type ChatSendInput } from '../src/shared/agentChat'
+import { chatProviderUsable, chatRouteModel, chatRouteModelParts, chatRouteModels, type ChatProviderInput, type ChatSendInput } from '../src/shared/agentChat'
 import { readWindowState, restorableBounds, writeWindowState } from './windowState'
 import { initUpdates } from './updates'
 import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './fileAccess'
-import { estimateScope } from './scopeEstimate'
-import { skipReasons } from './scopeDefaults'
+import { ScopeScanner } from './scopeScanner'
+import type { ScopeProgress } from './scopeDefaults'
 import { cloneCodebase } from './projectClone'
 import { parseAmbioUrl, parseLaunchRequests, resolvePathLaunch, type LaunchRequest } from './launchRequests'
 import { containsEditorPath, EditorFiles } from './editorFiles'
@@ -61,7 +72,7 @@ import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/sh
 import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
-import { CHAT_DELIVERY, CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
+import { CHAT_DELIVERY, CLI_CLIENTS, currentClientId, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { mediaResponse } from './mediaProtocol'
 import { BrowserPages } from './browserPages'
@@ -84,7 +95,7 @@ import { TurnSessions } from './turnSessions'
 import type { HistorySource } from '../src/shared/changeHistory'
 import { agentDriver, mcpEnvironment, toolsServer } from './agentDrivers'
 import { directTurnPrompt, turnAnswer, type TurnRequest } from './directTurn'
-import type { DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding, ModelOption } from '../src/shared/agentDelivery'
+import type { AgentAccess, DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding, ModelOption } from '../src/shared/agentDelivery'
 import {
   createProjectId,
   exportManifest,
@@ -138,6 +149,7 @@ let resumeScheduler: ResumeScheduler | undefined
 let teamEngine: TeamEngine | undefined
 let teamEndpoint: TeamEndpoint | undefined
 let teamEndpointUrl = ''
+let agentSessions: AgentSessions | undefined
 /** Set by the team engine: resumes a team's lead or task its own way; undefined leaves it to the conversation. */
 let teamResume: ((entry: ResumeEntry) => Promise<void> | undefined) | undefined
 let agentSignIn: AgentSignIn | undefined
@@ -178,6 +190,8 @@ crashReporter.start({ uploadToServer: false })
 installProcessLogging(logs.main)
 
 let mainWindow: BrowserWindow | null = null
+/** Setup's folder scans, in a worker (scopeWorker.ts, built beside this file). */
+const scopeScanner = new ScopeScanner(join(__dirname, 'scopeWorker.js'))
 const dictation = new Dictation(app.isPackaged ? join(process.resourcesPath, 'dictation') : join(__dirname, '../dictation'))
 
 function isMainRenderer(contents: Electron.WebContents | null, url: string | undefined, isMainFrame: boolean): boolean {
@@ -1398,6 +1412,7 @@ function setupIPC(): void {
       .catch(error => console.warn('[main] could not end turns cut off when Ambio closed:', error))
   })
   // Ambio chat's running turns, by conversation.
+  let forgetQuestions: ((threadId: string) => void) | undefined
   const chatTurns = new Map<string, { historyId?: string; sessionId?: string }>()
   /** The checkout the Floor shows, which is the one Review Changes describes. */
   const focusedCheckout = async (workspaceId: string): Promise<string> => {
@@ -1409,6 +1424,54 @@ function setupIPC(): void {
     } catch { /* the project's own folder */ }
     return project.rootPath
   }
+  /** Codex's memory in the sessions Ambio starts: on, unless the person said otherwise here or in Codex's own config. */
+  const codexMemoryOn = () => {
+    const chosen = readAppSettings().codexMemory
+    return chosen === 'auto' ? !codexMemoryRefused({ home: os.homedir(), env: process.env }) : chosen === 'on'
+  }
+  /** Grok Build's, by the same rule. */
+  const grokMemoryOn = () => {
+    const chosen = readAppSettings().grokMemory
+    return chosen === 'auto' ? !grokMemoryRefused({ home: os.homedir(), env: process.env }) : chosen === 'on'
+  }
+  /** What each client remembers and which files instruct it, for the Memory panel and phones. */
+  const memory = (() => {
+    // The panel describes the checkout on the map. A phone has no map: it asks for the one its conversation works in.
+    const place = async (workspaceId: string, working?: string) => ({
+      root: working ? checkoutForThread(chatProject(workspaceId).rootPath, deliveryRunner.list(workspaceId).filter(run => run.threadId === working)) : await focusedCheckout(workspaceId),
+      home: os.homedir(), env: process.env,
+    })
+    const installed = () => {
+      const found = new Set(availableTargets().filter(target => target.route === 'run' && target.available).map(target => target.id))
+      return CLI_CLIENTS.map(client => client.id as string).filter(id => found.has(id))
+    }
+    const files = async (workspaceId: string, conversationId?: string, working?: string) => instructionFiles(await place(workspaceId, working), chatProject(workspaceId).rootPath, [...installed(), ...(chatProviders.list().some(chatProviderUsable) ? [CHAT_DELIVERY] : [])],
+      conversationId ? deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId).flatMap(run => run.instructionFiles ?? []) : [])
+    const file = async (workspaceId: string, id: string, working?: string) => {
+      const found = (await files(workspaceId, undefined, working)).find(item => item.id === id)
+      if (!found) throw new Error('That file is no longer there.')
+      return found
+    }
+    return {
+      list: async (workspaceId: string, conversationId?: string, working?: string): Promise<MemoryView> =>
+        ({ clients: clientMemories(await place(workspaceId, working), installed(), { codex: codexMemoryOn(), grok: grokMemoryOn() }), files: await files(workspaceId, conversationId, working) }),
+      saved: (workspaceId: string, conversationId: string) => deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId && run.memory?.length)
+        .map(run => ({ turnId: run.messageId, run: run.key, clientId: run.hostId, client: memoryClientName(clientLabel(run.hostId)), notes: run.memory! })),
+      note: async (workspaceId: string, clientId: string, id: string, working?: string) => readNote(await place(workspaceId, working), clientId, id),
+      create: async (workspaceId: string, clientId: string, title: string, text: string, working?: string) => createNote(await place(workspaceId, working), clientId, title, text),
+      save: async (workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string, working?: string) => saveNote(await place(workspaceId, working), clientId, id, title, text, hash),
+      remove: async (workspaceId: string, clientId: string, id: string, working?: string) => deleteNote(await place(workspaceId, working), clientId, id),
+      undo: async (workspaceId: string, run: string, id: string) => deliveryRunner.undoNote(workspaceId, run, id),
+      file: async (workspaceId: string, id: string, working?: string) => readInstructionFile(await file(workspaceId, id, working)),
+      saveFile: async (workspaceId: string, id: string, text: string, hash: string, working?: string) => saveInstructionFile(await file(workspaceId, id, working), text, hash),
+      /** The file as Ambio's editor opens it: a project's own, or one of the person's outside it. */
+      open: async (workspaceId: string, id: string): Promise<EditorFile> => {
+        const found = await file(workspaceId, id)
+        const root = editorRoot(workspaceId)
+        return found.inProject && root ? { kind: 'project', path: found.path, relPath: relative(fs.realpathSync(root), found.path) } : editorFiles.select(fs.realpathSync(found.path))
+      },
+    }
+  })()
   const historySource = (source: unknown): HistorySource => {
     const value = source as HistorySource | undefined
     if (value?.kind === 'working') return { kind: 'working' }
@@ -1423,6 +1486,7 @@ function setupIPC(): void {
   })
   agentChat = new AgentChat({
     teamEndpoint: workspaceId => teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.projectToken(workspaceId) } : undefined,
+    sessionsEndpoint: workspaceId => teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.conversationToken(workspaceId) } : undefined,
     teamLead: conversation => {
       const found = teamEngine?.ofThread(conversation.workspaceId, `chat:${conversation.id}`)
       return found && !found.task ? teamEngine!.leadBrief(found.session, { sessionArgument: true }) : undefined
@@ -1443,9 +1507,10 @@ function setupIPC(): void {
     turnEnded: (conversation, outcome, answer) => {
       const teamThread = `chat:${conversation.id}`
       const inTeam = !conversation.mappingAttemptId && !!teamEngine?.ofThread(conversation.workspaceId, teamThread)
-      if (inTeam) void teamEngine!.turnEnded(conversation.workspaceId, teamThread, {
-        state: outcome, ...(conversation.failure ? { failure: conversation.failure } : {}), ...(answer ? { answer } : {}), rootPath: conversation.rootPath,
-      }).then(handled => {
+      const ended: EndedTurn = { state: outcome, ...(conversation.failure ? { failure: conversation.failure } : {}), ...(answer ? { answer } : {}), rootPath: conversation.rootPath }
+      const teamEnded = inTeam ? teamEngine!.turnEnded(conversation.workspaceId, teamThread, ended) : undefined
+      if (!conversation.mappingAttemptId) tellSessions(conversation.workspaceId, teamThread, ended, teamEnded)
+      if (teamEnded) void teamEnded.then(handled => {
         if (!handled && outcome === 'failed' && conversation.failure?.class === 'usage_limit') resumeScheduler?.schedule({ workspaceId: conversation.workspaceId, kind: 'team-lead', threadId: teamThread, client: 'ambio-chat', clientLabel: 'Ambio chat', model: conversation.model, failure: conversation.failure, failedTurn: `${conversation.id}:${conversation.updatedAt}` })
       }).catch(() => {})
       if (!inTeam && outcome === 'failed' && conversation.failure?.class === 'usage_limit' && !conversation.mappingAttemptId) {
@@ -1547,7 +1612,7 @@ function setupIPC(): void {
   ipcMain.handle('chat:provider-save', (_event, input: ChatProviderInput) => { ensureChatIdle(); return chatProviders.save(input) })
   ipcMain.handle('chat:provider-test', (_event, input: ChatProviderInput) => chatProviders.test(input))
   ipcMain.handle('chat:provider-remove', (_event, id: string) => { ensureChatIdle(); chatProviders.remove(id) })
-  ipcMain.handle('chat:delete', (_event, id: string) => { resumeScheduler?.cancelThread(`chat:${id}`); return agentChat!.remove(id) })
+  ipcMain.handle('chat:delete', (_event, id: string) => { resumeScheduler?.cancelThread(`chat:${id}`); forgetQuestions?.(`chat:${id}`); return agentChat!.remove(id) })
   ipcMain.handle('chat:list', async (_event, workspaceId: string, mappingAttemptId?: string) => { if (mappingAttemptId || agentChat!.needsMappingRecovery(workspaceId)) await recoverMappingAttempts(workspaceId); return agentChat!.list(workspaceId) })
   ipcMain.handle('chat:create', (_event, workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => { ensureChatReady(); return agentChat!.create(workspaceId, providerId, model, mappingAttemptId) })
   ipcMain.handle('chat:snapshot', (_event, id: string) => agentChat!.snapshot(id))
@@ -1830,6 +1895,15 @@ function setupIPC(): void {
     checkEditorSender(event)
     return editorFiles.save(file, editorRoot(workspaceId), content, hash)
   })
+
+  ipcMain.handle('memory:list', (event, workspaceId: string, conversationId?: string) => { checkEditorSender(event); return memory.list(workspaceId, conversationId) })
+  ipcMain.handle('memory:note', (event, workspaceId: string, clientId: string, id: string) => { checkEditorSender(event); return memory.note(workspaceId, clientId, id) })
+  ipcMain.handle('memory:create', (event, workspaceId: string, clientId: string, title: string, text: string) => { checkEditorSender(event); return memory.create(workspaceId, clientId, title, text) })
+  ipcMain.handle('memory:save', (event, workspaceId: string, clientId: string, id: string, title: string, text: string, hash: string) => { checkEditorSender(event); return memory.save(workspaceId, clientId, id, title, text, hash) })
+  ipcMain.handle('memory:delete', (event, workspaceId: string, clientId: string, id: string) => { checkEditorSender(event); return memory.remove(workspaceId, clientId, id) })
+  ipcMain.handle('memory:restore', (event, token: string) => { checkEditorSender(event); restoreNote(token) })
+  ipcMain.handle('memory:undo', (event, workspaceId: string, run: string, id: string) => { checkEditorSender(event); return memory.undo(workspaceId, run, id) })
+  ipcMain.handle('memory:open-file', (event, workspaceId: string, id: string) => { checkEditorSender(event); return memory.open(workspaceId, id) })
 
   ipcMain.handle('project:clear-recent', () => {
     saveRecentProjects(loadRecentProjects().map(project => ({ ...project, hiddenFromRecents: true })))
@@ -2169,19 +2243,23 @@ function setupIPC(): void {
     }
   })
 
-  // Show item in Finder/Explorer
-  ipcMain.handle('fs:estimate-scope', (_event, rootPath: string, ignored: string[], included?: string[]) => {
+  // Setup's scans run in a worker (scopeScanner.ts), so no window freezes.
+  const scopeProgress = (event: Electron.IpcMainInvokeEvent, rootPath: string) => (progress: ScopeProgress) => {
+    if (!event.sender.isDestroyed()) event.sender.send('fs:scope-progress', rootPath, progress)
+  }
+  ipcMain.handle('fs:estimate-scope', (event, rootPath: string, ignored: string[], included?: string[]) => {
     if (typeof rootPath !== 'string' || !isInside(rootPath, projectRoots())) return null
     const strings = (list: unknown) => (Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [])
-    return estimateScope(rootPath, strings(ignored), {}, Array.isArray(included) ? strings(included) : undefined)
+    return scopeScanner.estimate(rootPath, strings(ignored), Array.isArray(included) ? strings(included) : undefined, scopeProgress(event, rootPath))
   })
 
   // Why setup leaves each entry of a folder out by default (scopeDefaults.ts).
-  ipcMain.handle('fs:skip-reasons', (_event, rootPath: string, dirPath: string) => {
+  ipcMain.handle('fs:skip-reasons', (event, rootPath: string, dirPath: string) => {
     if (typeof rootPath !== 'string' || typeof dirPath !== 'string' || !isInside(dirPath, projectRoots())) return {}
-    return skipReasons(rootPath, dirPath)
+    return scopeScanner.reasons(rootPath, dirPath, scopeProgress(event, rootPath))
   })
 
+  // Show item in Finder/Explorer
   ipcMain.handle('shell:show-item', (_event, filePath: string) => {
     if (typeof filePath !== 'string' || !isInside(filePath, [...projectRoots(), CONFIG_DIR])) return
     shell.showItemInFolder(filePath)
@@ -2293,6 +2371,10 @@ function setupIPC(): void {
     return target ? listModels(hostId, target.launcher, os.homedir()) : []
   }
   let antigravitySignInPhase: AgentSignInPhase | undefined
+  /** Who each agent whose models depend on the account was last signed in as. */
+  const accounts = new Map<string, string>()
+  const copilotLauncher = () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'copilot-cli')?.launcher
+  const grokLauncher = () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'grok')?.launcher
   const signIn = new AgentSignIn({
     codex: codexSignIn({
       launcher: () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'codex')?.launcher,
@@ -2305,7 +2387,18 @@ function setupIPC(): void {
       url => shell.openExternal(url),
       () => deliveryRunner.hasActiveHost('claude-code'),
     ),
+    'copilot-cli': new CopilotSignIn(copilotLauncher, url => shell.openExternal(url), () => deliveryRunner.hasActiveHost('copilot-cli')),
+    grok: new GrokSignIn(grokLauncher, () => deliveryRunner.hasActiveHost('grok')),
   }, state => {
+    // Another Copilot or Grok account may be offered other models.
+    if ((state.hostId === 'copilot-cli' || state.hostId === 'grok') && (state.phase === 'signedIn' || state.phase === 'signedOut')) {
+      const { hostId } = state
+      const account = `${state.phase}:${state.account ?? ''}`, known = accounts.get(hostId)
+      if (known !== undefined && known !== account) {
+        void listModels(hostId, hostId === 'grok' ? grokLauncher() : copilotLauncher(), os.homedir(), { fresh: true }).finally(() => agentModelsChanged(hostId))
+      }
+      accounts.set(hostId, account)
+    }
     // A new Antigravity sign-in can change which models its account offers.
     if (state.hostId === 'antigravity-cli') {
       if (state.phase === 'signedIn' && antigravitySignInPhase === 'verifying') {
@@ -2355,16 +2448,15 @@ function setupIPC(): void {
     const last = runs.filter(run => run.hostId === hostId).sort((a, b) => b.startedAt - a.startedAt)[0]
     const connection = commandConnection(hostId, {
       codexTransport: hostId === 'codex' && threadId ? deliveryRunner.codexTransport(workspaceId, threadId) ?? scope.codexTransport : scope.codexTransport,
-      transport: hostId === 'antigravity-cli' && threadId ? deliveryRunner.conversationTransport(workspaceId, threadId, hostId) ?? scope.transport : last?.transport ?? scope.transport,
+      transport: last?.transport ?? scope.transport,
     })
     if (!connection) return []
     const root = checkoutForThread(project.rootPath, runs)
     const key = commandsKey(workspaceId, threadId, hostId)
     const live = liveCommands.get(key)
     const session = deliveryRunner.session(workspaceId, threadId, hostId)
-    if (!scope.refresh && live?.root === fs.realpathSync(root) && live.session === session) return live.commands
+    if (!scope.refresh && live?.root === fs.realpathSync(root) && live.session === session) return connection === 'muse' ? [...nativeMaintenance(connection, !!session), ...live.commands] : live.commands
     if (scope.refresh) liveCommands.delete(key)
-    if (connection === 'muse') return nativeMaintenance(connection, !!session)
     const consoleLauncher = hostId === 'antigravity-cli' && process.platform === 'win32' ? archdBinaryPath() : undefined
     const launcher = consoleLauncher
       ? { ...target.launcher, command: consoleLauncher, args: ['agent-catalog', target.launcher.command, ...target.launcher.args] }
@@ -2394,12 +2486,15 @@ function setupIPC(): void {
     agentModelsChanged(hostId)
     return models
   })
-  // Each agent says which access levels it honours and whether it takes messages while it works.
-  ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(({ launcher, ...host }) => {
-    // Antigravity CLI offers the levels of its ACP connection; a print conversation narrows them to none.
-    const driver = host.route === 'run' ? agentDriver(host.id, 'acp') : undefined
-    if (host.id === 'codex') return { ...host, access: launcher && host.available ? codexAvailableAccess(launcher) : ['confirm', 'full'], ...(launcher && host.available && codexAccessPending(launcher) ? { accessPending: true } : {}) }
-    return { ...host, ...(driver?.access ? { access: driver.access } : {}) }
+  /** The access levels each agent says it honours. */
+  const accessLevels = ({ id, route, available, launcher }: ReturnType<typeof availableTargets>[number]): AgentAccess[] | undefined => {
+    if (id === 'codex') return launcher && available ? codexAvailableAccess(launcher) : ['confirm', 'full']
+    return route === 'run' ? agentDriver(id)?.access : undefined
+  }
+  ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(target => {
+    const { launcher, ...host } = target
+    const access = accessLevels(target)
+    return { ...host, ...(access ? { access } : {}), ...(host.id === 'codex' && launcher && host.available && codexAccessPending(launcher) ? { accessPending: true } : {}) }
   }))
   ipcMain.handle('agent:locate-executable', async (_event, hostId: string) => {
     const client = CLI_CLIENTS.find(client => client.id === hostId)
@@ -2492,6 +2587,16 @@ function setupIPC(): void {
   })
   // One bootstrap per attempt: retries must not rotate a live agent's credential.
   const mappingLaunches = new Map<string, Promise<unknown>>()
+  /** A turn ended: the session that waits for its answer hears it, unless its team goes on with it. */
+  const tellSessions = (workspaceId: string, threadId: string, ended: EndedTurn, teamEnded?: Promise<boolean>) => {
+    void Promise.resolve(teamEnded).catch(() => false).then(handled => {
+      const led = teamEngine?.ofThread(workspaceId, threadId)
+      const busy = !!led && !led.task && led.session.tasks.some(task => ['starting', 'working', 'waiting-reset'].includes(task.state))
+      agentSessions?.turnEnded(workspaceId, threadId, ended, !!handled || busy)
+    }).catch(error => console.warn('[sessions]', error instanceof Error ? error.message : error))
+  }
+  /** What each conversation's latest turn may do, for its `sessions` calls. */
+  const turnFacts = new Map<string, Omit<SessionCaller, 'teamTask'>>()
   const deliver = async (request: DeliveryRequest, origin: { resume?: boolean; wake?: boolean; team?: { sessionId: string; taskId?: string } } = {}) => {
     if (!request || ![request.workspaceId, request.messageId, request.hostId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 256)) throw new Error('Invalid work-order destination.')
     const project = loadRecentProjects().find(item => item.id === request.workspaceId)
@@ -2545,19 +2650,16 @@ function setupIPC(): void {
       const leadSession = teamOf && !teamOf.task ? teamOf.session : undefined
       const teamLink = origin.team ?? (teamOf ? { sessionId: teamOf.session.id, ...(teamOf.task ? { taskId: teamOf.task.id } : {}) } : undefined)
       const teamAccess = leadSession && teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.tokenFor(leadSession) } : undefined
+      const sessionsAccess = !mapping && teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.conversationToken(project.id, conversation) } : undefined
       const antigravity = request.hostId === 'antigravity-cli'
       const prior = antigravity ? deliveryRunner.list(project.id).filter(run => run.threadId === conversation && run.hostId === request.hostId).sort((a, b) => b.startedAt - a.startedAt)[0] : undefined
-      const models = antigravity ? antigravityCatalog.read(target.launcher!).models : []
-      const pinned = antigravity ? deliveryRunner.conversationTransport(project.id, conversation, request.hostId) : undefined
       const selected = validModel(request.model) ? request.model : prior?.model
-      // A conversation from before the cache existed still has its ACP route.
-      // Its real session validates that model and its thinking level on resume.
-      if (pinned === 'acp' && selected && prior?.model === selected && !models.some(model => model.id === selected || model.aliases?.includes(selected))) {
-        models.push({ id: selected, label: selected, transport: 'acp' })
-      }
-      const chosen = antigravity ? antigravityRoute(models, selected, pinned,
+      const models = antigravity && selected ? [...(await antigravityCatalog.load(target.launcher!).catch(() => antigravityCatalog.read(target.launcher!))).models] : []
+      // A conversation goes on with its model when the catalog cannot be read:
+      // the session it opens validates the model and its thinking level.
+      if (selected && prior?.model === selected && !models.length) models.push({ id: selected, label: selected })
+      const chosen = antigravity ? antigravityChoice(models, selected,
         validModel(request.thinking) ? request.thinking : prior?.model === selected ? prior?.thinking : undefined) : undefined
-      const useAntigravityAcp = chosen?.transport === 'acp'
       // Another agent's effort level is honoured only when its chosen model lists it.
       const effortModels = !antigravity && validModel(request.model) && validModel(request.thinking) ? await listModels(request.hostId, target.launcher, os.homedir()) : []
       const effort = effortModels.find(model => model.id === request.model)?.thinkingLevels?.some(level => level.id === request.thinking) ? request.thinking : undefined
@@ -2572,7 +2674,7 @@ function setupIPC(): void {
       }
       // A turn continues the host session its conversation already has, when
       // the host can; the conversation itself reaches the agent through Ambio.
-      const driver = agentDriver(request.hostId, chosen?.transport)
+      const driver = agentDriver(request.hostId)
       // A /plan turn may not change files; nor may Codex's /review (below).
       const planTurn = body.plan === true
       const threadId = conversation
@@ -2588,8 +2690,7 @@ function setupIPC(): void {
       let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.
-      // Antigravity's print route always runs with full access, so only that level is honoured there.
-      const honoured = driver?.access ?? (antigravity ? ['full'] : undefined)
+      const honoured = driver?.access
       // A team's task runs at its agent's own level, or the most its route offers below it; never above.
       const stepped = origin.team?.taskId && isAgentAccess(request.access) && honoured && !honoured.includes(request.access) ? accessAtMost(request.access, honoured) : undefined
       if (stepped) request = { ...request, access: stepped }
@@ -2610,10 +2711,10 @@ function setupIPC(): void {
       if ((command || request.codexReview) && leadSession && leadSession.lead.member.client !== request.hostId) {
         throw new Error('The team changed leads while this command was waiting. Run it in a conversation with its original agent.')
       }
-      const connection = commandConnection(request.hostId, { codexTransport, transport: chosen?.transport })
+      const connection = commandConnection(request.hostId, { codexTransport })
       const review = request.codexReview || (connection === 'codex' && command?.name === 'review' && !command.path)
       const compact = (connection === 'codex' || connection === 'muse') && command?.name === 'compact' && !command.path
-      if (command && (!connection || connection === 'codex' && !review && !compact && !command.path || connection === 'muse' && !compact)) {
+      if (command && (!connection || connection === 'codex' && !review && !compact && !command.path)) {
         throw new Error(`/${command.name} is unavailable on this connection. Open the command picker on a supported connection.`)
       }
       if (review && (!nativeCodex || mapping || planTurn)) throw new Error('/review needs Codex over its App Server connection, in an ordinary conversation.')
@@ -2631,40 +2732,37 @@ function setupIPC(): void {
       if (workRequest) prompt = resume && freshPrompt ? directTurnPrompt(workRequest, { withConversation: false, title }) : freshPrompt
       // A /plan turn, and Codex's /review, may not change files.
       const readOnly = planTurn || review
-      const turn = { readOnly, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
+      const turn = { readOnly, ...(request.hostId === 'codex' ? { codexMemory: codexMemoryOn() } : {}), messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(sessionsAccess ? { sessions: sessionsAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.hostId === 'codex' && !nativeCodex && request.access !== undefined) throw new Error('Codex exec conversations offer no access level. Start a native conversation to choose one.')
       const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, freshPrompt, turn)
       // An ACP agent is given Ambio's tools for the session and continues or
       // restarts the session itself.
       const session = driver?.acp || driver?.acpArgs || driver?.muse
+      const level = request.access ?? (antigravity ? 'confirm' : 'full')
+      const acpAccess = mapping ? undefined : driver?.acpAccess?.[level]
       const acp = session ? {
         resume,
-        ...(useAntigravityAcp ? {
-          model: turn.model, thinking: chosen?.thinking,
-          strictResume: true, steering: !mapping,
-          // Full access answers the agent's requests itself (acpPermission); anything else asks in the conversation.
-          // A mapping turn always runs with full access: setup shows no permission cards.
-          ...(request.access === 'full' || mapping ? {} : { onPermission: async (question: { title: string; detail: string; kind?: string }, signal: AbortSignal) => {
-            const response = await archdJson('/api/agent/permission', { method: 'POST', signal,
-              body: JSON.stringify({ workspaceId: project.id, messageId: request.messageId, hostId: request.hostId, ...question }) })
-            return response.status === 200 && response.body?.decision === 'allow'
-          } }),
-        } : {}),
+        freshPrompt,
+        ...(antigravity ? { model: turn.model, thinking: chosen?.thinking, steering: !mapping } : {}),
+        ...(driver?.acpCopilot ? { steering: !mapping } : {}),
+        ...(request.hostId === 'grok' || driver?.muse ? { model: turn.model, thinking: effort, steering: !mapping } : {}),
+        // Below full access the agent's requests go to the person. A mapping turn
+        // always runs with full access: setup shows no permission cards. An
+        // Antigravity turn sent with no level asks.
+        ...(acpAccess ? { access: acpAccess } : {}),
         ...(attachments.length ? { attachments } : {}),
         ...(command ? { command } : {}),
         mcpServers: [
-          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, threadId, mapping, teamAccess)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
-          // ACP agents offer the model only the servers named here (Antigravity
-          // CLI 1.5.6 connects to the ones in its own config but does not list
-          // their tools), so Ambio tools goes in too. Mapping uses only Ambio.
+          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, threadId, mapping, teamAccess, sessionsAccess)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
+          // An ACP agent is given each server for its session, whatever its own
+          // settings name, so Ambio tools goes in too. Mapping uses only Ambio.
           ...((tools => tools ? [{ name: TOOLS_SERVER_NAME, command: tools.command, args: tools.args, env: Object.entries(tools.env).map(([name, value]) => ({ name, value })) }] : [])(toolsServer({ ...turn, hostId: request.hostId }))),
         ],
       } : undefined
       // A host with both ways in is tried as a session first; print mode is the
       // same turn started the way it always was.
       const driverTurn = { hostId: request.hostId, mcp: mcpLaunchSpec(), workspaceId: project.id, prompt, ...turn }
-      const plan = useAntigravityAcp ? { args: ['acp'], stdin: undefined, sessionId: undefined }
-        : nativeCodex ? { args: driver!.appServerArgs!(driverTurn), stdin: undefined, sessionId: undefined }
+      const plan = nativeCodex ? { args: driver!.appServerArgs!(driverTurn), stdin: undefined, sessionId: undefined }
         : driver?.acpArgs ? { args: driver.acpArgs(driverTurn), stdin: undefined, sessionId: undefined } : deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, prompt, { ...turn, resume: session ? undefined : resume })
       historyId = mapping ? undefined : await changeHistory.begin({
         workspaceId: project.id, rootPath: workPath, conversationId: threadId, title: held?.request.note || body.note || 'Agent turn',
@@ -2677,32 +2775,36 @@ function setupIPC(): void {
         void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
       }
       if (isAgentSignInHost(request.hostId) && signIn.isSigningOut(request.hostId)) throw new Error('Wait for sign-out to finish before starting a turn.')
+      if (!mapping) turnFacts.set(`${project.id}\0${threadId}`, { client: request.hostId, access: isAgentAccess(level) ? level : 'full', planning: readOnly, ...(turn.model ? { model: turn.model } : {}), ...(chosen?.thinking ?? effort ? { thinking: chosen?.thinking ?? effort } : {}) })
       const run = await deliveryRunner.start({
         ...request, ...(origin.wake ? { wake: true } : {}), rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
-        team: teamLink,
+        team: teamLink, ...(request.hostId === 'grok' && !mapping ? { grokMemory: grokMemoryOn() } : {}),
         codexTransport, command: command ?? (review ? { name: 'review', args: '', standalone: true, hostId: request.hostId } : undefined),
-        ...(!mapping && (connection === 'acp' || connection === 'claude') ? { onCommands: (commands: AgentCommand[]) => {
+        ...(!mapping && (connection === 'acp' || connection === 'claude' || connection === 'muse') ? { onCommands: (commands: AgentCommand[]) => {
           const key = commandsKey(project.id, threadId, request.hostId)
           if (liveCommands.size >= 100 && !liveCommands.has(key)) liveCommands.delete(liveCommands.keys().next().value!)
           liveCommands.set(key, { root: fs.realpathSync(workPath), session: deliveryRunner.session(project.id, threadId, request.hostId) ?? resume, commands })
           const contents = mainWindow?.webContents
           if (contents && !contents.isDestroyed()) contents.send('agent:commands-updated', { workspaceId: project.id, threadId, hostId: request.hostId })
         } } : {}),
-        ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : driver?.acp || driver?.acpArgs ? { transport: 'acp' as const, thinking: effort } : effort ? { thinking: effort } : {}),
+        ...(chosen ? { transport: 'acp' as const, model: turn.model, thinking: chosen.thinking } : driver?.acp || driver?.acpArgs ? { transport: 'acp' as const, thinking: effort } : effort ? { thinking: effort } : {}),
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'confirm' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review, compact } } : {}),
-        ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
-        ...(command || review || antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
+        ...(acp ? driver?.muse ? { muse: { ...acp, ...(!mapping && request.access ? { museAccess: driver.museAccess?.[request.access] } : {}) } } : { acp } : {}),
+        // Copilot's print mode cannot ask, so it stands in only at full access.
+        ...(command || review || nativeCodex || driver?.acp || driver?.muse || acpAccess ? {} : { fresh: printPlan }),
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
           const answer = ended.state === 'completed' ? turnAnswer(events) || (command?.standalone ? `/${command.name} finished.` : '') : undefined
           // A team's turn: the engine moves the task on, wakes the lead, or hands the lead to a backup.
-          const teamEnded = teamLink ? teamEngine?.turnEnded(project.id, threadId, {
+          const turnEnded: EndedTurn = {
             state: ended.state === 'interrupted' ? 'interrupted' : ended.state === 'launch-failed' ? 'launch-failed' : ended.state === 'completed' ? 'completed' : ended.state === 'stopped' ? 'stopped' : 'failed',
             ...(command || review ? { nativeCommand: true } : {}),
             ...(ended.failure ? { failure: ended.failure } : {}), answer: answer ?? turnAnswer(events),
             filesChanged: [...new Set(events.flatMap(event => (event.fileTargets ?? []).filter(target => target.operation !== 'read').map(target => target.path)))],
-            rootPath: workPath,
-          }).catch(() => false) : undefined
+            rootPath: workPath, ...(workPath !== project.rootPath ? { worktree: true } : {}),
+          }
+          const teamEnded = teamLink ? teamEngine?.turnEnded(project.id, threadId, turnEnded).catch(() => false) : undefined
+          if (!mapping) tellSessions(project.id, threadId, turnEnded, teamEnded)
           if (teamEnded) void teamEnded.then(handled => {
             if (!handled && ended.state === 'failed' && ended.failure?.class === 'usage_limit' && !teamLink?.taskId) {
               resumeScheduler?.schedule({ workspaceId: project.id, kind: 'team-lead', threadId, client: request.hostId, clientLabel: target.label, ...(turn.model ? { model: turn.model } : {}), ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })
@@ -2803,8 +2905,11 @@ function setupIPC(): void {
   const teamMemberAvailable = (member: TeamMember) => member.client === AMBIO_CHAT_CLIENT
     ? chatProviders.list().some(item => item.id === member.connection)
     : availableTargets().some(host => host.id === member.client && host.route === 'run' && host.available)
-  teamEngine = new TeamEngine(CONFIG_DIR, {
-    startTurn: async input => {
+  /** A turn Ambio starts for a team or for another session, in a new conversation or one that exists. */
+  const startAgentTurn = async (input: {
+    workspaceId: string; threadId?: string; member: TeamMember; text: string; where?: 'here' | 'worktree'; access?: string
+    team?: { sessionId: string; taskId?: string }; title?: string; created?: (threadId: string) => void
+  }): Promise<{ threadId: string; runKey?: string; access?: string }> => {
       const member = input.member
       if (member.client === AMBIO_CHAT_CLIENT) {
         ensureChatReady()
@@ -2812,7 +2917,8 @@ function setupIPC(): void {
         if (!id) {
           if (!member.connection) throw new Error('This team member uses Ambio chat without a connection.')
           id = (await agentChat!.create(input.workspaceId, member.connection, member.model)).id
-          nameConversation({ workspaceId: input.workspaceId, threadId: id, title: input.text.split(/\r?\n/).find(line => line.trim())?.slice(0, 70) ?? 'Team task', source: 'agent' })
+          nameConversation({ workspaceId: input.workspaceId, threadId: id, title: input.title ?? input.text.split(/\r?\n/).find(line => line.trim())?.slice(0, 70) ?? 'Team task', source: 'agent' })
+          input.created?.(`chat:${id}`)
         }
         await agentChat!.send({ conversationId: id, text: input.text, ...(member.model ? { model: member.model } : {}), ...(member.model && member.thinking ? { thinking: member.thinking } : {}) })
         return { threadId: `chat:${id}` }
@@ -2821,6 +2927,10 @@ function setupIPC(): void {
       // on another thread only when that thread already exists.
       const messageId = resumeId()
       const threadId = input.threadId ?? messageId
+      if (!input.threadId) {
+        if (input.title) nameConversation({ workspaceId: input.workspaceId, threadId, title: input.title, source: 'agent' })
+        input.created?.(threadId)
+      }
       const sent = await archdJson('/api/canvas/send', { method: 'POST', body: JSON.stringify({ id: messageId, workspaceId: input.workspaceId, note: input.text, selection: '[]', threadId, deliveryMode: 'addressed' }) })
       if (sent.status !== 200 && sent.status !== 201) throw failure('Could not start the task', sent.body)
       try {
@@ -2828,31 +2938,37 @@ function setupIPC(): void {
           workspaceId: input.workspaceId, messageId, hostId: member.client,
           ...(member.model ? { model: member.model } : {}), ...(member.thinking ? { thinking: member.thinking } : {}),
           ...(input.access ? { access: input.access as DeliveryRequest['access'] } : {}), ...(input.where ? { where: input.where } : {}),
-        }, { resume: true, team: input.team })
+        }, { resume: true, ...(input.team ? { team: input.team } : {}) })
+        if (!input.team && result.run.state === 'launch-failed') throw new Error(result.run.detail || 'The agent did not start.')
         return { threadId, runKey: result.run.key, ...('access' in result && result.access ? { access: result.access } : {}) }
       } catch (error) {
         // A request no agent took is withdrawn, so it does not wait in the conversations as if someone were on it.
         await archdJson('/api/canvas/cancel', { method: 'POST', body: JSON.stringify({ workspaceId: input.workspaceId, msgId: messageId }) }).catch(() => {})
         throw error
       }
-    },
-    steer: async (workspaceId, threadId, text) => {
+  }
+  const agentTurns = {
+    steer: async (workspaceId: string, threadId: string, text: string) => {
       if (chatIdOf(threadId)) return false
       const run = activeRuns(workspaceId, threadId).find(item => item.canSteer)
       if (!run) return false
       await deliveryRunner.steer(workspaceId, run.key, text)
       return true
     },
-    working: (workspaceId, threadId) => {
+    working: (workspaceId: string, threadId: string) => {
       const chatId = chatIdOf(threadId)
       if (chatId) { try { return ['working', 'waiting'].includes(agentChat!.cached(chatId).conversation.state) } catch { return false } }
       return activeRuns(workspaceId, threadId).length > 0
     },
-    stop: async (workspaceId, threadId) => {
+    stop: async (workspaceId: string, threadId: string) => {
       const chatId = chatIdOf(threadId)
       if (chatId) { await agentChat!.stop(chatId).catch(() => {}); return }
       for (const run of activeRuns(workspaceId, threadId)) await deliveryRunner.stop(workspaceId, run.key).catch(() => {})
     },
+  }
+  teamEngine = new TeamEngine(CONFIG_DIR, {
+    startTurn: startAgentTurn,
+    ...agentTurns,
     available: teamMemberAvailable,
     usage: client => {
       if (client === AMBIO_CHAT_CLIENT) return Promise.resolve(undefined)
@@ -2868,6 +2984,144 @@ function setupIPC(): void {
     changed: (workspaceId, sessions) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('team-sessions:changed', { workspaceId, sessions }) },
     teamsChanged: teams => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('teams:changed', teams) },
   }, () => new Set([...CLI_CLIENTS.map(client => client.id), AMBIO_CHAT_CLIENT]))
+  // ─── Sessions agents start and message (electron/agentSessions.ts) ─────────
+  const chatOf = (workspaceId: string, threadId: string) => {
+    const id = chatIdOf(threadId)
+    try { const conversation = id ? agentChat!.cached(id).conversation : undefined; return conversation?.workspaceId === workspaceId ? conversation : undefined } catch { return undefined }
+  }
+  const sessionCards = new Set<{ workspaceId: string }>()
+  // One no agent or person has named yet goes by its first message, as the lists show it.
+  const named = <T extends { id: string; title?: string }>(item: T): T => {
+    if (item.title) return item
+    const said = saidRequest(hostRuntime?.store.snapshot(item.id)?.turns[0]?.request.text ?? '').text
+    const title = said.split(/\r?\n/).find(line => line.trim())?.trim().slice(0, 70)
+    return title ? { ...item, title } : item
+  }
+  const sessionList = (workspaceId: string) => (hostRuntime?.store.listConversations(workspaceId) ?? [])
+    .filter(item => !hostRuntime!.indexer.isForgotten(item.id) && !hostRuntime!.indexer.isForgotten(deskConversationId(item.id)) && !teamEngine?.ofThread(workspaceId, item.id)?.task).map(named)
+  const sessionCaller = (workspaceId: string, threadId: string): SessionCaller | undefined => {
+    if (!agentTurns.working(workspaceId, threadId)) return undefined
+    const teamTask = !!teamEngine?.ofThread(workspaceId, threadId)?.task
+    const chat = chatOf(workspaceId, threadId)
+    if (chat) return chat.mappingAttemptId ? undefined : { client: AMBIO_CHAT_CLIENT, access: 'confirm', planning: !!chat.plan, teamTask, ...(chat.model ? { model: chatRouteModel(chat.providerId, chat.model) } : {}), ...(chat.thinking ? { thinking: chat.thinking } : {}) }
+    const facts = turnFacts.get(`${workspaceId}\0${threadId}`)
+    return facts && { ...facts, teamTask }
+  }
+  agentSessions = new AgentSessions(CONFIG_DIR, {
+    projects: () => loadRecentProjects().map(project => ({ id: project.id, name: project.name })),
+    list: sessionList,
+    summary: id => { const found = hostRuntime?.store.summary(id); return found && named(found) },
+    find: async id => { const found = await hostRuntime?.find(id); return found && named(found) },
+    search: async (workspaceId, query, limit) => await hostRuntime?.indexer.search([workspaceId], query, limit, true) ?? [],
+    read: async id => hostRuntime?.store.snapshot(id),
+    caller: sessionCaller,
+    last: (workspaceId, threadId) => {
+      const chat = chatOf(workspaceId, threadId)
+      if (chat) return { client: AMBIO_CHAT_CLIENT, ...(chat.model ? { model: chatRouteModel(chat.providerId, chat.model) } : {}), ...(chat.thinking ? { thinking: chat.thinking } : {}) }
+      const run = deliveryRunner.list(workspaceId).filter(item => item.threadId === threadId && item.state !== 'launch-failed').sort((a, b) => b.startedAt - a.startedAt)[0]
+      return run && { client: currentClientId(run.hostId), ...(run.model ? { model: run.model } : {}), ...(run.thinking ? { thinking: run.thinking } : {}), ...(run.access ? { access: run.access } : {}) }
+    },
+    clients: () => [
+      ...availableTargets().filter(host => host.route === 'run' && host.available).map(host => { const levels = accessLevels(host); return { id: host.id, label: clientLabel(host.id), ...(levels?.length ? { levels } : {}) } }),
+      ...(chatProviders.list().some(chatProviderUsable) ? [{ id: AMBIO_CHAT_CLIENT, label: 'Ambio chat', asks: true }] : []),
+    ],
+    models: client => client === AMBIO_CHAT_CLIENT ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
+    startTurn: input => {
+      const chat = input.client === AMBIO_CHAT_CLIENT ? chatRouteModelParts(input.model ?? '') ?? undefined : undefined
+      const connection = chat?.providerId ?? chatProviders.list().find(chatProviderUsable)?.id
+      const model = input.client === AMBIO_CHAT_CLIENT ? chat?.model : input.model
+      return startAgentTurn({
+        ...input, member: { client: input.client, ...(input.client === AMBIO_CHAT_CLIENT && connection ? { connection } : {}), ...(model ? { model } : {}), ...(model && input.thinking ? { thinking: input.thinking } : {}) },
+      })
+    },
+    ...agentTurns,
+    told: (workspaceId, ids, how) => agentQuestions.told(workspaceId, ids, how),
+    ask: async (workspaceId, conversationId, card, signal) => {
+      const waiting = { workspaceId }
+      sessionCards.add(waiting)
+      try {
+        const { status, body } = await archdJson('/api/agent/permission', { method: 'POST', signal, body: JSON.stringify({ workspaceId, conversationId, hostId: card.client, kind: 'session', title: card.title, detail: card.detail,
+          allows: cardAllows(card), ...(card.reads ? { reads: card.reads } : {}) }) })
+        if (status !== 200 || !body?.answered) return 'gone'
+        return body.decision === 'allow' ? 'allow' : 'deny'
+      } finally { sessionCards.delete(waiting) }
+    },
+    changed: (workspaceId, links) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('session-links:changed', { workspaceId, links }) },
+  })
+  app.on('will-quit', () => agentSessions?.dispose())
+  ipcMain.handle('session-links:list', (_event, workspaceId: unknown) => typeof workspaceId === 'string' ? agentSessions!.links(workspaceId) : [])
+  // ─── Questions agents pin and carry on from (electron/agentQuestions.ts) ──
+  const agentQuestions = new AgentQuestions(CONFIG_DIR, {
+    caller: (workspaceId, threadId) => {
+      const caller = sessionCaller(workspaceId, threadId)
+      const rootPath = chatOf(workspaceId, threadId)?.rootPath ?? activeRuns(workspaceId, threadId)[0]?.rootPath
+      return caller && {
+        client: caller.client, agent: caller.client === AMBIO_CHAT_CLIENT ? 'Ambio chat' : clientLabel(caller.client), teamTask: caller.teamTask,
+        allows: cardAllows({ runs: [{ client: caller.client, ...(caller.access ? { access: caller.access } : {}) }] }), ...(rootPath ? { rootPath } : {}),
+      }
+    },
+    places: async (workspaceId, kind) => {
+      const { status, body } = await archdJson(kind === 'sheet' ? `/api/sheets?workspace=${encodeURIComponent(workspaceId)}` : `/api/snapshot/${encodeURIComponent(workspaceId)}`, { signal: AbortSignal.timeout(15000) })
+      if (status !== 200) throw failure('Ambio could not read the map', body)
+      if (kind === 'sheet') return ((body ?? []) as { id: string; name: string }[]).map(({ id, name }) => ({ id, name }))
+      const systems = (body?.systems ?? []) as { id: string; name: string; parentId?: string | null }[]
+      const byId = new Map(systems.map(item => [item.id, item]))
+      const within = (id: string | null | undefined) => {
+        const names: string[] = []
+        for (let at = id ? byId.get(id) : undefined; at && names.length < 20; at = at.parentId ? byId.get(at.parentId) : undefined) names.unshift(at.name)
+        return names.join(' > ')
+      }
+      return systems.map(item => { const path = within(item.parentId); return { id: item.id, name: item.name, ...(path ? { within: path } : {}) } })
+    },
+    raise: async (question, signal) => {
+      const { status, body } = await archdJson('/api/agent/permission', { method: 'POST', signal, body: JSON.stringify({
+        id: question.id, workspaceId: question.workspaceId, conversationId: question.threadId, hostId: question.client, title: question.question,
+        questions: [{ question: question.question, ...(question.options.length ? { options: question.options } : {}) }],
+        pinned: { ...(question.about ? { about: question.about.name } : {}), ...(question.meanwhile ? { meanwhile: question.meanwhile } : {}) },
+        ...(question.allows ? { allows: question.allows } : {}),
+      }) })
+      if (status !== 200 || !body?.answered) return undefined
+      return { answer: body.decision === 'answer' ? body.answers?.[question.question] ?? '' : '' }
+    },
+    decide: async (question, answer) => {
+      const { status } = await archdJson('/api/agent/permission/decide', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({
+        workspaceId: question.workspaceId, id: question.id, ...(answer ? { decision: 'answer', answers: { [question.question]: answer } } : { decision: 'deny' }),
+      }) })
+      return status === 200
+    },
+    tell: (workspaceId, threadId, id, text) => agentSessions!.tell(workspaceId, threadId, id, text),
+    changed: (workspaceId, questions) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent-questions:changed', { workspaceId, questions }) },
+  })
+  agentQuestions.start()
+  forgetQuestions = threadId => {
+    agentQuestions.forget(threadId)
+    for (const project of loadRecentProjects()) agentSessions?.untell(project.id, threadId)
+  }
+  app.on('will-quit', () => agentQuestions.dispose())
+  ipcMain.handle('agent-questions:list', (_event, workspaceId: unknown) => typeof workspaceId === 'string' ? agentQuestions.list(workspaceId) : [])
+  ipcMain.handle('agent-questions:answer', (_event, workspaceId: unknown, id: unknown, answer: unknown) => {
+    if (typeof workspaceId !== 'string' || typeof id !== 'string' || typeof answer !== 'string') throw new Error('Invalid answer.')
+    return agentQuestions.answer(workspaceId, id, answer)
+  })
+  // ─── What the person has open (electron/agentScreen.ts) ───────────────────
+  const agentScreen = new AgentScreen({
+    window: () => {
+      const win = mainWindow
+      if (!win || win.isDestroyed() || win.webContents.isLoadingMainFrame()) return undefined
+      return { send: request => win.webContents.send('agent-screen:request', request), state: win.isMinimized() || !win.isVisible() ? 'minimized' : win.isFocused() ? 'in front' : 'behind other windows' }
+    },
+    caller: (workspaceId, threadId) => {
+      if (!agentTurns.working(workspaceId, threadId)) return undefined
+      const chat = chatOf(workspaceId, threadId)
+      const rootPath = chat ? chat.rootPath : activeRuns(workspaceId, threadId)[0]?.rootPath
+      return chat?.mappingAttemptId ? undefined : { teamTask: !!teamEngine?.ofThread(workspaceId, threadId)?.task, ...(rootPath ? { rootPath } : {}) }
+    },
+    projectRoot: workspaceId => loadRecentProjects().find(project => project.id === workspaceId)?.rootPath,
+    newTicket: resumeId,
+  })
+  ipcMain.on('agent-screen:reply', (event, ticket: string, reply: ScreenReply) => {
+    if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) agentScreen.answered(ticket, reply)
+  })
   // A lead whose Ambio server comes from its client's own settings finds the
   // endpoint through a file and is matched to its running turn by client and folder.
   const within = (child: string, parent: string) => {
@@ -2886,6 +3140,13 @@ function setupIPC(): void {
       const found = running[0].threadId ? teamEngine!.ofThread(running[0].workspaceId, running[0].threadId) : undefined
       return found && !found.task ? found.session : undefined
     },
+    findSession: (host, cwd) => {
+      const running = loadRecentProjects().flatMap(project => deliveryRunner.list(project.id))
+        .filter(run => run.hostId === host && !run.mappingAttemptId && ['starting', 'running', 'stopping'].includes(run.state) && within(cwd, run.rootPath))
+      return running.length === 1 && running[0].threadId ? { workspaceId: running[0].workspaceId, threadId: running[0].threadId } : undefined
+    },
+    sessions: (workspaceId, threadId, op, args) => agentSessions!.call(workspaceId, threadId, op, args),
+    screen: (workspaceId, threadId, op, args) => op === 'ask' ? agentQuestions.ask(workspaceId, threadId, args) : agentScreen.call(workspaceId, threadId, op, args),
   })
   app.on('will-quit', () => teamEndpoint?.stop())
   void teamEndpoint.start().then(url => { teamEndpointUrl = url }).catch(() => {})
@@ -2918,6 +3179,9 @@ function setupIPC(): void {
     archd: archdJson,
     deliver: request => deliver(request),
     runs: deliveryRunner,
+    asking: () => [...sessionCards, ...agentQuestions.asking()],
+    forgotten: conversationId => forgetQuestions?.(conversationId),
+    startedBy: (workspaceId, conversationId) => agentSessions?.parentOf(workspaceId, conversationId),
     // Ambio chat's models are its connections' ("provider::model"), so a phone chooses the connection too.
     models: client => client === CHAT_DELIVERY ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
     attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
@@ -2991,13 +3255,29 @@ function setupIPC(): void {
         tasks: session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId).filter(Boolean)),
       })),
     },
+    todos: (workspaceId, conversationId) => {
+      const working = (run: DeliveryRun) => ['starting', 'running', 'stopping'].includes(run.state)
+      if (isChatConversation(conversationId)) {
+        const id = deskConversationId(conversationId)
+        if (!agentChat?.list(workspaceId).some(item => item.id === id)) return undefined
+        const { conversation, messages } = agentChat.cached(id)
+        return currentTodos(chatTodoTurns(messages, ['working', 'waiting'].includes(conversation.state)))
+      }
+      return currentTodos(deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId && run.state !== 'launch-failed')
+        .sort((a, b) => a.startedAt - b.startedAt).map(run => ({ todos: run.todos, working: working(run) })))
+    },
     tasks: {
-      list: (workspaceId, conversationId) => deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId).flatMap(run => (run.tasks ?? []).filter(taskRunning)),
+      list: (workspaceId, conversationId, all) => remoteTasks(deliveryRunner.list(workspaceId).filter(run => run.threadId === conversationId), key => deliveryRunner.events(workspaceId, key, 0), all),
+      output: async (workspaceId, conversationId, taskId) => {
+        const run = deliveryRunner.list(workspaceId).findLast(run => run.threadId === conversationId && run.tasks?.some(task => task.id === taskId))
+        return run ? deliveryRunner.taskOutput(workspaceId, run.key, taskId) : ''
+      },
       stop: async (workspaceId, conversationId, taskId) => {
         const run = deliveryRunner.list(workspaceId).find(run => run.threadId === conversationId && run.tasks?.some(task => task.id === taskId && taskRunning(task)))
         if (run) await deliveryRunner.stopTask(workspaceId, run.key, taskId)
       },
     },
+    memory: { ...memory, list: (workspaceId, conversationId) => memory.list(workspaceId, conversationId, conversationId) },
     // As the desktop's chat:send: not while ChatGPT's connection changes, and a planned resume gives way to the person.
     chatSending: id => { ensureChatReady(); if (id) resumeScheduler?.cancelThread(`chat:${id}`) },
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
