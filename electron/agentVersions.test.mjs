@@ -152,7 +152,7 @@ test('an update finishes even when Ambio closes during it', async t => {
   fs.writeFileSync(program, `
     const fs = require('node:fs')
     if (process.argv[2] === '--version') console.log('1.0.0')
-    else { fs.writeFileSync(${JSON.stringify(started)}, ''); setTimeout(() => { console.log('installing'); setTimeout(() => fs.writeFileSync(${JSON.stringify(finished)}, ''), 200) }, 1000) }`)
+    else { fs.writeFileSync(${JSON.stringify(started)}, String(process.pid)); setTimeout(() => { console.log('installing'); setTimeout(() => fs.writeFileSync(${JSON.stringify(finished)}, ''), 200) }, 1000) }`)
   const app = `
     import fs from 'node:fs'
     import { AgentVersions } from ${JSON.stringify(new URL('./agentVersions.ts', import.meta.url).href)}
@@ -168,4 +168,8 @@ test('an update finishes even when Ambio closes during it', async t => {
   assert.equal(fs.existsSync(finished), false)
   for (let tries = 0; tries < 100 && !fs.existsSync(finished); tries++) await new Promise(resolve => setTimeout(resolve, 50))
   assert.equal(fs.existsSync(finished), true)
+  // It holds its log in this folder until it has exited.
+  const updater = Number(fs.readFileSync(started, 'utf8'))
+  const running = () => { try { process.kill(updater, 0); return true } catch { return false } }
+  for (let tries = 0; tries < 100 && running(); tries++) await new Promise(resolve => setTimeout(resolve, 20))
 })
