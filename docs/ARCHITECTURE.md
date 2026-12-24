@@ -1960,7 +1960,12 @@ imports and calls rebuilt from one parallel parse of the project (the
 changed files' parses reused, and a file's imports rewritten only when they
 differ), one relationship diff, no per-file canvas patches (the settle sends
 `classification:updated`). Per file, a switch had cost a whole-project
-reparse and an animation each. Changes to one root's map are serialized
+reparse and an animation each. A single file that is new, moved, deleted or
+changes its symbols rebuilds the graph the same way. The rebuild keeps each
+file's imports and calls in memory (`internal/indexer/parse_cache.go`) and
+parses again only files whose size or time changed, or that were written in
+the 2 seconds before they were parsed; closing the project drops them.
+Changes to one root's map are serialized
 (`lockRoot`). One-time evidence refreshes wait on the same lock. Relationships a switch shifts between files it did not touch
 are not journaled; after a pull they are Git's. The Floor moving to another
 checkout (a quiet-all reconcile) always takes the batch path, so it replays

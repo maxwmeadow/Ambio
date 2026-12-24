@@ -11,6 +11,10 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Less work while agents edit.** Adding a file or renaming a function no longer makes Ambio read the whole project again, so large projects stay quick and use far less CPU.
+
 ## [0.2.4] - 2026-12-24
 
 ### New

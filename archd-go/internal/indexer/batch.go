@@ -160,7 +160,7 @@ func ReindexBatch(sqlDB *sql.DB, h *hub.Hub, root db.Root, changed, removed []st
 		return 0, nil
 	}
 
-	if err := rebuildProjectGraph(sqlDB, root, parsed, beforeDeps); err != nil {
+	if err := rebuildProjectGraph(sqlDB, root, parsed, beforeDeps, started); err != nil {
 		log.Printf("indexer: batch rebuild graph for %s: %v", root.Path, err)
 	}
 	afterDeps, err := projectFileDependencies(sqlDB, root.ID)
@@ -253,13 +253,16 @@ func parseFiles(paths []string, relPath func(string) string) map[string]*parser.
 // rebuildProjectGraph rebuilds every file's imports and the project's call
 // graph from one parse of each file: what buildImportDependencies and
 // rebuildAllCallGraph do with a parse each, one file after another. Files in
-// parsed are not parsed again, and a file whose imports are those in before
-// is not rewritten: after a checkout most files import what they did.
-func rebuildProjectGraph(sqlDB *sql.DB, root db.Root, parsed map[string]*parser.Result, before []db.Dependency) error {
+// parsed are not parsed again, nor are those unchanged since an earlier
+// rebuild (parse_cache.go), and a file whose imports are those in before is
+// not rewritten: after a checkout most files import what they did. Everything
+// in parsed was parsed after since.
+func rebuildProjectGraph(sqlDB *sql.DB, root db.Root, parsed map[string]*parser.Result, before []db.Dependency, since time.Time) error {
 	files, err := db.GetFilesByRoot(sqlDB, root.ID)
 	if err != nil {
 		return err
 	}
+	cachedParses(root.ID, files, parsed)
 	var unparsed []string
 	for _, file := range files {
 		if parsed[file.Path] == nil {
@@ -273,6 +276,7 @@ func rebuildProjectGraph(sqlDB *sql.DB, root db.Root, parsed map[string]*parser.
 	for absPath, result := range parseFiles(unparsed, func(absPath string) string { return relPaths[absPath] }) {
 		parsed[absPath] = result
 	}
+	keepParses(root.ID, files, parsed, since)
 	// Each import of a file counts once in its edge's weight.
 	current := map[string]map[string]int{}
 	for _, dependency := range before {
