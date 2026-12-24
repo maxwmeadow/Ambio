@@ -10,7 +10,7 @@ import type { InstructionFileText, InstructionSaveResult, MemoryNoteText, Memory
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
-import { authorize, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
+import { authorize, mayAddProjects, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
 import { CAPABILITY_ORDER, effectiveCapability, route, ROUTES, startsRemotely, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
 import { AGENT_ACCESS, CHAT_DELIVERY, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
 import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
@@ -39,6 +39,7 @@ import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
 import { STEER_MAX } from '../../src/shared/remote/changes.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
 import type { ResumeEntry } from '../../src/shared/agentResume.ts'
+import type { AddedProject, FolderPage } from '../../src/shared/remote/projects.ts'
 import { SEARCH_QUERY_MAX, type ConversationHit } from '../../src/shared/conversationSearch.ts'
 import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
 
@@ -63,6 +64,12 @@ export interface ComputerReads {
   available?: (client: string) => boolean
   /** A project's folder on this computer, for images its replies name (`image.read`). */
   projectRoot?: (workspaceId: string) => string | undefined
+  /** Adding projects from another device (electron/projectFolders.ts). Each throws why it cannot be done. */
+  addProjects?: {
+    folders(path?: string): Promise<FolderPage>
+    open(path: string): Promise<AddedProject>
+    create(parent: string, name: string): Promise<AddedProject>
+  }
   /** Where Codex keeps the images it generates; default codexGeneratedImages(). */
   codexImages?: string
   /** Where photos and files from phones are kept until a message names them. */
@@ -475,6 +482,31 @@ export class RemoteCommands {
                   : memory.saveFile(workspaceId, text(input.fileId, 'fileId', 4096), body(), text(input.hash, 'hash'), conversationId)
           this.record(principal, operation, workspaceId, undefined, undefined, 'accepted')
           return writing.then(result => ({ ok: true as const, result }), error => refused('conflict', error instanceof Error ? error.message : 'The memory could not be changed'))
+        }
+        case 'folders.list':
+        case 'project.open':
+        case 'project.create': {
+          const adding = this.computer.addProjects
+          if (!adding) return refused('unavailable', 'This computer cannot add projects from another device. Update Ambio on it.')
+          const grants = this.grantsFor(principal)
+          const allowed = authorize(principal, grants, operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          if (!mayAddProjects(grants)) return refused('forbidden', 'This phone may use only some projects, or has limited access. Pair it again on the computer to add projects.')
+          const failed = (error: unknown) => {
+            const message = error instanceof Error ? error.message : 'That could not be done on the computer'
+            if (operation !== 'folders.list') this.record(principal, operation, undefined, undefined, undefined, 'refused', message)
+            return refused('invalid', message)
+          }
+          if (operation === 'folders.list') {
+            // An empty path is the list of drives.
+            const path = input.path === undefined || input.path === '' ? input.path : text(input.path, 'path', 4096)
+            return adding.folders(path).then(result => ({ ok: true as const, result }), failed)
+          }
+          const made = operation === 'project.open' ? adding.open(text(input.path, 'path', 4096)) : adding.create(text(input.parent, 'parent', 4096), text(input.name, 'name', 120))
+          return made.then(result => {
+            this.record(principal, operation, result.id, undefined, undefined, 'accepted')
+            return { ok: true as const, result }
+          }, failed)
         }
         case 'team.get': {
           const teams = this.computer.teams

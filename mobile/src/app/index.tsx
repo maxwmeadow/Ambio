@@ -198,6 +198,8 @@ export default function Home() {
     value: entry.id, label: entry.name, detail: shown.size > 1 ? entry.hostName : undefined,
   }))
   const title = project?.name ?? (everyProject.length ? 'All projects' : 'Sessions')
+  // The picker also adds projects, so one project, or none, is enough to open it.
+  const canPick = projects.length > 1 || computers.some(entry => entry.paired.grants.converse)
   const closeSearch = () => { setSearching(false); setQuery(''); setArchiveOnly(false) }
   const render = (item: Session, index: number, count: number, key: string) => {
     const id = sessionKey(item)
@@ -226,12 +228,12 @@ export default function Home() {
         <ComputerPills computers={computers} shown={shown} onOpen={openComputer}
           onToggle={host => { setRevealed(''); toggle(host) }} />
         <View style={styles.top}>
-          <Pressable accessibilityRole={projects.length > 1 ? 'button' : 'header'}
-            accessibilityLabel={projects.length > 1 ? `Switch project, ${title}` : title}
-            disabled={projects.length < 2} onPress={() => setPicking(true)}
+          <Pressable accessibilityRole={canPick ? 'button' : 'header'}
+            accessibilityLabel={canPick ? `Switch project, ${title}` : title}
+            disabled={!canPick} onPress={() => setPicking(true)}
             style={({ pressed }) => [styles.project, { opacity: pressed ? 0.72 : 1 }]}>
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62} style={[type.display, styles.title, { fontSize: Math.min(32, width * 0.082) }]}>{title}</Text>
-            {projects.length > 1 && <Icon name="down" color="white" size={19} />}
+            {canPick && <Icon name="down" color="white" size={19} />}
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Search sessions" onPress={() => setSearching(true)}
             style={({ pressed }) => [styles.search, { opacity: pressed ? 0.6 : 1 }]}>
@@ -298,7 +300,8 @@ export default function Home() {
         </Pressable>}
       </View>
       <ProjectPicker open={picking} value={project?.id ?? ''} options={options} includeAll waitingElsewhere={waitingElsewhere}
-        onChoose={setProjectId} onClose={() => setPicking(false)} />
+        host={onlyHost ?? active} onChoose={setProjectId} onClose={() => setPicking(false)}
+        onAdded={(host, added) => router.push({ pathname: '/new', params: { host, workspaceId: added.id } })} />
       <Sheet title={archiveOnly ? 'Archived' : 'Search sessions'} open={searching} onClose={closeSearch}
         controls={<SheetSearch label={archiveOnly ? 'Search by title, project or agent' : 'Search sessions'} value={query} onChange={setQuery} />}>
         {!archiveOnly && search && found.map(result => <SearchResultRow key={result.key} result={result} query={search} now={now}

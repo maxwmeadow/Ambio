@@ -562,6 +562,33 @@ test('a phone makes a team: read from its draft, checked and saved by the comput
   assert.equal((await remote.run(phone, 'r4', 'team.save', { team: draft })).error.code, 'forbidden')
 })
 
+test('a phone trusted with everything lists folders and adds projects; any other may not', async t => {
+  const asked = []
+  const addProjects = {
+    folders: async path => { asked.push(['folders', path]); return { path: '/code', name: 'code', folders: [] } },
+    open: async path => { asked.push(['open', path]); if (path === '/') throw new Error('Choose a folder inside this one.'); return { id: 'ws9', name: 'app' } },
+    create: async (parent, name) => { asked.push(['create', parent, name]); return { id: 'ws10', name } },
+  }
+  const trusted = { ...DEFAULT_GRANTS, projects: ['ws1'], allProjects: true, ceiling: 'full' }
+  const { remote, current } = setup(t, trusted, { addProjects })
+  assert.equal((await remote.run(phone, 'a1', 'folders.list', {})).result.path, '/code')
+  assert.equal((await remote.run(phone, 'a2', 'folders.list', { path: '' })).ok, true)
+  assert.deepEqual((await remote.run(phone, 'a3', 'project.open', { path: '/code/app' })).result, { id: 'ws9', name: 'app' })
+  assert.deepEqual((await remote.run(phone, 'a4', 'project.create', { parent: '/code', name: 'game' })).result, { id: 'ws10', name: 'game' })
+  assert.deepEqual(asked, [['folders', undefined], ['folders', ''], ['open', '/code/app'], ['create', '/code', 'game']])
+  assert.equal((await remote.run(phone, 'a5', 'project.open', { path: '/' })).error.message, 'Choose a folder inside this one.')
+  assert.equal((await remote.run(phone, 'a6', 'project.create', { parent: '/code' })).error.code, 'invalid')
+  asked.length = 0
+  for (const less of [{ allProjects: undefined }, { ceiling: 'commands' }, { converse: false }]) {
+    current.grants = { ...trusted, ...less }
+    for (const op of ['folders.list', 'project.open', 'project.create']) {
+      assert.equal((await remote.run(phone, 'b', op, { path: '/code', parent: '/code', name: 'x' })).error.code, 'forbidden', `${op} ${JSON.stringify(less)}`)
+    }
+  }
+  assert.deepEqual(asked, [])
+  assert.equal((await setup(t, trusted).remote.run(phone, 'c', 'folders.list', {})).error.code, 'unavailable')
+})
+
 test('a phone changes a saved team, and what it does not show stays as it was', async t => {
   let team = {
     id: 't1', name: 'Builders', leadInstructions: 'Plan first.', maxChildren: 3, isolation: 'shared', createdAt: 1, updatedAt: 5,

@@ -86,6 +86,8 @@ export type HostFrame =
   | { t: 'paired'; deviceId: string; grants: DeviceGrantsView }
   /** `routes`: how to reach the host now, so a device keeps up as routes change (a relay set, a new address). */
   | { t: 'welcome'; v: number; host: HostInfo; deviceId: string; grants: DeviceGrantsView; capabilities: string[]; routes?: string[] }
+  /** What this device may use changed while it is connected, such as a project added. Older clients ignore it. */
+  | { t: 'grants'; grants: DeviceGrantsView }
   | { t: 'res'; id: string; ok: true; result: unknown }
   | { t: 'res'; id: string; ok: false; error: { code: ErrorCode; message: string } }
   | { t: 'snapshot'; stream: StreamRef; rev: number; state: ConversationState | FeedState }

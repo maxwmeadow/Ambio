@@ -149,7 +149,8 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     value: `${computer.host.id}/${item.id}`, label: item.name,
     ...(elsewhere.length ? { detail: computer.host.name } : {}),
   })) : [])
-  const canPickProject = !fork && (projectOptions.length > 1 || (!workspaceId && projectOptions.length === 1))
+  // One project is still a choice: the picker also adds another.
+  const canPickProject = !fork && (projectOptions.length > 0 || !!paired?.grants.converse)
   const chooseProject = (value: string) => {
     const at = value.indexOf('/')
     const hostId = value.slice(0, at)
@@ -519,7 +520,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}
         onRename={async name => { if (await run('conversation.rename', { conversationId, title: name })) setRenaming(false) }} />}
       {isNew && <ProjectPicker open={pickingProject} value={`${paired?.host.id}/${workspaceId}`}
-        options={projectOptions} onChoose={chooseProject} onClose={() => setPickingProject(false)} />}
+        options={projectOptions} host={paired?.host.id} onChoose={chooseProject} onAdded={(hostId, added) => chooseProject(`${hostId}/${added.id}`)} onClose={() => setPickingProject(false)} />}
     </Animated.View>
   )
 }

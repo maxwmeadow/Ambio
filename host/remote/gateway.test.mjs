@@ -53,7 +53,7 @@ function tappedWebSocket(wire) {
   }
 }
 
-async function startHost(t, { port = 0 } = {}) {
+async function startHost(t, { port = 0, projects = () => [] } = {}) {
   const store = new HostStore(':memory:')
   const service = new ConversationService(store)
   const fixture = {
@@ -63,7 +63,7 @@ async function startHost(t, { port = 0 } = {}) {
     decide: async () => ({ status: 'done' }),
   }
   const worker = new EffectWorker(service, fixture)
-  const devices = new DeviceRegistry(store)
+  const devices = new DeviceRegistry(store, Date.now, projects)
   const audit = new AuditLog(tempDir())
   const commands = new RemoteCommands(service, audit, devices.grantsFor)
   const identity = await HostIdentity.load(store, plainVault)
@@ -205,6 +205,21 @@ test('revoking a device closes its connection and it cannot sign in again', asyn
   retry.connect()
   await waitFor(() => retry.connection.kind === 'unpaired', 'refused')
   assert.equal(host.devices.active(paired.deviceId), undefined)
+})
+
+test('a connected phone with every project hears of a new one at once, and only when something changed', async t => {
+  const projects = ['ws1']
+  const host = await startHost(t, { projects: () => [...projects] })
+  const { client } = await pairedClient(t, host, ['ws1'], { allProjects: true })
+  const heard = []
+  client.onStatus(status => { if (status.kind === 'online') heard.push(status.grants.projects.map(item => item.id)) })
+  heard.length = 0
+  host.gateway.projectsChanged()
+  projects.push('ws2')
+  host.gateway.projectsChanged()
+  await waitFor(() => client.connection.grants.projects.length === 2, 'the new project')
+  assert.deepEqual(client.connection.grants.projects.map(item => item.name), ['Project ws1', 'Project ws2'])
+  assert.deepEqual(heard, [['ws1', 'ws2']])
 })
 
 test('a pairing code works once, and only for the host in it', async t => {

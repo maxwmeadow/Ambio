@@ -146,12 +146,14 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
 
   useEffect(() => {
     let active = true
-    if (window.ambio) {
-      void window.ambio.listRecentProjects()
-        .then(projects => { if (active) setRecentProjects(projects) })
-        .catch(() => { if (active) setRecentProjects([]) })
+    const load = (failed?: () => void) => {
+      void window.ambio?.listRecentProjects().then(projects => { if (active) setRecentProjects(projects) }).catch(() => { if (active) failed?.() })
     }
-    return () => { active = false }
+    load(() => setRecentProjects([]))
+    // A paired phone may have added one meanwhile.
+    const again = () => load()
+    window.addEventListener('focus', again)
+    return () => { active = false; window.removeEventListener('focus', again) }
   }, [])
 
   // Publish each status as it arrives and bound the work when Show All or a

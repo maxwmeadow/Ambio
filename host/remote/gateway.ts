@@ -88,6 +88,8 @@ interface Connection {
   nonce?: string
   deviceId?: string
   principal?: Principal
+  /** What it was last told it may do, as JSON; unset until it is welcomed. */
+  grants?: string
   subscriptions: Map<string, Subscription>
   /** Token bucket for requests. */
   tokens: number
@@ -207,6 +209,19 @@ export class RemoteGateway {
   disconnect(deviceId: string, reason: string) {
     this.lookout.remove(deviceId)
     for (const connection of this.connections) if (connection.deviceId === deviceId) connection.socket.close(4001, reason)
+  }
+
+  /** The computer's projects changed: connected devices hear which they may use now, when that differs from what they know. */
+  projectsChanged() {
+    for (const connection of this.connections) {
+      const device = connection.deviceId && connection.grants ? this.options.devices.active(connection.deviceId) : undefined
+      if (!device) continue
+      const grants = this.grantsView(device.grants)
+      const known = JSON.stringify(grants)
+      if (known === connection.grants) continue
+      connection.grants = known
+      this.send(connection, { t: 'grants', grants })
+    }
   }
 
   connected(): string[] {
@@ -393,7 +408,9 @@ export class RemoteGateway {
 
   private welcome(connection: Connection) {
     const device = this.options.devices.active(connection.deviceId!)!
-    this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions', 'resume'], routes: this.routes })
+    const grants = this.grantsView(device.grants)
+    connection.grants = JSON.stringify(grants)
+    this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants, capabilities: ['conversations', 'decisions', 'resume'], routes: this.routes })
     if (connection.socket.limited) this.limit(connection)
   }
 

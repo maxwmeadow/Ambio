@@ -1157,6 +1157,15 @@ root path. Reads exclude links below that root and common credential
 files. The draft carries a relative path and optional line range, rendered
 as a reference in the outgoing prompt. It does not upload the source.
 
+`folders.list`, `project.open` and `project.create` add a project from the
+phone. Any folder can become a project, so they need a device with every
+project, converse and the full ceiling (`mayAddProjects`).
+`electron/projectFolders.ts` lists folder names one level at a time and
+refuses a drive or the home folder as a project. Main registers the project
+as the desktop does, marks it `openedForCode` so the desktop still offers its
+setup, and has archd index it. Whenever the project list changes, the gateway
+sends connected devices a `grants` frame if what they may use differs.
+
 `conversation.handoff` requires the conversation's project and converse
 grant. The host derives the desktop thread ID and validates an optional
 source selection against that project's index and read grant. Electron

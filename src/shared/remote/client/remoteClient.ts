@@ -478,6 +478,9 @@ export class RemoteClient {
         for (const listener of follower.listeners) listener(follower.view)
         return
       }
+      case 'grants':
+        if (this.status.kind === 'online') this.setStatus({ ...this.status, grants: frame.grants })
+        return
       case 'limits': {
         if (this.status.kind !== 'online') return
         const { paused: _, ...online } = this.status

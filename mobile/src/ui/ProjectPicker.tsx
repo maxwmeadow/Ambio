@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
+import type { AddedProject } from '@shared/remote/projects.ts'
 import { useFeeds } from '../remote/connection'
+import { useAddProject } from './AddProject'
 import { tick } from './feedback'
 import { Icon } from './Icon'
 import { NoPickerMatches, SheetRow, Sheet, SheetSearch, type PickerOption } from './Picker'
@@ -12,7 +14,10 @@ type Props = {
   options: PickerOption<string>[]
   includeAll?: boolean
   waitingElsewhere?: boolean
+  /** The computer a new project starts on, unless another is chosen. */
+  host?: string
   onChoose: (value: string) => void
+  onAdded: (hostId: string, project: AddedProject) => void
   onClose: () => void
 }
 
@@ -20,11 +25,12 @@ export function ProjectPicker(props: Props) {
   return props.open ? <ProjectList {...props} /> : null
 }
 
-function ProjectList({ value, options, includeAll, waitingElsewhere, onChoose, onClose }: Props) {
+function ProjectList({ value, options, includeAll, waitingElsewhere, host, onChoose, onAdded, onClose }: Props) {
   const palette = usePalette()
   const [query, setQuery] = useState('')
   const [browse, setBrowse] = useState(false)
   const feeds = useFeeds()
+  const adding = useAddProject({ host, onAdded: (hostId, project) => { onClose(); onAdded(hostId, project) } })
   const latest = new Map<string, number>()
   for (const { hostId, view } of feeds) {
     for (const item of view.conversations) {
@@ -53,16 +59,23 @@ function ProjectList({ value, options, includeAll, waitingElsewhere, onChoose, o
       {selected && <Icon name="check" color={palette.accent} size={17} />}
     </SheetRow>
   }
+  if (adding.active) {
+    return <Sheet open title={adding.title} fixedHeight={616} controls={adding.controls} footer={adding.footer} listKey={adding.listKey} onClose={onClose}>{adding.body}</Sheet>
+  }
   return (
     <Sheet open title={includeAll ? 'Projects' : 'Choose a project'} onClose={onClose}
       listKey={search ? 'matches' : compact ? 'recent' : 'directory'}
       controls={options.length > 4 ? <SheetSearch label="Search projects" value={query} onChange={setQuery} /> : undefined}>
       {includeAll && !search && row({ value: '', label: 'All projects', detail: waitingElsewhere ? 'Requests waiting in other projects' : undefined })}
-      {!search && <Text accessibilityRole="header" style={[type.caption, styles.group, { color: palette.muted }]}>
+      {adding.canAdd && !search && <SheetRow accessibilityRole="button" onPress={() => { tick(); adding.open() }} style={styles.row}>
+        <Icon name="plus" color={palette.accent} />
+        <Text style={[type.heading, styles.text, { color: palette.accent }]}>Add project</Text>
+      </SheetRow>}
+      {!search && !!rows.length && <Text accessibilityRole="header" style={[type.caption, styles.group, { color: palette.muted }]}>
         {compact ? 'Recent projects' : 'Projects A–Z'}
       </Text>}
       {rows.map(row)}
-      {!rows.length && <NoPickerMatches />}
+      {!rows.length && !!search && <NoPickerMatches />}
       {compact && <Pressable accessibilityRole="button" onPress={() => setBrowse(true)}
         style={[styles.row, styles.browse, { borderColor: palette.line }]}>
         <Text style={[type.heading, styles.text, { color: palette.accent }]}>Browse all projects</Text>
