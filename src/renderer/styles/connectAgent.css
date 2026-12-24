@@ -671,7 +671,7 @@
   animation: ambio-ready-jolt 220ms 1370ms ease-out both;
 }
 
-.ambio-ready__paper { fill: light-dark(#244e3f, var(--dark-accent)); stroke: light-dark(#172a23, var(--dark-ink)); stroke-width: 2; }
+.ambio-ready__paper { fill: light-dark(#244e3f, var(--dark-surface-green)); stroke: light-dark(#172a23, color-mix(in srgb, var(--dark-accent) 45%, transparent)); stroke-width: 2; }
 .ambio-ready__grid { fill: none; stroke: light-dark(rgba(70, 214, 153, 0.14), color-mix(in srgb, var(--dark-green) 14%, transparent)); stroke-width: 0.8; }
 .ambio-ready__fold { fill: none; stroke: rgba(243, 241, 233, 0.09); stroke-width: 1.4; }
 .ambio-ready__rule { fill: none; stroke: rgba(243, 241, 233, 0.4); stroke-width: 1; }
@@ -696,11 +696,11 @@
   animation: ambio-ready-frame 300ms calc(380ms + var(--ready-order, 0) * 60ms) cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.ambio-ready__frame rect { fill: light-dark(rgba(23, 42, 35, 0.42), color-mix(in srgb, var(--dark-ink) 42%, transparent)); stroke: #f3f1e9; stroke-width: 1.5; }
+.ambio-ready__frame rect { fill: light-dark(rgba(23, 42, 35, 0.42), color-mix(in srgb, var(--dark-ink) 5%, transparent)); stroke: light-dark(#f3f1e9, var(--dark-ink-muted)); stroke-width: 1.5; }
 .ambio-ready__frame .ambio-ready__frame-bar { fill: #f3f1e9; fill-opacity: 0.3; stroke: none; }
 .ambio-ready__frame[data-kind='child'] rect { fill: rgba(243, 241, 233, 0.06); stroke: rgba(243, 241, 233, 0.6); stroke-width: 1.1; }
-.ambio-ready__frame[data-kind='live'] rect { fill: light-dark(rgba(70, 214, 153, 0.18), color-mix(in srgb, var(--dark-ink-muted) 18%, transparent)); stroke: light-dark(#46d699, var(--dark-ink-muted)); }
-.ambio-ready__frame[data-kind='live'] .ambio-ready__frame-bar { fill: light-dark(#46d699, var(--dark-ink-muted)); fill-opacity: 0.5; }
+.ambio-ready__frame[data-kind='live'] rect { fill: light-dark(rgba(70, 214, 153, 0.18), color-mix(in srgb, var(--dark-accent) 18%, transparent)); stroke: light-dark(#46d699, var(--dark-accent)); }
+.ambio-ready__frame[data-kind='live'] .ambio-ready__frame-bar { fill: light-dark(#46d699, var(--dark-accent)); fill-opacity: 0.5; }
 
 /* The brass check, struck from above. */
 .ambio-ready__stamp {
