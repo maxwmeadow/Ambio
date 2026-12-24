@@ -135,6 +135,8 @@ import { LivingFlowOverlay } from './LivingFlowOverlay'
 import { RunTraceOverlay } from './RunTraceOverlay'
 import { InfraSidebarLinks } from './InfraSidebarLinks'
 import { hostsOnMap, incomingHostingParents } from './hostingPlan'
+import { reviewDecidesHosting, reviewHostFrames, type ReviewHostFrame } from './reviewHostFrames'
+import { useProposalStore } from '../store/architectureProposalStore'
 import { holdsSystems } from './infraRoles'
 import { dropFrameAt, type DropFrame } from './dropTarget'
 import { runCallouts } from './runTraceProjection'
@@ -433,6 +435,8 @@ interface AmbioCanvasProps {
     onSelectNode: (nodeId: string | null) => void
     onPreviewLayouts: (layouts: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>) => void
     onSaveLayouts: (layouts: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>) => Promise<void>
+    /** The host frames as drawn, which an approval saves with their systems. */
+    onHostFrames?: (frames: ReviewHostFrame[]) => void
     /** File dependencies between the proposal's files: they arrange the review, and are not drawn. */
     layoutDependencies?: DbDependency[]
     /** Hosting frames the proposal places systems in, laid out by the Floor's own hosting pass. */
@@ -531,6 +535,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     : reviewEditableNodeIds, [reviewEditableNodeIds, reviewHostNodes])
   const previewReviewLayouts = reviewScene?.onPreviewLayouts
   const saveReviewLayouts = reviewScene?.onSaveLayouts
+  const reportReviewHostFrames = reviewScene?.onHostFrames
   // Ignore live-only channels at the subscription boundary, not just after
   // reading them: agent/runtime updates must not rerender an isolated canvas.
   type GraphState = ReturnType<typeof useGraphStore.getState>
@@ -653,12 +658,13 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   )
   const infraContents = useGraphStore(s => s.infraContents)
   const shownHostIds = useGraphStore(s => s.shownHostIds)
+  const hostingUnderReview = useProposalStore(s => reviewDecidesHosting(s.proposal, currentProject?.id))
   // What each new host would collect, worked out over every confirmed host so
   // that one about to receive systems is drawn and one that would not is left out.
   const liveHostingParents = useMemo(() => {
-    if (isolatedScene || readOnly || !currentProject || !hostingEvidenceReady || confirmedHosts.length === 0) return undefined
+    if (isolatedScene || readOnly || !currentProject || !hostingEvidenceReady || hostingUnderReview || confirmedHosts.length === 0) return undefined
     return incomingHostingParents(confirmedHosts, infraContents, systems, files, liveDependencies, floorLayouts)
-  }, [isolatedScene, readOnly, currentProject, hostingEvidenceReady, confirmedHosts, infraContents, systems, files, liveDependencies, floorLayouts])
+  }, [isolatedScene, readOnly, currentProject, hostingEvidenceReady, hostingUnderReview, confirmedHosts, infraContents, systems, files, liveDependencies, floorLayouts])
   // A host holding nothing is not drawn: it waits in the sidebar.
   const hostingInfraNodes = useMemo(() => {
     if (confirmedHosts.length === 0) return confirmedHosts
@@ -2809,6 +2815,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     // Only freeze an initial layout once real containers exist. Persisting root
     // positions for still-unclassified files would move them out of Unsorted.
     if (reviewMode && saveReviewLayouts && reviewEditableNodeIds) {
+      reportReviewHostFrames?.(reviewHostFrames(layout.filter(node => persistence().infra.has(node.id)).map(serializeFloorNode)))
       // The live Floor freezes every generated row before the first gesture.
       // Review must do the same. Leaving proposal geometry sparse meant the
       // first user move persisted one node, then every untouched node entered
@@ -2962,7 +2969,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       layoutBuiltRef.current = projectId
       pendingInitialFitProjectRef.current = manualCameraProjectRef.current === projectId ? null : projectId
     }
-  }, [floorPersistenceRetry, floorModel, floorPreparation.current, floorPreparation.value, systems, structuralFiles, infraNodes, floorLayouts, getResizeHandlers, readOnly, deferCanvasMaterialization, reviewMode, reviewLayoutReady, reviewEditableNodeIds, saveReviewLayouts, reviewLayoutPersistenceRevision, interactionProjectionRevision, sceneProjectId, hostingEvidenceReady, hostingParents])
+  }, [floorPersistenceRetry, floorModel, floorPreparation.current, floorPreparation.value, systems, structuralFiles, infraNodes, floorLayouts, getResizeHandlers, readOnly, deferCanvasMaterialization, reviewMode, reviewLayoutReady, reviewEditableNodeIds, saveReviewLayouts, reportReviewHostFrames, reviewLayoutPersistenceRevision, interactionProjectionRevision, sceneProjectId, hostingEvidenceReady, hostingParents])
 
   // The first camera used to be an 80ms guess after setRfNodes. That raced both
   // React Flow measurement and the immediate persisted-layout reprojection, so

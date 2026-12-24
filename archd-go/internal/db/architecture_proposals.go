@@ -77,6 +77,8 @@ type ArchitectureProposalDecision struct {
 	Decision        string `json:"decision"`
 	RejectionReason string `json:"rejectionReason"`
 	DecidedBy       string `json:"decidedBy"`
+	// HostFrames are the review canvas's host frames, for an approval to save.
+	HostFrames []ProposalHostFrame `json:"hostFrames"`
 }
 
 // ArchitectureProposalLayout is the mutable review-only counterpart of a
@@ -607,7 +609,7 @@ func ApplyArchitectureProposalLayouts(database *sql.DB, proposalID, workspaceID 
 // into the canonical Floor. The caller owns the transaction and the Floor
 // layout revision, which lets a whole reviewed tree become live atomically
 // instead of exposing one partially-materialized branch at a time.
-func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID string, revision int, system *ArchitectureProposalSystem, decidedBy string, now int64) (bool, error) {
+func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID string, revision int, system *ArchitectureProposalSystem, decidedBy string, now int64, hosts *reviewHostPlacement) (bool, error) {
 	var parentID *string
 	switch system.ParentRefType {
 	case "scope":
@@ -629,9 +631,9 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 	if _, _, err := yieldRepositoryFrameNameTx(tx, workspaceID, parentID, system.Name, now); err != nil {
 		return false, err
 	}
-	// Callers scan different columns, so the proposed color is read here.
-	var proposedColor string
-	if err := tx.QueryRow(`SELECT color FROM architecture_proposal_systems WHERE proposal_id=? AND revision=? AND system_key=?`, proposalID, revision, system.SystemKey).Scan(&proposedColor); err != nil {
+	// Callers scan different columns, so the proposed color and host are read here.
+	var proposedColor, hostRef string
+	if err := tx.QueryRow(`SELECT color,host_ref_id FROM architecture_proposal_systems WHERE proposal_id=? AND revision=? AND system_key=?`, proposalID, revision, system.SystemKey).Scan(&proposedColor, &hostRef); err != nil {
 		return false, err
 	}
 	var color *string
@@ -641,6 +643,15 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 	if _, err := tx.Exec(`INSERT INTO systems(id,workspace_id,name,parent_id,source,description,color,depth,created_at,updated_at) VALUES(?,?,?,?,'agent',?,?,?,?,?)`, materializedID, workspaceID, system.Name, parentID, system.Description, color, system.Depth, now, now); err != nil {
 		return false, err
 	}
+	// A reviewed position is inside the host's frame, so the host is saved with
+	// the system. A nested system runs wherever its parent does.
+	var hostChain []string
+	if system.ParentRefType == "scope" && parentID == nil {
+		var err error
+		if hostChain, err = recordProposalHostTx(tx, workspaceID, materializedID, hostRef); err != nil {
+			return false, fmt.Errorf("record where %s runs: %w", system.Name, err)
+		}
+	}
 	wroteFloorLayout := false
 	var systemLayout ArchitectureProposalLayout
 	layoutErr := tx.QueryRow(`SELECT node_type,node_key,parent_ref_type,parent_ref_id,position_x,position_y,width,height,scale,interior_scale,updated_at FROM architecture_proposal_layouts WHERE proposal_id=? AND revision=? AND node_type='system' AND node_key=?`, proposalID, revision, system.SystemKey).Scan(&systemLayout.NodeType, &systemLayout.NodeKey, &systemLayout.ParentRefType, &systemLayout.ParentRefID, &systemLayout.PositionX, &systemLayout.PositionY, &systemLayout.Width, &systemLayout.Height, &systemLayout.Scale, &systemLayout.InteriorScale, &systemLayout.UpdatedAt)
@@ -648,16 +659,23 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 		return false, layoutErr
 	}
 	if layoutErr == nil {
+		frameID := parentID
 		var parentType *string
+		containment := "root"
 		if parentID != nil {
 			value := "system"
 			parentType = &value
-		}
-		containment := "root"
-		if parentID != nil {
 			containment = "part_of"
+		} else if len(hostChain) > 0 {
+			shiftY, err := hosts.place(hostChain, now)
+			if err != nil {
+				return false, fmt.Errorf("place the host of %s: %w", system.Name, err)
+			}
+			value := "infra"
+			frameID, parentType, containment = &hostChain[0], &value, "hosted_by"
+			systemLayout.PositionY += shiftY
 		}
-		if _, err := tx.Exec(`INSERT INTO floor_layouts(workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at,placed_by) VALUES(?,?,'system',?,?,?,?,?,?,?,?,?,?,'auto') ON CONFLICT(workspace_id,node_type,node_id) DO UPDATE SET parent_node_id=excluded.parent_node_id,parent_node_type=excluded.parent_node_type,containment_kind=excluded.containment_kind,position_x=excluded.position_x,position_y=excluded.position_y,width=excluded.width,height=excluded.height,scale=excluded.scale,interior_scale=excluded.interior_scale,updated_at=excluded.updated_at,placed_by=excluded.placed_by`, workspaceID, materializedID, parentID, parentType, containment, systemLayout.PositionX, systemLayout.PositionY, systemLayout.Width, systemLayout.Height, systemLayout.Scale, systemLayout.InteriorScale, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO floor_layouts(workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at,placed_by) VALUES(?,?,'system',?,?,?,?,?,?,?,?,?,?,'auto') ON CONFLICT(workspace_id,node_type,node_id) DO UPDATE SET parent_node_id=excluded.parent_node_id,parent_node_type=excluded.parent_node_type,containment_kind=excluded.containment_kind,position_x=excluded.position_x,position_y=excluded.position_y,width=excluded.width,height=excluded.height,scale=excluded.scale,interior_scale=excluded.interior_scale,updated_at=excluded.updated_at,placed_by=excluded.placed_by`, workspaceID, materializedID, frameID, parentType, containment, systemLayout.PositionX, systemLayout.PositionY, systemLayout.Width, systemLayout.Height, systemLayout.Scale, systemLayout.InteriorScale, now); err != nil {
 			return false, err
 		}
 		wroteFloorLayout = true
@@ -755,6 +773,7 @@ func DecideArchitectureProposalSystem(database *sql.DB, proposalID, workspaceID,
 		return nil, fmt.Errorf("proposal system already %s", system.Decision)
 	}
 	now := time.Now().UnixMilli()
+	hosts := newReviewHostPlacement(tx, workspaceID, proposalID, revision, decision.HostFrames)
 	if decision.Decision == ProposalDecisionRejected {
 		if system.Decision == ProposalDecisionRejected {
 			return &system, tx.Commit()
@@ -765,16 +784,16 @@ func DecideArchitectureProposalSystem(database *sql.DB, proposalID, workspaceID,
 	} else {
 		wroteFloorLayout := false
 		if system.Decision == ProposalDecisionPending {
-			if wroteFloorLayout, err = approvePendingAncestorsTx(tx, proposalID, workspaceID, revision, &system, decision.DecidedBy, now); err != nil {
+			if wroteFloorLayout, err = approvePendingAncestorsTx(tx, proposalID, workspaceID, revision, &system, decision.DecidedBy, now, hosts); err != nil {
 				return nil, err
 			}
-			wrote, err := approveArchitectureProposalSystemTx(tx, proposalID, workspaceID, revision, &system, decision.DecidedBy, now)
+			wrote, err := approveArchitectureProposalSystemTx(tx, proposalID, workspaceID, revision, &system, decision.DecidedBy, now, hosts)
 			if err != nil {
 				return nil, err
 			}
 			wroteFloorLayout = wroteFloorLayout || wrote
 		}
-		wroteDescendants, err := approvePendingDescendantsTx(tx, proposalID, workspaceID, revision, systemKey, decision.DecidedBy, now)
+		wroteDescendants, err := approvePendingDescendantsTx(tx, proposalID, workspaceID, revision, systemKey, decision.DecidedBy, now, hosts)
 		if err != nil {
 			return nil, err
 		}
@@ -804,7 +823,7 @@ func DecideArchitectureProposalSystem(database *sql.DB, proposalID, workspaceID,
 // container. Approving a subsystem therefore says yes to the boundaries around
 // it and to nothing beside it: its siblings stay pending. A container that was
 // sent back refuses the approval instead.
-func approvePendingAncestorsTx(tx *sql.Tx, proposalID, workspaceID string, revision int, system *ArchitectureProposalSystem, decidedBy string, now int64) (bool, error) {
+func approvePendingAncestorsTx(tx *sql.Tx, proposalID, workspaceID string, revision int, system *ArchitectureProposalSystem, decidedBy string, now int64, hosts *reviewHostPlacement) (bool, error) {
 	pending := make([]ArchitectureProposalSystem, 0)
 	seen := map[string]bool{system.SystemKey: true}
 	for current := system; current.ParentRefType == "proposed_system" && !seen[current.ParentRefID]; {
@@ -824,7 +843,7 @@ func approvePendingAncestorsTx(tx *sql.Tx, proposalID, workspaceID string, revis
 	}
 	wroteFloorLayout := false
 	for i := len(pending) - 1; i >= 0; i-- {
-		wrote, err := approveArchitectureProposalSystemTx(tx, proposalID, workspaceID, revision, &pending[i], decidedBy, now)
+		wrote, err := approveArchitectureProposalSystemTx(tx, proposalID, workspaceID, revision, &pending[i], decidedBy, now, hosts)
 		if err != nil {
 			return false, fmt.Errorf("could not approve %s: %w", pending[i].Name, err)
 		}
@@ -837,7 +856,7 @@ func approvePendingAncestorsTx(tx *sql.Tx, proposalID, workspaceID string, revis
 // approved system, so approving a branch is one decision and a reviewer only
 // descends into it to disagree. A system that was sent back stays sent back,
 // and so does whatever is pending beneath it.
-func approvePendingDescendantsTx(tx *sql.Tx, proposalID, workspaceID string, revision int, systemKey, decidedBy string, now int64) (bool, error) {
+func approvePendingDescendantsTx(tx *sql.Tx, proposalID, workspaceID string, revision int, systemKey, decidedBy string, now int64, hosts *reviewHostPlacement) (bool, error) {
 	rows, err := tx.Query(`SELECT system_key,name,description,parent_ref_type,parent_ref_id,depth,decision,rejection_reason,materialized_system_id FROM architecture_proposal_systems WHERE proposal_id=? AND revision=? AND decision='pending' AND parent_ref_type='proposed_system' ORDER BY depth,name,system_key`, proposalID, revision)
 	if err != nil {
 		return false, err
@@ -869,7 +888,7 @@ func approvePendingDescendantsTx(tx *sql.Tx, proposalID, workspaceID string, rev
 			if approved[pending[i].SystemKey] || !approved[pending[i].ParentRefID] {
 				continue
 			}
-			wrote, err := approveArchitectureProposalSystemTx(tx, proposalID, workspaceID, revision, &pending[i], decidedBy, now)
+			wrote, err := approveArchitectureProposalSystemTx(tx, proposalID, workspaceID, revision, &pending[i], decidedBy, now, hosts)
 			if err != nil {
 				return false, fmt.Errorf("could not approve %s: %w", pending[i].Name, err)
 			}
@@ -886,7 +905,7 @@ func approvePendingDescendantsTx(tx *sql.Tx, proposalID, workspaceID string, rev
 // system tree, memberships, and reviewed geometry become canonical in one
 // transaction. A malformed remainder (for example, a pending child beneath a
 // rejected parent) aborts the whole commit instead of leaking a partial Floor.
-func FinalizeArchitectureProposal(database *sql.DB, proposalID, workspaceID string, revision int, decidedBy string) (*ArchitectureProposal, error) {
+func FinalizeArchitectureProposal(database *sql.DB, proposalID, workspaceID string, revision int, decidedBy string, hostFrames ...ProposalHostFrame) (*ArchitectureProposal, error) {
 	if decidedBy == "" {
 		decidedBy = "user"
 	}
@@ -928,19 +947,17 @@ func FinalizeArchitectureProposal(database *sql.DB, proposalID, workspaceID stri
 	}
 
 	now := time.Now().UnixMilli()
+	hosts := newReviewHostPlacement(tx, workspaceID, proposalID, revision, hostFrames)
 	wroteFloorLayout := false
 	for i := range systems {
 		if systems[i].Decision != ProposalDecisionPending {
 			continue
 		}
-		wrote, err := approveArchitectureProposalSystemTx(tx, proposalID, workspaceID, revision, &systems[i], decidedBy, now)
+		wrote, err := approveArchitectureProposalSystemTx(tx, proposalID, workspaceID, revision, &systems[i], decidedBy, now, hosts)
 		if err != nil {
 			return nil, fmt.Errorf("could not finalize %s: %w", systems[i].Name, err)
 		}
 		wroteFloorLayout = wroteFloorLayout || wrote
-	}
-	if err := recordProposalHostsTx(tx, workspaceID, systems); err != nil {
-		return nil, fmt.Errorf("record where systems run: %w", err)
 	}
 	if wroteFloorLayout {
 		if err := bumpFloorLayoutRevisionTx(tx, workspaceID); err != nil {

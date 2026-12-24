@@ -654,6 +654,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Hosting and ordinary systems share sibling placement, packing, resizing,
   Tidy Layout, and drag containment. The pass sizes new containers from their
   contents before placing them beside existing systems and notes.
+- Finishing a mapping review shows the map that was reviewed: each host frame
+  where it was drawn, holding exactly the systems reviewed inside it, in
+  whatever order they were approved. A system left off every host stays out,
+  and a new host collects nothing while the review has systems to decide.
 - An unplaced confirmed host can collect systems from deployment evidence once.
   A host is unplaced until the Floor has saved its layout row, so the record
   lives in the project: a frame emptied on purpose stays empty on every

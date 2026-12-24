@@ -7107,6 +7107,7 @@ async function openHostReview() {
   const saves: Array<Array<Record<string, any>>> = []
   const infraDecisions: Array<[string, string]> = []
   const systemDecisions: Array<[string, string]> = []
+  const approvedFrames: Array<Array<Record<string, any>>> = []
   await page.route(/\/api\/architecture-proposals\?workspace=demo/, route => route.fulfill({ json: [{ id: 'proposal-hosts' }] }))
   await page.route(/\/api\/architecture-proposals\/proposal-hosts\?workspace=demo/, route => route.fulfill({ json: proposalBody }))
   await page.route(/\/api\/architecture-proposals\/proposal-hosts\/layouts/, async route => {
@@ -7124,8 +7125,11 @@ async function openHostReview() {
   })
   await page.route(/\/api\/architecture-proposals\/proposal-hosts\/systems\/[^/]+\/decision/, async route => {
     const key = decodeURIComponent(route.request().url().split('/systems/')[1].split('/')[0])
-    const { decision } = route.request().postDataJSON() as { decision: string }
+    const { decision, hostFrames } = route.request().postDataJSON() as { decision: string; hostFrames?: Array<Record<string, any>> }
+    // Approving a system confirms its host, so it goes before the host does.
+    if (decision === 'approved') expect(infraDecisions.some(([, status]) => status === 'confirmed')).toBe(false)
     systemDecisions.push([key, decision])
+    approvedFrames.push(hostFrames ?? [])
     const system = proposalBody.round.systems.find(item => item.systemKey === key)
     if (system) system.decision = decision
     await route.fulfill({ json: proposalBody })
@@ -7155,7 +7159,7 @@ async function openHostReview() {
       /\/api\/infra\/(docker_api|railway)$/, /\/api\/infra\?workspace=demo/]) await page.unroute(pattern)
   }
   return {
-    proposalBody, saves, infraDecisions, systemDecisions, done,
+    proposalBody, saves, infraDecisions, systemDecisions, approvedFrames, done,
     panel: page.getByRole('complementary', { name: 'Proposed architecture' }),
     // Hosting frames are drawn exactly as systems are.
     container: canvas.locator('.react-flow__node-system[data-id="docker_api"]'),
@@ -7233,7 +7237,7 @@ test('a mapping review shows systems inside the hosts the agent chose, and dropp
 })
 
 test('hosts are reviewed in the list: dismissing one keeps what it ran, keeping one approves it', async () => {
-  const { panel, container, railway, api, infraDecisions, systemDecisions, done } = await openHostReview()
+  const { panel, container, railway, api, infraDecisions, systemDecisions, approvedFrames, done } = await openHostReview()
   await expect(railway).toBeVisible()
   await panel.getByRole('button', { name: 'Dismiss Railway' }).click()
   await expect.poll(() => infraDecisions).toEqual([['railway', 'dismissed']])
@@ -7248,6 +7252,9 @@ test('hosts are reviewed in the list: dismissing one keeps what it ran, keeping 
   await panel.getByRole('button', { name: 'Keep API container' }).click()
   await expect.poll(() => infraDecisions).toEqual([['railway', 'dismissed'], ['docker_api', 'confirmed']])
   await expect.poll(() => systemDecisions).toEqual([['api', 'approved']])
+  // The approval carries the frame on screen, which archd saves with the system.
+  expect(approvedFrames[0]).toEqual([expect.objectContaining({ hostId: 'docker_api', parentHostId: '' })])
+  expect(approvedFrames[0][0].width).toBeGreaterThan(0)
   await expect(panel.locator('.ambio-proposal__item[data-kind="host"]').getByText('✓ Kept')).toBeVisible()
   await expect(panel.locator('.ambio-proposal__item[data-kind="system"]').getByText('✓ Approved')).toBeVisible()
 
