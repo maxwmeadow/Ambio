@@ -17,8 +17,9 @@ simpler form (see *As built*); slice 5 is `infra-hosting-both-ways` in
   separate confirm or dismiss for hosts: a host holding an approved system is
   confirmed with the platforms that run it, and the rest stay proposed in the
   infrastructure sidebar.
-- Finish Review records the deployment, and the Floor's existing hosting pass
-  places the system. Folder-based claims apply on the Floor but not in review.
+- Approving a system records the deployment and saves it inside its host's
+  frame (2026-12-23; the Floor's hosting pass used to place it after Finish
+  Review, and could fill the host by folder first). Folder-based claims apply on the Floor but not in review.
 
 ## Outcome
 

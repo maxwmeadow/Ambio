@@ -274,17 +274,7 @@ jobs:
       - run: tar -xf "$RUNNER_TEMP/linux-build.tar"
       - run: npm run build:agent
 
-      # The hosted Ubuntu image provides Xvfb. Until the Linux baseline is
-      # committed, generate it on the shard that needs it and upload it below.
-      - name: Write a missing Linux screenshot baseline
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          baseline=tests/e2e/__screenshots__/canvas.spec.ts/linux/floor-baseline.png
-          if [[ ! -f "$baseline" ]] && grep -Fq 'renders the deterministic Floor baseline' "playwright-shards/shard-$SHARD.txt"; then
-            xvfb-run -a npx playwright test tests/e2e/canvas.spec.ts -g 'deterministic Floor baseline' --update-snapshots=missing --retries=0 || true
-            test -f "$baseline"
-          fi
+      # The hosted Ubuntu image provides Xvfb.
       - name: Run Playwright shard
         env:
           SHARD: ${{ matrix.shard }}
@@ -299,5 +289,4 @@ jobs:
           path: |
             ${{ runner.temp }}/playwright-${{ matrix.shard }}.json
             test-results/
-            tests/e2e/__screenshots__/**/linux/
           if-no-files-found: ignore

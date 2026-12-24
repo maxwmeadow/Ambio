@@ -4,6 +4,7 @@ import { AmbioCanvas } from '../canvas/AmbioCanvas'
 import { buildProposalPreviewModel, proposalLayoutDependencies } from '../canvas/proposalPreview'
 import { useGraphStore } from '../store/graphStore'
 import { proposalSystemNodeId, useReviewHosting } from './useReviewHosting'
+import { reviewHostFrames } from '../canvas/reviewHostFrames'
 import { useProposalStore, type ProposalLayout, type ProposalSummary } from '../store/architectureProposalStore'
 
 const systemNodeId = proposalSystemNodeId
@@ -40,6 +41,8 @@ export function ProposalReviewCanvas({
   )
   const previewLayouts = useProposalStore(state => state.previewLayouts)
   const saveLayouts = useProposalStore(state => state.saveLayouts)
+  const setHostFrames = useProposalStore(state => state.setHostFrames)
+  const moveHostFrames = useProposalStore(state => state.moveHostFrames)
   const selectedSystemKey = useProposalStore(state => state.selectedSystemKey)
   const selectSystem = useProposalStore(state => state.selectSystem)
   const focusToken = useProposalStore(state => state.focusToken)
@@ -95,7 +98,8 @@ export function ProposalReviewCanvas({
   const translateLayouts = useCallback((
     updates: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>,
   ) => {
-    // Host frames are drawn from detection, not saved with the proposal.
+    // Host frames are drawn from detection, not saved with the proposal; an
+    // approval sends them (moveHostFrames).
     updates = updates.filter(update => update.nodeType !== 'infra')
     if (updates.length === 0) return []
     const translated = updates.map((update): ProposalLayout | null => {
@@ -152,9 +156,10 @@ export function ProposalReviewCanvas({
   const onSaveLayouts = useCallback(async (
     updates: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>,
   ) => {
+    moveHostFrames(reviewHostFrames(updates))
     const layouts = translateLayouts(updates)
     if (layouts.length) await saveLayouts(layouts)
-  }, [saveLayouts, translateLayouts])
+  }, [moveHostFrames, saveLayouts, translateLayouts])
 
   const reviewScene = useMemo(() => ({
     // Layout saves and branch decisions must not create a "new" camera scene.
@@ -179,9 +184,10 @@ export function ProposalReviewCanvas({
     onSelectNode,
     onPreviewLayouts,
     onSaveLayouts,
+    onHostFrames: setHostFrames,
     // No hosts: the scene keeps its stable empty infra, so saves don't re-plan it.
     hosting: hosting.infraNodes.length > 0 ? hosting : undefined,
-  }), [proposal.id, proposal.workspaceId, model, indexedFiles, placedBinFileIds, floorLayouts, editableNodeIds, layoutDependencies, selectedSystemKey, focusedSystemKey, focusToken, onSelectNode, onPreviewLayouts, onSaveLayouts, hosting])
+  }), [proposal.id, proposal.workspaceId, model, indexedFiles, placedBinFileIds, floorLayouts, editableNodeIds, layoutDependencies, selectedSystemKey, focusedSystemKey, focusToken, onSelectNode, onPreviewLayouts, onSaveLayouts, setHostFrames, hosting])
 
   return <AmbioCanvas reviewScene={reviewScene} />
 }

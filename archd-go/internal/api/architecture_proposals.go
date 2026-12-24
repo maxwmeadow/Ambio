@@ -30,6 +30,8 @@ type decideArchitectureProposalSystemRequest struct {
 	Decision        string `json:"decision"`
 	RejectionReason string `json:"rejectionReason"`
 	DecidedBy       string `json:"decidedBy"`
+	// HostFrames are the review canvas's host frames; an approval saves them.
+	HostFrames []db.ProposalHostFrame `json:"hostFrames"`
 }
 
 type saveArchitectureProposalLayoutsRequest struct {
@@ -39,10 +41,11 @@ type saveArchitectureProposalLayoutsRequest struct {
 }
 
 type finalizeArchitectureProposalRequest struct {
-	WorkspaceID            string `json:"workspaceId"`
-	Revision               int    `json:"revision"`
-	DecidedBy              string `json:"decidedBy"`
-	EstablishDeltaBaseline bool   `json:"establishDeltaBaseline"`
+	WorkspaceID            string                 `json:"workspaceId"`
+	Revision               int                    `json:"revision"`
+	DecidedBy              string                 `json:"decidedBy"`
+	EstablishDeltaBaseline bool                   `json:"establishDeltaBaseline"`
+	HostFrames             []db.ProposalHostFrame `json:"hostFrames"`
 }
 
 func (s *Server) registerArchitectureProposalRoutes(mux *http.ServeMux) {
@@ -186,11 +189,13 @@ func (s *Server) handleArchitectureProposalByID(w http.ResponseWriter, r *http.R
 			jsonError(w, err.Error(), http.StatusConflict)
 			return
 		}
-		proposal, err := db.FinalizeArchitectureProposal(sqlDB, proposalID, request.WorkspaceID, request.Revision, request.DecidedBy)
+		undecidedHosts := proposedHosts(sqlDB, request.WorkspaceID)
+		proposal, err := db.FinalizeArchitectureProposal(sqlDB, proposalID, request.WorkspaceID, request.Revision, request.DecidedBy, request.HostFrames...)
 		if err != nil {
 			jsonError(w, err.Error(), proposalErrorStatus(err))
 			return
 		}
+		s.recordApprovedHosts(sqlDB, request.WorkspaceID, undecidedHosts, request.DecidedBy)
 		if err := s.captureNestedLocked(sqlDB, request.WorkspaceID); err != nil {
 			log.Printf("[archd] capture finalized proposal: %v", err)
 		}
@@ -259,11 +264,13 @@ func (s *Server) handleArchitectureProposalByID(w http.ResponseWriter, r *http.R
 				return
 			}
 		}
-		candidate, err := db.DecideArchitectureProposalSystem(sqlDB, proposalID, request.WorkspaceID, parts[2], request.Revision, db.ArchitectureProposalDecision{Decision: request.Decision, RejectionReason: request.RejectionReason, DecidedBy: request.DecidedBy})
+		undecidedHosts := proposedHosts(sqlDB, request.WorkspaceID)
+		candidate, err := db.DecideArchitectureProposalSystem(sqlDB, proposalID, request.WorkspaceID, parts[2], request.Revision, db.ArchitectureProposalDecision{Decision: request.Decision, RejectionReason: request.RejectionReason, DecidedBy: request.DecidedBy, HostFrames: request.HostFrames})
 		if err != nil {
 			jsonError(w, err.Error(), proposalErrorStatus(err))
 			return
 		}
+		s.recordApprovedHosts(sqlDB, request.WorkspaceID, undecidedHosts, request.DecidedBy)
 		if request.DecidedBy != "agent" {
 			s.recordDecision(sqlDB, decisionRecord{
 				WorkspaceID: request.WorkspaceID, SubjectID: proposalID + "/" + parts[2], SubjectLabel: candidate.Name,
@@ -284,4 +291,50 @@ func (s *Server) handleArchitectureProposalByID(w http.ResponseWriter, r *http.R
 		return
 	}
 	http.NotFound(w, r)
+}
+
+// proposedHosts lists the hosting nodes still waiting for a decision.
+func proposedHosts(sqlDB *sql.DB, workspaceID string) map[string]bool {
+	nodes, err := db.GetInfraNodes(sqlDB, workspaceID)
+	if err != nil {
+		log.Printf("[archd] read hosts before a review decision: %v", err)
+		return nil
+	}
+	waiting := map[string]bool{}
+	for _, node := range nodes {
+		if node.Category == "platform" && node.Status == "proposed" {
+			waiting[node.ID] = true
+		}
+	}
+	return waiting
+}
+
+// recordApprovedHosts tells the history and every client about the hosts an
+// approval confirmed, exactly as confirming them in the sidebar does.
+func (s *Server) recordApprovedHosts(sqlDB *sql.DB, workspaceID string, waiting map[string]bool, decidedBy string) {
+	if len(waiting) == 0 {
+		return
+	}
+	nodes, err := db.GetInfraNodes(sqlDB, workspaceID)
+	if err != nil {
+		log.Printf("[archd] read hosts after a review decision: %v", err)
+		return
+	}
+	confirmed := false
+	for _, node := range nodes {
+		if !waiting[node.ID] || node.Status != "confirmed" {
+			continue
+		}
+		confirmed = true
+		journalInfraNode(sqlDB, node, db.EventInfraCreated, infraEdgeActor(decidedBy))
+		if decidedBy != "agent" {
+			s.recordDecision(sqlDB, decisionRecord{
+				WorkspaceID: workspaceID, SubjectID: node.ID, SubjectLabel: node.Name,
+				Kind: "infrastructure", Decision: node.Status,
+			})
+		}
+	}
+	if confirmed {
+		s.broadcastInfraRefresh(sqlDB, workspaceID)
+	}
 }

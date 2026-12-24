@@ -9,6 +9,16 @@ in the app as "What's New" after updating, so write it for users.
 
 - **Use another account** on the browser sign-in page works. Approving after switching no longer says you are not authorized.
 - Settings, Devices no longer stays on "Connecting to the relay" when your phone was paired over Tailscale. It shows the connection in use and offers Ambio's relay beside it. Each phone also shows when it was paired.
+- On your phone, **New conversation** floats over your sessions, and the list scrolls behind it to the bottom of the screen.
+- Finishing a mapping review opens the map you reviewed. Approving systems one at a time could leave a hosting frame, such as Netlify, holding the wrong systems and covering the right ones.
+- Dismissing a host in a mapping review leaves its systems where they were instead of moving them over others.
+
+## [0.2.1] - 2026-12-23
+
+- Showing a system from a review, a search or a link right after closing a side panel now goes all the way in and opens it. It could stop short and leave the system shut.
+- The map keeps its place again when a side panel opens or closes after you scroll during a camera move.
+- A session started by another agent shows who started it, instead of **Untitled**, when the computer is busy.
+- Project setup no longer suggests a linked worktree over the main checkout on Windows accounts with a shortened folder name.
 
 ## [0.2.0] - 2026-12-23
 

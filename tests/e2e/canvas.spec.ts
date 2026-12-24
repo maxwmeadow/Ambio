@@ -291,6 +291,8 @@ test.beforeEach(async ({}, testInfo) => {
   // Initial sheet chrome and fitView animations run for 500ms and 400ms.
   // Measure interactions only after both have reached their authored frame.
   await expect(page.locator('.layout-transition')).toHaveCount(0)
+  // The map rests at its starting view until the opening fit is asked for.
+  await expect.poll(() => page.locator('.react-flow__viewport').first().evaluate(element => new DOMMatrix(getComputedStyle(element).transform).e)).not.toBe(0)
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
 })
 
@@ -802,6 +804,7 @@ test('a drop on a closed system lands in it, not in a system folded away inside 
   const layoutsBefore = await page.evaluate(() => (window as any).__ambioGraphStore.getState().floorLayouts)
   const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
   const child = page.locator('.react-flow__node[data-id="sys_nodes"]')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   // Where the folded-away system is, measured while it is shown.
   await depth.press('ArrowDown')
   await depth.press('ArrowDown')
@@ -818,9 +821,14 @@ test('a drop on a closed system lands in it, not in a system folded away inside 
   await page.mouse.move(to.x, to.y, { steps: 8 })
   await page.mouse.up()
   await expect.poll(() => parentOf('sys_daemon')).toBe('sys_canvas')
-  // Put it back for the tests that follow.
-  await page.evaluate(floorLayouts => (window as any).__ambioGraphStore.setState({ floorLayouts }), layoutsBefore)
-  await expect.poll(() => parentOf('sys_daemon')).toBeNull()
+  // Put it back for the tests that follow, once the drop has finished
+  // arriving: until then it writes where it landed.
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  await expect(async () => {
+    await page.evaluate(floorLayouts => (window as any).__ambioGraphStore.setState({ floorLayouts }), layoutsBefore)
+    await page.waitForTimeout(150)
+    expect(await parentOf('sys_daemon')).toBeNull()
+  }).toPass({ timeout: 8000 })
   await depth.press('Home')
   await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
 })
@@ -1242,10 +1250,13 @@ test('a hidden file\'s card opens only once the cursor has landed, and the next 
   // own movement counts.
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   await dot.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished)))
-  const first = (await dot.boundingBox())!
-  await page.waitForTimeout(200)
-  const second = (await dot.boundingBox())!
-  expect(Math.abs(first.x - second.x) + Math.abs(first.y - second.y)).toBeLessThan(1)
+  await expect(async () => {
+    const first = (await dot.boundingBox())!
+    await page.waitForTimeout(200)
+    const second = (await dot.boundingBox())!
+    expect(Math.abs(first.x - second.x) + Math.abs(first.y - second.y)).toBeLessThan(1)
+  }).toPass({ timeout: 2000 })
+  await expect(fold).toHaveAttribute('data-open', 'true')
   // And it has not set off for the edit: it is still on the read.
   await expect(tag).toHaveAttribute('aria-label', /module-12\.ts/)
   // The card folds shut, then the cursor moves on.
@@ -2480,7 +2491,17 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
     state.__ambioReviewResizeFrames = []
     sample()
     state.__ambioReviewResizeObserver?.disconnect()
-    state.__ambioReviewResizeObserver = new MutationObserver(sample)
+    // Measure what was painted: a frame's updates can land one after another.
+    let queued = false
+    state.__ambioReviewResizeObserver = new MutationObserver(() => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(() => {
+        const painted = new MessageChannel()
+        painted.port1.onmessage = () => { queued = false; sample() }
+        painted.port2.postMessage(null)
+      })
+    })
     state.__ambioReviewResizeObserver.observe(element, {
       attributes: true,
       attributeFilter: ['style'],
@@ -2522,8 +2543,11 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
     expect(resizeFrames[index].width).toBeGreaterThanOrEqual(resizeFrames[index - 1].width - 0.5)
     expect(resizeFrames[index].right).toBeGreaterThanOrEqual(resizeFrames[index - 1].right - 0.5)
     expect(resizeFrames[index].outlineRight).toBeCloseTo(resizeFrames[index].right, 0)
-    expect(resizeFrames[index].bodyRight).toBeCloseTo(resizeFrames[index].right, 0)
+    // The body is drawn to the whole pixel, and may trail the pointer by one frame.
+    expect(resizeFrames[index].bodyRight).toBeGreaterThan(resizeFrames[index - 1].right - 1)
+    expect(resizeFrames[index].bodyRight).toBeLessThan(resizeFrames[index].right + 1)
   }
+  expect(Math.abs(resizeFrames.at(-1)!.bodyRight - resizeFrames.at(-1)!.right)).toBeLessThan(1)
   expect(resizeFrames.at(-1)!.width).toBeGreaterThan(resizeFrames[0].width + 30)
   await page.mouse.up()
   await expect.poll(() => proposalLayoutSaves).toBe(3)
@@ -2562,7 +2586,17 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
     state.__ambioReviewResizeFrames = []
     sample()
     state.__ambioReviewResizeObserver?.disconnect()
-    state.__ambioReviewResizeObserver = new MutationObserver(sample)
+    // Measure what was painted: a frame's updates can land one after another.
+    let queued = false
+    state.__ambioReviewResizeObserver = new MutationObserver(() => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(() => {
+        const painted = new MessageChannel()
+        painted.port1.onmessage = () => { queued = false; sample() }
+        painted.port2.postMessage(null)
+      })
+    })
     state.__ambioReviewResizeObserver.observe(element, {
       attributes: true,
       attributeFilter: ['style'],
@@ -2659,7 +2693,17 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
     state.__ambioReviewResizeFrames = []
     sample()
     state.__ambioReviewResizeObserver?.disconnect()
-    state.__ambioReviewResizeObserver = new MutationObserver(sample)
+    // Measure what was painted: a frame's updates can land one after another.
+    let queued = false
+    state.__ambioReviewResizeObserver = new MutationObserver(() => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(() => {
+        const painted = new MessageChannel()
+        painted.port1.onmessage = () => { queued = false; sample() }
+        painted.port2.postMessage(null)
+      })
+    })
     state.__ambioReviewResizeObserver.observe(element, {
       attributes: true,
       attributeFilter: ['style'],
@@ -2899,7 +2943,7 @@ test('opens saved investigations and plays them back in the case panel', async (
   expect(menuBox?.y).toBeGreaterThan(toolbarBox!.height - 12)
   // Sized to its one capture: the whole row shows, with no dead space under it.
   const captureBox = await capture.boundingBox()
-  expect(captureBox!.y + captureBox!.height).toBeLessThanOrEqual(menuBox!.y + menuBox!.height)
+  expect(captureBox!.y + captureBox!.height).toBeLessThanOrEqual(menuBox!.y + menuBox!.height + .5) // Fractional layout.
   expect(menuBox!.y + menuBox!.height - (captureBox!.y + captureBox!.height)).toBeLessThan(4)
   await expect.poll(() => menu.evaluate(element => {
     const style = getComputedStyle(element)
@@ -5566,6 +5610,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
     ipcMain.removeHandler('agent:delivery-hosts')
     ipcMain.handle('agent:delivery-hosts', () => [
       { id: 'claude-code', label: 'Claude Code CLI', route: 'run', available: true, detail: '' },
+      { id: 'cursor-cli', label: 'Cursor CLI', route: 'run', available: true, detail: '' },
       { id: 'antigravity-cli', label: 'Antigravity CLI', route: 'run', available: true, detail: '' },
     ])
     ipcMain.removeHandler('agent:models')
@@ -5620,15 +5665,19 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   const sidebar = page.locator('.ambio-choose__sidebar')
   const claude = agents.getByRole('radio', { name: /Claude Code CLI/ })
   await expect(claude).toHaveAttribute('aria-checked', 'true')
-  // Antigravity's CLI only reaches Ambio through Antigravity's own settings:
-  // adding Ambio there is part of mapping, said plainly, not an option.
+  // Antigravity is handed Ambio with its run, so nothing is added first.
   await agents.getByRole('radio', { name: /Antigravity CLI/ }).click()
-  await expect(sidebar.locator('.ambio-choose__required')).toContainText('Ambio adds itself to Antigravity first')
-  await expect(sidebar.locator('.ambio-choose__required')).toContainText('mcp_config.json')
+  await expect(sidebar.getByRole('button', { name: 'Map with Antigravity CLI' })).toBeVisible()
+  await expect(sidebar.locator('.ambio-choose__required')).toHaveCount(0)
+  // Cursor's CLI only reaches Ambio through Cursor's own settings: adding
+  // Ambio there is part of mapping, said plainly, not an option.
+  await agents.getByRole('radio', { name: /Cursor CLI/ }).click()
+  await expect(sidebar.locator('.ambio-choose__required')).toContainText('Ambio adds itself to Cursor first')
+  await expect(sidebar.locator('.ambio-choose__required')).toContainText('mcp.json')
   await expect(sidebar.getByRole('checkbox')).toHaveCount(0)
-  await expect(sidebar.getByRole('button', { name: 'Add Ambio and map with Antigravity CLI' })).toBeVisible()
+  await expect(sidebar.getByRole('button', { name: 'Add Ambio and map with Cursor CLI' })).toBeVisible()
   await expect.poll(() => sidebar.evaluate(panel => getComputedStyle(panel).transform)).toBe('none')
-  await page.screenshot({ path: 'test-results/setup-antigravity-required.png' })
+  await page.screenshot({ path: 'test-results/setup-cursor-required.png' })
   await claude.click()
   // Ambio chat is offered even before a model service exists, and leads to setting one up.
   await agents.getByRole('radio', { name: /Ambio chat/ }).click()
@@ -7058,6 +7107,7 @@ async function openHostReview() {
   const saves: Array<Array<Record<string, any>>> = []
   const infraDecisions: Array<[string, string]> = []
   const systemDecisions: Array<[string, string]> = []
+  const approvedFrames: Array<Array<Record<string, any>>> = []
   await page.route(/\/api\/architecture-proposals\?workspace=demo/, route => route.fulfill({ json: [{ id: 'proposal-hosts' }] }))
   await page.route(/\/api\/architecture-proposals\/proposal-hosts\?workspace=demo/, route => route.fulfill({ json: proposalBody }))
   await page.route(/\/api\/architecture-proposals\/proposal-hosts\/layouts/, async route => {
@@ -7075,8 +7125,11 @@ async function openHostReview() {
   })
   await page.route(/\/api\/architecture-proposals\/proposal-hosts\/systems\/[^/]+\/decision/, async route => {
     const key = decodeURIComponent(route.request().url().split('/systems/')[1].split('/')[0])
-    const { decision } = route.request().postDataJSON() as { decision: string }
+    const { decision, hostFrames } = route.request().postDataJSON() as { decision: string; hostFrames?: Array<Record<string, any>> }
+    // Approving a system confirms its host, so it goes before the host does.
+    if (decision === 'approved') expect(infraDecisions.some(([, status]) => status === 'confirmed')).toBe(false)
     systemDecisions.push([key, decision])
+    approvedFrames.push(hostFrames ?? [])
     const system = proposalBody.round.systems.find(item => item.systemKey === key)
     if (system) system.decision = decision
     await route.fulfill({ json: proposalBody })
@@ -7106,7 +7159,7 @@ async function openHostReview() {
       /\/api\/infra\/(docker_api|railway)$/, /\/api\/infra\?workspace=demo/]) await page.unroute(pattern)
   }
   return {
-    proposalBody, saves, infraDecisions, systemDecisions, done,
+    proposalBody, saves, infraDecisions, systemDecisions, approvedFrames, done,
     panel: page.getByRole('complementary', { name: 'Proposed architecture' }),
     // Hosting frames are drawn exactly as systems are.
     container: canvas.locator('.react-flow__node-system[data-id="docker_api"]'),
@@ -7184,7 +7237,7 @@ test('a mapping review shows systems inside the hosts the agent chose, and dropp
 })
 
 test('hosts are reviewed in the list: dismissing one keeps what it ran, keeping one approves it', async () => {
-  const { panel, container, railway, api, infraDecisions, systemDecisions, done } = await openHostReview()
+  const { panel, container, railway, api, infraDecisions, systemDecisions, approvedFrames, done } = await openHostReview()
   await expect(railway).toBeVisible()
   await panel.getByRole('button', { name: 'Dismiss Railway' }).click()
   await expect.poll(() => infraDecisions).toEqual([['railway', 'dismissed']])
@@ -7199,6 +7252,9 @@ test('hosts are reviewed in the list: dismissing one keeps what it ran, keeping 
   await panel.getByRole('button', { name: 'Keep API container' }).click()
   await expect.poll(() => infraDecisions).toEqual([['railway', 'dismissed'], ['docker_api', 'confirmed']])
   await expect.poll(() => systemDecisions).toEqual([['api', 'approved']])
+  // The approval carries the frame on screen, which archd saves with the system.
+  expect(approvedFrames[0]).toEqual([expect.objectContaining({ hostId: 'docker_api', parentHostId: '' })])
+  expect(approvedFrames[0][0].width).toBeGreaterThan(0)
   await expect(panel.locator('.ambio-proposal__item[data-kind="host"]').getByText('✓ Kept')).toBeVisible()
   await expect(panel.locator('.ambio-proposal__item[data-kind="system"]').getByText('✓ Approved')).toBeVisible()
 

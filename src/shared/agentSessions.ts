@@ -27,6 +27,9 @@ export function sessionMessage(from: SessionSender, text: string, reports: boole
     reports ? ' Your final answer goes back to it when your turn ends, so end with what you did or found, the files you changed and what is left.' : ''}\n${CLOSE}${text}`
 }
 
+/** What a conversation is called until it has a title: the first line that was asked. */
+export const requestTitle = (text: string) => saidRequest(text).text.split(/\r?\n/).find(line => line.trim())?.trim().slice(0, 70)
+
 /** A message as the person reads it, and the session that sent it. */
 export function sessionRequest(text: string): { text: string; from?: SessionSender } {
   if (!text.startsWith(OPEN)) return { text }

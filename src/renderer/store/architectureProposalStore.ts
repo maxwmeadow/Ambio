@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { CanvasSnapshot } from '../../shared/types.ts'
 import type { Decision, ProposedSystem } from '../canvas/architectureProposal.ts'
 import { checkDecision } from '../canvas/architectureProposal.ts'
+import { liftOutOfHost, type ReviewHostFrame } from '../canvas/reviewHostFrames.ts'
 import { useGraphStore } from './graphStore.ts'
 import { archdApi } from '../archdEndpoint.ts'
 
@@ -163,6 +164,8 @@ interface ProposalState {
   selectedSystemKey: string | null
   focusToken: number
   focusedSystemKey: string | null
+  /** The host frames the review canvas draws, sent with every approval. */
+  hostFrames: ReviewHostFrame[]
 
   load: (workspaceId: string) => Promise<void>
   refresh: () => Promise<void>
@@ -176,6 +179,10 @@ interface ProposalState {
   /** Rename which host this is: its subtitle ("Calculation service"). */
   labelHost: (hostId: string, subtitle: string) => Promise<void>
   finalize: () => Promise<void>
+  /** The frames of a freshly prepared review scene. */
+  setHostFrames: (frames: ReviewHostFrame[]) => void
+  /** Frames a gesture just moved. */
+  moveHostFrames: (frames: ReviewHostFrame[]) => void
   previewLayouts: (layouts: ProposalLayout[]) => void
   saveLayouts: (layouts: ProposalLayout[]) => Promise<void>
   beginReview: () => void
@@ -199,6 +206,7 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
   selectedSystemKey: null,
   focusToken: 0,
   focusedSystemKey: null,
+  hostFrames: [],
 
   load: async (workspaceId: string) => {
     if (!workspaceId) return
@@ -218,6 +226,7 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
       selectedSystemKey: null,
       focusToken: 0,
       focusedSystemKey: null,
+      hostFrames: [],
     })
     try {
       const listed = await fetch(
@@ -300,6 +309,7 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
             decision,
             rejectionReason: rejectionReason ?? '',
             decidedBy: 'user',
+            ...(decision === 'approved' && get().hostFrames.length > 0 ? { hostFrames: get().hostFrames } : {}),
           }),
         },
       )
@@ -357,7 +367,22 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
     if (!proposal || !hostIds.length || deciding.includes(key)) return
     set(state => ({ deciding: [...state.deciding, key], refusals: { ...state.refusals, [key]: '' } }))
     try {
+      // Systems first. Approving one confirms its host and saves both together;
+      // a host confirmed ahead of its systems is an empty frame that the live
+      // Floor behind this review could fill with the wrong ones.
+      if (status === 'confirmed') {
+        for (const systemKey of systemKeys) {
+          if (get().proposal?.systems.find(system => system.systemKey === systemKey)?.decision === 'pending') {
+            await get().decide(systemKey, 'approved')
+          }
+        }
+        // A refusal is already shown beside its system; the host waits for it.
+        if (get().proposal?.systems.some(system => systemKeys.includes(system.systemKey) && system.decision === 'pending')) return
+      }
+      const frames = get().hostFrames
+      const decided = useGraphStore.getState().infraNodes
       for (const hostId of hostIds) {
+        if (decided.find(node => node.id === hostId)?.status === status) continue
         const res = await fetch(`${archdApi()}/api/infra/${encodeURIComponent(hostId)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -368,12 +393,14 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
           infraNodes: state.infraNodes.map(node => node.id === hostId ? { ...node, status } : node),
         }))
       }
-      if (status === 'confirmed') {
-        for (const systemKey of systemKeys) {
-          if (get().proposal?.systems.find(system => system.systemKey === systemKey)?.decision === 'pending') {
-            await get().decide(systemKey, 'approved')
-          }
-        }
+      if (status === 'dismissed') {
+        const dismissed = new Set(hostIds)
+        const hostOf = new Map(get().proposal?.systems.filter(system =>
+          system.parentRefType === 'scope' && system.decision === 'pending' && system.hostRefId && dismissed.has(system.hostRefId),
+        ).map(system => [system.systemKey, system.hostRefId!]))
+        await get().saveLayouts((get().proposal?.layouts ?? [])
+          .filter(layout => layout.nodeType === 'system' && hostOf.has(layout.nodeKey))
+          .map(layout => ({ ...liftOutOfHost(layout, hostOf.get(layout.nodeKey)!, frames), hostRefId: '' })))
       }
     } catch (error) {
       set(state => ({
@@ -402,6 +429,7 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
           workspaceId: proposal.workspaceId,
           revision: proposal.currentRevision,
           decidedBy: 'user',
+          ...(get().hostFrames.length > 0 ? { hostFrames: get().hostFrames } : {}),
           // Completing the setup review defines the first authored baseline.
           // Morning Delta starts after this commit; it must not ask the user
           // to review the provisional map that this screen just replaced.
@@ -499,6 +527,15 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
     })
     proposalLayoutSaveQueue = save
     return save
+  },
+
+  setHostFrames: (frames) => {
+    if (JSON.stringify(frames) !== JSON.stringify(get().hostFrames)) set({ hostFrames: frames })
+  },
+  moveHostFrames: (frames) => {
+    if (frames.length === 0) return
+    const moved = new Set(frames.map(frame => frame.hostId))
+    set(state => ({ hostFrames: [...state.hostFrames.filter(frame => !moved.has(frame.hostId)), ...frames] }))
   },
 
   beginReview: () => set({ reviewing: true, cursor: 0, selectedSystemKey: null, focusedSystemKey: null }),

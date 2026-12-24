@@ -138,6 +138,8 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
       .toBe(await glyph((await openDrawer(page, 'Sessions')).getByRole('button', { name: 'New conversation', exact: true })))
     expect(await glyph(hideTerminal)).toBe(await glyph(hideAgent))
     await closeDrawer(page)
+    // The panels slide back into the drawer's room; the handle moves with them.
+    await settled()
     const composer = agent.getByRole('textbox', { name: 'Instruction for your agent' })
     await composer.fill('Draft stays beside the shell')
     const previousAgentWidth = await layoutWidth(agent)

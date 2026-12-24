@@ -10,9 +10,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// MappingHostingEvidence marks the DEPLOYS_TO relationship Finish Review
-// records for a system the mapping placed on a host. The Floor places the
-// system inside that host; once it sits there the canvas owns the fact
+// MappingHostingEvidence marks the DEPLOYS_TO relationship an approval records
+// for a system the mapping placed on a host. The same transaction saves the
+// system inside that host (reviewHostPlacement); once it sits there the canvas owns the fact
 // (HostingEvidence), so moving it out later withdraws it.
 const MappingHostingEvidence = "mapping:review"
 
@@ -84,62 +84,56 @@ func resolveProposalHosts(tx *sql.Tx, workspaceID string, systems []Architecture
 	return nil
 }
 
-// recordProposalHostsTx runs at Finish Review. Each approved top-level system
-// the mapping placed on a host deploys to it: the host is confirmed (the
-// reviewer saw it hold the system) and the relationship recorded, so the
-// Floor places the system inside the host frame. A host dismissed since the
-// mapping began is left alone.
-func recordProposalHostsTx(tx *sql.Tx, workspaceID string, systems []ArchitectureProposalSystem) error {
-	evidence := MappingHostingEvidence
-	for _, system := range systems {
-		if system.HostRefID == "" || system.ParentRefType != "scope" || system.Decision != ProposalDecisionApproved || system.MaterializedSystemID == nil {
-			continue
-		}
-		var status string
-		err := tx.QueryRow(`SELECT status FROM infra_nodes WHERE id=? AND workspace_id=? AND category='platform' AND subtype!='gateway'`, system.HostRefID, workspaceID).Scan(&status)
-		if err == sql.ErrNoRows || status == "dismissed" {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if err := confirmHostChainTx(tx, workspaceID, system.HostRefID); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(`
-			INSERT INTO dependencies (id, workspace_id, src, dst, src_type, dst_type, dependency_type, weight, created_by, evidence, target_item, status)
-			VALUES (?,?,?,?,'system','infra','DEPLOYS_TO',1,'agent',?,'','confirmed')
-			ON CONFLICT(src, dst, dependency_type, target_item) DO NOTHING`,
-			uuid.NewString(), workspaceID, *system.MaterializedSystemID, system.HostRefID, evidence); err != nil {
-			return err
-		}
+// recordProposalHostTx makes an approved top-level system run on the host the
+// mapping placed it on: the host is confirmed (the reviewer saw it hold the
+// system) and the relationship recorded. It returns the host and the platforms
+// that run it, innermost first, or nothing for a system without a live host. A
+// host dismissed since the mapping began is left alone.
+func recordProposalHostTx(tx *sql.Tx, workspaceID, systemID, hostID string) ([]string, error) {
+	if hostID == "" {
+		return nil, nil
 	}
-	return nil
+	chain, err := confirmHostChainTx(tx, workspaceID, hostID)
+	if err != nil || len(chain) == 0 {
+		return nil, err
+	}
+	_, err = tx.Exec(`
+		INSERT INTO dependencies (id, workspace_id, src, dst, src_type, dst_type, dependency_type, weight, created_by, evidence, target_item, status)
+		VALUES (?,?,?,?,'system','infra','DEPLOYS_TO',1,'agent',?,'','confirmed')
+		ON CONFLICT(src, dst, dependency_type, target_item) DO NOTHING`,
+		uuid.NewString(), workspaceID, systemID, hostID, MappingHostingEvidence)
+	return chain, err
 }
 
 // confirmHostChainTx confirms a host and every platform that runs it: Docker
 // that Railway deploys ("via" the container) shows inside Railway only when
-// Railway is on the Floor too.
-func confirmHostChainTx(tx *sql.Tx, workspaceID, hostID string) error {
+// Railway is on the Floor too. It returns the confirmed hosts, innermost first.
+func confirmHostChainTx(tx *sql.Tx, workspaceID, hostID string) ([]string, error) {
+	var chain []string
 	seen := map[string]bool{}
 	for hostID != "" && !seen[hostID] {
 		seen[hostID] = true
 		var service, status string
 		var detectedBy sql.NullString
-		if err := tx.QueryRow(`SELECT service,status,detected_by FROM infra_nodes WHERE id=? AND workspace_id=? AND category='platform'`, hostID, workspaceID).Scan(&service, &status, &detectedBy); err != nil {
+		if err := tx.QueryRow(`SELECT service,status,detected_by FROM infra_nodes WHERE id=? AND workspace_id=? AND category='platform' AND subtype!='gateway'`, hostID, workspaceID).Scan(&service, &status, &detectedBy); err != nil {
 			if err == sql.ErrNoRows {
-				return nil
+				return chain, nil
 			}
-			return err
+			return nil, err
 		}
 		if status == "dismissed" {
-			return nil
+			return chain, nil
 		}
 		if status == "proposed" {
 			if _, err := tx.Exec(`UPDATE infra_nodes SET status='confirmed' WHERE id=? AND workspace_id=?`, hostID, workspaceID); err != nil {
-				return err
+				return nil, err
+			}
+			// Deciding a node decides what detection proposed about it.
+			if _, err := tx.Exec(`UPDATE dependencies SET status='confirmed' WHERE dst=? AND dst_type='infra' AND status='proposed'`, hostID); err != nil {
+				return nil, err
 			}
 		}
+		chain = append(chain, hostID)
 		key := service
 		var detected struct {
 			Instance string `json:"instance"`
@@ -152,12 +146,12 @@ func confirmHostChainTx(tx *sql.Tx, workspaceID, hostID string) error {
 			WHERE c.workspace_id=? AND c.kind='hosts' AND json_extract(c.detail,'$.via')=? AND c.infra_id!=? AND i.category='platform'
 			ORDER BY c.infra_id LIMIT 1`, workspaceID, key, hostID).Scan(&outer)
 		if err == sql.ErrNoRows {
-			return nil
+			return chain, nil
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		hostID = outer
 	}
-	return nil
+	return chain, nil
 }

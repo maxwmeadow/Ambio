@@ -42,6 +42,9 @@ export function useFlyToNode(options: FlightOptions = {}, allowFloorNavigation =
     const flying = surface()
     if (flying) flying.dataset.cameraFlight = String(request)
     const deadline = performance.now() + 30000
+    // A panel opening or closing slides the map's edge: a flight aimed at a
+    // width on its way somewhere lands too far out to open the node.
+    let size = ''
     const fly = () => {
       if (navigationRequests.get(key) !== request) return
       if (stillWanted && !stillWanted()) { landed(); return }
@@ -59,7 +62,9 @@ export function useFlyToNode(options: FlightOptions = {}, allowFloorNavigation =
           return
         }
       }
-      if (!preparing && node && !node.hidden && node.measured.width) {
+      const { width, height } = flowStore.getState()
+      const resizing = size !== (size = `${width}x${height}`)
+      if (!preparing && !resizing && node && !node.hidden && node.measured.width) {
         getPerfMetrics().navigationFlights++
         flowStore.getState().domNode?.dispatchEvent(new CustomEvent('ambio:camera-prewarm', { bubbles: true, detail: { nodeId, duration } }))
         void fitView({ nodes: [{ id: nodeId }], duration, padding, maxZoom, minZoom }).finally(landed)

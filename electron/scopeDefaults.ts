@@ -55,6 +55,8 @@ interface Repository {
   branch: string
   /** Git's shared folder (`git rev-parse --git-common-dir`), by key: one per repository, whatever its worktrees. */
   commonDir: string
+  /** A worktree linked to a checkout elsewhere. */
+  linked: boolean
   /** What Git ignores here, untracked: folders (collapsed) and files, by key. */
   ignored: Set<string>
   /** Top-level names, for spotting a copy. */
@@ -86,7 +88,7 @@ async function readRepository(path: string): Promise<Repository> {
     git(path, ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory']),
     git(path, ['ls-files', '-z']),
     // "feature/x" (or HEAD when detached), then the shared .git folder.
-    git(path, ['rev-parse', '--abbrev-ref', 'HEAD', '--path-format=absolute', '--git-common-dir']),
+    git(path, ['rev-parse', '--abbrev-ref', 'HEAD', '--path-format=absolute', '--git-common-dir', '--git-dir']),
     git(path, ['rev-list', '--max-parents=0', 'HEAD']),
   ])
   const ignored = new Set<string>()
@@ -99,17 +101,19 @@ async function readRepository(path: string): Promise<Repository> {
   const sample = tracked.filter((_, index) => index % stride === 0).slice(0, COPY_SAMPLE)
   let children = new Set<string>()
   try { children = new Set(fs.readdirSync(path).filter(name => name !== '.git')) } catch { /* unreadable */ }
-  const [head = '', commonDir = ''] = (names ?? '').split('\n').map(line => line.trim())
+  const [head = '', commonDir = '', gitDir = ''] = (names ?? '').split('\n').map(line => line.trim())
   return {
     path, key: keyOf(path), name: basename(path), ignored, children, sample,
     branch: head === 'HEAD' ? '' : head,
     commonDir: commonDir ? keyOf(commonDir) : '',
+    // Both paths are Git's own, so a short or linked folder name cannot make them differ.
+    linked: gitDir !== commonDir,
   }
 }
 
 /** Prefer the main checkout over a linked worktree whose name sorts first. */
 const primaryFirst = (left: Repository, right: Repository) =>
-  Number(right.commonDir === keyOf(join(right.path, '.git'))) - Number(left.commonDir === keyOf(join(left.path, '.git'))) ||
+  Number(left.linked) - Number(right.linked) ||
   left.path.split(/[\\/]/).length - right.path.split(/[\\/]/).length || left.path.localeCompare(right.path)
 
 /**
