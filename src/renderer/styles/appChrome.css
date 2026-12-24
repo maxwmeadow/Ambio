@@ -850,11 +850,50 @@ body[data-detail-panel-state='closing'] {
 }
 
 .ambio-whats-new {
-  max-height: 60vh;
-  padding: 8px 22px 20px;
-  overflow-y: auto;
+  padding: 8px 26px 22px;
   background: light-dark(#f1efe8, var(--dark-surface));
   color: light-dark(#1f2a26, var(--dark-ink));
+  font-family: var(--font-ui);
+}
+
+.ambio-whats-new__group {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 0 22px;
+  padding: 20px 0;
+}
+
+.ambio-whats-new__group + .ambio-whats-new__group { border-top: 1px solid light-dark(#d5d1c5, var(--dark-rule)); }
+
+.ambio-whats-new__group h3 {
+  margin: 0;
+  color: light-dark(#2f5f56, var(--dark-accent));
+  font: 600 13px/20px var(--font-ui);
+}
+
+.ambio-whats-new__group ul {
+  display: grid;
+  grid-column: 2;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ambio-whats-new__group strong { display: block; font-size: 14px; font-weight: 600; line-height: 20px; }
+
+.ambio-whats-new__group li p,
+.ambio-whats-new__group li article {
+  margin: 0;
+  padding: 0;
+  color: light-dark(#56615b, var(--dark-ink-muted));
+  font-size: 13px;
+  line-height: 19px;
+}
+
+@media (max-width: 560px) {
+  .ambio-whats-new__group { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .ambio-whats-new__group ul { grid-column: 1; }
 }
 .ambio-project-workbench,
 .ambio-standalone-code {

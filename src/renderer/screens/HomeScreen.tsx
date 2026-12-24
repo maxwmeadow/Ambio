@@ -5,7 +5,6 @@ import { WorkbenchTitleBar } from '../components/ui/WorkbenchTitleBar'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { SEARCH_FROM_PROJECTS, handleLauncherKey, launcherProjects } from './homeScreenModel'
 import { projectSetupInProgress } from '../../shared/projectLifecycle'
-import { useUpdateStatus } from '../useUpdateStatus'
 import { emitCommand } from '../app/commands'
 import { archdApi, waitForArchdPorts } from '../archdEndpoint.ts'
 import { OpenCodebaseDialog } from './OpenCodebaseDialog'
@@ -839,16 +838,8 @@ function daysLeft(expiresAt: number): string {
 }
 
 function SupportLinks({ trashCount, onOpenTrash }: { trashCount: number; onOpenTrash: () => void }) {
-  const update = useUpdateStatus()
   return (
     <nav className="ambio-launcher__support" aria-label="Maps and settings">
-      {update.state !== 'idle' && (
-        <button type="button" className="ambio-launcher__update" onClick={() => void window.ambio.installUpdate()}>
-          {update.state === 'ready'
-            ? `Restart to update to ${update.version}`
-            : `Download Ambio ${update.version}`}
-        </button>
-      )}
       <button type="button" onClick={() => emitCommand('project.importMap')}>Import a map</button>
       {trashCount > 0 && <button type="button" onClick={onOpenTrash}>Recently deleted ({trashCount})</button>}
       <button type="button" onClick={() => emitCommand('app.settings')}>Settings</button>

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { UpdatePill } from './UpdatePill'
 import { WindowControls } from './WindowControls'
 import { AppMenuBar } from '../../app/AppMenuBar'
 import { AmbioWordmark } from './AmbioBrand'
@@ -20,6 +21,7 @@ export function WorkbenchTitleBar({
         <AmbioWordmark reversed />
         <AppMenuBar />
       </div>
+      <UpdatePill />
       <WindowControls />
     </header>
   )

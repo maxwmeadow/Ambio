@@ -66,7 +66,8 @@ startup Playwright check budgets the JavaScript loaded by the launcher.
 `WorkbenchTitleBar` supplies the wordmark and application menu for the launcher
 and setup screens. Setup and review show progress in the page itself. On
 Windows, Electron reserves the bottom two pixels of the title bar for the
-underline below the native window controls.
+underline below the native window controls. `UpdatePill` sits beside the window
+controls there and in the workbench toolbar while an update waits.
 
 The launcher’s Open Codebase dialog can pick a local folder or clone a Git
 remote into a new subfolder of the selected location. The main process runs

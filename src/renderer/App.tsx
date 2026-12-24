@@ -43,7 +43,6 @@ import { useGraphStore, connectToArchd, disconnectFromArchd } from './store/grap
 import { useTutorialStore } from './store/tutorialStore'
 import { TOUR_STOPS, TUTORIAL_PROJECT_ID } from '../shared/tutorial'
 import { raiseDecision, raiseFailure, raiseInvitation, raiseNotice, resolveInterruption, useInterruptionStore } from './store/interruptionStore.ts'
-import { useUpdateStatus } from './useUpdateStatus'
 import { emitCommand, useCommandHandlers, useOpenRecent } from './app/commands'
 import { useConversationPreferences } from './store/conversationPreferences'
 import { useSheetStore } from './store/sheetStore'
@@ -348,23 +347,6 @@ export default function App() {
       window.removeEventListener('ambio:watcher-limited', onLimited)
     }
   }, [])
-
-  // An update never interrupts work: it waits in the lane until chosen.
-  const updateStatus = useUpdateStatus()
-  const workbenchOpen = currentProject !== null
-  useEffect(() => {
-    if (!workbenchOpen || updateStatus.state === 'idle') return
-    if (updateStatus.state === 'ready') {
-      raiseInvitation('app-update', `Ambio ${updateStatus.version} is ready`,
-        'It installs when you restart Ambio. Your projects reopen where you left them.',
-        [{ label: 'Restart to update', primary: true, run: () => { void window.ambio.installUpdate() } }],
-        undefined, 'It will also install the next time you quit Ambio.')
-    } else {
-      raiseInvitation('app-update', `Ambio ${updateStatus.version} is available`,
-        'Download it from the release page and replace this copy.',
-        [{ label: 'Download', primary: true, run: () => { void window.ambio.installUpdate() } }])
-    }
-  }, [workbenchOpen, updateStatus])
 
   // A delta:ready event covers project open. Focus refresh covers the other
   // daily path: Ambio stayed open while an agent changed the architecture.

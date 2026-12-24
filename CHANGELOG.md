@@ -5,23 +5,41 @@ All notable changes to Ambio are recorded here. The format follows
 [Semantic Versioning](https://semver.org/). Each release's section is shown
 in the app as "What's New" after updating, so write it for users.
 
+Group entries under `### ` headings and write each as `- **Short title.** One
+line.`: What's New lays them out that way. Lead with what people can do, and
+leave out details they would never look for.
+
 ## [Unreleased]
+
+### New
+
+- **Update from the title bar.** When an update is ready, a small button beside the window controls restarts Ambio into it. Nothing covers your map.
+- **Release notes you can scan.** What's New groups each version's changes under short titles.
+- **Connected computers come first on the phone.** A dot shows each one's state: green connected, yellow connecting, red offline. Hold one for details.
+
+### Fixed
+
+- **A calmer map drawing in dark mode.** The one on "Your architecture is ready" is no longer bright teal.
 
 ## [0.2.2] - 2026-12-24
 
-- On your phone, explore a project's systems and files with the folder button at the top of any conversation. It is no longer in the message box's + or the conversation menu.
-- Wide tables and code blocks in replies scroll sideways on the phone again instead of starting a reply, and a table's columns line up.
-- Add a project from your phone: open the project picker and tap Add project to make a new one or open a folder on a paired computer, then start a conversation in it. Projects you add on the computer show up on a connected phone right away.
-- Edit a team on your phone: tap the pencil beside it to change its name, lead, roles, and each member's agent, model and effort. Making a team there can choose models too. Backups and instructions stay as they are on your computer.
-- On your phone, scrolled sessions go right up to the rounded top of the list instead of being cut off in a straight line below it.
-- On your phone, the highlight on a row you tap in a sheet is rounded and no longer cuts off at the text.
-- On your phone, Explorer matches the rest of the app and no longer runs into the bottom edge of the screen. When a computer hasn't indexed the project, it says which computer, instead of "No indexed files yet".
-- Your phone shows every paired computer in a row at the top, each with whether it is connected. Tap one to show or hide its sessions; the connected ones start on. Hold one for its details.
-- **Use another account** on the browser sign-in page works. Approving after switching no longer says you are not authorized.
-- Settings, Devices no longer stays on "Connecting to the relay" when your phone was paired over Tailscale. It shows the connection in use and offers Ambio's relay beside it. Each phone also shows when it was paired.
-- On your phone, **New conversation** floats over your sessions, and the list scrolls behind it to the bottom of the screen.
-- Finishing a mapping review opens the map you reviewed. Approving systems one at a time could leave a hosting frame, such as Netlify, holding the wrong systems and covering the right ones.
-- Dismissing a host in a mapping review leaves its systems where they were instead of moving them over others.
+### On your phone
+
+- **Add a project.** Make a new one, or open a folder on a paired computer.
+- **Edit a team.** Change its name, lead and roles, and each member's agent, model and effort.
+- **See every paired computer.** Tap one at the top to show or hide its sessions. Hold it for details.
+- **Explore from any conversation.** The folder button at the top opens the project's systems and files.
+- **Start a conversation from anywhere in the list.** The button floats over your sessions as you scroll.
+
+### Fixed
+
+- **Wide tables and code on the phone.** They scroll sideways again, and table columns line up.
+- **Explorer on the phone.** It stays clear of the screen edge and says which computer hasn't indexed the project.
+- **Lists and sheets on the phone.** Sessions and tapped rows no longer cut off in straight lines.
+- **Mapping reviews.** Finishing one opens the map you reviewed, with the right systems inside each host.
+- **Dismissed hosts.** Their systems stay where they were.
+- **Signing in with another account.** Approving in the browser after you switch now works.
+- **Devices in Settings.** It no longer stays on "Connecting to the relay" for a phone paired over Tailscale.
 
 ## [0.2.1] - 2026-12-23
 
