@@ -304,6 +304,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- (2026-12-23, seen while fixing the phone's Explorer) `adapters/node/recorder.test.mjs`, "TypeScript that needs transforming", fails on main on Max-Laptop with Node v26.14.0: the recorded run writes no `.evidence` folder.
 - ⬜ `first-layout-overwrites` When a project's map first opens, the layout it makes for unplaced systems is saved without checking for one saved meanwhile, so positions an agent or phone just set can be replaced (AmbioCanvas `initialLayouts`). Seen in `agent-questions.spec.ts`, whose setup now waits for it. (2026-12-23)
 - ⬜ `codex-guide-late` At the start Codex sees only the first sentence of Ambio's guide, and the rest when it opens Ambio's tools. Check live whether its agents keep the map true and use investigations unprompted; if not, the first sentence must say so. (2026-12-23)
 - ⬜ `sessions-untried-clients` Grok, Muse, Cursor and Devin have not used the `sessions` or `screen` tool live (not installed here), and Ambio chat only with a stand-in model. (2026-12-22)

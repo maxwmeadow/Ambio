@@ -23,6 +23,8 @@ export interface ExplorerPage {
   branch?: string
   items: ExplorerItem[]
   next?: number
+  /** The computer has no index of this project yet, so an empty page doesn't mean an empty project. */
+  unindexed?: boolean
 }
 
 export interface SourcePage {

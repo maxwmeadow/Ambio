@@ -7,7 +7,7 @@ import type { DesktopTarget, ExplorerItem, ExplorerPage, SourcePage } from '../.
 import { changeStatus, type CheckoutChange, type GitFileStatus } from '../../src/shared/checkoutChange.ts'
 import type { ArchdCall } from '../engines/deliveryEngine.ts'
 
-type Index = Pick<CanvasSnapshot, 'files' | 'systems'> & { branch?: string; changes: Map<string, GitFileStatus> }
+type Index = Pick<CanvasSnapshot, 'files' | 'systems'> & { branch?: string; unindexed?: boolean; changes: Map<string, GitFileStatus> }
 type Input = Record<string, unknown>
 const limit = 1024 * 1024
 const unsorted = 'unsorted:'
@@ -77,7 +77,7 @@ function children(index: Index, input: Input, offset: number): ExplorerPage {
     const status = index.changes.get(item.source.relPath)
     if (status) item.status = status
   }
-  return { items, ...(index.branch ? { branch: index.branch } : {}), ...(next < rows.length ? { next } : {}) }
+  return { items, ...(index.branch ? { branch: index.branch } : {}), ...(index.unindexed ? { unindexed: true } : {}), ...(next < rows.length ? { next } : {}) }
 }
 
 // One match per file. Bound both the work per request and the size of the reply.
@@ -139,6 +139,11 @@ export class ProjectExplorer {
     const files = (body.files as DbFile[]).map(file => ({ ...file, relPath: file.relPath.replace(/\\/g, '/') }))
       .filter(file => safe(file.relPath))
     const index: Index = { files, systems: body.systems ?? [], changes: new Map() }
+    // Asking for a project this computer never indexed answers with a new, empty map.
+    if (!files.length && !index.systems.length) {
+      const scope = await this.archd('/api/workspace-scope/' + encodeURIComponent(workspace)).catch(() => undefined)
+      if (scope?.status === 200 && scope.body?.indexed === false) index.unindexed = true
+    }
     // The same read-only decoration as the desktop tree. Non-Git projects
     // and folders containing several repositories have no single branch.
     const git = await this.archd('/api/checkouts/changes?workspace=' + encodeURIComponent(workspace)).catch(() => undefined)
@@ -156,7 +161,9 @@ export class ProjectExplorer {
     if (!this.cached || this.cached.workspace !== workspace || Date.now() - this.cached.at > 15000) {
       const index = this.load(workspace)
       this.cached = { workspace, at: Date.now(), index }
-      index.catch(() => { if (this.cached?.index === index) delete this.cached })
+      const forget = () => { if (this.cached?.index === index) delete this.cached }
+      // Look again next time while there is nothing to show: it may be indexing now.
+      index.then(value => { if (value.unindexed) forget() }, forget)
     }
     const index = await this.cached.index
     const offset = typeof input.offset === 'number' && Number.isSafeInteger(input.offset) && input.offset > 0 ? input.offset : 0

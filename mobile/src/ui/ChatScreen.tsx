@@ -513,7 +513,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
         </>}
       </Animated.View>
       {handoff && destination && <Handoff destination={destination} file={attachedFile} onClose={() => setHandoff(false)} />}
-      {explorer && <Explorer key={workspaceId} workspaceId={workspaceId} project={project} title={title}
+      {explorer && <Explorer key={workspaceId} workspaceId={workspaceId} project={project}
         initial={explorer.source} destination={destination} onClose={() => setExplorer(undefined)}
         onAttach={canConverse && !busy ? file => { draft.update({ text, reply, file }); setExplorer(undefined) } : undefined} />}
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}

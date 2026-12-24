@@ -286,6 +286,26 @@ test('Explorer pages one indexed project, finds literal code and hands the verif
   assert.equal(opened.length, 2)
 })
 
+test('Explorer tells a project this computer never indexed from an empty one, and looks again', async t => {
+  let indexed = false
+  let files = []
+  const { remote } = setup(t, undefined, {
+    projectRoot: () => tempDir(),
+    archd: async url => url === '/api/snapshot/ws1' ? { status: 200, body: { files, systems: [] } }
+      : url === '/api/workspace-scope/ws1' ? { status: 200, body: { indexed } } : { status: 404, body: null },
+  })
+  const list = async () => (await remote.run(phone, 'q', 'explorer.list', { workspaceId: 'ws1', view: 'files' })).result
+  assert.deepEqual(await list(), { items: [], unindexed: true })
+  indexed = true
+  files = [{ id: 'f', relPath: 'a.ts' }]
+  const page = await list()
+  assert.equal(page.unindexed, undefined)
+  assert.deepEqual(page.items.map(item => item.name), ['a.ts'])
+  const empty = setup(t, undefined, { projectRoot: () => tempDir(), archd: async url =>
+    ({ status: 200, body: url.startsWith('/api/workspace-scope/') ? { indexed: true } : { files: [], systems: [] } }) })
+  assert.deepEqual((await empty.remote.run(phone, 'q', 'explorer.list', { workspaceId: 'ws1', view: 'files' })).result, { items: [] })
+})
+
 test('a phone searches the conversations of its own projects, and a computer without search says so', async t => {
   const asked = []
   const hit = { workspaceId: 'ws1', conversationId: 'c1', title: 'Limits', client: 'codex', at: 1, turnId: 't1', part: 'reply', snippet: 'the usage reset' }
