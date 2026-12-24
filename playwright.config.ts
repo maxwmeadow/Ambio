@@ -1,4 +1,8 @@
 import { defineConfig } from '@playwright/test'
+import { keepTestsOffScreen } from './scripts/hiddenDesktop'
+
+// First, before anything can open a window.
+keepTestsOffScreen(__dirname)
 
 // Every spec launches Ambio with a HOME of its own, but Electron's user data
 // and the agent config paths follow XDG_CONFIG_HOME first. GitHub's Linux

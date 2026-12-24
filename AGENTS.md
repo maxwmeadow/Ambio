@@ -59,6 +59,12 @@ npm run test:chat                # Ambio chat's bundled harness, when chat chang
 npm run build                    # the app bundles
 ```
 
+App tests (`npx playwright test`) open real windows. On Windows they run on a
+hidden desktop of their own (`scripts/hiddenDesktop.ts`), so they cannot take
+the screen from whoever is using the computer. Never work around that, and do
+not set `AMBIO_E2E_VISIBLE=1` unless Max asks to watch. Elsewhere, ask first
+when someone is at the computer.
+
 ## Rules that bite
 
 - Canvas behaviour is specified in

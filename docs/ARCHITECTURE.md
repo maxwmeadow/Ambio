@@ -3241,6 +3241,9 @@ Packaged builds bundle those assets locally.
   archd and the bundled chat harness. CI reuses built outputs via the `:built`
   scripts.
 - `npm run test:e2e` - Playwright journeys in Electron.
+  On Windows, `playwright.config.ts` starts the run again on a separate desktop
+  (`scripts/hidden-desktop.ps1`), and everything it started ends with it. CI is
+  exempt; `AMBIO_E2E_VISIBLE=1` shows the windows.
 
 CI (`.github/workflows/ci.yml`) runs type and license checks on Linux, and
 daemon vet/tests, JS units, app builds and chat integration on Linux, macOS and
