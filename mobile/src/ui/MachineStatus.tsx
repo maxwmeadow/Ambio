@@ -1,8 +1,7 @@
-import { useEffect, useRef, type ComponentRef } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { ConnectionStatus } from '@shared/remote/client/remoteClient.ts'
 import { useSettledStatus } from './ConnectionBanner'
-import { tick } from './feedback'
+import { tap, tick } from './feedback'
 import { Icon } from './Icon'
 
 /** Past the relay allowance with the running turns finished: the computer is online, but nothing crosses the relay. */
@@ -22,60 +21,52 @@ type Computer = { paired: { host: { id: string; name: string } }; state: { statu
 
 /**
  * Every paired computer and whether it is connected, in one row that scrolls.
- * Choosing one shows only its sessions; pressing it again opens its page. With
- * a single computer there is nothing to choose, so its pill opens the page.
+ * Each is a switch for its sessions, and holding one opens its page. With a
+ * single computer there is nothing to switch, so its pill opens the page.
  */
-export function ComputerPills({ computers, value, onChoose, onOpen }: {
+export function ComputerPills({ computers, shown, onToggle, onOpen }: {
   computers: readonly Computer[]
-  /** The chosen computer, or '' for all of them. */
-  value: string
-  onChoose: (hostId: string) => void
+  /** The computers whose sessions are shown. */
+  shown: ReadonlySet<string>
+  onToggle: (hostId: string) => void
   onOpen: (hostId: string) => void
 }) {
   const several = computers.length > 1
-  const strip = useRef<ComponentRef<typeof ScrollView>>(null)
-  const places = useRef(new Map<string, number>()).current
-  const choose = (hostId: string) => { tick(); onChoose(hostId) }
-  // Once the chosen pill has its new width, bring all of it into view with the edge of the one before it.
-  useEffect(() => {
-    strip.current?.scrollTo({ x: value ? Math.max(0, (places.get(value) ?? 0) - 48) : 0, animated: true })
-  }, [value, places])
   return (
-    <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.pills}>
-      {several && <Pressable accessibilityRole="button" accessibilityLabel="All computers" accessibilityState={{ selected: !value }}
-        onPress={() => { if (value) choose('') }}
-        style={({ pressed }) => [styles.pill, !value && styles.chosen, { opacity: pressed ? 0.7 : 1 }]}>
-        <Text style={[styles.name, !value && styles.chosenText]}>All</Text>
-      </Pressable>}
-      {computers.map(({ paired: { host }, state }) => {
-        const chosen = value === host.id
-        return <ComputerPill key={host.id} name={host.name} status={state.status} chosen={chosen} opens={chosen || !several}
-          onPress={() => { if (chosen || !several) onOpen(host.id); else choose(host.id) }}
-          onLayout={event => places.set(host.id, event.nativeEvent.layout.x)} />
-      })}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.pills}>
+      {computers.map(({ paired: { host }, state }) => (
+        <ComputerPill key={host.id} name={host.name} status={state.status} on={several ? shown.has(host.id) : undefined}
+          onToggle={() => { tick(); onToggle(host.id) }} onOpen={() => onOpen(host.id)} />
+      ))}
     </ScrollView>
   )
 }
 
-function ComputerPill({ name, status, chosen, opens, onPress, onLayout }: {
-  name: string; status: ConnectionStatus; chosen: boolean; opens: boolean; onPress: () => void; onLayout: (event: LayoutChangeEvent) => void
+function ComputerPill({ name, status, on, onToggle, onOpen }: {
+  name: string; status: ConnectionStatus
+  /** Absent when the pill is not a switch. */
+  on?: boolean
+  onToggle: () => void; onOpen: () => void
 }) {
+  const toggles = on !== undefined
   const { word, live } = connectionWord(status)
   // Retries flip between connecting and offline; the pill says offline only once that has settled.
   const settled = useSettledStatus(status)
   const problem = !live && settled ? connectionWord(settled).word : undefined
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: chosen }}
-      accessibilityLabel={`${name}, ${problem ?? word}`} accessibilityHint={opens ? 'Shows the computer' : 'Shows only its sessions'}
-      onPress={onPress} onLayout={onLayout} style={({ pressed }) => [styles.pill, chosen && styles.chosen, { opacity: pressed ? 0.7 : 1 }]}>
+    <Pressable accessibilityRole={toggles ? 'switch' : 'button'} accessibilityState={toggles ? { checked: on } : undefined}
+      accessibilityLabel={`${name}, ${problem ?? word}`} accessibilityHint={toggles ? 'Shows or hides its sessions' : 'Shows the computer'}
+      accessibilityActions={toggles ? [{ name: 'open', label: 'Show the computer' }] : undefined} onAccessibilityAction={onOpen}
+      onPress={toggles ? onToggle : onOpen} onLongPress={toggles ? () => { tap(); onOpen() } : undefined} delayLongPress={390}
+      style={({ pressed }) => [styles.pill, on && styles.on, { opacity: pressed ? 0.7 : 1 }]}>
       <View>
-        <Icon name="computer" color={chosen ? INK : 'white'} size={20} />
-        <View style={[styles.dot, { borderColor: chosen ? 'white' : '#183e39',
-          backgroundColor: live ? (chosen ? '#2f9e6e' : '#80f1be') : problem ? (chosen ? '#c4483a' : '#ffa097') : (chosen ? '#c98a1f' : '#ffd090') }]} />
+        <Icon name="computer" color={on ? INK : 'white'} size={20} />
+        <View style={[styles.dot, { borderColor: on ? 'white' : '#183e39',
+          backgroundColor: live ? (on ? '#2f9e6e' : '#80f1be') : problem ? (on ? '#c4483a' : '#ffa097') : (on ? '#c98a1f' : '#ffd090') }]} />
       </View>
-      <Text numberOfLines={1} style={[styles.name, chosen && styles.chosenText]}>{name}</Text>
-      {!!problem && <Text style={[styles.problem, chosen && styles.chosenText]}>{problem}</Text>}
-      {opens && <Icon name="next" color={chosen ? INK : 'white'} size={11} />}
+      <Text numberOfLines={1} style={[styles.name, on && styles.onText]}>{name}</Text>
+      {!!problem && <Text style={[styles.problem, on && styles.onText]}>{problem}</Text>}
+      {!toggles && <Icon name="next" color="white" size={11} />}
     </Pressable>
   )
 }
@@ -88,8 +79,8 @@ const styles = StyleSheet.create({
   pills: { gap: 8, paddingHorizontal: 21 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44, paddingHorizontal: 14, borderRadius: 22,
     backgroundColor: '#0b3536b3', borderWidth: 1, borderColor: '#ffffff55' },
-  chosen: { backgroundColor: 'white', borderColor: 'white' },
-  chosenText: { color: INK },
+  on: { backgroundColor: 'white', borderColor: 'white' },
+  onText: { color: INK },
   dot: { position: 'absolute', right: -3, bottom: 0, width: 11, height: 11, borderRadius: 6, borderWidth: 1.5 },
   name: { color: 'white', fontSize: 15, fontWeight: '600', maxWidth: 170 },
   problem: { color: '#ffffffcc', fontSize: 13 },

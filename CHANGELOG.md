@@ -7,7 +7,7 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- Your phone shows every paired computer in a row at the top, each with whether it is connected. Tap one to see only its sessions, and tap it again for its details.
+- Your phone shows every paired computer in a row at the top, each with whether it is connected. Tap one to show or hide its sessions; the connected ones start on. Hold one for its details.
 - On your phone, **New conversation** floats over your sessions, and the list scrolls behind it to the bottom of the screen.
 
 ## [0.2.1] - 2026-12-23

@@ -8,6 +8,7 @@ import { useFiling } from '../remote/inbox'
 import { InboxQuestion } from '../ui/InboxQuestion'
 import { RenameForm } from '../ui/RenameSheet'
 import { tap, tick } from '../ui/feedback'
+import { useShownComputers } from '../remote/shownComputers'
 import { ComputerScope, useComputers, useConnection, useConversation, useFeeds, useRequest } from '../remote/connection'
 import { AgentMark, agentName, Lookout } from '../ui/Artwork'
 import { AttentionCard } from '../ui/AttentionCard'
@@ -100,14 +101,13 @@ export default function Home() {
   const { loading, computers, active } = useComputers()
   const { signedIn, withoutAccount } = useAmbioAccount()
   const feeds = useFeeds()
-  const several = computers.length > 1
   const palette = usePalette()
   const insets = useSafeAreaInsets()
   const focused = useIsFocused()
   const { width } = useWindowDimensions()
   const [now, setNow] = useState(Date.now)
   const [projectId, setProjectId] = useState('')
-  const [chosenHost, setChosenHost] = useState('')
+  const { shown, toggle } = useShownComputers(computers)
   const { placement, file } = useFiling(computers.map(entry => entry.paired.host.id))
   const [revealed, setRevealed] = useState('')
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
@@ -133,20 +133,21 @@ export default function Home() {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(timer)
   }, [])
-  // The computer whose sessions are shown, or '' for all. One that was forgotten is no longer a choice.
-  const hostId = several && computers.some(entry => entry.paired.host.id === chosenHost) ? chosenHost : ''
-  const projects = useMemo(() => computers.filter(entry => !hostId || entry.paired.host.id === hostId).flatMap(({ paired }) => paired.grants.projects.map(item => ({
+  const everyProject = useMemo(() => computers.flatMap(({ paired }) => paired.grants.projects.map(item => ({
     id: keyOf(paired.host.id, item.id), hostId: paired.host.id, workspaceId: item.id, name: item.name,
     hostName: paired.host.name, converse: paired.grants.converse,
-  }))), [computers, hostId])
+  }))), [computers])
+  const projects = everyProject.filter(entry => shown.has(entry.hostId))
   const preferred = projects.find(entry => entry.hostId === active) ?? projects[0]
-  const project = projects.find(entry => entry.id === projectId) ?? (projectId === '' && projects.length > 1 ? undefined : preferred)
-  const machine = computers.find(entry => entry.paired.host.id === (project?.hostId ?? (hostId || active))) ?? computers[0]
-  const names = new Map(projects.map(item => [item.id, several && !hostId ? `${item.name} on ${item.hostName}` : item.name]))
+  const project = projects.find(entry => entry.id === projectId) ?? (projects.length > 1 ? undefined : preferred)
+  // The one computer in view, if there is only one.
+  const onlyHost = project?.hostId ?? (shown.size === 1 ? [...shown][0] : undefined)
+  const machine = computers.find(entry => entry.paired.host.id === (onlyHost ?? active)) ?? computers[0]
+  const names = new Map(projects.map(item => [item.id, shown.size > 1 ? `${item.name} on ${item.hostName}` : item.name]))
   const nameOf = (item: Session) => project ? undefined : names.get(keyOf(item.hostId, item.workspaceId))
-  const onlyHost = project?.hostId ?? hostId
-  const stale = onlyHost ? feeds.find(entry => entry.hostId === onlyHost)?.view.stale !== false : feeds.every(entry => entry.view.stale)
-  const visible = feeds.filter(entry => !hostId || entry.hostId === hostId).flatMap(({ hostId, view }) => {
+  const shownFeeds = feeds.filter(entry => shown.has(entry.hostId))
+  const stale = onlyHost ? feeds.find(entry => entry.hostId === onlyHost)?.view.stale !== false : shownFeeds.every(entry => entry.view.stale)
+  const visible = shownFeeds.flatMap(({ hostId, view }) => {
     const granted = computers.find(entry => entry.paired.host.id === hostId)?.paired.grants.projects ?? []
     return inboxSections(view.conversations, granted).flatMap(section => section.conversations.map(item => ({ ...item, hostId })))
   })
@@ -180,22 +181,23 @@ export default function Home() {
   const { paired } = machine
   const paper = palette.background
   const dockBottom = Math.max(insets.bottom, 14)
-  const start = project ?? projects.find(entry => entry.converse && entry.hostId === active) ?? projects.find(entry => entry.converse)
+  const startable = (shown.size ? projects : everyProject).filter(entry => entry.converse)
+  const start = project ?? startable.find(entry => entry.hostId === active) ?? startable[0]
   const waitingElsewhere = project && visible.some(item => item.waiting && keyOf(item.hostId, item.workspaceId) !== project.id)
   const openComputer = (host: string) => router.push({ pathname: '/machine', params: { host } })
   const refresh = async () => {
     if (refreshing) return
     setRefreshing(true)
     try {
-      const targets = onlyHost ? [machine] : computers
+      const targets = onlyHost ? [machine] : computers.filter(entry => shown.has(entry.paired.host.id))
       await Promise.all(targets.map(entry => entry.client?.refreshFeed()))
       setNow(Date.now())
     } finally { setRefreshing(false) }
   }
   const options: PickerOption<string>[] = projects.map(entry => ({
-    value: entry.id, label: entry.name, detail: several && !hostId ? entry.hostName : undefined,
+    value: entry.id, label: entry.name, detail: shown.size > 1 ? entry.hostName : undefined,
   }))
-  const title = project?.name ?? (projects.length ? 'All projects' : 'Sessions')
+  const title = project?.name ?? (everyProject.length ? 'All projects' : 'Sessions')
   const closeSearch = () => { setSearching(false); setQuery(''); setArchiveOnly(false) }
   const render = (item: Session, index: number, count: number, key: string) => {
     const id = sessionKey(item)
@@ -221,8 +223,8 @@ export default function Home() {
     <View style={[styles.screen, { backgroundColor: paper }]}>
       <View style={[styles.hero, { paddingTop: insets.top + 4 }]}>
         <Lookout />
-        <ComputerPills computers={computers} value={hostId} onOpen={openComputer}
-          onChoose={host => { setChosenHost(host); setProjectId(''); setRevealed('') }} />
+        <ComputerPills computers={computers} shown={shown} onOpen={openComputer}
+          onToggle={host => { setRevealed(''); toggle(host) }} />
         <View style={styles.top}>
           <Pressable accessibilityRole={projects.length > 1 ? 'button' : 'header'}
             accessibilityLabel={projects.length > 1 ? `Switch project, ${title}` : title}
@@ -239,7 +241,7 @@ export default function Home() {
         <View style={[styles.lip, { backgroundColor: paper }]} />
       </View>
       <SectionList
-        key={project?.id ?? hostId}
+        key={project?.id ?? ''}
         sections={sessions}
         keyExtractor={sessionKey}
         onViewableItemsChanged={track}
@@ -252,7 +254,7 @@ export default function Home() {
         ListHeaderComponent={!all.length ? undefined :
           <View style={{ paddingHorizontal: 16, gap: 8 }}>
             {/* With several in view, their pills say which are offline. */}
-            {computers.filter(entry => computers.length === 1 || onlyHost === entry.paired.host.id).map(entry => (
+            {computers.filter(entry => onlyHost === entry.paired.host.id).map(entry => (
               <ConnectionBanner key={entry.paired.host.id} status={entry.state.status}
                 stale={feeds.find(feed => feed.hostId === entry.paired.host.id)?.view.stale} />
             ))}
@@ -269,7 +271,8 @@ export default function Home() {
           </Pressable>
         ) : undefined}
         ListEmptyComponent={<Text style={[type.body, styles.none, { color: palette.muted }]}>
-          {!projects.length ? 'No projects are available to this phone.'
+          {!shown.size ? 'Turn on a computer above to see its conversations.'
+            : !projects.length ? 'No projects are available to this phone.'
             : unreachable ? `${paired.host.name} isn’t reachable, and nothing from it is saved on this phone yet. Open Ambio on it to see your conversations here.`
             : stale ? 'Loading conversations…' : archived.length ? 'All conversations are archived.' : 'No conversations yet.'}
         </Text>}
