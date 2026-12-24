@@ -13,6 +13,7 @@ var auditHuman = db.MeaningActor{Kind: "human"}
 var auditAgent = db.MeaningActor{Kind: "agent", Agent: "audit"}
 
 func TestGitReadinessFailedMerge(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	editMap(t, f.server, f.agent, auditAgent,
 		db.MeaningEdit{Op: db.MeaningCreate, SystemID: "from-agent", Name: "Billing"},
@@ -71,6 +72,7 @@ func auditRenameClash(t *testing.T) branchMapFixture {
 }
 
 func TestGitReadinessFailedResolution(t *testing.T) {
+	t.Parallel()
 	f := auditRenameClash(t)
 	group := branchMapsView(t, f.server)["conflicts"].([]any)[0].(map[string]any)
 	editMap(t, f.server, "", auditHuman, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "another", Name: "Core"})
@@ -83,6 +85,7 @@ func TestGitReadinessFailedResolution(t *testing.T) {
 }
 
 func TestGitReadinessStaleResolution(t *testing.T) {
+	t.Parallel()
 	f := auditRenameClash(t)
 	group := branchMapsView(t, f.server)["conflicts"].([]any)[0].(map[string]any)
 	editMap(t, f.server, "", auditHuman, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Newer decision"})
@@ -95,6 +98,7 @@ func TestGitReadinessStaleResolution(t *testing.T) {
 }
 
 func TestGitReadinessRemovedWorktree(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	runWorktreeGit(t, f.repo, "worktree", "remove", f.agent)
 	d := mustDB(t, f.server)
@@ -113,6 +117,7 @@ func TestGitReadinessRemovedWorktree(t *testing.T) {
 }
 
 func TestGitReadinessTwoConflicts(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	other := filepath.Join(t.TempDir(), "other")
 	runWorktreeGit(t, f.repo, "worktree", "add", "-b", "other", other, "main")
@@ -173,6 +178,7 @@ func auditResolve(t *testing.T, s *Server, group map[string]any, choice string, 
 }
 
 func TestBranchChoiceTracksBothSides(t *testing.T) {
+	t.Parallel()
 	f := auditRenameClash(t)
 	first := auditConflict(t, f.server)
 	description := "Added during review"
@@ -192,6 +198,7 @@ func TestBranchChoiceTracksBothSides(t *testing.T) {
 }
 
 func TestBranchResolutionCannotSilentlyDropRename(t *testing.T) {
+	t.Parallel()
 	f := auditRenameClash(t)
 	editMap(t, f.server, "", auditHuman, db.MeaningEdit{Op: db.MeaningUngroup, SystemID: f.platform})
 	fresh := auditConflict(t, f.server)
@@ -203,6 +210,7 @@ func TestBranchResolutionCannotSilentlyDropRename(t *testing.T) {
 }
 
 func TestBranchMergeIntoBackgroundMap(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	d := mustDB(t, f.server)
 	editMap(t, f.server, f.agent, auditAgent, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Core"})
@@ -236,6 +244,7 @@ func TestBranchMergeIntoBackgroundMap(t *testing.T) {
 }
 
 func TestBranchMergeWriteFailureRollsBack(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	d := mustDB(t, f.server)
 	editMap(t, f.server, f.agent, auditAgent, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Core"}, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "clean", Name: "Clean"})
@@ -275,6 +284,7 @@ func TestBranchMergeWriteFailureRollsBack(t *testing.T) {
 }
 
 func TestBranchResolutionWriteFailureSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	f := auditRenameClash(t)
 	d := mustDB(t, f.server)
 	first := auditConflict(t, f.server)
@@ -301,6 +311,7 @@ func TestBranchResolutionWriteFailureSurvivesRestart(t *testing.T) {
 }
 
 func TestBranchEditRejectsUnknownDirectory(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	for _, cwd := range []string{t.TempDir(), filepath.Join(f.repo, "missing"), " "} {
 		res := postBranchJSON(t, f.server.handleArchitectureEdits, "/api/architecture/edits", map[string]any{

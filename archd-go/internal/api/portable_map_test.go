@@ -11,6 +11,7 @@ import (
 )
 
 func TestPortableMapUsesOnlyTheFocusedBranch(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	editMap(t, f.server, f.agent, db.MeaningActor{Kind: "agent", Agent: "other"},
 		db.MeaningEdit{Op: db.MeaningCreate, SystemID: "private", Name: "Other branch"})
@@ -42,12 +43,14 @@ func assertPortableMapPaused(t *testing.T, s *Server, root string) {
 }
 
 func TestPortableMapWaitsForNestedCheckout(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	runWorktreeGit(t, web, "switch", "-c", "same-tip")
 	assertPortableMapPaused(t, s, filepath.Dir(web))
 }
 
 func TestPortableMapRefusesReusedNestedBranch(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	runWorktreeGit(t, web, "switch", "--detach")
 	runWorktreeGit(t, web, "branch", "-D", "main")
@@ -56,6 +59,7 @@ func TestPortableMapRefusesReusedNestedBranch(t *testing.T) {
 }
 
 func TestPortableMapAPI(t *testing.T) {
+	t.Parallel()
 	const endpoint = "/api/architecture/map"
 	open := func() (*Server, string) {
 		root := t.TempDir()

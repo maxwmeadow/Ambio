@@ -27,6 +27,7 @@ func getCheckouts(t *testing.T, server *Server) checkoutsSnapshot {
 }
 
 func TestCheckoutsDescribeEveryWorkingCopy(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	agent := filepath.Join(t.TempDir(), "agent")
 	runWorktreeGit(t, repo, "worktree", "add", "-b", "agent", agent)
@@ -49,6 +50,7 @@ func TestCheckoutsDescribeEveryWorkingCopy(t *testing.T) {
 }
 
 func TestCheckoutsWordPlainAndNewRepositories(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	writeCheckoutFile(t, folder, "main.go", "package main\n")
 	server := openCheckoutServer(t, t.TempDir(), folder)
@@ -65,6 +67,7 @@ func TestCheckoutsWordPlainAndNewRepositories(t *testing.T) {
 }
 
 func TestAnotherCheckoutsChangesBecomeItsOverlay(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	runWorktreeGit(t, repo, "checkout", "feature")
 	server := openCheckoutServer(t, t.TempDir(), repo)
@@ -120,6 +123,7 @@ func TestAnotherCheckoutsChangesBecomeItsOverlay(t *testing.T) {
 }
 
 func TestANewFileBelongsToTheSystemOwningItsFolder(t *testing.T) {
+	t.Parallel()
 	payments, orders := "payments", "orders"
 	folders := newFolderSystems([]db.File{
 		{RelPath: "src/payments/stripe.go", SystemID: &payments},
@@ -161,6 +165,7 @@ func focusCheckout(t *testing.T, server *Server, rootID string) {
 }
 
 func TestShowingAnotherCheckoutKeepsTheMapAndJournalsNothing(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	agent := filepath.Join(t.TempDir(), "agent")
 	runWorktreeGit(t, repo, "worktree", "add", "-b", "agent", agent, "feature")
@@ -226,6 +231,7 @@ func TestShowingAnotherCheckoutKeepsTheMapAndJournalsNothing(t *testing.T) {
 }
 
 func TestAFolderOfRepositoriesListsEachOne(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	for _, folder := range []string{"web", "services/api"} {
 		repo := filepath.Join(parent, filepath.FromSlash(folder))

@@ -12,6 +12,7 @@ import (
 // Acceptance checks for automatic map sync. Run separately until the gaps
 // in docs/testing/GIT_MAP_READINESS.md are closed. Only use temporary repos.
 func TestGitReadinessSwitchWhileClosed(t *testing.T) {
+	t.Parallel()
 	repo, data := newCheckoutRepo(t), t.TempDir()
 	first := openCheckoutServer(t, data, repo)
 	settleCheckout(first)
@@ -35,6 +36,7 @@ func TestGitReadinessSwitchWhileClosed(t *testing.T) {
 }
 
 func TestGitReadinessPulledRename(t *testing.T) {
+	t.Parallel()
 	_, repo, teammate := newSyncedCheckout(t)
 	s := auditOpen(t, repo)
 	files := branchQuery(t, s, "", "SELECT id FROM files WHERE rel_path='api.go'")
@@ -59,6 +61,7 @@ func TestGitReadinessPulledRename(t *testing.T) {
 }
 
 func TestGitReadinessSquashReview(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	editMap(t, f.server, f.agent, auditAgent, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Squashed"})
 	runWorktreeGit(t, f.repo, "merge", "--squash", "agent")

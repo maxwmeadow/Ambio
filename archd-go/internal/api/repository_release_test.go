@@ -10,6 +10,7 @@ import (
 // A repository deleted on purpose, or folded into its parent, must not leave
 // the rest of the project paused with no way on.
 func TestRepositoryReleaseResumesTheProject(t *testing.T) {
+	t.Parallel()
 	for name, remove := range map[string]string{"deleted folder": "", "removed .git": ".git"} {
 		t.Run(name, func(t *testing.T) {
 			s, web := nestedFixture(t)

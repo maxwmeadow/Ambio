@@ -46,6 +46,7 @@ func nestedSwitch(t *testing.T, s *Server, web string, args ...string) {
 }
 
 func TestNestedMergeRequiresCodeAndJournalsTheReceivingEdit(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	nestedSwitch(t, s, web, "switch", "-c", "feature")
 	commitFile(t, web, "cart.go", "package sample\nfunc Cart() {}\n", "cart")
@@ -88,6 +89,7 @@ func TestNestedMergeRequiresCodeAndJournalsTheReceivingEdit(t *testing.T) {
 }
 
 func TestNestedBranchRenameRetainsMapAndUndo(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	nestedSwitch(t, s, web, "switch", "-c", "old")
 	change := editMap(t, s, web, auditHuman, db.MeaningEdit{Op: db.MeaningRename, SystemID: "web", Name: "New name"})
@@ -101,6 +103,7 @@ func TestNestedBranchRenameRetainsMapAndUndo(t *testing.T) {
 }
 
 func TestNestedAgentEditsWaitForTheNewCheckout(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	s.mu.RLock()
 	monitor := s.worktreeMonitors["ws"]
@@ -137,6 +140,7 @@ func TestNestedAgentEditsWaitForTheNewCheckout(t *testing.T) {
 }
 
 func TestNestedMergeFailureRollsBackAndRetries(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	nestedSwitch(t, s, web, "switch", "-c", "retry")
 	commitFile(t, web, "retry.go", "package sample\n", "retry")
@@ -185,6 +189,7 @@ func TestNestedMergeFailureRollsBackAndRetries(t *testing.T) {
 }
 
 func TestNestedMergeFileChoiceIncludesItsNewDestination(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	nestedSwitch(t, s, web, "switch", "-c", "checkout")
 	commitFile(t, web, "work.go", "package sample\n", "work")
@@ -210,6 +215,7 @@ func TestNestedMergeFileChoiceIncludesItsNewDestination(t *testing.T) {
 }
 
 func TestNestedMergeRechecksChoicesAndRecoversDeletedBranch(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	rename := func(name string) {
 		editMap(t, s, web, auditHuman, db.MeaningEdit{Op: db.MeaningRename, SystemID: "web", Name: name})

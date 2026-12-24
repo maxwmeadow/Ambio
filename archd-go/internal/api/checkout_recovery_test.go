@@ -37,6 +37,7 @@ func TestGitRecoveryChild(t *testing.T) {
 }
 
 func TestGitRecoveryAfterProcessExit(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"discard", "commit"} {
 		t.Run(action, func(t *testing.T) {
 			dir := newCheckoutRepo(t)

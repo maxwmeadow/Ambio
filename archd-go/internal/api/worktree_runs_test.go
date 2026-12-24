@@ -25,6 +25,7 @@ func postRun(t *testing.T, handler http.HandlerFunc, path string, body any, want
 }
 
 func TestAWorktreeRunIsAppliedAsUncommittedWorkOrDiscarded(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })

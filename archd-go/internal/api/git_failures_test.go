@@ -18,6 +18,7 @@ import (
 )
 
 func TestGitFailurePushScope(t *testing.T) {
+	t.Parallel()
 	remote, repo, _ := newSyncedCheckout(t)
 	other := t.TempDir()
 	runWorktreeGit(t, other, "init", "--bare", "-b", "main")
@@ -149,6 +150,7 @@ func TestGitFailureRemote(t *testing.T) {
 }
 
 func TestGitFailureShallow(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	shallow := filepath.Join(t.TempDir(), "shallow")
 	runWorktreeGit(t, repo, "clone", "--no-local", "--depth=1", "--branch", "feature", repo, shallow)
@@ -170,6 +172,7 @@ func TestGitFailureShallow(t *testing.T) {
 }
 
 func TestGitFailureSwitchBurst(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	for i := 0; i < 1000; i++ {
 		writeCheckoutFile(t, repo, fmt.Sprintf("sample%04d.go", i), fmt.Sprintf("package sample\nfunc F%d() {}\n", i))

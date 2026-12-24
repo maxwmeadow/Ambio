@@ -17,6 +17,7 @@ func pollMapMerges(t *testing.T, s *Server) {
 }
 
 func TestGitReadinessUncommittedFiles(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	const original = "package sample\nfunc Unfinished() {}\n"
 	writeCheckoutFile(t, f.agent, "local.go", original)
@@ -100,6 +101,7 @@ func TestGitReadinessUncommittedFiles(t *testing.T) {
 }
 
 func TestBranchDependenciesTrackedMember(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	writeCheckoutFile(t, f.agent, "api.go", "package sample\nfunc Pending() {}\n")
 	runWorktreeGit(t, f.agent, "add", "api.go")
@@ -126,6 +128,7 @@ func TestBranchDependenciesTrackedMember(t *testing.T) {
 }
 
 func TestBranchDependenciesCaptureBeforeReturning(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	s := auditOpen(t, repo)
 	auditSwitch(t, s, repo, "feature", "feature")
@@ -148,6 +151,7 @@ func TestBranchDependenciesCaptureBeforeReturning(t *testing.T) {
 }
 
 func TestBranchDependenciesReceivingFile(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	runWorktreeGit(t, repo, "merge", "--ff-only", "feature")
 	checkout, err := gitworktree.Locate(repo)
@@ -180,6 +184,7 @@ func TestBranchDependenciesReceivingFile(t *testing.T) {
 }
 
 func TestBranchDependenciesVerifyTips(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	checkout, err := gitworktree.Locate(repo)
 	if err != nil {

@@ -42,6 +42,7 @@ func newRepositoriesFolder(t *testing.T) string {
 }
 
 func TestRepositoryFramesDoNotAssignFiles(t *testing.T) {
+	t.Parallel()
 	parent := newRepositoriesFolder(t)
 	server := openCheckoutServer(t, t.TempDir(), parent)
 	t.Cleanup(func() { server.closeDB("ws") })
@@ -77,6 +78,7 @@ func TestRepositoryFramesDoNotAssignFiles(t *testing.T) {
 
 // A map made before repository frames existed gains them on its next open.
 func TestAMapFromBeforeFramesGainsThemWhenReopened(t *testing.T) {
+	t.Parallel()
 	parent := newRepositoriesFolder(t)
 	dataDir := t.TempDir()
 	first := openCheckoutServer(t, dataDir, parent)

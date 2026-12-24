@@ -9,6 +9,7 @@ import (
 )
 
 func TestSwitchRefusesDifferentReviewedHead(t *testing.T) {
+	t.Parallel()
 	dir := newCheckoutRepo(t)
 	s := auditOpen(t, dir)
 	commit := runWorktreeGit(t, dir, "rev-parse", "HEAD")
@@ -21,6 +22,7 @@ func TestSwitchRefusesDifferentReviewedHead(t *testing.T) {
 }
 
 func TestSubmoduleWritesStayWithTheParent(t *testing.T) {
+	t.Parallel()
 	dir, child := newCheckoutRepo(t), newCheckoutRepo(t)
 	runWorktreeGit(t, dir, "-c", "protocol.file.allow=always", "submodule", "add", filepath.ToSlash(child), "lib")
 	runWorktreeGit(t, dir, "commit", "-m", "pin")
@@ -43,6 +45,7 @@ func TestSubmoduleWritesStayWithTheParent(t *testing.T) {
 }
 
 func TestCommitAllRefusalAfterHeadMoved(t *testing.T) {
+	t.Parallel()
 	dir := newCheckoutRepo(t)
 	s := auditOpen(t, dir)
 	writeCheckoutFile(t, dir, "draft.go", "package sample\n")
@@ -71,6 +74,7 @@ esac
 }
 
 func TestCommitAllRefusalPreservesIndex(t *testing.T) {
+	t.Parallel()
 	dir := newCheckoutRepo(t)
 	s := auditOpen(t, dir)
 	writeCheckoutFile(t, dir, "api.go", "package sample\n// already staged\n")
@@ -93,6 +97,7 @@ func TestCommitAllRefusalPreservesIndex(t *testing.T) {
 }
 
 func TestDiscardRefusesStagedOnlyAndInterruptedMerge(t *testing.T) {
+	t.Parallel()
 	dir := newCheckoutRepo(t)
 	s := auditOpen(t, dir)
 	writeCheckoutFile(t, dir, "api.go", "package sample\n// staged only\n")

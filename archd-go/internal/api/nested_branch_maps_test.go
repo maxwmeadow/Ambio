@@ -9,6 +9,7 @@ import (
 )
 
 func TestGitReadinessNestedBranch(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	web := filepath.Join(parent, "web")
 	for _, repo := range []string{web, filepath.Join(parent, "api")} {

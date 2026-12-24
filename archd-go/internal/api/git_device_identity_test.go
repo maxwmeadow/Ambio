@@ -59,6 +59,7 @@ func deviceRoot(dir, tip string) string {
 }
 
 func TestGitDevicesPairBehind(t *testing.T) {
+	t.Parallel()
 	origin := newCheckoutRepo(t)
 	left, right := filepath.Join(t.TempDir(), "office"), filepath.Join(t.TempDir(), "home")
 	cloneDeviceRepo(t, origin, left)
@@ -96,6 +97,7 @@ func TestGitDevicesPairBehind(t *testing.T) {
 }
 
 func TestGitDevicesUncertainPairing(t *testing.T) {
+	t.Parallel()
 	origin := newCheckoutRepo(t)
 	commitFile(t, origin, "new.go", "package sample\n", "second commit")
 	left, right := filepath.Join(t.TempDir(), "desktop"), filepath.Join(t.TempDir(), "laptop")
@@ -134,6 +136,7 @@ func TestGitDevicesUncertainPairing(t *testing.T) {
 // Reconnecting the local map is a different decision from trusting the
 // replacement with a previously confirmed device pairing.
 func TestGitDevicesReplacementAfterReconnect(t *testing.T) {
+	t.Parallel()
 	origin := newCheckoutRepo(t)
 	a, b, left, right := devicePair(t, origin)
 	a.create("API", "api.go")
@@ -184,6 +187,7 @@ func TestGitDevicesReplacementAfterReconnect(t *testing.T) {
 // Deliberately swap the folder names. Both repositories have byte-identical
 // files and the same branch names. A path-based match would look plausible.
 func TestGitDevicesDifferentLayouts(t *testing.T) {
+	t.Parallel()
 	desktop, laptop := t.TempDir(), t.TempDir()
 	left, right := map[string]deviceBinding{}, map[string]deviceBinding{}
 	for _, pair := range []struct{ local, remote string }{{"api", "web"}, {"web", "api"}} {

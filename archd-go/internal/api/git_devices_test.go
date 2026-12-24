@@ -12,6 +12,7 @@ import (
 )
 
 func TestGitDevicesIndependentEdits(t *testing.T) {
+	t.Parallel()
 	origin := newCheckoutRepo(t)
 	commitFile(t, origin, "ui.go", "package sample\nfunc Show() {}\n", "add UI")
 	a, b, left, right := devicePair(t, origin)
@@ -44,6 +45,7 @@ func TestGitDevicesIndependentEdits(t *testing.T) {
 }
 
 func TestGitDevicesFiveCommitsBehind(t *testing.T) {
+	t.Parallel()
 	origin := newCheckoutRepo(t)
 	commitFile(t, origin, "local.go", "package sample\nfunc Original() {}\n", "local base")
 	commitFile(t, origin, "changed.go", "package sample\nfunc Old() {}\n", "changing base")
@@ -93,6 +95,7 @@ func TestGitDevicesFiveCommitsBehind(t *testing.T) {
 }
 
 func TestGitDevicesExactRenameAndCopies(t *testing.T) {
+	t.Parallel()
 	origin := newCheckoutRepo(t)
 	commitFile(t, origin, "ambiguous.go", "package demo\nfunc Duplicate() {}\n", "original")
 	commitFile(t, origin, "reused.go", "package demo\nfunc Reused() {}\n", "original name")
@@ -116,6 +119,7 @@ func TestGitDevicesExactRenameAndCopies(t *testing.T) {
 }
 
 func TestGitDevicesDivergenceAndRewrittenHistory(t *testing.T) {
+	t.Parallel()
 	a, b, left, right := devicePair(t, newCheckoutRepo(t))
 	a.close()
 	b.close()
@@ -143,6 +147,7 @@ func TestGitDevicesDivergenceAndRewrittenHistory(t *testing.T) {
 }
 
 func TestGitDevicesThreePillars(t *testing.T) {
+	t.Parallel()
 	const backend, frontend = "AutoFInModel", "AutoFInModelFrontEnd"
 	const calc, dash = "feature/calculations", "feature/dashboard"
 	desktop, laptop := t.TempDir(), t.TempDir()
@@ -219,6 +224,7 @@ func TestGitDevicesThreePillars(t *testing.T) {
 }
 
 func TestGitDevicesRecreatedBranch(t *testing.T) {
+	t.Parallel()
 	a, b, left, right := devicePair(t, newCheckoutRepo(t))
 	a.create("API", "api.go")
 	packet := a.capture(left)
@@ -238,6 +244,7 @@ func TestGitDevicesRecreatedBranch(t *testing.T) {
 }
 
 func TestGitDevicesForkAndSubfolder(t *testing.T) {
+	t.Parallel()
 	origin := newCheckoutRepo(t)
 	for _, part := range []string{"a", "b"} {
 		writeRepoFile(t, origin, part+"/shared.go", "package demo\n")
@@ -273,6 +280,7 @@ func TestGitDevicesForkAndSubfolder(t *testing.T) {
 }
 
 func TestGitDevicesForcedRewind(t *testing.T) {
+	t.Parallel()
 	origin := newCheckoutRepo(t)
 	commitFile(t, origin, "second.go", "package sample\n", "tip at pairing")
 	a, b, left, right := devicePair(t, origin)
@@ -294,6 +302,7 @@ func TestGitDevicesForcedRewind(t *testing.T) {
 }
 
 func TestGitDevicesHiddenEdits(t *testing.T) {
+	t.Parallel()
 	origin := newCheckoutRepo(t)
 	commitFile(t, origin, "local.go", "package sample\nfunc Here() {}\n", "local")
 	a, b, left, right := devicePair(t, origin)

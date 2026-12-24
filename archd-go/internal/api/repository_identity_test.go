@@ -10,6 +10,7 @@ import (
 )
 
 func TestRepositoryIdentityMove(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	parent := filepath.Dir(web)
 	original := nestedFile(t, s, "web/shared.go")
@@ -43,6 +44,7 @@ func TestRepositoryIdentityMove(t *testing.T) {
 }
 
 func TestRepositoryIdentityReplacement(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	parent := filepath.Dir(web)
 	s.closeDB("ws")
@@ -102,6 +104,7 @@ func TestRepositoryIdentityReplacement(t *testing.T) {
 }
 
 func TestRepositoryIdentityNestedNameReuseWithoutReflog(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	runWorktreeGit(t, web, "config", "core.logAllRefUpdates", "false")
 	nestedSwitch(t, s, web, "switch", "-c", "scratch")
@@ -122,6 +125,7 @@ func TestRepositoryIdentityNestedNameReuseWithoutReflog(t *testing.T) {
 }
 
 func TestRepositoryIdentityRootReplacement(t *testing.T) {
+	t.Parallel()
 	path := newCheckoutRepo(t)
 	s := auditOpen(t, path)
 	editMap(t, s, "", auditHuman, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "root-map", Name: "Saved map"})
@@ -150,6 +154,7 @@ func TestRepositoryIdentityRootReplacement(t *testing.T) {
 }
 
 func TestRepositoryIdentityLiveMove(t *testing.T) {
+	t.Parallel()
 	s, web := nestedFixture(t)
 	original := nestedFile(t, s, "web/shared.go")
 	editMap(t, s, web, auditAgent, db.MeaningEdit{Op: db.MeaningRename, SystemID: "web", Name: "First edit"})

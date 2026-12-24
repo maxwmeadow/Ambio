@@ -29,6 +29,7 @@ func auditSwitch(t *testing.T, s *Server, repo, branch string, args ...string) {
 }
 
 func TestGitReadinessExternalChild(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	s := auditOpen(t, repo)
 	auditSwitch(t, s, repo, "feature", "feature")
@@ -41,6 +42,7 @@ func TestGitReadinessExternalChild(t *testing.T) {
 }
 
 func TestGitReadinessDetachedCommits(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	s := auditOpen(t, repo)
 	auditSwitch(t, s, repo, "(detached)", "--detach", "feature")
@@ -63,6 +65,7 @@ func TestGitReadinessDetachedCommits(t *testing.T) {
 }
 
 func TestGitReadinessBranchNameReuse(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	s := auditOpen(t, repo)
 	auditSwitch(t, s, repo, "spike", "-b", "spike", "feature")
@@ -89,6 +92,7 @@ func TestGitReadinessBranchNameReuse(t *testing.T) {
 }
 
 func TestBranchIdentitySameCommitAndExplicitStart(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	s := auditOpen(t, repo)
 	auditSwitch(t, s, repo, "design", "-b", "design", "main")
@@ -109,6 +113,7 @@ func TestBranchIdentitySameCommitAndExplicitStart(t *testing.T) {
 }
 
 func TestBranchIdentityRecreatedWhileClosed(t *testing.T) {
+	t.Parallel()
 	repo, data := newCheckoutRepo(t), t.TempDir()
 	first := openCheckoutServer(t, data, repo)
 	settleCheckout(first)
@@ -131,6 +136,7 @@ func TestBranchIdentityRecreatedWhileClosed(t *testing.T) {
 }
 
 func TestBranchIdentityObservedDeletionWithoutReflogs(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	runWorktreeGit(t, repo, "config", "core.logAllRefUpdates", "false")
 	s := auditOpen(t, repo)

@@ -114,6 +114,7 @@ func newBranchMapFixture(t *testing.T) branchMapFixture {
 }
 
 func TestAnAgentOnItsOwnBranchEditsThatBranchsMap(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	claude := db.MeaningActor{Kind: "agent", Agent: "claude"}
 
@@ -206,6 +207,7 @@ func undoEdits(t *testing.T, server *Server, results ...db.MeaningResult) *httpt
 }
 
 func TestUndoingAnEditPutsBackTheMapItWasMadeOn(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	codex := db.MeaningActor{Kind: "agent", Agent: "codex"}
 	onBranch := editMap(t, f.server, f.agent, codex, db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Core"})
@@ -242,6 +244,7 @@ func TestUndoingAnEditPutsBackTheMapItWasMadeOn(t *testing.T) {
 }
 
 func TestClashingMapEditsWaitForAChoice(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	editMap(t, f.server, f.agent, db.MeaningActor{Kind: "agent", Agent: "codex"},
 		db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Core"})
@@ -280,6 +283,7 @@ func TestClashingMapEditsWaitForAChoice(t *testing.T) {
 }
 
 func TestMergingTheCodeInGitMergesTheMap(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	editMap(t, f.server, f.agent, db.MeaningActor{Kind: "agent", Agent: "claude"},
 		db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Core"})
@@ -320,6 +324,7 @@ func TestMergingTheCodeInGitMergesTheMap(t *testing.T) {
 }
 
 func TestABranchMadeHereStartsFromTheMapItWasMadeOn(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	response := postBranchJSON(t, f.server.handleSwitchBranch, "/api/checkouts/switch",
 		map[string]any{"workspaceId": "ws", "branch": "spike", "create": true})
@@ -347,6 +352,7 @@ func TestABranchMadeHereStartsFromTheMapItWasMadeOn(t *testing.T) {
 }
 
 func TestAnAgentsReadsReuseItsBranchMapUntilAMapChanges(t *testing.T) {
+	t.Parallel()
 	f := newBranchMapFixture(t)
 	read := func() string {
 		return branchQuery(t, f.server, f.agent, `SELECT name FROM systems WHERE id = ?`, f.platform)[0]["name"].(string)
