@@ -38,15 +38,15 @@ function loadConnectorLogo(mockImage) {
 test('renders connector logos with inline svg data urls and synchronous decoding', () => {
   const { ConnectorLogo } = loadConnectorLogo()
   const claudeHtml = renderToStaticMarkup(React.createElement(ConnectorLogo, { clientId: 'claude-code' }))
-  assert.match(claudeHtml, /<img class="ambio-choose__logo" src="data:image\/svg\+xml/)
+  assert.match(claudeHtml, /<img class="ambio-client-logo" src="data:image\/svg\+xml/)
   assert.match(claudeHtml, /decoding="sync"/)
   assert.match(claudeHtml, /loading="eager"/)
 
   const antigravityHtml = renderToStaticMarkup(React.createElement(ConnectorLogo, { clientId: 'antigravity-cli' }))
-  assert.match(antigravityHtml, /<img class="ambio-choose__logo" src="data:image\/svg\+xml/)
+  assert.match(antigravityHtml, /<img class="ambio-client-logo" src="data:image\/svg\+xml/)
 
   const fallbackHtml = renderToStaticMarkup(React.createElement(ConnectorLogo, { clientId: 'unknown-client' }))
-  assert.match(fallbackHtml, /<span class="ambio-choose__logo" aria-hidden="true">◇<\/span>/)
+  assert.match(fallbackHtml, /<span class="ambio-client-logo" aria-hidden="true">◇<\/span>/)
 })
 
 test('preloads unique connector and Ambio logos once when Image is available', () => {

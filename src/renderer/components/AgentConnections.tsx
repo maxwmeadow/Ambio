@@ -1,389 +1,221 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { AgentHostInfo, ConnectionTestResult } from '../../../electron/preload'
-import { APP_CLIENTS, CLI_CLIENTS, DESTINATION_GUIDE, RUN_NEEDS_INSTALL, type DeliveryHost } from '../../shared/agentDelivery'
-import { agentPillTone, runAgentState, runIntegrationHost, type AgentPillTone } from '../screens/connectAgentPresentation'
-import { discoveryRequest } from './agentDiscovery'
-import { AgentSignIn } from './AgentSignIn'
-import { ConnectorLogo } from './ConnectorLogo'
-import { AgentAccessChoices } from './AgentAccess'
-import { archdApi } from '../archdEndpoint.ts'
-import { agentConnectionState, sortAgentConnections, type AgentConnectionState, type AgentPresenceEntry } from './agentConnectionsModel.ts'
+import { AGENT_ACCESS, APP_CLIENTS, CLI_CLIENTS, agentAccessDescriptions, agentName, type AgentAccess, type DeliveryHost } from '../../shared/agentDelivery'
+import type { AppSettings } from '../../shared/appSettings'
+import { versionText, type AgentVersion } from '../../shared/agentVersions'
+import { useAgentStatus, type AgentStatus } from '../store/agentStatus'
+import { updateAgent } from '../store/agentVersions'
+import { rememberDeliveryHost } from '../projectLocalState'
+import { appPresentation } from './agentConnectionsModel'
+import { AgentCard, AgentPill, AgentPills, AgentProblem, AgentRow, Spinner } from './AgentCards'
+import { rememberAccess, useRememberedAccess } from './AgentAccess'
+import { AgentSignInDetails } from './AgentSignIn'
+import { signInControls, signInPlanText } from './agentSignInModel'
+import { useRunAgent, type AgentProject } from './runAgent'
 import { SettingsHead } from './SettingsPage'
+import { DisclosureSummary } from './ui/Chevron'
+import { Select } from './ui/Select'
 import '../styles/agentConnections.css'
 
-const STATE_LABEL: Record<AgentConnectionState, string> = {
-  live: 'Connected now',
-  installed: 'Ambio added, not connected right now',
-  repair: 'Needs repair',
-  available: 'Ambio not added yet',
-  missing: 'Not found on this computer',
-}
-const CONNECTION_TYPES = [
+const KINDS = [
   { id: 'run', label: 'Ambio runs it' },
   { id: 'apps', label: 'In another app' },
 ] as const
+type Kind = (typeof KINDS)[number]['id']
+
+/** The two ways to use an agent, the same in Settings and in setup. */
+export function AgentKinds({ kinds, value, onChange, label }: { kinds: ReadonlyArray<{ id: Kind; label: string }>; value: Kind; onChange: (kind: Kind) => void; label: string }) {
+  return <div className="ambio-agent-kinds" role="group" aria-label={label}>
+    {kinds.map(kind => <button key={kind.id} type="button" aria-pressed={value === kind.id} onClick={() => onChange(kind.id)}>{kind.label}</button>)}
+  </div>
+}
 
 /**
- * Settings → Agents: agents Ambio runs need their CLI, and adding Ambio
- * to them serves the user's own sessions; agents
- * in other apps need Ambio added and a restart. Connection tests live here.
- * It works with or without a project open; with one open it also covers that
- * project's own files and shows live connections.
+ * Settings → Agents. An agent Ambio runs is colored by whether it can take a
+ * message now; using Ambio in the person's own sessions of it is a switch of
+ * its own (DECISIONS 2026-12-24). An agent in another app is colored by
+ * whether that app has Ambio. It works with or without a project open.
  */
-export function AgentConnections({ workspaceId, projectRoot, projectName, onGuidedSetup, initialClient }: {
-  workspaceId?: string
-  projectRoot?: string
-  projectName?: string
-  onGuidedSetup?: () => void
+export function AgentConnections({ project, onSetUp, initialClient, settings, onSettings }: {
+  project?: AgentProject
+  onSetUp: () => void
   /** A CLI to open with, as when Teams sends someone to set one up. */
   initialClient?: string
+  settings: Pick<AppSettings, 'defaultAgent' | 'updateAgents'>
+  onSettings: (patch: Partial<AppSettings>) => void
 }) {
-  const [category, setCategory] = useState<'run' | 'apps'>('run')
-  const [selected, setSelected] = useState<Record<string, string>>(() => initialClient ? { run: initialClient } : {} as Record<string, string>)
-  const [hosts, setHosts] = useState<AgentHostInfo[] | null>(null)
-  const [started, setStarted] = useState<DeliveryHost[]>(() => CLI_CLIENTS.map(client => ({ ...client, route: 'run', available: false, detail: 'Not checked yet.' })))
-  const [presence, setPresence] = useState<AgentPresenceEntry[]>([])
-  const [busy, setBusy] = useState('')
-  const [notes, setNotes] = useState<Record<string, { ok: boolean; text: string }>>({})
-  const [tests, setTests] = useState<Record<string, ConnectionTestResult>>({})
-  const [open, setOpen] = useState<Record<string, boolean>>({})
-  const [armed, setArmed] = useState('')
-  const [scanError, setScanError] = useState('')
-  const active = useRef(true)
-  const generation = useRef(0)
+  const status = useAgentStatus({ workspaceId: project?.id, projectRoot: project?.rootPath })
+  const [kind, setKind] = useState<Kind>('run')
+  const [picked, setPicked] = useState<Partial<Record<Kind, string>>>(initialClient ? { run: initialClient } : {})
+  const ready = CLI_CLIENTS.find(client => status.readiness(client.id).state === 'ready')
+  const run = picked.run ?? (CLI_CLIENTS.some(client => client.id === settings.defaultAgent) ? settings.defaultAgent : ready?.id ?? CLI_CLIENTS[0].id)
+  const apps = status.hosts?.filter(host => host.modality !== 'cli') ?? []
+  const app = apps.find(host => host.id === picked.apps) ?? apps.find(host => host.detected) ?? apps[0]
 
-  const refresh = useCallback(async () => {
-    const request = ++generation.current
-    try {
-      const [items, targets] = await Promise.all([discoveryRequest(() => window.ambio.listAgentHosts(projectRoot)), discoveryRequest(() => window.ambio.listDeliveryHosts())])
-      if (active.current && generation.current === request) {
-        setHosts(items)
-        setStarted(CLI_CLIENTS.map(client => targets.find(target => target.id === client.id && target.route === 'run') ?? { ...client, route: 'run', available: false, detail: 'CLI not found.' }))
-        setScanError('')
-      }
-    } catch {
-      if (active.current && generation.current === request) { setHosts(current => current ?? []); setScanError('Could not refresh agent installations. Retry the scan. Previous results may be out of date.') }
-    }
-    if (!workspaceId) { if (active.current) setPresence([]); return }
-    try {
-      const response = await fetch(`${archdApi()}/api/agent/presence?workspace=${encodeURIComponent(workspaceId)}`)
-      const body = response.ok ? await response.json() as { connections?: AgentPresenceEntry[] } : {}
-      if (active.current) setPresence(body.connections ?? [])
-    } catch {
-      if (active.current) setPresence([])
-    }
-  }, [workspaceId, projectRoot])
-
-  useEffect(() => {
-    active.current = true
-    void refresh()
-    const timer = setInterval(() => { void refresh() }, 6000)
-    return () => { active.current = false; clearInterval(timer) }
-  }, [refresh])
-
-  const sorted = useMemo(() => sortAgentConnections(hosts ?? [], presence), [hosts, presence])
-
-  const executableAction = async (hostId: string, clear = false) => {
-    setBusy(`executable:${hostId}`)
-    try {
-      const result = await (clear ? window.ambio.clearAgentExecutableOverride(hostId) : window.ambio.locateAgentExecutable(hostId))
-      if (result.detail !== 'Cancelled.') setNotes(current => ({ ...current, [hostId]: { ok: result.ok, text: result.detail } }))
-    } catch (error) { setNotes(current => ({ ...current, [hostId]: { ok: false, text: String(error) } })) }
-    finally { setBusy(''); void refresh() }
-  }
-  const executableDetails = (target: DeliveryHost | undefined, id: string) => <div className="ambio-agent-connections__hint">
-    {(target?.executablePath || target?.executableOverride) && <p>{target.executableOverride ? 'Your CLI location: ' : 'Found CLI: '}<code>{target.executablePath ?? target.executableOverride}</code></p>}
-    {target?.discoveryError && <p role="alert">{target.discoveryError}</p>}
-    <button type="button" className="ambio-agent-connections__link" disabled={!!busy} onClick={() => void executableAction(id)}>{target?.available ? 'Change executable…' : 'Locate executable…'}</button>
-    {target?.executableOverride && <>, <button type="button" className="ambio-agent-connections__link" disabled={!!busy} onClick={() => void executableAction(id, true)}>Use automatic detection</button></>}
-  </div>
-
-  // A CLI not on this computer, once the scan has looked: what it needs, from the same guide the message box shows.
-  const setupSteps = (target: DeliveryHost | undefined, id: string, name: string) => hosts && target && !target.available && DESTINATION_GUIDE[id]
-    ? <section className="ambio-agent-connections__setup" aria-label={`Set up ${name}`}>
-      <h4>To use {name}</h4>
-      <ol>{DESTINATION_GUIDE[id].need.map(step => <li key={step}>{step}</li>)}</ol>
-      <p>Then choose Rescan installations.</p>
-    </section>
-    : null
-
-  // The same per-agent level the conversation's guide asks for (DECISIONS 2026-11-05).
-  const accessDetails = (target: DeliveryHost | undefined) => target?.access?.length
-    ? <section className="ambio-agent-connections__access" aria-label={`Permissions for ${target.label}`}><AgentAccessChoices host={target} compact /></section>
-    : null
-
-  const act = async (host: AgentHostInfo, key: string, run: () => Promise<{ ok: boolean; detail: string }>, after?: string) => {
-    setBusy(`${key}:${host.id}`); setArmed('')
-    try {
-      const result = await run()
-      setNotes(current => ({ ...current, [host.id]: { ok: result.ok, text: result.ok && after ? `${result.detail} ${after}` : result.detail } }))
-      if (result.ok) setTests(current => { const { [host.id]: _dropped, ...rest } = current; return rest })
-    } catch (error) {
-      setNotes(current => ({ ...current, [host.id]: { ok: false, text: error instanceof Error ? error.message : String(error) } }))
-    } finally {
-      setBusy('')
-      void refresh()
-    }
-  }
-
-  const test = async (host: AgentHostInfo) => {
-    setBusy(`test:${host.id}`)
-    try {
-      const result = await window.ambio.testAgentConnection(host.id, projectRoot)
-      setTests(current => ({ ...current, [host.id]: result }))
-      setOpen(current => ({ ...current, [host.id]: true }))
-    } catch (error) {
-      setNotes(current => ({ ...current, [host.id]: { ok: false, text: error instanceof Error ? error.message : String(error) } }))
-    } finally {
-      setBusy('')
-      void refresh()
-    }
-  }
-
-  const row = (host: AgentHostInfo) => {
-    const state = agentConnectionState(host, presence)
-    const target = started.find(target => target.id === host.id)
-    const name = host.modality === 'cli' ? CLI_CLIENTS.find(client => client.id === host.id)?.label ?? host.label : APP_CLIENTS.find(client => client.id === host.id)?.label ?? host.label
-    const live = presence.filter(item => item.hostId === host.id)
-    const verified = Math.max(0, ...live.map(item => item.lastToolAt ?? 0))
-    const note = notes[host.id]
-    const result = tests[host.id]
-    const inherited = host.inheritedPaths ?? []
-    const expanded = open[host.id] === true
-    const working = (key: string) => busy === `${key}:${host.id}`
-    const files: Array<{ label: string; path: string }> = [
-      ...host.configuredPaths.map(path => ({ label: 'Connection', path })),
-      ...inherited.map(path => ({ label: 'Shared setup', path })),
-      ...host.unreadablePaths.map(path => ({ label: 'Unreadable', path })),
-      ...(host.configured || host.unreadablePaths.length > 0 ? [] : [{ label: 'Would be written to', path: host.configPath }]),
-      ...(host.workflowPath && host.workflowInstalled ? [{ label: 'Workflow', path: host.workflowPath }] : []),
-    ]
-    return (
-      <li key={host.id} className="ambio-agent-connections__host" data-state={state} data-agent-host={host.id}>
-        <div className="ambio-agent-connections__summary">
-          <ConnectorLogo clientId={host.id} />
-          <div className="ambio-agent-connections__identity">
-            <strong>{name}</strong>
-            <small>
-              {host.modality === 'cli'
-                ? scanError || !target ? 'Could not check CLI availability' : target.available ? (target.signIn ? 'CLI found' : 'CLI found, sign in before running') : target.discoveryError ? 'Could not use selected CLI' : 'CLI not found'
-                : host.detectionError ? 'Could not fully check installation' : !host.detected && state !== 'live' ? host.configured ? 'Ambio added, app not found' : 'Not found on this computer' : STATE_LABEL[state]}
-              {state === 'live' && live.length > 1 ? `, ${live.length} sessions` : ''}
-              {state === 'live' && (verified > 0
-                ? `, last tool call ${new Date(verified).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-                : ', no tool call yet')}
-              {state === 'repair' && host.unreadablePaths.length > 0 ? ', its configuration file could not be read' : ''}
-              {state === 'repair' && host.unreadablePaths.length === 0 ? ', workflow or rule files are missing' : ''}
-            </small>
-            {host.sharedSurfaces.length > 0 && <small>Also covers {host.sharedSurfaces.map(surface => surface.label).join(', ')}</small>}
-          </div>
-          <div className="ambio-agent-connections__actions">
-            {host.configured || host.unreadablePaths.length > 0 ? (
-              <>
-                <button type="button" className="ambio-settings__button" disabled={!!busy} onClick={() => void test(host)}>
-                  {working('test') ? 'Testing…' : 'Test'}
-                </button>
-                <button type="button" className="ambio-settings__button" disabled={!!busy}
-                  onClick={() => void act(host, 'install', () => window.ambio.installAgent(host.id, projectRoot), `${host.restartAction}: ${host.restartDetail}`)}>
-                  {working('install') ? 'Repairing…' : 'Repair'}
-                </button>
-              </>
-            ) : host.modality === 'cli' && state === 'missing' ? null : (
-              <button type="button" className="ambio-settings__button ambio-agent-connections__primary" disabled={!!busy}
-                title={host.modality === 'cli' ? `Lets your own ${name} sessions, outside Ambio, see your map and draw on it` : undefined}
-                onClick={() => void act(host, 'install', () => window.ambio.installAgent(host.id, projectRoot), `${host.restartAction}: ${host.restartDetail}`)}>
-                {working('install') ? 'Adding…' : host.modality === 'cli' ? 'Add to my sessions' : 'Add Ambio'}
-              </button>
-            )}
-            <button type="button" className="ambio-agent-connections__disclose" aria-expanded={expanded}
-              aria-label={`${expanded ? 'Hide' : 'Show'} details for ${name}`}
-              onClick={() => setOpen(current => ({ ...current, [host.id]: !expanded }))}>
-              {expanded ? 'Less' : 'Details'}
-            </button>
-          </div>
-        </div>
-
-        {note && <p className={`ambio-agent-connections__note${note.ok ? '' : ' ambio-agent-connections__note--failed'}`} role="status">{note.text}</p>}
-        {host.modality === 'cli' && setupSteps(target, host.id, name)}
-        {host.modality === 'cli' && executableDetails(target, host.id)}
-        {host.modality === 'cli' && accessDetails(target)}
-        {category === 'run' && target?.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} surface="settings" />}
-
-        {expanded && (
-          <div className="ambio-agent-connections__details">
-            {inherited.length > 0 && <p className="ambio-agent-connections__hint">{name} may also discover Ambio through shared setup owned by another client. Removing this client&rsquo;s dedicated setup leaves those files in place. Use the owning client&rsquo;s controls or {name}&rsquo;s compatibility settings to disable inherited tools and skills.</p>}
-            {result && (
-              <section aria-label={`Test results for ${name}`}>
-                <h4>
-                  {result.ok ? 'Test passed' : 'Test found a problem'}
-                  <time dateTime={new Date(result.testedAt).toISOString()}>, {new Date(result.testedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
-                </h4>
-                <ul className="ambio-agent-connections__checks">
-                  {result.checks.map(check => (
-                    <li key={check.id} data-state={check.state}><strong>{check.label}</strong><span>{check.detail}</span></li>
-                  ))}
-                  <li data-state={state === 'live' ? 'pass' : 'info'}>
-                    <strong>Talking to Ambio now</strong>
-                    <span>
-                      {!workspaceId ? 'Open a project to see live connections.'
-                        : state === 'live' ? `${name} is connected to ${projectName ?? 'this project'}${verified > 0 ? ' and has called a tool.' : ', but has not called a tool yet.'}`
-                          : `${name} is not connected to ${projectName ?? 'this project'} right now. ${host.restartAction}: ${host.restartDetail}`}
-                    </span>
-                  </li>
-                </ul>
-              </section>
-            )}
-
-            <section aria-label={`Files for ${name}`}>
-              <h4>Files</h4>
-              {!!host.detectionEvidence?.length && <p className="ambio-agent-connections__hint">Found: <code>{host.detectionEvidence.join(', ')}</code></p>}
-              {host.detectionError && <p role="alert">{host.detectionError}</p>}
-              {host.connectionHostId && <p className="ambio-agent-connections__hint">Shares Ambio connection settings with {host.familyLabel}; its standalone CLI is a separate installation.</p>}
-              <ul className="ambio-agent-connections__files">
-                {files.map(file => (
-                  <li key={`${file.label}:${file.path}`}>
-                    <span>{file.label}</span>
-                    <code title={file.path}>{file.path}</code>
-                    <button type="button" className="ambio-agent-connections__link" onClick={() => window.ambio.showInFolder(file.path)}>Show</button>
-                  </li>
-                ))}
-              </ul>
-              {host.configOverride
-                ? <p className="ambio-agent-connections__hint">You pointed Ambio at this configuration file yourself.{' '}
-                  <button type="button" className="ambio-agent-connections__link" disabled={!!busy}
-                    onClick={() => void act(host, 'locate', () => window.ambio.clearAgentHostOverride(host.id))}>Use the default location</button></p>
-                : <p className="ambio-agent-connections__hint">Configuration somewhere else?{' '}
-                  <button type="button" className="ambio-agent-connections__link" disabled={!!busy}
-                    onClick={() => void act(host, 'locate', async () => {
-                      const located = await window.ambio.locateAgentHost(host.id)
-                      return located.detail === 'Cancelled.' ? { ok: true, detail: '' } : located
-                    })}>Locate the file…</button></p>}
-            </section>
-
-            {(host.configured || host.workflowInstalled) && (
-              <section className="ambio-agent-connections__remove">
-                <button type="button"
-                  className={armed === host.id ? 'ambio-settings__button ambio-settings__button--danger' : 'ambio-settings__button'}
-                  disabled={!!busy}
-                  onClick={() => {
-                    if (armed !== host.id) { setArmed(host.id); return }
-                    void act(host, 'remove', () => window.ambio.uninstallAgent(host.id, projectRoot))
-                  }}>
-                  {working('remove') ? 'Disconnecting…' : armed === host.id ? `Confirm: remove Ambio from ${name}` : inherited.length ? 'Remove dedicated setup' : 'Disconnect'}
-                </button>
-                <small>Removes Ambio's connection and workflow files from {name}. Nothing else in its settings changes.</small>
-              </section>
-            )}
-          </div>
-        )}
-      </li>
-    )
-  }
-
-  // A CLI belongs with the agents Ambio runs whether or not it is installed.
-  const ownSessions = sorted.filter(host => host.modality === 'cli')
-  const inApps = sorted.filter(host => host.modality !== 'cli')
-  // A CLI Ambio runs: found or not, then whether Ambio is in place for it
-  // (in its own settings, or in the app it reaches Ambio through).
-  const runState = (runHostId: string, found: boolean): AgentConnectionState => {
-    const integration = runIntegrationHost(runHostId, hosts ?? [])
-    return runAgentState(found, integration && agentConnectionState(integration, presence))
-  }
-  const runStatus = (runHostId: string, state: AgentConnectionState, hasIntegration: boolean) => {
-    const needs = RUN_NEEDS_INSTALL[runHostId]
-    return state === 'missing' ? 'CLI not found'
-      : !hasIntegration ? 'CLI found, nothing to add'
-        : state === 'available' && needs ? `CLI found, Ambio not added to ${needs.app}`
-          : `CLI found, ${STATE_LABEL[state].charAt(0).toLowerCase()}${STATE_LABEL[state].slice(1)}`
-  }
-  // Terminal agents that ride on an editor's Ambio setup, started by Ambio.
-  // Ambio is added for them in that app, from their own card.
-  const companions = started.filter(target => !(hosts ?? []).some(host => host.id === target.id)).map(target => {
-    const needs = RUN_NEEDS_INSTALL[target.id]
-    const integration = runIntegrationHost(target.id, hosts ?? [])
-    const state = runState(target.id, target.available)
-    const unchecked = !!(scanError || target.discoveryError)
-    const status = unchecked ? 'Could not check CLI setup'
-      : target.available && needs && !integration ? 'Checking Ambio setup…'
-        : runStatus(target.id, state, !!integration)
-    return { target, integration, needs, state, status, tone: unchecked ? 'attention' as const : agentPillTone(state) }
-  })
-  const clientPill = (group: 'run' | 'apps', id: string, label: string, status: string, tone: AgentPillTone, disabled = false) =>
-    <button key={id} type="button" className="ambio-agent-connections__pill" data-tone={tone}
-      aria-label={`${label} — ${status}`} title={status} aria-pressed={selected[group] === id} disabled={disabled}
-      onClick={() => setSelected(current => ({ ...current, [group]: id }))}>
-      <ConnectorLogo clientId={id} /><span>{label}</span>
-    </button>
-  const hostPill = (host: AgentHostInfo) => {
-    const state = agentConnectionState(host, presence)
-    const target = started.find(target => target.id === host.id)
-    const label = host.modality === 'cli' ? CLI_CLIENTS.find(client => client.id === host.id)?.label ?? host.label : APP_CLIENTS.find(client => client.id === host.id)?.label ?? host.label
-    if (host.modality === 'cli') {
-      if (scanError || !target) return clientPill('run', host.id, label, 'Could not check CLI availability', 'attention')
-      if (target.discoveryError) return clientPill('run', host.id, label, 'Could not use selected CLI', 'attention')
-      const cliState = runState(host.id, target.available)
-      return clientPill('run', host.id, label, runStatus(host.id, cliState, true), agentPillTone(cliState))
-    }
-    const status = host.detectionError ? 'Could not fully check installation' : !host.detected && state !== 'live' ? host.configured ? 'Ambio added, app not found' : 'Not found on this computer' : STATE_LABEL[state]
-    return clientPill('apps', host.id, label, status, agentPillTone(state))
-  }
-
-  return (
-    <div className="ambio-agent-connections">
-      <SettingsHead title="Agents" action={onGuidedSetup && <button type="button" className="ambio-settings__link" onClick={onGuidedSetup}>Guided setup</button>} />
-      <div className="ambio-agent-connections__bar">
-        <nav className="ambio-agent-connections__nav" aria-label="Agent connection types">
-          {CONNECTION_TYPES.map(({ id, label }) =>
-            <button key={id} type="button" aria-current={category === id ? 'page' : undefined} onClick={() => setCategory(id)}>{label}</button>)}
-        </nav>
-        <button type="button" className="ambio-agent-connections__link" disabled={!!busy} onClick={() => void refresh()}>Rescan installations</button>
-      </div>
-      {scanError && <p role="alert">{scanError}</p>}
-
-      <section className="ambio-agent-connections__kind" hidden={category !== 'run'} aria-label="Agents Ambio runs">
-        <p className="ambio-settings__text">Ambio launches these CLIs in your project. Install one and sign in, then select it to check its location or connect your own terminal sessions.</p>
-        {hosts === null && <p role="status">Checking installations…</p>}
-        <div className="ambio-agent-connections__gallery" role="group" aria-label="CLI clients">
-          {ownSessions.map(hostPill)}
-          {companions.map(({ target, status, tone }) => clientPill('run', target.id, target.label, status, tone))}
-        </div>
-        {!selected.run && <p className="ambio-agent-connections__prompt">Select a client to manage its connection.</p>}
-        <ul className="ambio-agent-connections__list">
-            {ownSessions.filter(host => host.id === selected.run).map(row)}
-            {companions.filter(({ target }) => target.id === selected.run).map(({ target, integration, needs, state, status, tone }) => <li key={target.id} className="ambio-agent-connections__host" data-state={state} data-agent-host={target.id}>
-              <div className="ambio-agent-connections__summary">
-                <ConnectorLogo clientId={target.id} />
-                <div className="ambio-agent-connections__identity"><strong>{target.label}</strong><small>{status}</small></div>
-                {target.available && integration && <div className="ambio-agent-connections__actions">
-                  <button type="button" className={tone === 'ready' ? 'ambio-settings__button' : 'ambio-settings__button ambio-agent-connections__primary'}
-                    disabled={!!busy} onClick={() => void act(integration, 'install', () => window.ambio.installAgent(integration.id, projectRoot))}>
-                    {busy === `install:${integration.id}` ? 'Setting up…' : state === 'available' ? 'Add Ambio' : 'Repair Ambio'}
-                  </button>
-                </div>}
-              </div>
-              {target.available && needs && integration && tone !== 'ready' && <p className="ambio-agent-connections__hint">
-                Adds Ambio’s tool server to {needs.app}’s settings.
-              </p>}
-              {integration && notes[integration.id] && <p className={`ambio-agent-connections__note${notes[integration.id].ok ? '' : ' ambio-agent-connections__note--failed'}`} role="status">{notes[integration.id].text}</p>}
-              {setupSteps(target, target.id, target.label)}
-              {executableDetails(target, target.id)}
-              {accessDetails(target)}
-              {category === 'run' && target.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} surface="settings" />}
-              {notes[target.id] && <p className="ambio-agent-connections__note" role="status">{notes[target.id].text}</p>}
-            </li>)}
-          </ul>
-      </section>
-
-      <section className="ambio-agent-connections__kind" hidden={category !== 'apps'} aria-label="Agents in other apps">
-        <p className="ambio-settings__text">Connect Ambio to an editor or desktop app, then restart it. Its agent can use your map from that app.{!workspaceId && ' Open a project to check live connections.'}</p>
-        {hosts === null && <p role="status">Checking installations…</p>}
-        <div className="ambio-agent-connections__gallery" role="group" aria-label="External clients">
-          {inApps.map(hostPill)}
-          {APP_CLIENTS.filter(client => !inApps.some(host => host.id === client.id)).map(client => clientPill('apps', client.id, client.label, 'Could not check, rescan', 'attention', true))}
-        </div>
-        {!selected.apps && <p className="ambio-agent-connections__prompt">Select an app to manage its connection.</p>}
-        <ul className="ambio-agent-connections__list">{inApps.filter(host => host.id === selected.apps).map(row)}</ul>
-      </section>
+  return <div className="ambio-agent-connections">
+    <SettingsHead title="Agents" action={<button type="button" className="ambio-settings__button" onClick={onSetUp}>Set up an agent</button>} />
+    <div className="ambio-agent-connections__bar">
+      <AgentKinds label="How you use the agent" kinds={KINDS} value={kind} onChange={setKind} />
+      <button type="button" className="ambio-settings__link" disabled={status.checking} onClick={() => void status.checkAgain()}>{status.checking ? 'Checking…' : 'Check again'}</button>
     </div>
-  )
+    {status.error && <p className="ambio-agent-connections__error" role="alert">{status.error}</p>}
+    {kind === 'run' ? <section aria-label="Agents Ambio runs">
+      <p className="ambio-settings__text">Ambio starts these for you when you send a message. The border shows whether you can message one right now.</p>
+      <AgentPills label="Agents Ambio runs">{CLI_CLIENTS.map(client => {
+        const { tone, label } = status.readiness(client.id)
+        return <AgentPill key={client.id} clientId={client.id} name={agentName(client.id)} tone={tone} status={label} selected={run === client.id} onSelect={() => setPicked(current => ({ ...current, run: client.id }))} />
+      })}</AgentPills>
+      <RunCard key={run} status={status} id={run} project={project} isDefault={settings.defaultAgent === run} onDefault={() => {
+        onSettings({ defaultAgent: run })
+        if (project) rememberDeliveryHost(project.id, run)
+      }} />
+    </section> : <section aria-label="Agents in other apps">
+      <p className="ambio-settings__text">You talk to these agents in their own app. Add Ambio and they can use your map from there.{!project && ' Open a project to see which are connected.'}</p>
+      {!status.hosts && !status.error && <p role="status">Checking…</p>}
+      <AgentPills label="Agents in other apps">{apps.map(host => {
+        const { tone, label } = appPresentation(host, status.presence)
+        return <AgentPill key={host.id} clientId={host.id} name={appName(host)} tone={tone} status={label} selected={app?.id === host.id} onSelect={() => setPicked(current => ({ ...current, apps: host.id }))} />
+      })}</AgentPills>
+      {app && <AppCard key={app.id} status={status} host={app} project={project} />}
+    </section>}
+    <label className="ambio-settings__row ambio-settings__toggle">
+      <div><strong>Keep agents up to date</strong><small>Ambio updates the CLIs it runs while they are idle, so you get new models without opening a terminal. It asks the makers’ servers for the newest version and sends nothing about you.</small></div>
+      <input type="checkbox" role="switch" checked={settings.updateAgents} onChange={event => onSettings({ updateAgents: event.target.checked })} />
+    </label>
+  </div>
+}
+
+export const appName = (host: AgentHostInfo) => APP_CLIENTS.find(client => client.id === host.id)?.label ?? host.label
+
+function RunCard({ status, id, project, isDefault, onDefault }: { status: AgentStatus; id: string; project?: AgentProject; isDefault: boolean; onDefault: () => void }) {
+  const agent = useRunAgent({ status, id, project })
+  const { name, host, integration, needs, readiness, flow, note, busy } = agent
+  const title = useId()
+  const on = !!integration && (integration.configured || integration.unreadablePaths.length > 0)
+  const incomplete = !!integration && (integration.unreadablePaths.length > 0 || integration.configured && !integration.workflowInstalled)
+  const canSignOut = !!flow.state && signInControls(flow.state).signOut
+  const action = readiness.state === 'ready'
+    ? isDefault ? <span className="ambio-agent-card__aside">Your default agent</span>
+      : <button type="button" className="ambio-settings__button" title="New conversations start with this agent until you choose another in the message box" onClick={onDefault}>Make default</button>
+    : agent.fix()
+  return <AgentCard clientId={id} name={name} tone={readiness.tone} detail={readiness.detail} busy={readiness.state === 'signingIn'} action={action}>
+    {host && <AgentProblem host={host} name={name} readiness={readiness} busy={!!busy} onLocate={() => void agent.locate()} onAutomatic={() => void agent.automatic()} />}
+    {readiness.state === 'untested' && <div className="ambio-agent-card__help"><p>{project ? `A test sends one short message and uses a little of your ${name} plan.` : `Open a project to send ${name} a test message.`}</p></div>}
+    {readiness.state === 'signingIn' && <div className="ambio-agent-card__help"><AgentSignInDetails flow={flow} /></div>}
+    {flow.error && <p className="ambio-agent-card__note" data-failed role="alert">{flow.error}</p>}
+    {host?.available && flow.state?.phase === 'signedIn' && <AgentRow title="Account"
+      text={flow.state.account ? [flow.state.account, signInPlanText(flow.state)].filter(Boolean).join(', ') : flow.state.message ?? 'Signed in.'}>
+      {canSignOut && <button type="button" className="ambio-settings__button" disabled={flow.busy} onClick={() => void flow.run(() => window.ambio.agentSignIn.signOut(flow.hostId!))}>{flow.busy ? 'Signing out…' : 'Sign out'}</button>}
+    </AgentRow>}
+    {host?.available && <UpdateRow name={name} version={status.versions[id]} />}
+    {host?.available && <AccessRow host={host} />}
+    {host?.available && integration && <AgentRow titleId={title} title={`Use Ambio in my own ${needs?.app ?? name} sessions`}
+      text={<>{needs ? `${needs.app} only reads Ambio from its own settings, so messaging it from here needs this on too.`
+        : `Lets ${name} see and draw on your map when you start it yourself in a terminal or editor. Messaging it from Ambio works without this.`}
+      {integration.sharedSurfaces.length > 0 && !needs && ` It also covers ${integration.sharedSurfaces.map(surface => surface.label).join(' and ')}.`}</>}
+      note={<>
+        {incomplete && !busy && <small className="ambio-agent-card__warning">{integration.unreadablePaths.length ? 'Ambio could not read its settings file. ' : 'Part of this setup is missing. '}
+          <button type="button" className="ambio-settings__link" onClick={() => void agent.addAmbio()}>Repair</button></small>}
+        {note && <small className="ambio-agent-card__note" data-failed={!note.ok || undefined} role={note.ok ? 'status' : 'alert'}>{note.text}</small>}
+      </>}>
+      <input type="checkbox" role="switch" className="ambio-switch" aria-labelledby={title} checked={on} disabled={!!busy} onChange={event => void (event.target.checked ? agent.addAmbio() : agent.removeAmbio())} />
+    </AgentRow>}
+    {!integration && note && <p className="ambio-agent-card__note" data-failed={!note.ok || undefined} role="status">{note.text}</p>}
+    {host?.available && <Details name={name} host={integration} project={project} disabled={!!busy} act={agent.act} lead={<>
+      <dt>Program</dt><dd><code>{host.executablePath ?? host.executableOverride ?? 'Found on this computer'}</code>
+        <button type="button" className="ambio-settings__link" disabled={!!busy} onClick={() => void agent.locate()}>Change</button>
+        {host.executableOverride && <button type="button" className="ambio-settings__link" disabled={!!busy} onClick={() => void agent.automatic()}>Find it automatically</button>}</dd>
+      <dt>Version</dt><dd role="status">{versionText(status.versions[id])}</dd>
+    </>} />}
+  </AgentCard>
+}
+
+/** Only while there is something to say: an old CLI is why a new model is missing. */
+function UpdateRow({ name, version }: { name: string; version?: AgentVersion }) {
+  if (!version || !version.behind && !version.updating && !version.updateError) return null
+  return <AgentRow title={version.updating ? `Updating${version.latest ? ` to ${version.latest}` : ''}` : `Version ${version.latest} is available`}
+    text={version.updating ? 'A message you send now starts when it finishes.' : <>You have {version.installed}. New models often need the newest version.{version.command && <> Update it with <code>{version.command}</code>.</>}</>}
+    note={version.updateError && !version.updating && <small className="ambio-agent-card__note" data-failed role="alert">{version.updateError}</small>}>
+    {version.updating ? <Spinner /> : version.updater === 'ambio' && <button type="button" className="ambio-settings__button" aria-label={`Update ${name}`} onClick={() => void updateAgent(version.hostId)}>{version.updateError ? 'Try again' : 'Update'}</button>}
+  </AgentRow>
+}
+
+/** The level this agent works at everywhere (DECISIONS 2026-11-05: never preselected). */
+function AccessRow({ host }: { host: DeliveryHost }) {
+  const title = useId()
+  const levels = host.access ?? []
+  const saved = useRememberedAccess(host.id)
+  const value = saved && levels.includes(saved) ? saved : undefined
+  if (host.accessPending) return null
+  if (!levels.length) return <AgentRow title="What it may do without asking" text={`${agentName(host.id)} has no way to ask you from here, so it runs with full access. Use it on projects and computers you trust.`} />
+  const level = AGENT_ACCESS.find(item => item.id === value)
+  return <AgentRow titleId={title} title="What it may do without asking" text={level ? agentAccessDescriptions(host.id)?.[level.id] ?? level.hint
+    : saved ? 'The level you chose is not in this version. Choose another.' : 'Choose how much it may do before it asks you in the conversation.'}>
+    <Select<AgentAccess | ''> label="What it may do without asking" placeholder="Choose" value={value ?? ''}
+      options={AGENT_ACCESS.filter(item => levels.includes(item.id)).map(item => ({ value: item.id, label: item.label }))}
+      onChange={next => { if (next) rememberAccess(host.id, next) }} />
+  </AgentRow>
+}
+
+function AppCard({ status, host, project }: { status: AgentStatus; host: AgentHostInfo; project?: AgentProject }) {
+  const app = useAppAgent({ status, host, project })
+  const { state, tone, detail } = app.presentation
+  return <AgentCard clientId={host.id} name={app.name} tone={tone} detail={detail} action={app.action()}>
+    {host.detectionError && <p className="ambio-agent-card__note" data-failed role="alert">{host.detectionError}</p>}
+    {app.note && <p className="ambio-agent-card__note" data-failed={!app.note.ok || undefined} role={app.note.ok ? 'status' : 'alert'}>{app.note.text}</p>}
+    {state === 'installed' && <AgentRow title={host.restartAction} text={`${host.restartDetail} It loads Ambio when it starts.`} />}
+    {host.connectionHostId && <AgentRow title="Shared settings" text={`Uses the same settings as ${host.familyLabel}’s CLI, so adding or removing Ambio here does it for both.`} />}
+    <Details name={app.name} host={host} project={project} disabled={!!app.busy} act={app.act} />
+  </AgentCard>
+}
+
+/** An agent in another app: adding Ambio to it, and taking it out again. */
+export function useAppAgent({ status, host, project }: { status: AgentStatus; host: AgentHostInfo; project?: AgentProject }) {
+  const name = appName(host)
+  const presentation = appPresentation(host, status.presence)
+  const [busy, setBusy] = useState('')
+  const [note, setNote] = useState<{ ok: boolean; text: string }>()
+  const act = async (key: string, work: () => Promise<{ ok: boolean; detail: string }>) => {
+    setBusy(key); setNote(undefined)
+    try { const result = await work(); if (!result.ok && result.detail !== 'Cancelled.') setNote({ ok: false, text: result.detail }) }
+    catch (error) { setNote({ ok: false, text: error instanceof Error ? error.message : String(error) }) }
+    finally { setBusy(''); void status.refresh() }
+  }
+  const add = () => act('install', () => window.ambio.installAgent(host.id, project?.rootPath))
+  const remove = () => act('remove', () => window.ambio.uninstallAgent(host.id, project?.rootPath))
+  const addButton = <button type="button" className="ambio-settings__button ambio-settings__button--primary" disabled={!!busy} onClick={() => void add()}>{busy === 'install' ? 'Adding…' : presentation.state === 'repair' ? 'Repair' : 'Add Ambio'}</button>
+  const removeButton = <button type="button" className="ambio-settings__button" disabled={!!busy} onClick={() => void remove()}>{busy === 'remove' ? 'Removing…' : 'Remove Ambio'}</button>
+  const action = (): ReactNode => presentation.state === 'missing'
+    ? <button type="button" className="ambio-settings__button" disabled={status.checking} onClick={() => void status.checkAgain()}>{status.checking ? 'Checking…' : 'Check again'}</button>
+    : presentation.state === 'available' ? addButton : presentation.state === 'repair' ? <>{removeButton}{addButton}</> : host.configured ? removeButton : null
+  return { name, presentation, busy, note, act, addButton, removeButton, action }
+}
+
+/** Where things are, for the rare time it matters. */
+function Details({ name, host, project, lead, disabled, act }: {
+  name: string; host?: AgentHostInfo; project?: AgentProject; lead?: ReactNode; disabled: boolean
+  act: (key: string, work: () => Promise<{ ok: boolean; detail: string }>) => Promise<void>
+}) {
+  const [test, setTest] = useState<ConnectionTestResult | 'running'>()
+  useEffect(() => setTest(undefined), [host?.configured])
+  const files = host ? [...new Set([...host.configuredPaths, ...host.unreadablePaths, ...(host.configured || host.unreadablePaths.length ? [] : [host.configPath])])] : []
+  const show = (path: string) => <button type="button" className="ambio-settings__link" aria-label={`Show ${path}`} onClick={() => window.ambio.showInFolder(path)}>Show</button>
+  return <details className="ambio-agent-card__details">
+    <DisclosureSummary aria-label={`Details for ${name}`}>Details</DisclosureSummary>
+    <dl>
+      {lead}
+      {host && files.map((path, index) => <div key={path} className="ambio-agent-card__fact"><dt>{index ? '' : files.length > 1 ? 'Settings files' : 'Settings file'}</dt><dd><code>{path}</code>
+        {host.configured && show(path)}
+        {!index && <button type="button" className="ambio-settings__link" disabled={disabled} onClick={() => void act('locate', () => window.ambio.locateAgentHost(host.id))}>Change</button>}
+        {!index && host.configOverride && <button type="button" className="ambio-settings__link" disabled={disabled} onClick={() => void act('locate', () => window.ambio.clearAgentHostOverride(host.id))}>Use the usual place</button>}</dd></div>)}
+      {host?.workflowInstalled && host.workflowPath && <><dt>Mapping skill</dt><dd><code>{host.workflowPath}</code>{show(host.workflowPath)}</dd></>}
+      {!!host?.inheritedPaths?.length && <><dt>Also finds Ambio in</dt><dd>{host.inheritedPaths.map(path => <code key={path}>{path}</code>)}</dd></>}
+      {host?.configured && <><dt>Connection</dt><dd><button type="button" className="ambio-settings__link" disabled={test === 'running'} onClick={() => {
+        setTest('running')
+        void window.ambio.testAgentConnection(host.id, project?.rootPath).then(setTest, error => { setTest({ ok: false, testedAt: Date.now(), checks: [{ id: 'failed', label: 'Test', state: 'fail', detail: String(error) }] } as unknown as ConnectionTestResult) })
+      }}>{test === 'running' ? 'Testing…' : 'Test the connection'}</button>
+        {test && test !== 'running' && <ul className="ambio-agent-card__checks" aria-label={`Test results for ${name}`}>{test.checks.map(check => <li key={check.id} data-state={check.state}><strong>{check.label}</strong><span>{check.detail}</span></li>)}</ul>}
+      </dd></>}
+    </dl>
+  </details>
 }

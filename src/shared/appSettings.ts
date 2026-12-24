@@ -10,6 +10,10 @@ export interface AppSettings {
   reopenLastProject: boolean
   /** Look for new versions on GitHub Releases in the background. */
   checkForUpdates: boolean
+  /** Update the agent CLIs Ambio runs while they are idle. */
+  updateAgents: boolean
+  /** The agent new conversations start with where no other was chosen; '' picks one that is ready. */
+  defaultAgent: string
   /** Interface zoom factor, 0.8-1.5. */
   uiZoom: number
   /** 'system' follows the OS setting; 'always' reduces motion regardless. */
@@ -36,6 +40,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   reopenLastProject: true,
   checkForUpdates: true,
+  updateAgents: true,
+  defaultAgent: '',
   uiZoom: 1,
   reduceMotion: 'system',
   developerMenu: false,
@@ -64,6 +70,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
     theme: source.theme === 'light' || source.theme === 'dark' ? source.theme : DEFAULT_SETTINGS.theme,
     reopenLastProject: bool('reopenLastProject'),
     checkForUpdates: bool('checkForUpdates'),
+    updateAgents: bool('updateAgents'),
+    defaultAgent: typeof source.defaultAgent === 'string' && /^@?[a-z0-9-]{1,40}$/.test(source.defaultAgent) ? source.defaultAgent : '',
     uiZoom: typeof source.uiZoom === 'number' ? clampZoom(source.uiZoom) : DEFAULT_SETTINGS.uiZoom,
     reduceMotion: source.reduceMotion === 'always' ? 'always' : 'system',
     developerMenu: bool('developerMenu'),

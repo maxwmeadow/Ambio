@@ -558,6 +558,12 @@ export class DeliveryRunner {
       } catch { return [] }
     })
   }
+  private worked = new Set<string>()
+  /** Whether this client has ever finished a turn here. */
+  hasWorked(hostId: string): boolean {
+    if (!this.worked.has(hostId) && this.savedRuns().some(run => run.hostId === hostId && run.state === 'completed')) this.worked.add(hostId)
+    return this.worked.has(hostId)
+  }
   hasActiveHost(hostId: string): boolean {
     if ([...this.starting.values()].some(run => run.hostId === hostId) ||
         [...this.live.values(), ...this.held.values()].some(({ run }) => run.hostId === hostId)) return true
@@ -1159,6 +1165,7 @@ export class DeliveryRunner {
         if (read.events.some(event => event.signIn)) signInRequired = true
         if (read.sessionId) session(read.sessionId)
         if (read.usage) { run.usage = read.usage; this.save(run) }
+        if (read.usedModel && read.usedModel !== run.usedModel) { run.usedModel = read.usedModel; this.save(run) }
         if (read.todos) { if (read.todos.merge) agent.todos.merge(read.todos.items); else agent.todos.replace(read.todos.items) }
         if (read.compacting !== undefined) compacting(read.compacting)
         if (read.compacted) compacted(read.compacted)

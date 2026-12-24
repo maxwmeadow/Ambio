@@ -11,6 +11,10 @@ test('a new request starts where the last one in this project went', () => {
   assert.equal(chooseDeliveryHost({ hosts, remembered: 'cursor-cli', liveIds: ['claude-code'], installedIds: ['claude-code'] }), 'cursor-cli')
   assert.equal(chooseDeliveryHost({ hosts, remembered: '@chat:openai', liveIds: ['claude-code'], installedIds: [] }), '@chat')
   assert.equal(chooseDeliveryHost({ hosts, remembered: '@chat', liveIds: ['claude-code'], installedIds: [] }), '@chat')
+  // The default agent answers where nobody chose; one that is gone does not.
+  assert.equal(chooseDeliveryHost({ hosts, remembered: null, preferred: 'cursor-cli', liveIds: ['claude-code'], installedIds: [] }), 'cursor-cli')
+  assert.equal(chooseDeliveryHost({ hosts, remembered: 'claude-code', preferred: 'cursor-cli', liveIds: [], installedIds: [] }), 'claude-code')
+  assert.equal(chooseDeliveryHost({ hosts, remembered: null, preferred: 'gone', liveIds: ['claude-code'], installedIds: [] }), 'claude-code')
   // A team stays chosen; the message box starts it on a lead that can run.
   assert.equal(chooseDeliveryHost({ hosts, remembered: 'team:opus-lead', liveIds: ['claude-code'], installedIds: [] }), 'team:opus-lead')
 })
@@ -36,7 +40,8 @@ test('with nothing set up, the first agent Ambio can run is chosen, else none', 
 })
 
 test('an agent that only reaches Ambio through its app is blocked until Ambio is added there', async () => {
-  const { deliveryReadiness, RUN_NEEDS_INSTALL } = await import('./agentDelivery.ts')
+  const { RUN_NEEDS_INSTALL } = await import('./agentDelivery.ts')
+  const { deliveryReadiness } = await import('./agentReadiness.ts')
   const hosts = [
     { id: 'cursor-cli', label: 'Cursor CLI', route: 'run', available: true },
     { id: 'claude-code', label: 'Claude Code CLI', route: 'run', available: true },

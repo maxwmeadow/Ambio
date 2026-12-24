@@ -550,6 +550,10 @@
 .ambio-agent-setup .ambio-agent-setup__refresh { display: block; width: 100%; padding: 8px 9px; border: 0; border-top: 1px solid light-dark(#c9cbbf, var(--dark-rule)); background: transparent; color: light-dark(#2f6a5d, var(--dark-accent)); font: 700 11px/1.4 var(--font-ui, sans-serif); text-align: left; cursor: pointer; }
 .ambio-agent-setup .ambio-agent-setup__refresh:hover:not(:disabled) { background: light-dark(#d2ded2, var(--dark-surface-hover)); }
 .ambio-agent-setup .ambio-agent-setup__refresh:disabled { cursor: progress; }
+.ambio-agent-setup__version { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 8px 9px; border-bottom: 1px solid light-dark(#c9cbbf, var(--dark-rule)); color: light-dark(#6b4a1e, var(--dark-gold)); font: 12px/1.45 var(--font-ui, sans-serif); }
+.ambio-agent-setup__version span { flex: 1 1 150px; }
+.ambio-agent-setup__version code { overflow-wrap: anywhere; user-select: text; }
+.ambio-agent-setup .ambio-agent-setup__version button { flex: none; width: auto; padding: 4px 10px; border: 1px solid light-dark(#2f5f56, var(--dark-accent)); background: light-dark(#2f5f56, var(--dark-action)); color: #f7f6f1; font: 500 12px/1.4 var(--font-ui, sans-serif); cursor: pointer; }
 .ambio-agent-setup__error { margin: 4px 9px 8px; color: light-dark(#8e2929, var(--dark-red)); font-size: 12px; }
 .ambio-agent-setup__refreshed { margin: 4px 9px 8px; color: light-dark(#55645b, var(--dark-ink-muted)); font-size: 12px; }
 /* Setup's version: a full-width field the size of setup's other controls. */
@@ -795,6 +799,7 @@
 .ambio-usage > .ambio-usage__note { padding: 10px 12px; }
 
 /* The time a reply arrived, where the heading ends, as on the person's own messages. */
+.ambio-inbox__reply-heading .ambio-turn__model { min-width: 0; overflow: hidden; color: light-dark(#6c7b72, var(--dark-ink-muted)); font: 500 11px var(--font-ui, sans-serif); letter-spacing: 0; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
 .ambio-inbox__reply-heading .ambio-turn__time { margin-left: auto; color: light-dark(#6c7b72, var(--dark-ink-muted)); font: 500 9.5px var(--font-mono, monospace); letter-spacing: 0; text-transform: none; }
 
 /* Copy, and Fork from here on replies, shown while a message is hovered or

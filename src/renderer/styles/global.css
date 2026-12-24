@@ -8336,10 +8336,6 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 }
 
 /* Setup: an install the chosen agent cannot work without, said before Map. */
-.ambio-choose__required { display: flex; flex-direction: column; gap: 3px; color: light-dark(#34413d, var(--dark-ink)); font-size: 12px; line-height: 1.45; }
-.ambio-choose__required strong { font-size: 12px; }
-.ambio-choose__required small { color: light-dark(#5b6863, var(--dark-ink-muted)); font-size: 11px; }
-.ambio-choose__required code { font-size: 10px; overflow-wrap: anywhere; }
 .ambio-canvas-preparation {
   position: absolute;
   z-index: 8;

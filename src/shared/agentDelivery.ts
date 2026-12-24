@@ -79,6 +79,8 @@ export interface DeliveryHost {
   access?: AgentAccess[]
   /** The levels are still being found out (Codex's server is asked once); read the list again shortly. */
   accessPending?: boolean
+  /** It has finished a turn on this computer: proof it starts and is signed in, for a client whose sign-in cannot be asked. */
+  worked?: boolean
 }
 
 /**
@@ -139,6 +141,8 @@ export interface DeliveryRun {
   /** The approval policy a native Codex turn ran with, derived from its access level. */
   codexApproval?: 'never' | 'on-request'
   serverVersion?: string
+  /** The exact model the client said it ran, whatever was asked for. */
+  usedModel?: string
   usage?: DeliveryUsage
   /** How full the agent's context window is, for a client that says. */
   context?: import('./agentContext').ContextReading
@@ -246,6 +250,10 @@ export interface ModelOption {
   label: string
   /** Other IDs of the same model, such as one that also names a thinking level. */
   aliases?: string[]
+  /** What sets it apart from the others: whether it moves on to newer versions, or the exact model. */
+  detail?: string
+  /** The model the agent uses when none is chosen. */
+  isDefault?: boolean
   thinkingLevels?: Array<{ id: string; label: string }>
   defaultThinking?: string
 }
@@ -282,14 +290,17 @@ export const NO_DELIVERY = ''
 
 /**
  * Where a new request goes before the user says otherwise: where they sent
- * the last one in this project, else an agent Ambio runs that is connected to
- * Ambio right now, else one Ambio is installed in, else the first one found.
+ * the last one in this project, else their default agent, else an agent Ambio
+ * runs that is connected to Ambio right now, else one Ambio is installed in,
+ * else the first one found.
  * Only agents Ambio runs take a message (DECISIONS 2026-11-16).
  *
  * remembered is null when the user has never chosen here.
  */
-export function chooseDeliveryHost({ hosts, remembered, liveIds, installedIds }: {
+export function chooseDeliveryHost({ hosts, remembered, preferred, liveIds, installedIds }: {
   hosts: DeliveryHost[]
+  /** The default agent from Settings, for a project where nobody chose another. */
+  preferred?: string
   remembered: string | null
   liveIds: string[]
   installedIds: string[]
@@ -300,6 +311,7 @@ export function chooseDeliveryHost({ hosts, remembered, liveIds, installedIds }:
   // A team (AGENT_TEAMS_PLAN §8): the message box starts it on its first lead that can run.
   if (remembered?.startsWith('team:')) return remembered
   if (remembered && usable(remembered)) return remembered
+  if (preferred === CHAT_DELIVERY || preferred && usable(preferred)) return preferred
   const live = liveIds.find(usable)
   if (live) return live
   return (runnable.find(host => installedIds.includes(host.id)) ?? runnable[0])?.id ?? NO_DELIVERY
@@ -415,15 +427,26 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
   },
 }
 
-export type ReadinessTone = 'ready' | 'attention' | 'blocked' | 'neutral'
-export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fix?: 'agents' | 'connections'; fixLabel?: string }
+/** Each CLI's own install instructions. */
+export const INSTALL_GUIDE: Record<string, string> = {
+  'claude-code': 'https://code.claude.com/docs/en/setup',
+  codex: 'https://developers.openai.com/codex/cli',
+  'antigravity-cli': 'https://antigravity.google/docs/cli',
+  'copilot-cli': 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli',
+  'cursor-cli': 'https://cursor.com/cli',
+  'devin-cli': 'https://docs.devin.ai/cli',
+  grok: 'https://docs.x.ai/build/overview',
+  muse: 'https://dev.meta.ai/docs/muse-code',
+}
+
+/** What starts each CLI in a terminal. */
+export const TERMINAL_COMMAND: Record<string, string> = {
+  'claude-code': 'claude', codex: 'codex', 'antigravity-cli': 'agy', 'copilot-cli': 'copilot',
+  'cursor-cli': 'cursor-agent', 'devin-cli': 'devin', grok: 'grok', muse: 'muse',
+}
+
 export type AgentToolSetup = 'configured' | 'missing' | 'unavailable'
 
-/**
- * Whether the chosen agent can take a message right now, in that agent's own
- * terms: a model service for Ambio chat, the CLI for one Ambio starts.
- * Connection details belong to Settings, not here.
- */
 /**
  * Agents Ambio runs whose CLI has no way to be handed Ambio's MCP server for a
  * run: they read it from their app's own settings, so they only have Ambio's
@@ -433,24 +456,4 @@ export type AgentToolSetup = 'configured' | 'missing' | 'unavailable'
  */
 export const RUN_NEEDS_INSTALL: Record<string, { installer: string; app: string }> = {
   'cursor-cli': { installer: 'cursor', app: 'Cursor' },
-}
-
-export function deliveryReadiness({ hostId, hosts, toolSetup, chat }: {
-  hostId: string; hosts: DeliveryHost[]; toolSetup?: AgentToolSetup
-  chat?: { service: string; keyMissing: boolean; auth?: 'chatgpt' }
-}): DeliveryReadinessResult {
-  if (chat) return chat.keyMissing
-    ? { tone: 'blocked', text: chat.auth === 'chatgpt' ? 'Reconnect ChatGPT to continue.' : `Re-enter the API key for ${chat.service}.`, fix: 'connections' }
-    : { tone: 'ready', text: `Runs inside Ambio with ${chat.service}. Nothing else needs to be open.` }
-  const host = hosts.find(item => item.id === hostId && item.route === 'run')
-  if (!host) return { tone: 'blocked', text: 'Choose an agent.', fix: 'agents' }
-  const needs = RUN_NEEDS_INSTALL[host.id]
-  if (host.available && needs) {
-    if (toolSetup === 'missing') return { tone: 'blocked', text: `Add Ambio to ${needs.app} to enable Ambio’s tools for this conversation.`, fix: 'agents', fixLabel: `Set up ${needs.app}` }
-    if (toolSetup === 'unavailable') return { tone: 'attention', text: `Could not check Ambio’s tool setup for ${needs.app}.`, fix: 'agents', fixLabel: 'Check setup' }
-    if (!toolSetup) return { tone: 'neutral', text: `Checking Ambio’s tool setup for ${needs.app}…` }
-  }
-  return host.available
-    ? { tone: 'ready', text: `Ambio starts ${host.label} in this project when you send. Nothing else needs to be open.` }
-    : { tone: 'blocked', text: `${host.label} was not found on this computer.`, fix: 'agents' }
 }

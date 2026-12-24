@@ -58,6 +58,8 @@
    Ambio mark's reversed source is chosen by its <picture>, which must not
    add a box of its own. */
 .ambio-connector-logo { display: contents; }
+/* Otherwise its source counts as an item and doubles the gap beside the mark. */
+.ambio-connector-logo > source { display: none; }
 img[data-mono][data-on-dark] { filter: brightness(0) invert(1) opacity(.92); }
 
 @media (prefers-color-scheme: dark) {

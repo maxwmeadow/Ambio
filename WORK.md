@@ -187,7 +187,6 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 - ⬜ `legacy-tool-names` **Remove the ~80 legacy MCP tool names** after checking `agent_actions` that nothing still calls them.
 - ⬜ `mcp-op-schemas` **Per-op validation.** Consolidated tools take `op: string` with loosely typed params; validate per op and return precise errors.
 - ⬜ `mcp-multi-root` **MCP connections that span roots** (single `rootPath` today; `branch_scope` falls back to `roots[0]`). Needed for `git-native` (several repositories) and `multi-window`.
-- ⬜ `agent-onboarding-check` **Verify the agent connection end to end during setup:** after installing into a host, confirm a real tool call arrived (`get_inbox verifyOnly`) and show which hosts are connected and working in Settings → Agents.
 - ⬜ `agents-md-generation` **Offer to write the project's architecture into `AGENTS.md`/`CLAUDE.md`** (systems, rules, where things live) so agents without MCP still get the map. Keep it updated from the map.
 - ⬜ `mcp-resources` **Expose the map as MCP resources** (architecture overview, current rules, open work orders) for hosts that read resources into context.
 - ⬜ `agent-cost-tracking` **Show what an agent's session cost in Ambio reads** (tool calls, tokens returned) in the agent log, to keep the MCP surface honest.
@@ -304,6 +303,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `agent-update-live` Watch Ambio update each real CLI once (`claude update`, `codex update`, `copilot update`, `agy update`, `grok update`, Cursor's `agent update`, `devin update`). Muse's `update` command is assumed, not documented. Only the npm route has been run, against a stand-in registry. (2026-12-24)
 - ❓ `account-computers-on-phone` Signing in on a computer does not show it on the phone; each computer is paired by QR code, which pins its key. Should the phone list the account's other computers and offer to pair them? The accounts service would then know which computers an account has. (2026-12-23)
 - ⬜ `muse-skills-test-cleanup` `electron/museTurns.test.mjs`, "Muse's skills are listed from a session it does not keep", fails on Windows: removing its temporary folder gives EPERM. (2026-12-23)
 - ⬜ `first-layout-overwrites` When a project's map first opens, the layout it makes for unplaced systems is saved without checking for one saved meanwhile, so positions an agent or phone just set can be replaced (AmbioCanvas `initialLayouts`). Seen in `agent-questions.spec.ts`, whose setup now waits for it. (2026-12-23)
@@ -675,6 +675,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-24 `agent-setup-rework`, `agent-onboarding-check` One readiness check colors every agent by whether it can be messaged (`src/shared/agentReadiness.ts`, replacing `agentPillTone`); new Settings, Agents and a separate setup with a real test message; maps drafted outside Ambio are offered for review (`outside-mapping.spec.ts` runs the real daemon and MCP server). CLIs are kept up to date (`electron/agentVersions.ts`) and models show exact versions. npm updating was run with real npm against a stand-in registry; no installed CLI's own `update` has been run yet (`agent-update-live`).
 - 2026-12-23 `account-device-fixes` The browser sign-in page binds a code to an account only on Approve or Deny, so switching accounts works on the same code. The host, not the window, says how phones reach the computer, so a phone paired over Tailscale no longer leaves Devices on "Connecting to the relay". The page's own script is tested against the real service (`accounts/src/accounts.e2e.mjs`). Accounts service deployed 2026-12-24. (`claude/account-device-fixes`)
 - 2026-12-19 `dictation-build-cmake` `build:dictation` says when CMake is missing and, on Windows, builds with the first gcc on PATH (or `CC`) whose headers have the Windows 10 APIs ggml needs, skipping TDM-GCC; a build folder configured with another toolchain starts over. Built on Max's PC with WinLibs GCC 16.
 - 2026-12-23 `review-host-layout` Approving a hosted system saves its host frame and the system inside it in one transaction, using the frames the review shows; the live Floor no longer fills a new host by folder while a review is undecided. Found on Tapewarden, whose Netlify frame took the one system the mapping left off it. Maps already saved this way are not repaired automatically. (`claude/review-hosting-layout`)

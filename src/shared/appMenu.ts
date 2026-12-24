@@ -192,7 +192,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'agent.newConversation': { id: 'agent.newConversation', label: 'New Conversation', accelerator: 'CmdOrCtrl+Shift+N', needsProject: true },
   'agent.connect': { id: 'agent.connect', label: 'Agents…' },
   'agent.mcpServers': { id: 'agent.mcpServers', label: 'MCP Servers…' },
-  'agent.guidedSetup': { id: 'agent.guidedSetup', label: 'Set Up Agent…', needsProject: true },
+  'agent.guidedSetup': { id: 'agent.guidedSetup', label: 'Set Up Agent…' },
   'help.shortcuts': { id: 'help.shortcuts', label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/' },
   'help.whatsNew': { id: 'help.whatsNew', label: "What's New" },
   // The tour runs in the tutorial project, so both work from the launcher too.

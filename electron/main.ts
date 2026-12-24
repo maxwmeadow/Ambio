@@ -32,6 +32,7 @@ import { BrowserAgent } from './browserAgent'
 import { detectTerminalProfiles } from './terminalProfiles'
 import type { TerminalStart } from '../src/shared/terminal'
 import { isLocalUrl, type BrowserBounds } from '../src/shared/browser'
+import { AgentVersions, findNpm } from './agentVersions'
 import { listModels, validModel, codexAvailableAccess, codexAccessPending } from './agentModels'
 import { antigravityChoice } from './antigravityTransport'
 import { AntigravityCatalog } from './antigravityCatalog'
@@ -143,6 +144,8 @@ const conversationTitles = new ConversationTitles(join(CONFIG_DIR, 'conversation
 const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep, nameConversation,
   hostId => agentSignIn?.accountRejected(hostId), sendDeliveryUpdated)
 let agentChat: AgentChat | undefined
+/** Waits while an agent's program is being replaced by an update. */
+let agentSettled: (hostId: string) => Promise<void> = async () => {}
 /** Continues conversations by themselves when their usage resets (AGENT_TEAMS_PLAN §6.3). */
 let resumeScheduler: ResumeScheduler | undefined
 /** Teams: a lead that hands work to its agents (docs/AGENT_TEAMS_PLAN.md). */
@@ -2422,6 +2425,29 @@ function setupIPC(): void {
       return action(hostId, ...args)
     })
   }
+  // Ambio keeps the CLIs it runs current: they only update themselves in their
+  // own windows, and a new model often needs a newer CLI (DECISIONS 2026-12-24).
+  const agentVersions = new AgentVersions({
+    directory: CONFIG_DIR,
+    targets: () => availableTargets().filter(target => target.route === 'run'),
+    hasActiveRun: hostId => deliveryRunner.hasActiveHost(hostId),
+    autoUpdate: () => !IS_E2E && readAppSettings().updateAgents,
+    npm: prefix => findNpm(prefix, resolveNodeCommand()),
+    fetch: url => IS_E2E ? Promise.reject(new Error('Not used in tests.')) : net.fetch(url, { signal: AbortSignal.timeout(15_000) }),
+    onChanged: versions => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:versions-changed', versions) },
+    onUpdated: hostId => {
+      if (signIn.supports(hostId)) signIn.invalidate(hostId)
+      const launcher = availableTargets().find(target => target.id === hostId)?.launcher
+      if (!launcher) return
+      if (hostId === 'antigravity-cli') void antigravityCatalog.refresh(launcher).catch(() => {})
+      else void listModels(hostId, launcher, os.homedir(), { fresh: true }).catch(() => {}).finally(() => agentModelsChanged(hostId))
+    },
+  })
+  agentSettled = hostId => agentVersions.settled(hostId)
+  ipcMain.handle('agent:versions', (_event, check?: boolean) => check ? agentVersions.check() : agentVersions.list())
+  ipcMain.handle('agent:update', (_event, hostId: string) => agentVersions.update(hostId))
+  agentVersions.start()
+  app.on('will-quit', () => agentVersions.stop())
   signInHandler('status', hostId => signIn.status(hostId))
   signInHandler('start', (hostId, method?: 'device-code') => signIn.start(hostId, method))
   signInHandler('submit-code', (hostId, code: string) => signIn.submitCode(hostId, code))
@@ -2494,7 +2520,7 @@ function setupIPC(): void {
   ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(target => {
     const { launcher, ...host } = target
     const access = accessLevels(target)
-    return { ...host, ...(access ? { access } : {}), ...(host.id === 'codex' && launcher && host.available && codexAccessPending(launcher) ? { accessPending: true } : {}) }
+    return { ...host, ...(host.route === 'run' && host.available && !host.signIn && deliveryRunner.hasWorked(host.id) ? { worked: true } : {}), ...(access ? { access } : {}), ...(host.id === 'codex' && launcher && host.available && codexAccessPending(launcher) ? { accessPending: true } : {}) }
   }))
   ipcMain.handle('agent:locate-executable', async (_event, hostId: string) => {
     const client = CLI_CLIENTS.find(client => client.id === hostId)
@@ -2624,6 +2650,8 @@ function setupIPC(): void {
     }
     try {
       if (mapping && request.where === 'worktree') throw new Error('Setup mapping reads this project; it does not create a worktree.')
+      // An update under way finishes first: its program is being replaced.
+      await agentSettled(request.hostId)
       const target = availableTargets().find(host => host.id === request.hostId)
       if (!target || !target.available) throw new Error(target?.detail ?? 'Unknown agent host.')
       // An agent in another app is prompted in that app; Ambio cannot start its turn (DECISIONS 2026-11-16).
@@ -2776,6 +2804,7 @@ function setupIPC(): void {
       }
       if (isAgentSignInHost(request.hostId) && signIn.isSigningOut(request.hostId)) throw new Error('Wait for sign-out to finish before starting a turn.')
       if (!mapping) turnFacts.set(`${project.id}\0${threadId}`, { client: request.hostId, access: isAgentAccess(level) ? level : 'full', planning: readOnly, ...(typeof body.note === 'string' ? { request: held?.request.note || body.note } : {}), ...(turn.model ? { model: turn.model } : {}), ...(chosen?.thinking ?? effort ? { thinking: chosen?.thinking ?? effort } : {}) })
+      await agentSettled(request.hostId)
       const run = await deliveryRunner.start({
         ...request, ...(origin.wake ? { wake: true } : {}), rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,

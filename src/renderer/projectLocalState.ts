@@ -20,14 +20,14 @@ const AGENT_SETUP_KEY = (id: string) => `agent_setup_completed_${id}`
 const LEGACY_REVIEW_KEY = (id: string) => `review_completed_${id}`
 const DELIVERY_HOST_KEY = (id: string) => `delivery_host_${id}`
 const CHAT_CONNECTION_KEY = (id: string) => `ambio:chat-connection:${id}`
-const SETUP_STEP_KEY = (id: string) => `agent_setup_step_${id}`
 
 const KEYS = [
   AGENT_SETUP_KEY,
   LEGACY_REVIEW_KEY,
   DELIVERY_HOST_KEY,
   CHAT_CONNECTION_KEY,
-  SETUP_STEP_KEY,
+  // Older setup had numbered steps and remembered the last one.
+  (id: string) => `agent_setup_step_${id}`,
   (id: string) => `ambio:setup-mapping:${id}`,
   // Older releases saved Worktree per project. Remove that legacy preference.
   (id: string) => `delivery_where_${id}`,
@@ -113,16 +113,4 @@ export function rememberedChatConnection(projectId: string): string | null {
 
 export function rememberChatConnection(projectId: string, connectionId: string): void {
   try { localStorage.setItem(CHAT_CONNECTION_KEY(projectId), connectionId) } catch { /* kept for this session */ }
-}
-
-/** The agent setup step this project was last on, so reopening returns to it. */
-export function rememberedSetupStep(projectId: string): number | null {
-  try {
-    const step = Number(localStorage.getItem(SETUP_STEP_KEY(projectId)))
-    return Number.isInteger(step) && step >= 1 ? step : null
-  } catch { return null }
-}
-
-export function rememberSetupStep(projectId: string, step: number): void {
-  try { localStorage.setItem(SETUP_STEP_KEY(projectId), String(step)) } catch { /* storage may be unavailable */ }
 }

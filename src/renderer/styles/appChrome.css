@@ -471,6 +471,14 @@ body[data-detail-panel-state='closing'] {
   border-color: light-dark(#2f5f56, var(--dark-accent));
 }
 
+.ambio-settings__button--primary {
+  border-color: light-dark(#2f5f56, var(--dark-accent));
+  background: light-dark(#2f5f56, var(--dark-action));
+  color: #f7f6f1;
+}
+
+.ambio-settings__button--primary:hover:not(:disabled) { background: light-dark(#24564b, var(--dark-action-hover)); }
+
 .ambio-settings__button--danger {
   border-color: light-dark(#a05b52, var(--dark-red));
   background: light-dark(#f4e4df, var(--dark-surface));

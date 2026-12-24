@@ -56,8 +56,10 @@ details before starting a mapping run. See [Privacy](../PRIVACY.md).
 2. Review which folders and files belong in the index.
 3. Choose who maps it. An agent Ambio runs (Claude Code, Codex, Copilot CLI,
    Antigravity CLI, Grok Build, Muse Code, or Ambio chat) maps it when you press **Map**, with its
-   progress shown live; pick its model beside the button. For an agent in
-   another app, add Ambio to it, restart it, and run the mapping command shown.
+   progress shown live; pick its model beside the button. You can also map from
+   your own terminal or another app: add Ambio to that agent, start a new
+   session in the project folder and send it the request shown. The draft
+   appears in Ambio when it is done.
 4. Review the proposed systems, nesting, and file placement.
 5. Approve the proposal to make it the live canvas state.
 

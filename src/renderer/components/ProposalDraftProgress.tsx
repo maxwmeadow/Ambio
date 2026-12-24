@@ -112,9 +112,9 @@ export function ProposalDraftProgress({ workspaceId, inline = false }: { workspa
     if (!inline) resolveInterruption('map-draft')
   }, [inline])
   return <>
-    {inline && newest && <aside className="ambio-draft-progress ambio-draft-progress--inline" role="status" aria-label="Architecture mapping progress">
-      <div className="ambio-draft-progress__content"><strong>{paused ? 'An architecture draft is unfinished' : 'Your agent is mapping the project…'}</strong><p>{newest.systemCount} systems drafted</p></div>
-      <button type="button" onClick={discard}>Discard draft</button>
+    {inline && newest && <aside className="ambio-draft-notice" role="status" aria-label="Architecture mapping progress">
+      <div><strong>{paused ? 'An architecture draft is unfinished' : 'Your agent is mapping the project…'}</strong><p>{newest.systemCount} {newest.systemCount === 1 ? 'system' : 'systems'} drafted</p></div>
+      <button type="button" className="ambio-settings__button" onClick={discard}>Discard draft</button>
     </aside>}
     {discardDialog}
   </>

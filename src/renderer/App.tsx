@@ -34,7 +34,6 @@ import { HomeScreen } from './screens/HomeScreen'
 import { ProjectSetupScreen } from './screens/ProjectSetupScreen'
 import { ProjectReviewScreen } from './screens/ProjectReviewScreen'
 import { ConnectAgentScreen } from './screens/ConnectAgentScreen'
-import { isCanvasSourceFile } from '../shared/fileKinds'
 import {
   migrateLegacyProjectLifecycle,
 } from './projectLocalState'
@@ -217,9 +216,8 @@ export default function App() {
   // it must never be diagnosed as misconfigured for being empty.
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null)
 
-  const { files: graphFiles, systems: graphSystems, isIndexing: graphIndexing } =
+  const { systems: graphSystems, isIndexing: graphIndexing } =
     useGraphStore(useShallow(s => ({
-      files: s.files,
       systems: s.systems,
       isIndexing: s.isIndexing,
     })))
@@ -235,13 +233,6 @@ export default function App() {
     () => graphSystems.some(system => system.source === 'user' || system.source === 'agent'),
     [graphSystems],
   )
-  // Setup needs an exact source count, but the canvas does not. Keep it lazy
-  // and memoized so setup status updates do not repeatedly classify the files.
-  const getSourceGraphFileCount = useMemo(() => {
-    let count: number | undefined
-    return () => count ??= graphFiles.reduce((total, file) => total + Number(isCanvasSourceFile(file)), 0)
-  }, [graphFiles])
-
   const {
     applySnapshot,
     beginIndexing,
@@ -895,7 +886,6 @@ export default function App() {
       if (workspaceId) useMemoryStore.getState().toggle(workspaceId)
     },
     'agent.message': () => { window.dispatchEvent(new Event('ambio:open-agent-dispatch')) },
-    'agent.guidedSetup': () => { if (currentProject) setAgentSetupOpen(true) },
     // Resume where it was left, unless it was finished: then start over.
     'help.tour': () => { void openTutorial({ then: 'tour' }) },
     'help.tourReset': () => { void openTutorial({ fresh: true, then: 'tour' }) },
@@ -1130,7 +1120,6 @@ export default function App() {
         : { label: 'Back to projects', onLeave: () => { void closeProject() } }}>
         <ConnectAgentScreen
           project={currentProject}
-          fileCount={getSourceGraphFileCount()}
           indexing={graphIndexing}
           blankProject={blankProject && !mappingFromWorkbench}
           optionalMapping={mappingFromWorkbench}

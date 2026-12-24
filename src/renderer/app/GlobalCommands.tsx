@@ -3,10 +3,12 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSPropertie
 import { COMMANDS, buildMenu, commandForKey, commandIds, formatAccelerator, paletteCommands, type CommandId } from '../../shared/appMenu'
 import { DEFAULT_SETTINGS, UI_ZOOM_MAX, UI_ZOOM_MIN, type AppSettings, type ThemePreference } from '../../shared/appSettings'
 import { useTutorialStore } from '../store/tutorialStore'
-import { TOUR_STOPS } from '../../shared/tutorial'
+import { TOUR_STOPS, TUTORIAL_PROJECT_ID } from '../../shared/tutorial'
+import { projectUsesBlankSetup, sourceBoundariesAreComplete } from '../../shared/projectLifecycle'
 import { useGraphStore } from '../store/graphStore'
 import { currentPlatform, emitCommand, useCommandHandlers } from './commands'
 import { AgentConnections } from '../components/AgentConnections'
+import { AgentSetup } from '../components/AgentSetup'
 import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
@@ -23,7 +25,7 @@ import type { ChatProvider } from '../../shared/agentChat'
 
 const MarkdownView = lazy(() => import('../components/MarkdownView').then(module => ({ default: module.MarkdownView })))
 
-type Dialog = 'palette' | 'settings' | 'shortcuts' | 'about' | 'acknowledgements' | 'whatsNew' | null
+type Dialog = 'palette' | 'settings' | 'agentSetup' | 'shortcuts' | 'about' | 'acknowledgements' | 'whatsNew' | null
 
 function isEditable(target: EventTarget | null): boolean {
   const element = target as HTMLElement | null
@@ -43,6 +45,10 @@ export function GlobalCommands() {
   // A team whose page Settings opens on, from the message box.
   const [teamToEdit, setTeamToEdit] = useState<{ id: string; at: number }>()
   const [agentToSetUp, setAgentToSetUp] = useState<{ id: string; at: number }>()
+  // Settings opened from agent setup, to connect a model, returns to it.
+  const returnToSetup = useRef(false)
+  const shownDialog = useRef<Dialog>(null)
+  shownDialog.current = dialog
   const [toast, setToast] = useState<string | null>(null)
   const [whatsNew, setWhatsNew] = useState<{ version: string; notes: string } | null>(null)
 
@@ -99,6 +105,7 @@ export function GlobalCommands() {
   // Connection links carry their destination through Settings to the actual form.
   useEffect(() => {
     const open = (event: Event) => {
+      returnToSetup.current = shownDialog.current === 'agentSetup'
       setAgentToSetUp(undefined)
       setModelServiceSetup({ ...(event as CustomEvent<ModelServiceSetupRequest>).detail })
       setSettingsSection('connections'); setDialog('settings')
@@ -129,6 +136,8 @@ export function GlobalCommands() {
     'app.settings': () => { setModelServiceSetup(undefined); setSettingsSection('general'); setDialog('settings') },
     // Agent connections are a section of Settings, with or without a project.
     'agent.connect': () => { setModelServiceSetup(undefined); setAgentToSetUp(undefined); setSettingsSection('agents'); setDialog('settings') },
+    // Getting an agent ready, with or without a project.
+    'agent.guidedSetup': () => setDialog('agentSetup'),
     // The MCP servers every agent gets (Ambio tools); also /mcp in the message box.
     'agent.mcpServers': () => { setModelServiceSetup(undefined); setSettingsSection('mcp'); setDialog('settings') },
     'help.shortcuts': () => setDialog(current => (current === 'shortcuts' ? null : 'shortcuts')),
@@ -171,7 +180,11 @@ export function GlobalCommands() {
       {dialog === 'palette' && <CommandPalette projectOpen={projectOpen} platform={platform} onClose={() => setDialog(null)} />}
       {dialog === 'settings' && <SettingsDialog key={`${settingsSection}:${teamToEdit?.at ?? ''}:${agentToSetUp?.at ?? ''}`}
         initialSection={settingsSection} modelServiceSetup={modelServiceSetup} editTeam={teamToEdit?.id} initialAgent={agentToSetUp?.id}
-        onClose={() => { setDialog(null); setTeamToEdit(undefined); setAgentToSetUp(undefined) }} />}
+        onClose={() => {
+          setDialog(returnToSetup.current ? 'agentSetup' : null); returnToSetup.current = false
+          setTeamToEdit(undefined); setAgentToSetUp(undefined)
+        }} />}
+      {dialog === 'agentSetup' && <AgentSetupDialog onClose={() => setDialog(null)} />}
       {dialog === 'shortcuts' && <ShortcutsDialog platform={platform} onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutDialog onClose={() => setDialog(null)} />}
       {dialog === 'acknowledgements' && <AcknowledgementsDialog onClose={() => setDialog(null)} />}
@@ -222,6 +235,27 @@ function Modal({ title, width, onClose, children, className = '' }: {
         <div className="ambio-app-modal__body">{children}</div>
       </section>
     </div>
+  )
+}
+
+// ─── Agent setup ────────────────────────────────────────────────────────────
+
+function AgentSetupDialog({ onClose }: { onClose: () => void }) {
+  const project = useGraphStore(state => state.currentProject) ?? undefined
+  // The mapping screen takes over: it checks the project's folders first, then follows the run.
+  const openMapping = () => { onClose(); setTimeout(() => emitCommand('project.map'), 0) }
+  const mappable = project && project.id !== TUTORIAL_PROJECT_ID && !projectUsesBlankSetup(project)
+  return (
+    <Modal title="Agent setup" width={860} onClose={onClose} className="ambio-settings ambio-agent-guide__dialog">
+      <div className="ambio-settings__panel">
+        <AgentSetup project={project} action={<button type="button" className="ambio-settings__button" onClick={onClose}>Done</button>}
+          mapping={mappable ? { onStarted: openMapping, before: () => {
+            if (sourceBoundariesAreComplete(project)) return false
+            openMapping()
+            return true
+          } } : undefined} />
+      </div>
+    </Modal>
   )
 }
 
@@ -584,10 +618,9 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
           {section === 'agents' && (
             <>
               <AgentConnections
-                workspaceId={project?.id}
-                projectRoot={project?.rootPath}
-                projectName={project?.name}
-                onGuidedSetup={project ? () => { onClose(); setTimeout(() => emitCommand('agent.guidedSetup'), 0) } : undefined}
+                project={project ?? undefined}
+                onSetUp={() => emitCommand('agent.guidedSetup')}
+                settings={settings} onSettings={update}
                 key={setUpClient} initialClient={setUpClient}
               />
               <UsageLimitSetting />

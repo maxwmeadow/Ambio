@@ -1,54 +1,16 @@
-.ambio-draft-progress {
+/* A map being drafted, or waiting for someone to decide on it, above setup and Review. */
+.ambio-draft-notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  flex: 0 1 auto;
-  gap: 8px;
-  min-width: 0;
-  height: 100%;
-  padding: 0 10px;
-  border-right: 1px solid light-dark(#3e4847, var(--dark-stroke));
-  color: light-dark(#e9f7f4, var(--dark-ink));
-}
-.ambio-draft-progress__content {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  min-width: 0;
-  white-space: nowrap;
-}
-.ambio-draft-progress strong { font-size: 9px; font-weight: 650; }
-.ambio-draft-progress p { margin: 0; color: light-dark(#a3c6c1, var(--dark-accent)); font-size: 9px; }
-.ambio-draft-progress__pulse {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: light-dark(#5fe0ce, var(--dark-surface-selected));
-  box-shadow: 0 0 0 3px light-dark(rgba(95, 224, 206, .16), color-mix(in srgb, var(--dark-accent) 16%, transparent));
-}
-.ambio-draft-progress button {
-  padding: 2px 5px;
-  border: 1px solid light-dark(#6b8b85, var(--dark-stroke));
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border: 1px solid light-dark(#b79543, var(--dark-gold));
   border-radius: 2px;
-  background: transparent;
-  color: light-dark(#cce7e2, var(--dark-ink));
-  font: inherit;
-  cursor: pointer;
+  background: light-dark(#f9f8f3, var(--dark-surface-raised));
+  color: light-dark(#25302b, var(--dark-ink));
+  font: 13px/1.5 var(--font-ui);
 }
-.ambio-draft-progress button:hover:not(:disabled) { background: light-dark(#334c48, var(--dark-surface-hover)); }
-.ambio-draft-progress button:disabled { opacity: .6; cursor: default; }
-.ambio-draft-progress__error { color: #ffb4a8; font-size: 9px; }
-.ambio-draft-progress--inline {
-  width: fit-content;
-  max-width: 100%;
-  height: auto;
-  margin-top: 14px;
-  padding: 11px 14px;
-  border: 1px solid light-dark(rgba(88, 192, 183, .52), color-mix(in srgb, var(--dark-accent) 52%, transparent));
-  border-radius: 8px;
-  background: rgba(15, 23, 28, .94);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, .22);
-}
-.ambio-draft-progress--inline .ambio-draft-progress__content { display: block; }
-.ambio-draft-progress--inline strong { font-size: 12px; }
-.ambio-draft-progress--inline p { margin-top: 3px; font-size: 11px; }
+.ambio-draft-notice strong { display: block; font-weight: 600; }
+.ambio-draft-notice p { margin: 0; color: light-dark(#5d6962, var(--dark-ink-muted)); font-size: 12px; }

@@ -38,7 +38,7 @@ preloadConnectorLogos()
  * (appearance.css). `onDark` is for dark chrome inside the light theme, such
  * as the inbox's brand tile, which wants the dark treatment either way.
  */
-export function ConnectorLogo({ clientId, className = 'ambio-choose__logo', onDark = false }: { clientId: string; className?: string; onDark?: boolean }) {
+export function ConnectorLogo({ clientId, className = 'ambio-client-logo', onDark = false }: { clientId: string; className?: string; onDark?: boolean }) {
   const mark = (CONNECTOR_MARKS as Record<string, ConnectorMark | undefined>)[clientId]
   const ambioMark = isAmbioClientId(clientId)
   const src = ambioMark ? (onDark ? ambioReversed : ambio) : mark && marks[mark]

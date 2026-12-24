@@ -379,9 +379,8 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
     await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Agents', exact: true }).click()
     await settings.getByRole('button', { name: 'Ambio runs it', exact: true }).click()
-    await settings.getByRole('button', { name: /^Claude Code CLI/ }).click()
-    await expect(settings.getByText('Signed in as fixture@example.com', { exact: true })).toBeVisible()
-    await expect(settings.getByText('Pro plan', { exact: true })).toBeVisible()
+    await settings.getByRole('button', { name: /^Claude Code/ }).click()
+    await expect(settings.getByText('fixture@example.com, Pro plan', { exact: true })).toBeVisible()
     await settings.getByRole('button', { name: 'Sign out', exact: true }).click()
     await expect(settings.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
 

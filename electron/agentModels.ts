@@ -8,6 +8,8 @@ import type { DriverLauncher } from './agentDrivers.ts'
 import { askCopilot } from './copilotHeadless.ts'
 import { askGrok, grokAccountModels } from './grokHeadless.ts'
 import { askMuse } from './museHeadless.ts'
+import type { ModelInfo } from '@anthropic-ai/claude-agent-sdk'
+import { readClaudeModels } from './claudeAgentSdk.ts'
 import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer.ts'
 
 /**
@@ -15,7 +17,9 @@ import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer
  * agent itself publishes them. An agent with no list here is run with its own
  * default; the picker is not offered for it.
  *
- * Claude Code: its documented aliases (the latest of each family).
+ * Claude Code: the list it gives its SDK when it starts, with real version names.
+ * Its aliases (`opus`) follow the newest version it knows; the rest are exact.
+ * A version too old to say gives the aliases alone.
  * Codex: the model list it caches for its own picker (~/.codex/models_cache.json).
  * Copilot CLI: what the signed-in account is offered (`models.list` over its
  * headless connection). A Copilot too old for that gives the choices `copilot
@@ -24,9 +28,9 @@ import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer
  * Antigravity CLI: the saved catalog in antigravityCatalog.ts.
  */
 
-// `claude --effort` takes these (Claude Code 2.1.322) and steps a level a model
-// lacks down to the highest it has, so every alias offers them. No default:
-// unchosen, Claude Code keeps the user's own effort setting.
+// Used when Claude Code cannot be asked. `claude --effort` steps a level a
+// model lacks down to the highest it has, so every alias offers them. No
+// default: unchosen, Claude Code keeps the user's own effort setting.
 const CLAUDE_EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'].map(id => ({ id, label: effortLabel(id) }))
 const CLAUDE_ALIASES: ModelOption[] = [
   { id: 'fable', label: 'Fable', thinkingLevels: CLAUDE_EFFORT },
@@ -34,6 +38,37 @@ const CLAUDE_ALIASES: ModelOption[] = [
   { id: 'sonnet', label: 'Sonnet', thinkingLevels: CLAUDE_EFFORT },
   { id: 'haiku', label: 'Haiku', thinkingLevels: CLAUDE_EFFORT },
 ]
+
+/**
+ * Claude Code's own list as menu choices. `configured` is the model the
+ * person's Claude Code settings name, which is what no choice runs with.
+ */
+export function claudeModels(listed: Array<Pick<ModelInfo, 'value' | 'resolvedModel' | 'displayName' | 'supportsEffort' | 'supportedEffortLevels'>>, configured?: string): ModelOption[] {
+  const offered = listed.filter(model => validModel(model?.value) && typeof model.displayName === 'string')
+  const fallback = offered.find(model => model.value === 'default')
+  const inUse = configured ? offered.find(model => model.value === configured || model.resolvedModel === configured) : fallback
+  const choices = offered.filter(model => model.value !== 'default')
+  const used = choices.find(model => model.value === inUse?.value) ?? choices.find(model => !!inUse?.resolvedModel && model.resolvedModel === inUse.resolvedModel)
+  return choices.map(model => {
+    const levels = model.supportsEffort === false ? [] : (model.supportedEffortLevels ?? []).filter(level => /^\w{1,40}$/.test(level))
+    // An alias resolves to another name; an exact model is its own.
+    const moves = !!model.resolvedModel && model.resolvedModel !== model.value && !/\d/.test(model.value)
+    return {
+      id: model.value, label: model.displayName, detail: moves ? 'Moves to newer versions' : model.value,
+      ...(model === used ? { isDefault: true } : {}),
+      ...(levels.length ? { thinkingLevels: levels.map(id => ({ id, label: effortLabel(id) })) } : {}),
+    }
+  })
+}
+
+/** The model Claude Code's own settings choose, when they name one. */
+function configuredClaudeModel(home: string): string | undefined {
+  if (process.env.ANTHROPIC_MODEL) return process.env.ANTHROPIC_MODEL
+  try {
+    const { model } = JSON.parse(fs.readFileSync(join(process.env.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), 'settings.json'), 'utf8')) as { model?: unknown }
+    return typeof model === 'string' && model ? model : undefined
+  } catch { return undefined }
+}
 
 /** A model name a flag can carry safely. */
 export function validModel(model: unknown): model is string {
@@ -192,7 +227,10 @@ export function listModels(hostId: string, launcher: DriverLauncher | undefined,
   if (known && (fresh ? known.refreshing : known.expires > Date.now())) return known.lookup
   if (fresh && hostId === 'codex' && launcher) codexCatalogs.delete(JSON.stringify(launcher))
   const lookup = (async (): Promise<ModelOption[]> => {
-    if (hostId === 'claude-code') return CLAUDE_ALIASES
+    if (hostId === 'claude-code') {
+      const offered = launcher ? claudeModels(await readClaudeModels(launcher, tmpdir()).catch(() => []), configuredClaudeModel(home)) : []
+      return offered.length ? offered : CLAUDE_ALIASES
+    }
     if (hostId === 'codex') {
       const live = launcher ? await codexAppServerModels(launcher) : []
       if (live.length) return live
@@ -210,7 +248,8 @@ export function listModels(hostId: string, launcher: DriverLauncher | undefined,
   const discard = () => { if (cache.get(key) === entry) cache.delete(key) }
   void lookup.then(models => {
     entry.refreshing = false
-    if (!models.length) discard()
+    // So is one that only had the names Ambio falls back to.
+    if (!models.length || models === CLAUDE_ALIASES) discard()
   }, discard)
   return lookup
 }

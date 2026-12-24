@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Settings, Agents is new. An agent's color now tells you whether you can message it: green is ready, yellow has a step left, red can't start and gray isn't installed. Pick one to see what it needs and fix it there.
+- **Set Up Agent…** in the Agent menu walks you through signing in, sending a test message and mapping a project, for Ambio chat and every agent Ambio runs. It also shows how to map from your own terminal or another app, and opens the draft for review when it arrives.
+- Using Ambio in an agent's own sessions is now a separate switch for each agent. You don't need it to message agents from Ambio.
+- Ambio keeps your agent CLIs up to date while they are idle, so new models show up without opening a terminal. Turn it off with **Keep agents up to date** in Settings, Agents.
+- Models show their exact version, such as Opus 5.6 instead of Opus, and each finished turn says which model answered.
 - **Use another account** on the browser sign-in page works. Approving after switching no longer says you are not authorized.
 - Settings, Devices no longer stays on "Connecting to the relay" when your phone was paired over Tailscale. It shows the connection in use and offers Ambio's relay beside it. Each phone also shows when it was paired.
 - On your phone, **New conversation** floats over your sessions, and the list scrolls behind it to the bottom of the screen.

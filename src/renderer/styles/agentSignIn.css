@@ -1,7 +1,11 @@
-.ambio-agent-sign-in {
+.ambio-agent-sign-in,
+.ambio-agent-card {
   --sign-in-accent: light-dark(#2f6a5d, var(--dark-accent));
   --sign-in-surface: light-dark(#fbfaf5, var(--dark-surface));
   --sign-in-line: light-dark(#a9b9ad, var(--dark-rule));
+}
+
+.ambio-agent-sign-in {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
@@ -13,7 +17,6 @@
 }
 
 .ambio-agent-sign-in--guide { margin: 14px 24px 0; }
-.ambio-agent-sign-in--settings { margin: 0 14px 14px; }
 
 .ambio-agent-sign-in--turn {
   gap: 8px;
@@ -66,7 +69,7 @@
 .ambio-agent-sign-in__button--primary { border-color: var(--sign-in-accent); background: var(--sign-in-accent); color: #f8faf5; }
 .ambio-agent-sign-in__button--primary:hover:not(:disabled) { border-color: light-dark(#24564b, var(--dark-accent)); background: light-dark(#24564b, var(--dark-action-hover)); }
 
-.ambio-agent-sign-in :is(.ambio-agent-sign-in__button, .ambio-agent-sign-in__link):disabled {
+:is(.ambio-agent-sign-in__button, .ambio-agent-sign-in__link):disabled {
   opacity: .55;
   cursor: default;
 }
@@ -82,6 +85,9 @@
   padding-top: 9px;
   border-top: 1px solid light-dark(#cbd8cc, var(--dark-rule));
 }
+
+/* On an agent's card the row around it is the frame. */
+.ambio-agent-card .ambio-agent-sign-in__details { padding-top: 0; border-top: 0; }
 
 .ambio-agent-sign-in__link {
   padding: 2px 0;

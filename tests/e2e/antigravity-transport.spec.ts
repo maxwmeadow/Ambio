@@ -374,7 +374,7 @@ test('Antigravity reopens without an introduction and setup replaces a partial c
     setupUrl.searchParams.set('connect', '1')
     setupUrl.searchParams.delete('blank')
     await page.goto(setupUrl.toString())
-    await page.getByRole('radiogroup', { name: 'Agents' }).getByRole('radio', { name: /Antigravity CLI/ }).click()
+    await page.getByRole('group', { name: 'Agents', exact: true }).getByRole('button', { name: /^Antigravity/ }).click()
     const picker = page.getByRole('button', { name: 'Model and thinking: Default model' })
     await expect(picker).toBeEnabled()
     await picker.click()

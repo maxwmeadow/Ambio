@@ -1,38 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ProjectConfig } from '../../shared/types'
 import type { MappingAttempt } from '../../shared/agentDelivery'
 import { useProposalStore } from '../store/architectureProposalStore'
-import type { AgentHostInfo, AgentInstallResult } from '../../../electron/preload'
 import { startMapping, stopMappingRun, MappingActivity, rememberedMappingRun, type MappingRun } from './MapWithAgent'
-import { ChooseAgent } from './ChooseAgent'
 import { MappingReady } from './MappingReady'
-import { discoveryRequest } from '../components/agentDiscovery'
+import { useOutsideProposals } from './outsideProposals'
+import { useCommandHandlers } from '../app/commands'
+import { AgentSetup } from '../components/AgentSetup'
+import { ProposalDraftProgress } from '../components/ProposalDraftProgress'
 import { WorkbenchTitleBar } from '../components/ui/WorkbenchTitleBar'
 import { ProgressReport } from '../components/ui/ProgressReport'
 import { useGraphStore } from '../store/graphStore'
 import { describeIndexing } from '../../shared/indexingProgress'
-import {
-  connectionCheckPrompt,
-  installOutcomeNote,
-  presentAgentHost,
-  type AgentHostState,
-} from './connectAgentPresentation'
 import { archdApi } from '../archdEndpoint.ts'
-import { rememberSetupStep, rememberedSetupStep } from '../projectLocalState'
-
-const RESCAN_MINIMUM_MS = 900
 
 const POLL_MS = 2000
 
-type SetupStep = 1 | 2 | 3
-
-interface AgentPresenceResponse {
-  connections: Array<{ connectionId: string; hostId: string; lastSeenAt: number; lastToolAt?: number }>
-}
-
 interface Props {
   project: ProjectConfig
-  fileCount: number
   indexing: boolean
   blankProject: boolean
   optionalMapping?: boolean
@@ -43,53 +28,33 @@ interface Props {
   onBack: () => void
 }
 
-const BLANK_PROJECT_STEPS: Array<{ id: SetupStep; label: string }> = [
-  { id: 1, label: 'Choose agent' },
-  { id: 2, label: 'Connect' },
-]
-
-const CODEBASE_STEPS: Array<{ id: SetupStep; label: string }> = [
-  { id: 1, label: 'Choose agent' },
-  { id: 2, label: 'Map project' },
-  { id: 3, label: 'Review' },
-]
-
+/**
+ * A project before it has a map: set an agent up, follow it while it maps,
+ * then hand its map over to review. What shows follows from what exists, so
+ * reopening the project returns to it. A map an agent drafted outside Ambio
+ * arrives here the same way.
+ */
 export function ConnectAgentScreen({
-  project, fileCount, indexing, blankProject, optionalMapping = false, backLabel = '← Projects', onComplete, onReview, onSkip, onBack,
+  project, indexing, blankProject, optionalMapping = false, backLabel = '← Projects', onComplete, onReview, onSkip, onBack,
 }: Props) {
-  // Reopening the project returns to the step it was left on.
-  const [activeStep, setActiveStepState] = useState<SetupStep>(() => {
-    const saved = rememberedSetupStep(project.id) ?? 1
-    return Math.min(saved, blankProject ? 2 : 3) as SetupStep
-  })
-  const setActiveStep = useCallback((step: SetupStep) => {
-    setActiveStepState(step)
-    rememberSetupStep(project.id, step)
-  }, [project.id])
-  const [copied, setCopied] = useState(false)
-  const [hosts, setHosts] = useState<AgentHostInfo[]>([])
-  const [selectedHostId, setSelectedHostId] = useState<string | null>(null)
-  const [results, setResults] = useState<Record<string, AgentInstallResult>>({})
-  const [installing, setInstalling] = useState<string | null>(null)
-  // A family opens by itself while one of its surfaces needs a decision
-  // (install or repair); after that the user's own toggle wins.
-  // One line under a surface after an install or a removal, and one under a
-  // family when installing all of it failed.
-  const [notes, setNotes] = useState<Record<string, { ok: boolean; text: string }>>({})
-  const [rescanning, setRescanning] = useState(false)
-  const [hostDiscoveryError, setHostDiscoveryError] = useState('')
-  const [locateNotices, setLocateNotices] = useState<Record<string, string>>({})
-  const [liveHostIds, setLiveHostIds] = useState<Set<string>>(() => new Set())
-  const [verifiedHostIds, setVerifiedHostIds] = useState<Set<string>>(() => new Set())
-  // A mapping Ambio is running itself needs no install, restart or command.
   const [mappingRun, setMappingRun] = useState<MappingRun | null>(() => blankProject ? null : rememberedMappingRun(project.id))
   const [mappingRecord, setMappingRecord] = useState<MappingAttempt | null>(null)
+  const [mappingError, setMappingError] = useState('')
+  // Back from a finished map returns to the session that made it.
+  const [showingActivity, setShowingActivity] = useState(false)
+  const [confirmSkipOpen, setConfirmSkipOpen] = useState(false)
+  const outside = useOutsideProposals(project.id, !blankProject && !mappingRun)
   const readyForReview = !!mappingRun?.attemptId && mappingRecord?.id === mappingRun.attemptId && mappingRecord.state === 'submitted' && !!mappingRecord.endedAt
+  const follow = useCallback((run: MappingRun | null) => {
+    setMappingRecord(null); setMappingError(''); setShowingActivity(false); setMappingRun(run)
+  }, [])
+  // Agent setup in its own window can start a mapping while this screen is up.
+  useCommandHandlers({ 'project.map': () => { if (!blankProject) follow(rememberedMappingRun(project.id)) } })
   const handleRetry = useCallback(async () => {
     if (!mappingRun) return
     try {
       await stopMappingRun(mappingRun)
-      setMappingWarning('')
+      setMappingError('')
       let choice
       if (mappingRun.kind === 'run') {
         const host = (await window.ambio.listDeliveryHosts()).find(item => item.id === mappingRun.hostId)
@@ -101,19 +66,10 @@ export function ConnectAgentScreen({
         if (!provider) throw new Error('This model service is unavailable. Choose another agent.')
         choice = { id: `chat:${provider.id}`, label: mappingRun.label, kind: 'chat' as const, provider }
       }
-      const { run, warning } = await startMapping({ choice, workspaceId: project.id, projectRoot: project.rootPath, model: mappingRun.model, thinking: mappingRun.kind === 'run' ? mappingRun.thinking : undefined })
-      setMappingRecord(null)
-      movedToReview.current = false
-      setMappingWarning(warning ?? '')
-      setMappingRun(run)
-      setActiveStep(2)
-    } catch (error) { setMappingWarning(error instanceof Error ? error.message : String(error)) }
-  }, [mappingRun, project.id, project.rootPath, setActiveStep])
-  const [connectorSidebarTarget, setConnectorSidebarTarget] = useState<HTMLDivElement | null>(null)
-  const [mappingWarning, setMappingWarning] = useState('')
-  const [confirmSkipOpen, setConfirmSkipOpen] = useState(false)
-  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const userSelectedHost = useRef(false)
+      const run = await startMapping({ choice, workspaceId: project.id, projectRoot: project.rootPath, model: mappingRun.model, thinking: mappingRun.kind === 'run' ? mappingRun.thinking : undefined })
+      follow(run)
+    } catch (error) { setMappingError(error instanceof Error ? error.message : String(error)) }
+  }, [mappingRun, project.id, project.rootPath, follow])
 
   useEffect(() => {
     if (!confirmSkipOpen) return
@@ -124,379 +80,74 @@ export function ConnectAgentScreen({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [confirmSkipOpen])
 
-  const showHosts = useCallback((found: AgentHostInfo[]) => {
-    setHosts(found)
-    setSelectedHostId(current => {
-      if (current && found.some(host => host.id === current)) return current
-      return found.find(host => host.configured && host.workflowInstalled)?.id
-        ?? found.find(host => host.detected)?.id
-        ?? found[0]?.id
-        ?? null
-    })
-  }, [])
-
-  const hostScan = useRef(0)
-  const refreshHosts = useCallback(async () => {
-    const request = ++hostScan.current
-    try {
-      const found = await discoveryRequest(() => window.ambio.listAgentHosts(project.rootPath))
-      if (request === hostScan.current) { showHosts(found); setHostDiscoveryError('') }
-    } catch {
-      if (request === hostScan.current) setHostDiscoveryError('Could not check app installations. Rescan to retry.')
-    }
-  }, [project.rootPath, showHosts])
+  // The mapping's own record says when it is submitted and its agent has stopped.
   useEffect(() => {
-    void refreshHosts()
-    return () => { ++hostScan.current; if (copiedTimer.current) clearTimeout(copiedTimer.current) }
-  }, [refreshHosts])
-
-  useEffect(() => {
-    if (userSelectedHost.current || liveHostIds.size === 0) return
-    const liveHost = hosts.find(host => liveHostIds.has(host.connectionHostId ?? host.id))
-    if (liveHost) setSelectedHostId(liveHost.id)
-  }, [hosts, liveHostIds])
-
-  // A live presence response is the gate.
-  useEffect(() => {
+    const attemptId = mappingRun?.attemptId
+    if (!attemptId) return
     let active = true
     const poll = async () => {
-      const workspace = encodeURIComponent(project.id)
-      if (mappingRun?.attemptId) {
-        try {
-          const res = await fetch(`${archdApi()}/api/mapping-attempts/${encodeURIComponent(mappingRun.attemptId)}?workspace=${workspace}`)
-          if (res.ok && active) setMappingRecord(await res.json() as MappingAttempt)
-        } catch { /* no successful shutdown confirmation means Review remains locked */ }
-      }
-
       try {
-        const res = await fetch(`${archdApi()}/api/agent/presence?workspace=${workspace}`)
-        if (res.ok) {
-          const body = await res.json() as AgentPresenceResponse
-          setLiveHostIds(new Set(
-            (body.connections ?? []).map(item => item.hostId).filter(id => id !== 'unknown'),
-          ))
-          setVerifiedHostIds(new Set(
-            (body.connections ?? []).filter(item => (item.lastToolAt ?? 0) > 0).map(item => item.hostId),
-          ))
-        }
-      } catch { /* the next poll retries */ }
-
-
+        const response = await fetch(`${archdApi()}/api/mapping-attempts/${encodeURIComponent(attemptId)}?workspace=${encodeURIComponent(project.id)}`)
+        if (response.ok && active) setMappingRecord(await response.json() as MappingAttempt)
+      } catch { /* without a confirmed shutdown, review stays closed */ }
     }
-
     void poll()
     const timer = setInterval(poll, POLL_MS)
     return () => { active = false; clearInterval(timer) }
   }, [project.id, mappingRun?.attemptId])
 
-  const selectedHost = useMemo(
-    () => hosts.find(host => host.id === selectedHostId) ?? hosts[0] ?? null,
-    [hosts, selectedHostId],
-  )
-
-  useEffect(() => {
-    const maxStep = blankProject ? 2 : 3
-    if (activeStep > maxStep) setActiveStep(maxStep as SetupStep)
-  }, [blankProject, activeStep, setActiveStep])
-
-  // Advance to review when a proposed architecture arrives.
-  const movedToReview = useRef(false)
-  useEffect(() => {
-    if (blankProject || movedToReview.current) return
-    if (activeStep !== 2) return
-    if (!readyForReview) return
-    movedToReview.current = true
-    setActiveStep(3)
-  }, [blankProject, activeStep, setActiveStep, readyForReview])
-
   const mappingLabel = mappingRun ? (mappingRun.kind === 'chat' ? 'Ambio chat' : mappingRun.label) : ''
-
-  const selectedPresentation = selectedHost
-    ? presentAgentHost(selectedHost, results[selectedHost.id], liveHostIds.has(selectedHost.id))
-    : null
-
-  const selectedReady = selectedPresentation?.state === 'installed' || selectedPresentation?.state === 'live'
-  const selectedOnline = !!selectedHost && liveHostIds.has(selectedHost.connectionHostId ?? selectedHost.id)
-  const selectedVerified = !!selectedHost && verifiedHostIds.has(selectedHost.connectionHostId ?? selectedHost.id)
-
-  const rescan = useCallback(async () => {
-    setRescanning(true)
-    const startedAt = Date.now()
-    try {
-      await refreshHosts()
-    } catch {
-      setHostDiscoveryError('Could not check app installations. Rescan to retry.')
-    } finally {
-      // Scanning is a handful of existsSync calls and finishes far too fast to
-      // see. Without a floor the button appears inert, and the user cannot
-      // tell a completed scan from a dead control.
-      const remaining = RESCAN_MINIMUM_MS - (Date.now() - startedAt)
-      if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining))
-      setRescanning(false)
-    }
-  }, [refreshHosts])
-
-  // Detection is guesswork about paths; this is how a user corrects it.
-  const locateHost = useCallback(async (host: AgentHostInfo) => {
-    const outcome = await window.ambio.locateAgentHost(host.id)
-    if (outcome.ok) {
-      setLocateNotices(previous => ({ ...previous, [host.id]: outcome.detail }))
-      await refreshHosts()
-      return
-    }
-    // A cancelled dialog is not an error worth reporting back.
-    if (outcome.detail !== 'Cancelled.') {
-      setLocateNotices(previous => ({ ...previous, [host.id]: outcome.detail }))
-    }
-  }, [refreshHosts])
-
-  const clearHostOverride = useCallback(async (host: AgentHostInfo) => {
-    const outcome = await window.ambio.clearAgentHostOverride(host.id)
-    setLocateNotices(previous => ({ ...previous, [host.id]: outcome.detail }))
-    await refreshHosts()
-  }, [refreshHosts])
-
-  const chooseHost = (hostId: string) => {
-    userSelectedHost.current = true
-    setSelectedHostId(hostId)
+  const review = (proposalId?: string) => {
+    if (proposalId) useProposalStore.setState({ pinned: { workspaceId: project.id, id: proposalId } })
+    onReview()
   }
-
-  const installHost = async (candidate: AgentHostInfo) => {
-    setSelectedHostId(candidate.id)
-    userSelectedHost.current = true
-    setInstalling(candidate.id)
-    try {
-      const outcome = await window.ambio.installAgent(candidate.id, project.rootPath)
-      setResults(current => ({ ...current, [candidate.id]: outcome }))
-      setNotes(current => ({ ...current, [candidate.id]: installOutcomeNote(candidate, 'install', outcome) }))
-      if (outcome.ok) await refreshHosts()
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : 'Ambio could not inspect the updated configuration.'
-      setResults(current => ({ ...current, [candidate.id]: { ok: false, detail, paths: [] } }))
-      setNotes(current => ({ ...current, [candidate.id]: { ok: false, text: detail } }))
-    } finally {
-      setInstalling(null)
-    }
-  }
-
-  const removeHost = async (candidate: AgentHostInfo) => {
-    setInstalling(candidate.id)
-    try {
-      const outcome = await window.ambio.uninstallAgent(candidate.id, project.rootPath)
-      // An earlier install result must not keep the row looking installed.
-      setResults(current => { const { [candidate.id]: _removed, ...rest } = current; return rest })
-      setNotes(current => ({ ...current, [candidate.id]: installOutcomeNote(candidate, 'remove', outcome) }))
-      await refreshHosts()
-    } finally {
-      setInstalling(null)
-    }
-  }
-
-  const copyText = async (text?: string | null) => {
-    if (!text) return
-    try {
-      // The main process writes reliably; the web clipboard refuses when the
-      // window is not focused, and the copy then silently does nothing.
-      if (window.ambio?.copyText) await window.ambio.copyText(text)
-      else await navigator.clipboard.writeText(text)
-      setCopied(true)
-      if (copiedTimer.current) clearTimeout(copiedTimer.current)
-      copiedTimer.current = setTimeout(() => setCopied(false), 2200)
-    } catch {
-      setCopied(false)
-    }
-  }
-
-  const stepComplete = (step: SetupStep) => {
-    if (blankProject) {
-      if (step === 1) {
-        return hosts.some(host => {
-          const state = presentAgentHost(host, results[host.id], liveHostIds.has(host.connectionHostId ?? host.id)).state
-          return state === 'installed' || state === 'live'
-        })
-      }
-      if (step === 2) return selectedVerified
-      return false
-    }
-    if (step === 1) return !!mappingRun
-    if (step === 2) return readyForReview
-    return false
-  }
-
-  const stepLabels = blankProject ? BLANK_PROJECT_STEPS : CODEBASE_STEPS
-
-  // Later steps open only once there is something in them: an agent to
-  // connect, a mapping running, a finished map to review.
-  const stepReachable = (step: SetupStep) => {
-    if (step === 1) return true
-    if (blankProject) return !!selectedHost
-    if (step === 2) return !!mappingRun
-    return !!mappingRun && readyForReview
-  }
-  // The remembered step stays stored while the mapping record loads, so a
-  // reopened Review is not lost; until then the nearest open step shows.
-  const shownStep: SetupStep = stepReachable(activeStep) ? activeStep : stepReachable(2) && activeStep > 2 ? 2 : 1
-
+  const phase = mappingRun ? readyForReview && !showingActivity ? 'review' : 'mapping' : outside.arrived ? 'review' : 'setup'
 
   return (
     <div className="ambio-connect">
       <WorkbenchTitleBar className="ambio-connect__titlebar" />
 
-      <main className="ambio-connect__card">
+      <main className="ambio-connect__card" data-phase={phase}>
         <header className="ambio-connect__header">
           <button type="button" className="ambio-connect__back" onClick={onBack}>{backLabel}</button>
-          <div className="ambio-connect__identity">
-            <h1>Bring an agent into Ambio</h1>
-            {indexing && <IndexingReport />}
-          </div>
+          {indexing && <IndexingReport />}
         </header>
 
-        <nav
-          className="ambio-connect__step-nav"
-          data-mode={blankProject ? 'blank' : 'codebase'}
-          data-steps={stepLabels.length}
-          style={{ gridTemplateColumns: `repeat(${stepLabels.length}, minmax(0, 1fr))` }}
-          aria-label="Agent setup steps"
-          role="tablist"
-        >
-          {stepLabels.map(step => (
-            <button
-              key={step.id}
-              type="button"
-              role="tab"
-              aria-selected={shownStep === step.id}
-              aria-controls="agent-setup-stage"
-              data-state={stepComplete(step.id) ? 'done' : shownStep === step.id ? 'active' : 'idle'}
-              disabled={!stepReachable(step.id)}
-              onClick={() => setActiveStep(step.id)}
-            >
-              <span>{stepComplete(step.id) ? '✓' : step.id}</span>
-              {step.label}
-            </button>
-          ))}
-        </nav>
+        <div className="ambio-connect__stage">
+          {phase === 'setup' && <div className="ambio-connect__step-panel">
+            {outside.waiting && <div className="ambio-draft-notice" role="status">
+              <span>A map of this project is waiting for your review.</span>
+              <button type="button" className="ambio-settings__button ambio-settings__button--primary" onClick={() => review(outside.waiting!.id)}>Review it</button>
+            </div>}
+            {!blankProject && !outside.waiting && <ProposalDraftProgress workspaceId={project.id} inline />}
+            {mappingError && <p className="ambio-map-activity__detail" role="alert">{mappingError}</p>}
+            <AgentSetup project={project} mapping={blankProject ? undefined : { onStarted: follow }} />
+          </div>}
 
-        <div className="ambio-connect__workspace">
-          <section id="agent-setup-stage" className="ambio-connect__stage" role="tabpanel">
-            {shownStep === 1 && (
-              <div className={`ambio-connect__step-panel${mappingRun ? '' : ' ambio-connect__step-panel--pinned'}`}>
-                <h2>{blankProject ? 'Choose your agent' : 'Choose who maps this project'}</h2>
-                {mappingRun
-                  ? <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => setMappingRun(null)} />
-                  : <ChooseAgent
-                    sidebarTarget={connectorSidebarTarget}
-                    blankProject={blankProject} workspaceId={project.id} projectRoot={project.rootPath} hosts={hosts}
-                    stateOf={host => presentAgentHost(host, results[host.id], liveHostIds.has(host.id)).state}
-                    selectedAppId={selectedHostId} onSelectApp={chooseHost} installing={installing} notes={notes} locateNotices={locateNotices}
-                    onInstall={host => { void installHost(host) }} onRemove={host => { void removeHost(host) }}
-                    onLocate={host => { void locateHost(host) }} onClearOverride={host => { void clearHostOverride(host) }}
-                    rescanning={rescanning} onRescan={rescan} hostDiscoveryError={hostDiscoveryError}
-                    onContinue={() => setActiveStep(2)} onOpenCanvas={onComplete}
-                    onStarted={(run, warning) => { setMappingRecord(null); movedToReview.current = false; setMappingWarning(warning ?? ''); setMappingRun(run); setActiveStep(2) }} />}
-              </div>
-            )}
+          {phase === 'mapping' && mappingRun && <div className="ambio-connect__step-panel">
+            <h2>{readyForReview ? 'Project mapping is complete' : mappingRecord?.state === 'submitted' ? 'Closing the mapping session' : mappingRecord?.state === 'cancelled' ? 'Project mapping stopped' : `Project mapping with ${mappingLabel}`}</h2>
+            <p className="ambio-connect__step-copy">Review opens after the complete map is submitted and the agent session has stopped.</p>
+            <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => follow(null)} />
+            {mappingError && <p className="ambio-map-activity__detail" role="alert">{mappingError}</p>}
+          </div>}
 
-            {shownStep === 2 && blankProject && (
-              <div className="ambio-connect__step-panel">
-                <p className="ambio-connect__step-kicker">Step 2 of 2</p>
-                <h2>Connect {selectedHost?.modalityLabel || selectedHost?.label || 'your agent'}</h2>
-                {selectedVerified ? (
-                  <>
-                    <p className="ambio-connect__step-copy">
-                      {selectedHost?.modalityLabel || selectedHost?.label} called Ambio from this project. The inbox connection is verified.
-                    </p>
-                    <div className="ambio-connect__waiting-line" data-state="connected" aria-live="polite">
-                      <span aria-hidden="true" /> Ambio access verified
-                    </div>
-                  </>
-                ) : selectedOnline ? (
-                  <>
-                    <p className="ambio-connect__step-copy">
-                      {selectedHost?.modalityLabel || selectedHost?.label} is connected. Ask it to check that it can use Ambio before opening the canvas.
-                    </p>
-                    <div className="ambio-connect__command" data-kind="connection check">
-                      <span>{connectionCheckPrompt(project)}</span>
-                      <button type="button" onClick={() => void copyText(connectionCheckPrompt(project))}>{copied ? 'Copied ✓' : 'Copy check'}</button>
-                    </div>
-                    <div className="ambio-connect__waiting-line" aria-live="polite">
-                      <span aria-hidden="true" /> Waiting for the agent to verify Ambio tools
-                    </div>
-                  </>
-                ) : selectedReady ? (
-                  <>
-                    <p className="ambio-connect__step-copy">
-                      {selectedHost?.restartDetail || 'Restart it and open a new session. Agents load MCP connections at startup.'}
-                    </p>
-                    <div className="ambio-connect__instruction-card">
-                      <span aria-hidden="true">↻</span>
-                      <p><strong>{selectedHost?.restartAction || 'Start fresh.'}</strong> Keep Ambio open while the agent connects.</p>
-                    </div>
-                    <div className="ambio-connect__waiting-line" aria-live="polite">
-                      <span aria-hidden="true" /> Waiting for a live agent
-                    </div>
-                  </>
-                ) : (
-                  <p className="ambio-connect__step-copy">
-                    Select an available agent and finish installing Ambio before restarting it.
-                  </p>
-                )}
-                <StepActions
-                  backLabel="Back to agents"
-                  onBack={() => setActiveStep(1)}
-                  nextLabel="Open canvas"
-                  onNext={onComplete}
-                  nextDisabled={!selectedVerified}
-                />
-              </div>
-            )}
-
-            {shownStep === 2 && !blankProject && (
-              <div className="ambio-connect__step-panel">
-                {mappingRun && (
-                  <>
-                    <h2>{readyForReview ? 'Project mapping is complete' : mappingRecord?.state === 'submitted' ? 'Closing the mapping session' : mappingRecord?.state === 'cancelled' ? 'Project mapping stopped' : `Project mapping with ${mappingLabel}`}</h2>
-                    <p className="ambio-connect__step-copy ambio-connect__step-copy--single-line">Review opens after the complete map is submitted and the agent session has stopped.</p>
-                    <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => { setMappingRun(null); setActiveStep(1) }} />
-                    {mappingWarning && <p className="ambio-map-activity__detail" role="status">{mappingWarning}</p>}
-                  </>
-                )}
-              </div>
-            )}
-
-            {shownStep === 3 && !blankProject && (
-              <div className="ambio-connect__step-panel">
-                <MappingReady
-                  projectName={project.name}
-                  attempt={mappingRecord}
-                  agentLabel={mappingLabel}
-                  onReview={() => { if (mappingRecord?.proposalId) useProposalStore.setState({ pinned: { workspaceId: project.id, id: mappingRecord.proposalId } }); onReview() }}
-                />
-              </div>
-            )}
-
-          </section>
-
-          <div className="ambio-connect__connector-sidebar" ref={setConnectorSidebarTarget} />
+          {phase === 'review' && <div className="ambio-connect__step-panel">
+            {mappingRun
+              ? <MappingReady projectName={project.name} attempt={mappingRecord} agentLabel={mappingLabel} onReview={() => review(mappingRecord?.proposalId)} />
+              : <MappingReady projectName={project.name} systemCount={outside.arrived!.round?.systems?.length} agentLabel="Drafted by your agent" onReview={() => review(outside.arrived!.id)} />}
+          </div>}
         </div>
 
-        {!blankProject && (
-          <footer className="ambio-connect__footer">
-            {shownStep > 2 ? (
-              <button
-                type="button"
-                className="ambio-connect__secondary ambio-connect__footer-back"
-                onClick={() => {
-                  setActiveStep((shownStep - 1) as SetupStep)
-                }}
-              >
-                Back
-              </button>
-            ) : (
-              <span />
-            )}
-            <button type="button" onClick={() => setConfirmSkipOpen(true)}>{optionalMapping ? 'Continue without mapping' : 'Open canvas without mapping'}</button>
-          </footer>
-        )}
+        <footer className="ambio-connect__footer">
+          {phase === 'review'
+            ? <button type="button" className="ambio-settings__button" onClick={() => { if (mappingRun) setShowingActivity(true); else outside.setAside() }}>Back</button>
+            : phase === 'mapping' && readyForReview
+              ? <button type="button" className="ambio-settings__button ambio-settings__button--primary" onClick={() => setShowingActivity(false)}>Review the map</button>
+              : <span />}
+          {blankProject
+            ? <button type="button" className="ambio-settings__button ambio-settings__button--primary" onClick={onComplete}>Open canvas</button>
+            : <button type="button" className="ambio-settings__link" onClick={() => setConfirmSkipOpen(true)}>{optionalMapping ? 'Continue without mapping' : 'Open canvas without mapping'}</button>}
+        </footer>
       </main>
 
       {confirmSkipOpen && (
@@ -540,7 +191,7 @@ export function ConnectAgentScreen({
                 className="ambio-remove-modal__danger"
                 onClick={() => {
                   setConfirmSkipOpen(false)
-                  if (mappingRun && !readyForReview) void stopMappingRun(mappingRun).then(onSkip).catch(error => setMappingWarning(String(error)))
+                  if (mappingRun && !readyForReview) void stopMappingRun(mappingRun).then(onSkip).catch(error => setMappingError(String(error)))
                   else onSkip()
                 }}
               >
@@ -550,32 +201,6 @@ export function ConnectAgentScreen({
           </div>
         </div>
       )}
-    </div>
-  )
-}
-
-function StepActions({
-  backLabel,
-  onBack,
-  nextLabel,
-  onNext,
-  nextDisabled = false,
-  hint,
-}: {
-  /** What is still needed before the next step, beside a disabled button. */
-  hint?: string
-  backLabel?: string
-  onBack?: () => void
-  nextLabel?: string
-  onNext?: () => void
-  nextDisabled?: boolean
-}) {
-  if (!onBack && !onNext) return null
-  return (
-    <div className="ambio-connect__step-actions">
-      {hint && <span className="ambio-connect__step-hint">{hint}</span>}
-      {onBack && <button type="button" className="ambio-connect__secondary" onClick={onBack}>{backLabel}</button>}
-      {onNext && <button type="button" className="ambio-connect__primary" onClick={onNext} disabled={nextDisabled}>{nextLabel} →</button>}
     </div>
   )
 }

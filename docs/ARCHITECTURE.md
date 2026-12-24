@@ -426,8 +426,27 @@ and Model for Ambio chat. The Model row shows only that connection's catalog.
 When Ambio chat is the project preference, reopening a CLI conversation uses
 its most recent run to resolve the client for the composer.
 Settings → Agents (`AgentConnections`) manages CLIs Ambio runs and agents in
-other apps. Each category has its own selected connector and keeps missing
-clients visible.
+other apps, and keeps missing clients visible. Setup (`AgentSetup`) shows the
+same agents as steps: sign in, try it, map. Both read `useAgentStatus`
+(`store/agentStatus.ts`), and one function decides what an agent's state is
+(`src/shared/agentReadiness.ts`). Green means it can be messaged now, yellow
+that something is left to do, red that it cannot start, grey that it is not
+installed. Ambio in an agent's own sessions is a separate switch that never
+changes the color. Cursor is the exception: its CLI reaches Ambio only through
+Cursor's settings, so that is a step.
+
+CLI versions (`electron/agentVersions.ts`): Ambio reads each installed CLI's
+version, looks up the newest one, and updates it the way it was installed: npm
+for an npm install, its own `update` command for its own installer. For an
+install another package manager owns (Homebrew, WinGet, pnpm and others) it
+shows the command instead. While *Keep agents up to date* is on, idle agents
+that are behind are updated a minute after start and every four hours. A turn
+sent during an update waits for it (`settled`), an agent at work is never
+updated, and a failed update is tried again after a day or on a newer release.
+`agent-updates.json` in the settings folder keeps the last attempt. A CLI
+whose newest version nothing publishes is asked to update itself once a day.
+Claude Code's own channel and its settings that turn updates off are respected.
+Tests never update or look anything up.
 
 Models: `electron/agentModels.ts` lists what each agent Ambio runs can use, read
 the way that agent publishes it (Claude Code's aliases, Codex's
@@ -446,7 +465,10 @@ its model lists it. Ambio chat declares each such model's levels to OpenCode as
 model `variants` and sends the chosen one as the prompt's `variant`; API-key
 services list no levels, so their models get none. Agent, model and level are chosen in
 one composer control (`AgentSetupMenu` in `AgentDelivery.tsx`) and in setup,
-remembered per agent.
+remembered per agent. A model is shown with its exact version: Claude Code
+reports what each alias means today (`claudeModels`), the default is named
+rather than called "Default", and a finished turn keeps the model that
+answered (`usedModel`), which an alias alone cannot say later.
 
 Grok Build runs `grok --sandbox <profile> agent --no-leader [--model …] stdio`
 through `acpClient.ts`. It opens the session with the CLI's existing account and
@@ -2140,20 +2162,16 @@ outside the turn's folded work. The host copies the reading to
 **Client discovery and executable selection** (`src/shared/agentDelivery.ts`,
 `electron/agentClientDiscovery.ts`, `agentExecutableOverrides.ts`): a stable
 catalog lists every supported terminal and app route, independently of local
-availability. Setup groups wrapping name-and-logo pills (`ConnectorLogo.tsx`)
-into Ambio chat, Ambio runs it, and In another app sections, using bundled assets whose sources
-are recorded in `assets/connectors/SOURCES.md`. Each pill keeps its availability
-in its colored outline, accessible label and tooltip; keyboard selection uses arrows/Home/End across sections.
-Selecting a pill opens a nonmodal sidebar. `ChooseAgent`
-owns selection, discovery and setup state and portals the details into a stable
-slot in `ConnectAgentScreen`. The slot takes up space only while details are
-open, beside the choices on wide screens and below them on narrow screens.
-Closing returns focus to the pill. Details scroll independently above pinned
-actions, and their opening animation respects reduced-motion preferences.
-Session-option help uses the shared `InfoPopover` in the browser's top layer,
-anchored to its trigger with scroll/resize tracking and native outside-click
-dismissal. It does not participate in the sidebar layout; Escape dismisses the
-help before the sidebar.
+availability. Settings → Agents and setup show them as name-and-logo pills
+(`AgentCards.tsx`, `ConnectorLogo.tsx`), switched between the agents Ambio
+runs and the ones in other apps, using bundled assets whose sources are
+recorded in `assets/connectors/SOURCES.md`. Each pill says its state in words
+and in its outline; the chosen agent's card is below. A project without a map
+opens `ConnectAgentScreen`, whose phases (set up, mapping, review) follow from
+what exists. It also watches for a map drafted by an agent Ambio did not start
+(`outsideProposals.ts`): a new one moves the screen to review, and one that
+was already there is offered above setup. Setup opens at any time from the
+Agent menu, as a window of its own.
 Ambio chat's connection links use `modelServiceNavigation.ts` to carry a typed
 provider destination through Settings into `ChatProviderSettings`, which selects
 and focuses the requested setup after mounting. Existing untargeted model-service

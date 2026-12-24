@@ -64,7 +64,7 @@ test('opens an unmapped folder in setup, and opens a file in a registered unmapp
   await page.getByRole('button', { name: 'Map Project', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Set up your project' })).toBeVisible()
   await page.getByRole('button', { name: /Index this project/ }).click()
-  await expect(page.getByRole('heading', { name: 'Bring an agent into Ambio' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Set up an agent' })).toBeVisible()
   await page.getByRole('button', { name: /Canvas/ }).click()
   await code.click()
   await expect(editor).toContainText('edited')

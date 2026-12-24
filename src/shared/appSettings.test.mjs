@@ -24,6 +24,13 @@ test('agents get a browser profile of their own unless the person chooses otherw
   assert.equal(normalizeSettings({ agentBrowser: 'everyone' }).agentBrowser, 'own')
 })
 
+test('agents are kept up to date unless the person says no, and the default agent is an id', () => {
+  assert.equal(DEFAULT_SETTINGS.updateAgents, true)
+  assert.equal(normalizeSettings({ updateAgents: false }).updateAgents, false)
+  assert.equal(normalizeSettings({ defaultAgent: 'claude-code' }).defaultAgent, 'claude-code')
+  assert.equal(normalizeSettings({ defaultAgent: '../x' }).defaultAgent, '')
+})
+
 test('theme preferences normalize and survive other settings updates', () => {
   for (const theme of ['system', 'light', 'dark']) {
     assert.equal(normalizeSettings({ theme }).theme, theme)

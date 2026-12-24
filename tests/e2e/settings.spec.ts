@@ -26,9 +26,9 @@ test('settings keeps its frame across sections, loading and expanded content', a
       ipcMain.handle('agent:hosts', async () => {
         await new Promise(resolve => setTimeout(resolve, 150))
         return Array.from({ length: 12 }, (_, index) => ({
-          id: `fixture-${index}`, label: `Fixture agent ${index}`, modalityLabel: `Fixture agent ${index}`,
+          id: index ? `fixture-${index}` : 'claude-code', label: `Fixture agent ${index}`, modalityLabel: `Fixture agent ${index}`,
           familyId: `fixture-${index}`, familyLabel: 'Fixture', modality: index < 6 ? 'cli' : 'desktop', sharedSurfaces: [],
-          detected: index < 10, configured: index < 10, configuredPaths: ['/fixture/config.json'],
+          detected: index < 10, configured: index > 0 && index < 10, configuredPaths: ['/fixture/config.json'],
           unreadablePaths: [], workflowInstalled: true, workflowPath: '/fixture/workflow.md',
           configPath: '/fixture/config.json', configOverride: null, command: null,
           restartAction: 'Restart agent', restartDetail: 'Restart to load the connection.', triggerKind: 'instruction',
@@ -36,7 +36,13 @@ test('settings keeps its frame across sections, loading and expanded content', a
       })
       // Nor the agents this computer could run.
       ipcMain.removeHandler('agent:delivery-hosts')
-      ipcMain.handle('agent:delivery-hosts', () => [])
+      ipcMain.handle('agent:delivery-hosts', () => [
+        { id: 'claude-code', label: 'Claude Code CLI', route: 'run', available: true, detail: '', executablePath: '/fixture/claude', access: ['confirm', 'full'], signIn: 'claude-code' },
+        { id: 'codex', label: 'Codex CLI', route: 'run', available: true, detail: '', executablePath: '/fixture/codex', access: ['confirm', 'full'], signIn: 'codex' },
+      ])
+      ipcMain.removeHandler('agent:versions'); ipcMain.handle('agent:versions', () => [])
+      ipcMain.removeHandler('agent-sign-in:status')
+      ipcMain.handle('agent-sign-in:status', (_event, hostId) => ({ hostId, phase: hostId === 'claude-code' ? 'signedIn' : 'signedOut', account: 'fixture@example.test' }))
       let providers: any[] = [{ id: 'saved', kind: 'openai', name: 'My OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'saved-model', contextWindow: 64000, hasKey: true, persistentKey: true }]
       ipcMain.removeHandler('chat:providers'); ipcMain.handle('chat:providers', () => providers)
       ipcMain.removeHandler('chat:provider-test'); ipcMain.handle('chat:provider-test', () => ({ models: ['fixture-model'], detail: 'Connected to fixture provider.' }))
@@ -122,24 +128,30 @@ test('settings keeps its frame across sections, loading and expanded content', a
           await page.screenshot({ path: test.info().outputPath(`settings-chat-${viewport.width}.png`) })
         }
         if (section === 'Agents') {
-          await expect(dialog.getByRole('navigation', { name: 'Agent connection types' }).getByRole('button')).toHaveText(['Ambio runs it', 'In another app'])
+          const kinds = dialog.getByRole('group', { name: 'How you use the agent' })
+          await expect(kinds.getByRole('button')).toHaveText(['Ambio runs it', 'In another app'])
           await expect(chatGPT).toHaveCount(0)
-          await dialog.getByRole('navigation', { name: 'Agent connection types' }).getByRole('button', { name: 'Ambio runs it', exact: true }).click()
-          await dialog.getByRole('button', { name: /^Fixture agent 0 —/ }).click()
-          await expect(dialog.getByRole('region', { name: 'Agents Ambio runs' }).locator('.ambio-agent-connections__host')).toHaveCount(1)
+          const pills = dialog.getByRole('group', { name: 'Agents Ambio runs' })
+          // Green is an agent that can be messaged now, whatever its own sessions have.
+          await expect(pills.getByRole('button', { name: 'Claude Code Ready', exact: true })).toHaveAttribute('data-tone', 'ready')
+          await expect(pills.getByRole('button', { name: 'Codex Sign in', exact: true })).toHaveAttribute('data-tone', 'attention')
+          await expect(pills.getByRole('button', { name: 'Devin Not installed', exact: true })).toHaveAttribute('data-tone', 'off')
+          await pills.getByRole('button', { name: /^Claude Code/ }).click()
+          const claude = dialog.getByRole('region', { name: 'Claude Code', exact: true })
+          await expect(claude.getByText('Ready to message', { exact: true })).toBeVisible()
+          await expect(claude.getByRole('switch', { name: 'Use Ambio in my own Claude Code sessions' })).not.toBeChecked()
           expect(await dialog.boundingBox()).toEqual(frame)
-          await dialog.getByRole('button', { name: 'Show details for Fixture agent 0', exact: true }).click()
-          await expect(dialog.getByRole('region', { name: 'Files for Fixture agent 0' })).toBeVisible()
+          await claude.getByText('Details', { exact: true }).click()
+          await expect(claude.getByText('/fixture/claude', { exact: true })).toBeVisible()
           expect(await dialog.boundingBox()).toEqual(frame)
           await panel.evaluate(element => { element.scrollTop = element.scrollHeight })
           await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
           await dialog.getByText('Disconnect agents from this computer', { exact: true }).click()
           await dialog.getByRole('button', { name: 'Remove…', exact: true }).scrollIntoViewIfNeeded()
           await expect(dialog.getByRole('button', { name: 'Remove…', exact: true })).toBeInViewport()
-          await expect(dialog.getByRole('button', { name: /apps not found on this computer/ })).toHaveCount(0)
-          await dialog.getByRole('navigation', { name: 'Agent connection types' }).getByRole('button', { name: 'In another app', exact: true }).click()
-          await dialog.getByRole('button', { name: /^Fixture agent 6 —/ }).click()
-          await expect(dialog.getByRole('region', { name: 'Agents in other apps' }).locator('.ambio-agent-connections__host')).toHaveCount(1)
+          await kinds.getByRole('button', { name: 'In another app', exact: true }).click()
+          await dialog.getByRole('button', { name: 'Fixture agent 6 Ambio added', exact: true }).click()
+          await expect(dialog.getByRole('region', { name: 'Fixture agent 6', exact: true }).getByRole('button', { name: 'Remove Ambio' })).toBeVisible()
           await page.screenshot({ path: test.info().outputPath(`settings-apps-${viewport.width}.png`) })
           expect(await dialog.boundingBox()).toEqual(frame)
           expect(await nav.boundingBox()).toEqual(navFrame)

@@ -79,7 +79,7 @@ test('every destination the picker can show explains how to use it', async () =>
 })
 
 test('readiness is said in each kind of agent’s own terms', async () => {
-  const { deliveryReadiness } = await import('../src/shared/agentDelivery.ts')
+  const { deliveryReadiness } = await import('../src/shared/agentReadiness.ts')
   const hosts = [
     { id: 'claude-code', label: 'Claude Code', route: 'run', available: true, detail: '' },
     { id: 'codex', label: 'Codex', route: 'run', available: false, detail: '' },
@@ -667,4 +667,9 @@ test('Codex’s memory follows the person’s choice, except while it maps the p
   assert.match(args({ codexMemory: true }), /-c features\.memories=true/)
   assert.match(args({ codexMemory: false, resume: 'thread-1' }), /-c features\.memories=false/)
   assert.doesNotMatch(args({}), /features\.memories/)
+})
+
+test('Claude Code says which exact model a turn runs with', () => {
+  const read = readClaudeMessage({ type: 'system', subtype: 'init', session_id: 's1', model: 'claude-opus-5-5' })
+  assert.deepEqual([read.sessionId, read.usedModel], ['s1', 'claude-opus-5-5'])
 })

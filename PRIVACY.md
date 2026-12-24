@@ -34,6 +34,12 @@ context its agent reads to the model service you configure.
   version exists. That request carries no information about you, your code or
   your projects beyond what any download from GitHub does (your IP address
   and Ambio's version).
+- **Updates for your agents.** Ambio asks npm, and Anthropic for Claude Code,
+  for the newest version of the agent CLIs you have installed, and updates
+  them. Those requests name the CLI and nothing about you or your projects.
+  An update downloads from wherever that CLI's own updater does. Turn off
+  "Keep agents up to date" in Settings, Agents to stop the updating; opening
+  that page still looks up the newest versions.
 - **Nothing to draw the interface.** Fonts and every other asset ship with
   the app; Ambio loads nothing from the internet to display itself.
 - **Bug reports you submit.** "Report a bug" opens a

@@ -23,8 +23,8 @@ authenticated trials.
 - `tests/e2e/agent-delivery.spec.ts`: Grok ACP and Muse MSP peers exercise
   discovery, first-use guides, real Send, persisted work-order handoff,
   workspace/host binding, plain serve arguments and visible completion.
-- `ChooseAgent.test.mjs`: runnable-first defaults, explicit Grok/Muse mapping
-  selections and discovery-independent app grouping. Instruction regressions
+- `tests/e2e/agent-discovery.spec.ts`: every client stays listed whatever
+  discovery finds. Instruction regressions
   cover both removal orders, lower-precedence cleanup, frozen Muse-only
   pointers, and stable other-client status as `CLAUDE.md` appears/disappears.
 - `mcp/e2e/grokMuseClients.e2e.mjs`: launches the actual MCP server with each

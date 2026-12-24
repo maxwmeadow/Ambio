@@ -377,7 +377,8 @@ function AgentPicker({ member, clients, models, label, onChange, onSetUp }: {
   const provider = chat ? clients.providers.find(item => item.id === member.connection) : undefined
   // Ambio chat always runs a model of its connection's; another client may keep its own default.
   const modelValue = member.model ?? (chat ? provider?.model ?? '' : '')
-  const modelOptions: SelectOption[] = [...(chat ? [] : [{ value: '', label: 'Default model' }]), ...list.map(model => ({ value: model.id, label: model.label }))]
+  const defaultModel = list.find(model => model.isDefault)?.label
+  const modelOptions: SelectOption[] = [...(chat ? [] : [{ value: '', label: 'Default model', ...(defaultModel ? { detail: defaultModel } : {}) }]), ...list.map(model => ({ value: model.id, label: model.label }))]
   if (!modelOptions.some(option => option.value === modelValue)) modelOptions.push({ value: modelValue, label: modelValue || 'Default model' })
   const model = list.find(item => item.id === modelValue)
   const levels = model?.thinkingLevels ?? []

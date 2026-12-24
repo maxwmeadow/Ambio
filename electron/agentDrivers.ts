@@ -98,6 +98,8 @@ export interface DriverPlan {
 /** What one line of a host's output means. */
 export interface DriverOutput {
   sessionId?: string
+  /** The exact model this session runs, as the client names it. */
+  usedModel?: string
   events: Array<Omit<DeliveryEvent, 'at'>>
   /** The turn is over and accepts no more messages. */
   ended?: boolean
@@ -460,6 +462,8 @@ export function readClaudeMessage(message: any): DriverOutput {
       }),
     }
   }
+  // Which model an alias or the person's own setting came to.
+  if (message.type === 'system' && message.subtype === 'init' && typeof message.model === 'string') return { sessionId, usedModel: message.model, events: [] }
   if (message.type === 'system' && message.subtype === 'status') return { sessionId, compacting: message.status === 'compacting', events: [] }
   if (message.type === 'system' && message.subtype === 'compact_boundary') {
     const { pre_tokens: before, post_tokens: after } = message.compact_metadata ?? {}

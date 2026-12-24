@@ -12,7 +12,6 @@ import {
   upsertJetBrainsXml,
 } from './agentInstallers.ts'
 import { getPlatformPaths } from './platformPaths.ts'
-import { presentAgentFamily, presentAgentHost } from '../src/renderer/screens/connectAgentPresentation.ts'
 
 function hostWith(locations) {
   return { serverLocations: () => locations, triggerKind: 'slash command' }
@@ -323,95 +322,6 @@ test('platformPaths resolves correct directories for macOS, Windows, and Linux',
     if (previousXdgConfigHome === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = previousXdgConfigHome
   }
-})
-
-test('Intelligent light system correctly aggregates family and child status', () => {
-  const cliHost = {
-    id: 'claude-code',
-    label: 'Claude Code CLI',
-    familyId: 'claude',
-    familyLabel: 'Claude',
-    modality: 'cli',
-    modalityLabel: 'Claude Code CLI',
-    detected: true,
-    configured: false,
-    configuredPaths: [],
-    unreadablePaths: [],
-    workflowInstalled: false,
-    workflowPath: null,
-    configPath: '/home/.claude.json',
-    command: '/ambio-map',
-    triggerKind: 'slash command',
-    restartAction: 'Restart',
-    restartDetail: 'Detail',
-  }
-
-  const desktopHost = {
-    id: 'claude-desktop',
-    label: 'Claude Desktop',
-    familyId: 'claude',
-    familyLabel: 'Claude',
-    modality: 'desktop',
-    modalityLabel: 'Claude Desktop',
-    detected: true,
-    configured: true,
-    configuredPaths: ['/appdata/Claude/claude_desktop_config.json'],
-    unreadablePaths: [],
-    workflowInstalled: true,
-    workflowPath: null,
-    configPath: '/appdata/Claude/claude_desktop_config.json',
-    command: 'Ask Claude',
-    triggerKind: 'chat prompt',
-    restartAction: 'Quit',
-    restartDetail: 'Detail',
-  }
-
-  // Case 1: CLI is available, Desktop is installed -> Family is 'installed' (Green)
-  const familyPres1 = presentAgentFamily(
-    'claude',
-    'Claude',
-    [cliHost, desktopHost],
-    {},
-    new Set(),
-  )
-  assert.equal(familyPres1.state, 'installed')
-  assert.equal(familyPres1.installedCount, 1)
-  assert.equal(familyPres1.detectedCount, 2)
-
-  // Case 2: One modality becomes live -> Family is 'live' (Pulsing Green)
-  const familyPres2 = presentAgentFamily(
-    'claude',
-    'Claude',
-    [cliHost, desktopHost],
-    {},
-    new Set(['claude-desktop']),
-  )
-  assert.equal(familyPres2.state, 'live')
-
-  // Case 3: Neither installed, both detected -> Family is 'available' (Amber)
-  const unconfiguredDesktop = { ...desktopHost, configured: false, workflowInstalled: false }
-  const familyPres3 = presentAgentFamily(
-    'claude',
-    'Claude',
-    [cliHost, unconfiguredDesktop],
-    {},
-    new Set(),
-  )
-  assert.equal(familyPres3.state, 'available')
-  assert.equal(familyPres3.canBatchInstall, true)
-  assert.equal(familyPres3.batchAction, 'install')
-
-  // Case 4: Neither detected -> Family is 'missing' (Red)
-  const undetectedCli = { ...cliHost, detected: false }
-  const undetectedDesktop = { ...unconfiguredDesktop, detected: false }
-  const familyPres4 = presentAgentFamily(
-    'claude',
-    'Claude',
-    [undetectedCli, undetectedDesktop],
-    {},
-    new Set(),
-  )
-  assert.equal(familyPres4.state, 'missing')
 })
 
 test('JetBrains XML escapes every value it interpolates', () => {

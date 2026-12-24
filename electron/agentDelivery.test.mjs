@@ -269,3 +269,16 @@ test('Grok Build is told whether to remember, and left alone when Ambio has no a
     assert.equal(runner.events('ws', run.key).find(event => event.kind === 'text').text, said)
   }
 })
+
+test('a finished turn keeps the model it ran with and shows the agent works here', async t => {
+  const root = fixture(t), directory = path.join(root, 'receipts')
+  const runner = new DeliveryRunner(directory, testSpawn)
+  assert.equal(runner.hasWorked('codex'), false)
+  const code = `process.stdin.resume(); process.stdin.on('end',()=>console.log('exact-model-1'))`
+  const run = await runner.start(input(root, { args: ['-e', code], driver: { resumable: false, read: line => ({ usedModel: line.trim(), events: [] }) } }))
+  await state(runner, 'ws', 'completed', run.key)
+  const restarted = new DeliveryRunner(directory)
+  assert.equal(restarted.list('ws').find(item => item.key === run.key).usedModel, 'exact-model-1')
+  assert.equal(restarted.hasWorked('codex'), true)
+  assert.equal(restarted.hasWorked('grok'), false)
+})

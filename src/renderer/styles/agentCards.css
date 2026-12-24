@@ -1,0 +1,98 @@
+/* An agent as a pill and as a card, in Settings and in agent setup. The tone
+   colors the outline and the status words, which always say the same thing. */
+.ambio-client-logo { display: block; width: 22px; height: 22px; flex: none; object-fit: contain; }
+
+.ambio-agent-pill, .ambio-agent-card { --tone: light-dark(#cfccc0, var(--dark-rule)); --tone-ink: light-dark(#5f6b66, var(--dark-ink-muted)); }
+:is(.ambio-agent-pill, .ambio-agent-card)[data-tone=ready] { --tone: light-dark(#438264, var(--dark-green)); --tone-ink: light-dark(#2c624c, var(--dark-green)); }
+:is(.ambio-agent-pill, .ambio-agent-card)[data-tone=attention] { --tone: light-dark(#b79543, var(--dark-gold)); --tone-ink: light-dark(#7a5a14, var(--dark-gold)); }
+:is(.ambio-agent-pill, .ambio-agent-card)[data-tone=broken] { --tone: light-dark(#b0503f, var(--dark-red)); --tone-ink: light-dark(#8a3d2c, var(--dark-red)); }
+
+.ambio-agent-pills { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
+.ambio-agent-pills[data-columns='5'] { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.ambio-agent-pill { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 10px; border: 1px solid var(--tone); border-radius: 2px; background: light-dark(#f1efe8, var(--dark-surface)); color: light-dark(#1f2a26, var(--dark-ink)); text-align: left; cursor: pointer; }
+.ambio-agent-pill:hover { background: light-dark(#e9e6dc, var(--dark-surface-hover)); }
+.ambio-agent-pill[aria-pressed=true] { background: light-dark(#e4eee3, var(--dark-surface-selected)); box-shadow: inset 0 0 0 1px var(--tone); }
+.ambio-agent-pill > span { display: grid; min-width: 0; font: 500 12px/1.35 var(--font-ui); overflow-wrap: anywhere; }
+.ambio-agent-pill small { color: var(--tone-ink); font-size: 11px; font-weight: 400; }
+.ambio-agent-pill[data-tone=off] .ambio-client-logo { opacity: .55; }
+
+.ambio-agent-card { margin: 0 0 14px; border: 1px solid light-dark(#cfccc0, var(--dark-rule)); border-radius: 2px; background: light-dark(#f9f8f3, var(--dark-surface-raised)); color: light-dark(#1f2a26, var(--dark-ink)); font: 13px/1.5 var(--font-ui); }
+.ambio-agent-card :is(h3, p, ol, ul, dl, dd) { margin: 0; padding: 0; }
+.ambio-agent-card :is(ol, ul) { list-style: none; }
+.ambio-agent-card code { font: 11px/1.5 var(--font-mono); overflow-wrap: anywhere; user-select: text; }
+.ambio-agent-card__top { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; padding: 15px 16px; }
+.ambio-agent-card__top .ambio-client-logo { width: 28px; height: 28px; }
+.ambio-agent-card__top > div { flex: 1; min-width: 190px; }
+.ambio-agent-card__top h3 { font-size: 15px; font-weight: 600; line-height: 1.35; }
+.ambio-agent-card__status { color: var(--tone-ink); }
+.ambio-agent-card .ambio-agent-card__actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.ambio-agent-card__aside { color: light-dark(#5f6b66, var(--dark-ink-muted)); font-size: 12px; }
+.ambio-agent-card__help { display: grid; gap: 9px; padding: 0 16px 15px 57px; color: light-dark(#5f6b66, var(--dark-ink-muted)); }
+.ambio-agent-card__error { display: block; max-height: 160px; padding: 7px 10px; overflow-y: auto; border: 1px solid light-dark(#cfccc0, var(--dark-rule)); background: light-dark(#f1efe8, var(--dark-surface)); color: light-dark(#1f2a26, var(--dark-ink)); white-space: pre-wrap; }
+.ambio-agent-card__links { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.ambio-agent-card__note { color: light-dark(#2c624c, var(--dark-green)); font-size: 12px; }
+.ambio-agent-card__note[data-failed] { color: light-dark(#8a3d2c, var(--dark-red)); }
+.ambio-agent-card > .ambio-agent-card__note { padding: 0 16px 14px 57px; }
+.ambio-agent-card__warning { color: light-dark(#7a5a14, var(--dark-gold)); }
+
+.ambio-agent-card__row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 13px 16px; border-top: 1px solid light-dark(#cfccc0, var(--dark-rule)); }
+.ambio-agent-card__row > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.ambio-agent-card__row strong { font-weight: 600; }
+.ambio-agent-card__row small { max-width: 58ch; font-size: 12px; }
+.ambio-agent-card__row small:not([class]) { color: light-dark(#5f6b66, var(--dark-ink-muted)); }
+.ambio-agent-card__row > button, .ambio-agent-card__row > input { flex: none; }
+
+.ambio-switch { position: relative; width: 34px; height: 18px; margin: 0; border: 1px solid light-dark(#8a948f, var(--dark-stroke)); border-radius: 9px; background: light-dark(#dcd9ce, var(--dark-surface-hover)); appearance: none; cursor: pointer; }
+.ambio-switch::before { content: ''; position: absolute; top: 1px; left: 1px; width: 14px; height: 14px; border-radius: 50%; background: light-dark(#fff, var(--dark-ink-muted)); transition: transform .12s; }
+.ambio-switch:checked { border-color: light-dark(#2f5f56, var(--dark-accent)); background: light-dark(#2f5f56, var(--dark-action)); }
+.ambio-switch:checked::before { background: #fff; transform: translateX(16px); }
+.ambio-switch:disabled { opacity: .6; cursor: default; }
+
+.ambio-agent-card__details { border-top: 1px solid light-dark(#cfccc0, var(--dark-rule)); }
+.ambio-agent-card__details > summary { padding: 12px 16px; cursor: pointer; }
+.ambio-agent-card__details > dl, .ambio-agent-card__fact { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 7px 12px; }
+.ambio-agent-card__details > dl { padding: 0 16px 14px 36px; font-size: 12px; }
+.ambio-agent-card__fact { grid-column: 1 / -1; }
+.ambio-agent-card__details dt { color: light-dark(#5f6b66, var(--dark-ink-muted)); }
+.ambio-agent-card__details dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+.ambio-agent-card__details dd .ambio-settings__link { padding: 0; }
+.ambio-agent-card__checks { display: grid; flex-basis: 100%; gap: 5px; margin-top: 5px; }
+.ambio-agent-card__checks li { display: grid; grid-template-columns: 14px minmax(90px, 150px) minmax(0, 1fr); gap: 8px; }
+.ambio-agent-card__checks li::before { content: '–'; font-weight: 700; }
+.ambio-agent-card__checks li[data-state=pass]::before { content: '✓'; color: light-dark(#2c624c, var(--dark-green)); }
+.ambio-agent-card__checks li[data-state=fail]::before { content: '✕'; color: light-dark(#8a3d2c, var(--dark-red)); }
+.ambio-agent-card__checks span { color: light-dark(#5f6b66, var(--dark-ink-muted)); overflow-wrap: anywhere; }
+
+.ambio-agent-card__spinner { display: inline-block; width: 12px; height: 12px; margin-right: 7px; border: 2px solid light-dark(#b79543, var(--dark-gold)); border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: ambio-agent-spin .8s steps(12) infinite; }
+@keyframes ambio-agent-spin { to { transform: rotate(1turn); } }
+
+/* Setup's ordered rows. */
+.ambio-agent-step { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 13px 16px; border-top: 1px solid light-dark(#cfccc0, var(--dark-rule)); }
+.ambio-agent-step > i { align-self: start; color: light-dark(#5f6b66, var(--dark-ink-muted)); font: 700 12px/1.65 var(--font-mono); }
+.ambio-agent-step[data-state=done] > i { color: light-dark(#2c624c, var(--dark-green)); }
+.ambio-agent-step > div:nth-child(2) { display: grid; gap: 2px; min-width: 0; }
+.ambio-agent-step strong { font-weight: 600; }
+.ambio-agent-step small { max-width: 66ch; color: light-dark(#5f6b66, var(--dark-ink-muted)); font-size: 12px; }
+.ambio-agent-step[data-state=wait] strong { color: light-dark(#5f6b66, var(--dark-ink-muted)); font-weight: 500; }
+.ambio-agent-step__more { display: grid; grid-column: 2 / -1; gap: 8px; margin-top: 5px; min-width: 0; }
+.ambio-agent-step__more:empty { display: none; }
+.ambio-agent-step__reply { max-height: 180px; margin: 0; padding: 9px 12px; overflow-y: auto; border: 1px solid light-dark(#cfccc0, var(--dark-rule)); background: light-dark(#f1efe8, var(--dark-surface)); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.ambio-agent-card__details .ambio-agent-step { padding-left: 36px; }
+.ambio-agent-copy { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ambio-agent-copy code { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid light-dark(#cfccc0, var(--dark-rule)); background: light-dark(#f1efe8, var(--dark-surface)); white-space: pre-wrap; }
+
+.ambio-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-agent-card__spinner { animation: none; }
+  .ambio-switch::before { transition: none; }
+}
+@media (max-width: 700px) {
+  .ambio-agent-pills, .ambio-agent-pills[data-columns='5'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ambio-agent-card__help, .ambio-agent-card > .ambio-agent-card__note { padding-left: 16px; }
+  .ambio-agent-card__row { flex-wrap: wrap; gap: 10px; }
+  .ambio-agent-step { grid-template-columns: 18px minmax(0, 1fr); }
+  .ambio-agent-step > .ambio-agent-card__actions { grid-column: 2; }
+  .ambio-agent-card__details > dl { padding-left: 16px; }
+  .ambio-agent-card__details > dl, .ambio-agent-card__fact { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}

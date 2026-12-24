@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
-import type { CanUseTool, Options, SDKControlGetContextUsageResponse, SDKMessage, SDKUserMessage, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
+import type { CanUseTool, ModelInfo, Options, SDKControlGetContextUsageResponse, SDKMessage, SDKUserMessage, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentAccess } from '../src/shared/agentDelivery.ts'
 import { contextReading, type ContextReading } from '../src/shared/agentContext.ts'
 import { commandLine, type AgentCommand, type CommandCall } from '../src/shared/agentCommands.ts'
@@ -149,6 +149,33 @@ class ClaudeInput {
 }
 
 let sdk: Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | undefined
+
+/**
+ * The models Claude Code offers this account, by asking it: it is started,
+ * says what it has, and is closed before any message, so nothing is spent.
+ * No settings files are read, so none of the person's hooks or plugins run.
+ */
+export async function readClaudeModels(launcher: { command: string; args: string[]; bundledNode?: boolean }, cwd: string, timeoutMs = 20_000): Promise<ModelInfo[]> {
+  const { query } = await (sdk ??= import('@anthropic-ai/claude-agent-sdk'))
+  const abortController = new AbortController()
+  const timer = setTimeout(() => abortController.abort(), timeoutMs)
+  const env: NodeJS.ProcessEnv = { ...process.env }
+  if (launcher.bundledNode) env.ELECTRON_RUN_AS_NODE = '1'
+  else delete env.ELECTRON_RUN_AS_NODE
+  const quiet = (async function* (): AsyncGenerator<SDKUserMessage> {
+    await new Promise<void>(resolve => abortController.signal.addEventListener('abort', () => resolve(), { once: true }))
+  })()
+  try {
+    const session = query({ prompt: quiet, options: {
+      cwd, env, abortController, settingSources: [], persistSession: false, mcpServers: {}, strictMcpConfig: true,
+      pathToClaudeCodeExecutable: launcher.args[0] ?? launcher.command,
+      spawnClaudeCodeProcess: options => spawn(launcher.command, launcher.args.length ? [...launcher.args, ...options.args.filter(arg => arg !== launcher.args[0])] : options.args, {
+        cwd: options.cwd, env: options.env, signal: options.signal, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
+      }) as unknown as ChildProcessWithoutNullStreams,
+    } })
+    return (await session.initializationResult()).models
+  } finally { clearTimeout(timer); abortController.abort() }
+}
 
 const agentCommands = (list: { name: string; description: string; argumentHint: string }[]): AgentCommand[] =>
   list.map(({ name, description, argumentHint }) => ({ name, description, ...(argumentHint ? { inputHint: argumentHint } : {}) }))

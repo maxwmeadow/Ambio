@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AgentHostInfo } from '../../../electron/preload'
-import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, type DeliveryHost, type MappingAttempt } from '../../shared/agentDelivery'
+import { MAPPING_DRAFT_GUIDANCE, type DeliveryHost, type MappingAttempt } from '../../shared/agentDelivery'
 import { archdApi } from '../archdEndpoint.ts'
 import type { ChatProvider } from '../../shared/agentChat'
 import { useSheetStore } from '../store/sheetStore'
-import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
 import { MAPPING_CONTRACT, MAPPING_PROGRESS } from '../components/inboxModel'
 import { useProposalDrafts } from '../components/ProposalDraftProgress'
-import { discoveryRequest } from '../components/agentDiscovery'
 import { AgentTurnCard } from '../components/AgentTurn'
 import { chatWorkItems, deliveryWorkItems, type WorkItem } from '../../shared/turnPresentation'
 import { toolRow } from '../../shared/agentActivity'
@@ -32,14 +30,10 @@ export function rememberMappingRun(run: MappingRun | null, workspaceId: string):
   try { run ? localStorage.setItem(runKey(workspaceId), JSON.stringify(run)) : localStorage.removeItem(runKey(workspaceId)) } catch { /* followed in memory */ }
 }
 
-/** An agent Ambio can run to map a project, or Ambio chat before it is set up. */
+/** An agent Ambio can run to map a project. */
 export type RunnableChoice =
   | { id: string; label: string; kind: 'chat'; provider: ChatProvider }
   | { id: string; label: string; kind: 'run'; host: DeliveryHost }
-  // Ambio chat before a model service exists: offered so it is never invisible.
-  | { id: string; label: string; kind: 'setup' }
-
-export const CHAT_SETUP = 'chat-setup'
 
 /** Create the durable boundary before launching any mapping agent. */
 export async function createMappingAttempt(workspaceId: string, messageId?: string): Promise<MappingAttempt> {
@@ -79,66 +73,18 @@ export async function stopMappingRun(run: MappingRun): Promise<void> {
   }
 }
 
-/** Ambio chat's services and the CLIs on this computer, kept current as services change. */
-export function useRunnableChoices() {
-  const [targets, setTargets] = useState<DeliveryHost[]>(() => CLI_CLIENTS.map(client => ({ ...client, route: 'run', available: false, detail: 'CLI not found.' })))
-  const [providers, setProviders] = useState<ChatProvider[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const generation = useRef(0)
-  const active = useRef(false)
-  const refresh = useCallback(async () => {
-    const request = ++generation.current
-    setLoading(true); setError('')
-    const current = () => active.current && generation.current === request
-    const failures: string[] = []
-    await Promise.allSettled([
-      discoveryRequest(() => window.ambio.listDeliveryHosts()).then(found => {
-        if (current()) setTargets(CLI_CLIENTS.map(client => found.find(host => host.id === client.id && host.route === 'run') ?? { ...client, route: 'run', available: false, detail: 'CLI not found.' }))
-      }).catch(() => {
-        failures.push('Could not check CLI installations. Rescan to retry.')
-        if (current()) setTargets(previous => previous.map(host => ({ ...host, available: false, discoveryError: 'Could not check this CLI. Rescan to retry.' })))
-      }),
-      discoveryRequest(() => window.ambio.chatProviders()).then(found => { if (current()) setProviders(found) }).catch(() => { failures.push('Could not load model services. Rescan to retry.') }),
-    ])
-    if (current()) { setLoading(false); setError(failures.join(' ')) }
-  }, [])
-  useEffect(() => {
-    active.current = true
-    void refresh()
-    const load = () => { void refresh() }
-    window.addEventListener(CHAT_PROVIDERS_CHANGED, load)
-    return () => { active.current = false; ++generation.current; window.removeEventListener(CHAT_PROVIDERS_CHANGED, load) }
-  }, [refresh])
-  const choices: RunnableChoice[] = [
-    ...targets.map(host => ({ id: host.id, label: CLI_CLIENTS.find(client => client.id === host.id)?.label ?? host.label, kind: 'run' as const, host })),
-    ...providers.map(provider => ({ id: `chat:${provider.id}`, label: 'Ambio chat', kind: 'chat' as const, provider })),
-    ...(providers.length ? [] : [{ id: CHAT_SETUP, label: 'Ambio chat', kind: 'setup' as const }]),
-  ]
-  return { choices, loading, error, refresh }
-}
-
-/**
- * Start mapping with an agent Ambio runs. Adding Ambio to the user's own
- * sessions of that CLI is attempted first when asked; it never blocks the run.
- * Returns the run, and a warning when the add did not work.
- */
-export async function startMapping({ choice, workspaceId, projectRoot, installer, required, model, thinking }: {
-  choice: Exclude<RunnableChoice, { kind: 'setup' }>; workspaceId: string; projectRoot: string; installer?: AgentHostInfo
+/** Start mapping with an agent Ambio runs, or Ambio chat. */
+export async function startMapping({ choice, workspaceId, projectRoot, required, model, thinking }: {
+  choice: RunnableChoice; workspaceId: string; projectRoot: string
   /** An install the agent cannot work without (RUN_NEEDS_INSTALL): a failure stops the mapping. */
   required?: AgentHostInfo; model?: string
   /** The chosen model's thinking level, for Ambio chat or an agent Ambio runs. */
   thinking?: string
-}): Promise<{ run: MappingRun; warning?: string }> {
-  if (choice.kind === 'run' && !choice.host.available) throw new Error(choice.host.discoveryError ?? 'This CLI is not available. Locate its executable or rescan before mapping.')
-  let warning: string | undefined
+}): Promise<MappingRun> {
+  if (choice.kind === 'run' && !choice.host.available) throw new Error(choice.host.discoveryError ?? 'This CLI is not available. Choose where it is installed, or check again.')
   if (required) {
     const outcome = await window.ambio.installAgent(required.id, projectRoot).catch(failure => ({ ok: false, detail: String(failure) }))
     if (!outcome.ok) throw new Error(`Ambio could not be added to ${required.familyLabel || required.label}, so ${choice.label} would have no access to Ambio: ${outcome.detail}`)
-  }
-  if (installer) {
-    const outcome = await window.ambio.installAgent(installer.id, projectRoot).catch(failure => ({ ok: false, detail: String(failure) }))
-    if (!outcome.ok) warning = `Ambio could not be added to your own ${choice.label} sessions: ${outcome.detail} The mapping still runs.`
   }
   const brief = await window.ambio.mappingBrief()
   const request = `${MAPPING_CONTRACT} ${MAPPING_PROGRESS}\n\n${MAPPING_DRAFT_GUIDANCE}\n\n${brief}`
@@ -164,7 +110,7 @@ export async function startMapping({ choice, workspaceId, projectRoot, installer
     run = { kind: 'run', workspaceId, messageId, hostId: choice.host.id, label: choice.label, model, thinking, attemptId: attempt.id }
   }
   rememberMappingRun(run, workspaceId)
-  return { run, warning }
+  return run
 }
 
 type MappingState = 'stopping' | 'finishing' | 'working' | 'paused' | 'done' | 'failed' | 'stopped' | 'waiting'
@@ -418,7 +364,7 @@ export function MappingActivity({
               )}
               <button type="button" className="ambio-connect__secondary" disabled={!!action} onClick={chooseAgain}>Choose again</button>
               {state === 'failed' && !run.attemptId && systemsCount > 0 && (
-                <button type="button" className="ambio-choose__quiet" onClick={drafts.discard}>
+                <button type="button" className="ambio-settings__link" onClick={drafts.discard}>
                   Discard partial map ({systemsCount} {systemsCount === 1 ? 'system' : 'systems'})
                 </button>
               )}

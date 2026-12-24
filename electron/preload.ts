@@ -15,6 +15,7 @@ import type { AgentPreferences, PreferencesPatch } from '../src/shared/remote/pr
 import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
 import type { SessionLink } from '../src/shared/agentSessions'
 import type { PinnedQuestion } from '../src/shared/agentQuestions'
+import type { AgentVersion } from '../src/shared/agentVersions'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
@@ -272,6 +273,14 @@ contextBridge.exposeInMainWorld('ambio', {
     },
   },
   refreshAgentModels: (hostId: string): Promise<ModelOption[]> => ipcRenderer.invoke('agent:refresh-models', hostId),
+  /** The installed and newest version of each CLI Ambio runs; `check` asks again now. */
+  agentVersions: (check?: boolean): Promise<AgentVersion[]> => ipcRenderer.invoke('agent:versions', check),
+  updateAgent: (hostId: string): Promise<AgentVersion> => ipcRenderer.invoke('agent:update', hostId),
+  onAgentVersionsChanged: (callback: (versions: AgentVersion[]) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, versions: AgentVersion[]) => callback(versions)
+    ipcRenderer.on('agent:versions-changed', listener)
+    return () => { ipcRenderer.removeListener('agent:versions-changed', listener) }
+  },
   onAgentModelsChanged: (callback: (hostId: string) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, hostId: string) => callback(hostId)
     ipcRenderer.on('agent:models-changed', handler)
@@ -731,6 +740,9 @@ declare global {
         onChanged: (callback: (preferences: AgentPreferences) => void) => () => void
       }
       refreshAgentModels: (hostId: string) => Promise<ModelOption[]>
+      agentVersions: (check?: boolean) => Promise<AgentVersion[]>
+      updateAgent: (hostId: string) => Promise<AgentVersion>
+      onAgentVersionsChanged: (callback: (versions: AgentVersion[]) => void) => () => void
       onAgentModelsChanged: (callback: (hostId: string) => void) => () => void
       deliverWorkOrder: (request: DeliveryRequest) => Promise<DeliveryResult>
       listDeliveryRuns: (workspaceId: string) => Promise<DeliveryRun[]>

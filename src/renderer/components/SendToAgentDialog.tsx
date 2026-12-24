@@ -29,7 +29,10 @@ import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { useMemoryStore } from '../store/memoryStore'
 import { focusedCheckout } from './checkoutModel'
-import { CHAT_DELIVERY, agentName, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
+import { CHAT_DELIVERY, agentName } from '../../shared/agentDelivery'
+import { chatProviderUsable, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentReadiness'
+import { useAgentSignIns } from '../store/agentSignIns'
+import { useAgentVersions } from '../store/agentVersions'
 import { isTaskWake, taskEndNote, taskRunning } from '../../shared/backgroundTasks'
 import { AgentTodosButton } from './AgentTodos'
 import { BackgroundTasksButton } from './BackgroundTasks'
@@ -524,9 +527,12 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // conversation can start on the only connection, or the last one chosen here.
   const selectedConnectionId = chatCurrent?.providerId ?? (teamLeader?.client === AMBIO_CHAT_CLIENT ? teamLeader.connection : undefined) ?? connectionId ?? (chat.providers.length === 1 ? chat.providers[0].id : '')
   const chatProvider = chat.providers.find(item => item.id === selectedConnectionId)
-  const chatKeyMissing = !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl)
+  const chatKeyMissing = !!chatProvider && !chatProviderUsable(chatProvider)
   const chatUnavailable = toChat && (!chatProvider || chatKeyMissing)
   const toolSetup = useAgentToolSetup(runHost?.available ? runHost.id : undefined, graph.rootPath, isOpen && !tutorial)
+  const signInHost = isOpen && !tutorial && runHost?.available ? runHost.signIn : undefined
+  const signInState = useAgentSignIns(signInHost ? [signInHost] : [])
+  const versions = useAgentVersions(isOpen && !tutorial)
   const readiness: DeliveryReadinessResult = toChat && !chatProvider
     ? chatCurrent
       ? { tone: 'blocked', text: 'This conversation’s connection is unavailable.', fix: 'connections' }
@@ -534,7 +540,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         ? { tone: 'blocked', text: 'Choose a connection for Ambio chat.' }
         : { tone: 'blocked', text: 'Connect a model service to use Ambio chat.', fix: 'connections' }
     : deliveryReadiness({
-      hostId, hosts: delivery.hosts, toolSetup,
+      hostId, hosts: delivery.hosts, toolSetup, signIn: signInHost && signInState[signInHost], startError: runHost && versions[runHost.id]?.startError,
       chat: toChat && chatProvider ? { service: chatProvider.name, auth: chatProvider.auth, keyMissing: chatKeyMissing } : undefined,
     })
   const manageChatConnections = () => openModelServices(chatProvider?.auth)

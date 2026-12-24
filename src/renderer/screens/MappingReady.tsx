@@ -27,13 +27,14 @@ function Frame({ x, y, w, h, order, kind }: { x: number; y: number; w: number; h
  * drawing is a motif, not the proposal; the systems themselves are Review's to
  * show.
  */
-export function MappingReady({ projectName, attempt, agentLabel, onReview }: {
+export function MappingReady({ projectName, attempt = null, systemCount = attempt?.systemCount ?? 0, agentLabel, onReview }: {
   projectName: string
-  attempt: MappingAttempt | null
+  /** The mapping Ambio ran; an agent outside Ambio leaves only its proposal. */
+  attempt?: MappingAttempt | null
+  systemCount?: number
   agentLabel: string
   onReview: () => void
 }) {
-  const systemCount = attempt?.systemCount ?? 0
   const took = attempt?.submittedAt && attempt.submittedAt > attempt.startedAt
     ? duration(attempt.submittedAt - attempt.startedAt)
     : ''

@@ -2,7 +2,8 @@ import { taskRunning } from '../../shared/backgroundTasks'
 import { AgentSignIn } from './AgentSignIn'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { CHAT_DELIVERY, DESTINATION_GUIDE, RUN_NEEDS_INSTALL, type DeliveryReadinessResult, chooseDeliveryHost, type AgentAccess, type AgentToolSetup, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
+import { CHAT_DELIVERY, DESTINATION_GUIDE, RUN_NEEDS_INSTALL, chooseDeliveryHost, type AgentAccess, type AgentToolSetup, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
+import type { DeliveryReadinessResult } from '../../shared/agentReadiness'
 import { archdApi } from '../archdEndpoint.ts'
 import { TurnLogo } from './AgentTurn'
 import { SplitClientLogos } from './ConversationClientIcon'
@@ -10,7 +11,7 @@ import { InboxIcon } from './InboxIcon'
 import { Chevron } from './ui/Chevron'
 import { rememberDeliveryHost, rememberedDeliveryHost } from '../projectLocalState'
 import { AgentAccessChoices, type AgentAccessChoice } from './AgentAccess'
-import { ModelList, ModelRow, SetupBack, ThinkingRow, modelLabel, thinkingLabel, type AgentModelChoice } from './AgentModelMenu'
+import { agentDefault, ModelList, ModelRow, SetupBack, ThinkingRow, modelLabel, thinkingLabel, type AgentModelChoice } from './AgentModelMenu'
 import { useTutorialStore } from '../store/tutorialStore'
 
 /** A finished run is read once more whenever a background task it started ends: that settles the task's step. */
@@ -101,10 +102,10 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     let hostsPending = true
     void window.ambio.listDeliveryHosts().then(async items => {
       hostsPending = items.some(item => item.accessPending)
-      const [installedNow, liveNow] = await Promise.all([installed, live])
+      const [installedNow, liveNow, preferred] = await Promise.all([installed, live, Promise.resolve().then(() => window.ambio.getSettings()).then(settings => settings.defaultAgent, () => '')])
       if (!active) return
       setHosts(items)
-      if (!chosen.current) setHostIdState(chooseDeliveryHost({ hosts: items, remembered: rememberedDeliveryHost(workspaceId), liveIds: liveNow, installedIds: installedNow }))
+      if (!chosen.current) setHostIdState(chooseDeliveryHost({ hosts: items, remembered: rememberedDeliveryHost(workspaceId), preferred, liveIds: liveNow, installedIds: installedNow }))
     }, () => { if (active) setNotice('Agents are unavailable right now. Try again in a moment.') })
     // A run in progress is followed closely; otherwise the list is only kept current.
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -431,7 +432,7 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   const clientLogoId = fixed ? fixed.guideId : selectedItem?.clientId ?? (value.startsWith('team:') ? teamLead : value)
   const clientLogoIds = fixed ? fixed.clientIds : selectedItem?.clientIds
   const offersModels = !!model && (model.loading || model.options.length > 0 || !!model.refresh)
-  const chosenModel = model && model.value ? modelLabel(model) : undefined
+  const chosenModel = model && (model.value || agentDefault(model)) ? modelLabel(model) : undefined
   const thinking = model ? thinkingLabel(model) : undefined
   const summary = [agent, chosenModel ?? (offersModels ? 'default model' : undefined), thinking && `${thinking} thinking`].filter(Boolean).join(', ')
   const connectionLabel = connection?.items.find(item => item.value === connection.value)?.label

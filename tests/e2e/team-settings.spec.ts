@@ -122,11 +122,11 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     // A client not on this computer opens its setup in Agents; the team waits in Teams.
     await settings.getByRole('combobox', { name: 'Client for Reviewer' }).click()
     await page.getByRole('listbox', { name: 'Client for Reviewer' }).getByRole('option', { name: /^Codex CLI/ }).click()
-    const setup = settings.getByRole('region', { name: 'Set up Codex CLI' })
+    const setup = settings.getByRole('region', { name: 'Codex', exact: true })
     await expect(setup).toBeVisible()
     await expect(setup).toContainText('Codex')
     // The first scan's results redraw the client's card: let it land first.
-    await expect(settings.getByText('Checking installations…')).toHaveCount(0)
+    await expect(settings.getByRole('button', { name: 'Check again', exact: true }).first()).toBeEnabled()
     await setup.scrollIntoViewIfNeeded()
     await page.screenshot({ path: test.info().outputPath('agents-setup.png') })
     await sections.getByRole('button', { name: 'Teams', exact: true }).click()

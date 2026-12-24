@@ -2032,19 +2032,7 @@ test('keeps documentation in its library and off the architecture canvas', async
   await expect(documents.getByText('The renderer consumes indexed source only.')).toBeVisible()
 })
 
-test('uses two-step agent setup for blank projects without changing codebase setup', async () => {
-  let agentConnected = true
-  let agentVerified = false
-  await page.route(/\/api\/agent\/presence\?/, route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      connected: agentConnected,
-      connections: agentConnected
-        ? [{ connectionId: 'connection-e2e', hostId: 'codex', lastSeenAt: Date.now(), lastToolAt: agentVerified ? Date.now() : 0 }]
-        : [],
-    }),
-  }))
+test('a blank project sets an agent up without mapping, and a codebase can map with it', async () => {
   const connectUrl = new URL(page.url())
   connectUrl.searchParams.set('connect', '1')
   connectUrl.searchParams.set('blank', '1')
@@ -2052,72 +2040,34 @@ test('uses two-step agent setup for blank projects without changing codebase set
 
   const card = page.locator('.ambio-connect__card')
   await expect(card).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Bring an agent into Ambio' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
-  const steps = page.getByRole('tablist', { name: 'Agent setup steps' }).getByRole('tab')
-  await expect(steps).toHaveCount(2)
-  await expect(steps.nth(0)).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('heading', { name: 'Set up an agent' })).toBeVisible()
+  const agents = page.getByRole('group', { name: 'Agents', exact: true })
+  await expect(agents.getByRole('button', { name: /^Ambio chat/ })).toBeVisible()
+  await expect(agents.locator('[aria-pressed=true]')).toHaveCount(1)
+  await expect(page.getByText('Map this project', { exact: true })).toHaveCount(0)
 
-  // Three connection types share one selection and open their own details.
-  const agents = page.getByRole('radiogroup', { name: 'Agents' })
-  await expect(agents.getByRole('heading')).toHaveText(['Ambio chat', 'Ambio runs it', 'In another app'])
-  await expect(agents.getByRole('radio', { name: /Ambio chat/ })).toBeVisible()
-  const showNotFound = agents.getByRole('button', { name: /not found on this computer/ })
-  if (await showNotFound.count()) await showNotFound.click()
-  await expect(agents.getByRole('radio', { checked: true })).toHaveCount(1)
-  await expect(page.locator('.ambio-choose__sidebar')).toHaveCount(0)
-  await agents.getByRole('radio', { checked: true }).click()
-  await expect(page.locator('.ambio-choose__footer .ambio-connect__primary, .ambio-choose__footer .ambio-connect__secondary')).toHaveCount(1)
-  const mascot = page.getByRole('img', { name: /Field agent/i, includeHidden: true })
-  await expect(mascot).toHaveCount(0)
-
+  // Another app gets a request that checks this project and changes nothing.
   const readStableFrame = () => page.evaluate(() => {
     const screen = document.querySelector('.ambio-connect')!
     const card = document.querySelector('.ambio-connect__card')!.getBoundingClientRect()
-    const stage = document.querySelector('.ambio-connect__workspace')!.getBoundingClientRect()
-    return {
-      cardWidth: Math.round(card.width),
-      cardHeight: Math.round(card.height),
-      stageHeight: Math.round(stage.height),
-      hasPageScrollbar: screen.scrollHeight > screen.clientHeight,
-    }
+    return { cardWidth: Math.round(card.width), cardHeight: Math.round(card.height), hasPageScrollbar: screen.scrollHeight > screen.clientHeight }
   })
   const firstFrame = await readStableFrame()
   expect(firstFrame.hasPageScrollbar).toBe(false)
-
-  await steps.getByText('Connect').click()
-  await expect(page.getByRole('heading', { name: /Connect/ })).toBeVisible()
-  await expect(mascot).toHaveCount(0)
+  await page.getByRole('button', { name: 'Use it in another app' }).click()
+  await expect(agents.getByRole('button', { name: /^Codex IDE extension/ })).toBeVisible()
   expect(await readStableFrame()).toEqual(firstFrame)
-  await expect(page.getByText('Waiting for the agent to verify Ambio tools')).toBeVisible()
-  const openCanvas = page.getByRole('button', { name: /Open canvas/ })
-  await expect(openCanvas).toBeDisabled()
-  await page.getByRole('button', { name: 'Copy check' }).click()
-  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('get_architecture')
-  const checkPrompt = await app.evaluate(({ clipboard }) => clipboard.readText())
-  expect(checkPrompt).toContain('"Ambio Canvas Fixture"')
-  expect(checkPrompt).toContain('Do not change anything')
-  agentVerified = true
-  await expect(page.getByText('Ambio access verified')).toBeVisible({ timeout: 5_000 })
-  await expect(openCanvas).toBeEnabled()
-  await openCanvas.click()
   await expect(page.locator('button button')).toHaveCount(0)
-
   const cardBox = await card.boundingBox()
   expect(cardBox?.width).toBeGreaterThan(900)
   expect(cardBox?.height).toBeLessThanOrEqual(820)
+  await expect(page.getByRole('button', { name: 'Open canvas', exact: true })).toBeEnabled()
 
-  agentConnected = false
-  await expect(openCanvas).toBeDisabled()
-
-  agentConnected = true
   const codebaseUrl = new URL(page.url())
   codebaseUrl.searchParams.delete('blank')
   await page.goto(codebaseUrl.toString())
-  const codebaseSteps = page.getByRole('tablist', { name: 'Agent setup steps' }).getByRole('tab')
-  await expect(codebaseSteps).toHaveCount(3)
-  await expect(codebaseSteps.getByText('Map project')).toBeVisible()
-  await expect(codebaseSteps.getByText('Review')).toBeVisible()
+  await expect(page.getByText('Map this project', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open canvas without mapping' })).toBeVisible()
 })
 
 test('reviews the proposed system hierarchy in the unified workbench workflow', async () => {
@@ -5657,74 +5607,39 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   setupUrl.searchParams.set('connect', '1')
   setupUrl.searchParams.delete('blank')
   await page.goto(setupUrl.toString())
-  await expect(page.getByRole('heading', { name: 'Choose who maps this project' })).toBeVisible()
-  // Map project and Review stay shut until an agent is mapping.
-  await expect(page.getByRole('tab', { name: 'Map project' })).toBeDisabled()
-  await expect(page.getByRole('tab', { name: /Review$/ })).toBeDisabled()
-  const agents = page.getByRole('radiogroup', { name: 'Agents' })
-  const sidebar = page.locator('.ambio-choose__sidebar')
-  const claude = agents.getByRole('radio', { name: /Claude Code CLI/ })
-  await expect(claude).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('heading', { name: 'Set up an agent' })).toBeVisible()
+  const agents = page.getByRole('group', { name: 'Agents', exact: true })
+  const agentCard = (name: string) => page.getByRole('region', { name, exact: true })
   // Antigravity is handed Ambio with its run, so nothing is added first.
-  await agents.getByRole('radio', { name: /Antigravity CLI/ }).click()
-  await expect(sidebar.getByRole('button', { name: 'Map with Antigravity CLI' })).toBeVisible()
-  await expect(sidebar.locator('.ambio-choose__required')).toHaveCount(0)
-  // Cursor's CLI only reaches Ambio through Cursor's own settings: adding
-  // Ambio there is part of mapping, said plainly, not an option.
-  await agents.getByRole('radio', { name: /Cursor CLI/ }).click()
-  await expect(sidebar.locator('.ambio-choose__required')).toContainText('Ambio adds itself to Cursor first')
-  await expect(sidebar.locator('.ambio-choose__required')).toContainText('mcp.json')
-  await expect(sidebar.getByRole('checkbox')).toHaveCount(0)
-  await expect(sidebar.getByRole('button', { name: 'Add Ambio and map with Cursor CLI' })).toBeVisible()
-  await expect.poll(() => sidebar.evaluate(panel => getComputedStyle(panel).transform)).toBe('none')
+  await agents.getByRole('button', { name: /^Antigravity/ }).click()
+  await expect(agentCard('Antigravity').getByText('Add Ambio to Antigravity', { exact: true })).toBeHidden()
+  // Cursor's CLI only reaches Ambio through Cursor's own settings: that is its
+  // first step, and mapping waits for it.
+  await agents.getByRole('button', { name: /^Cursor/ }).click()
+  await expect(agentCard('Cursor').getByRole('button', { name: 'Add Ambio to Cursor' })).toBeVisible()
+  await expect(agentCard('Cursor').getByRole('button', { name: 'Map with Cursor' })).toHaveCount(0)
   await page.screenshot({ path: 'test-results/setup-cursor-required.png' })
-  await claude.click()
   // Ambio chat is offered even before a model service exists, and leads to setting one up.
-  await agents.getByRole('radio', { name: /Ambio chat/ }).click()
-  await expect(sidebar.getByRole('button', { name: 'Connect Ambio chat' })).toBeVisible()
-  await claude.click()
-  // Adding Ambio for the user's own sessions starts on, and can be turned off.
-  const sessions = sidebar.getByRole('checkbox', { name: 'Also use Ambio in my own sessions' })
-  if (await sessions.count()) {
-    await expect(sessions).toBeChecked()
-    const info = sidebar.getByRole('button', { name: /About adding Ambio to your own/ })
-    const controlsBefore = await sidebar.locator('.ambio-choose__run-settings').boundingBox()
-    await info.click()
-    const help = sidebar.getByRole('region', { name: 'About your own CLI sessions' })
-    await expect(help).toBeVisible()
-    await expect(help).toContainText('Runs started here work without this option.')
-    expect(await sidebar.locator('.ambio-choose__run-settings').boundingBox()).toEqual(controlsBefore)
-    expect((await help.boundingBox())!.y + (await help.boundingBox())!.height).toBeLessThan((await info.boundingBox())!.y)
-    await page.screenshot({ path: 'test-results/setup-cli-info.png' })
-    await expect(sessions).toBeChecked()
-    await info.click()
-    await expect(help).toBeHidden()
-    await info.click()
-    await page.keyboard.press('Escape')
-    await expect(help).toBeHidden()
-    await expect(sidebar).toBeVisible()
-    await expect(info).toBeFocused()
-    await info.click()
-    await sidebar.getByLabel('Next step').click({ position: { x: 4, y: 4 } })
-    await expect(help).toBeHidden()
-    await sessions.uncheck()
-  }
-  const mascot = page.getByRole('img', { name: /Field agent/i, includeHidden: true })
-  await expect(mascot).toHaveCount(0)
-  await expect(sidebar).toContainText('Uses your own sign-in and billing.')
-  const nextStep = sidebar.getByLabel('Next step')
-  const mapWithClaude = nextStep.getByRole('button', { name: 'Map with Claude Code CLI' })
-  await expect(nextStep.getByText(/Sends project code to Anthropic/)).toBeVisible()
-  await expect(mapWithClaude).toHaveAccessibleDescription(/Runs with full access while mapping/)
+  await agents.getByRole('button', { name: /^Ambio chat/ }).click()
+  await expect(agentCard('Ambio chat').getByRole('button', { name: 'Sign in with ChatGPT' })).toBeVisible()
+  await agents.getByRole('button', { name: /^Claude Code/ }).click()
+  const claude = agentCard('Claude Code')
+  await expect(claude).toContainText('It sends the code it reads to Anthropic.')
+  await expect(claude).toContainText('It runs with full access while mapping.')
+  // Mapping from the person's own terminal is there too, with what to run and send.
+  await claude.getByText('Map from my own terminal instead', { exact: true }).click()
+  await expect(claude.getByText('Ask it to map the project', { exact: true })).toBeVisible()
+  await claude.getByText('Map from my own terminal instead', { exact: true }).click()
+  const mapWithClaude = claude.getByRole('button', { name: 'Map with Claude Code' })
   await page.screenshot({ path: 'test-results/setup-choose-agent.png' })
   // The model and its thinking level are chosen right beside the button that
   // starts the run, in the same control as the message box's (without its Client row).
-  const picker = sidebar.getByRole('button', { name: /^Model and thinking:/ })
+  const picker = claude.getByRole('button', { name: /^Model and thinking:/ })
   await expect(picker).toHaveAccessibleName('Model and thinking: Default model')
   await picker.click()
-  const pickerPanel = sidebar.getByRole('dialog', { name: 'Model and thinking' })
+  const pickerPanel = claude.getByRole('dialog', { name: 'Model and thinking' })
   await pickerPanel.getByRole('button', { name: /^Model: / }).click()
-  await sidebar.getByRole('menu', { name: 'Model' }).getByRole('menuitemradio', { name: 'Opus (latest)', exact: true }).click()
+  await claude.getByRole('menu', { name: 'Model' }).getByRole('menuitemradio', { name: 'Opus (latest)', exact: true }).click()
   await pickerPanel.locator('.ambio-agent-setup__back').click()
   // Claude Code keeps its own thinking level until one is chosen.
   await expect(pickerPanel.getByRole('menuitemradio', { name: 'Thinking: Default' })).toHaveAttribute('aria-checked', 'true')
@@ -5733,7 +5648,6 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await page.screenshot({ path: 'test-results/setup-model-thinking.png' })
   await picker.click()
   await expect(picker).toHaveAccessibleName('Model and thinking: Opus (latest), High thinking')
-  await page.locator('.ambio-choose__actions').screenshot({ path: 'test-results/setup-model-closed.png' })
   await mapWithClaude.click()
   const activity = page.getByRole('region', { name: 'Mapping activity' })
   // The run is the agent's turn card, as in the conversation.
@@ -5760,24 +5674,17 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await expect(activity).not.toContainText('C:\\work\\demo')
   await expect(card).not.toContainText('Nothing new for')
   await expect(page.getByRole('heading', { name: 'Project mapping with Claude Code CLI' })).toBeVisible()
-  await expect(page.getByRole('tablist', { name: 'Agent setup steps' }).getByRole('tab')).toHaveCount(3)
-  await expect(page.getByRole('tablist', { name: 'Agent setup steps' })).not.toContainText('restart', { ignoreCase: true })
-  await expect(mascot).toHaveCount(0)
   const delivered = await app.evaluate(() => (globalThis as unknown as { delivered: Array<{ hostId: string; model?: string; thinking?: string }> }).delivered)
   expect(delivered.map(request => [request.hostId, request.model, request.thinking])).toEqual([['claude-code', 'opus', 'high']])
   await page.screenshot({ path: 'test-results/setup-map-with-agent.png' })
-  await expect(page.getByRole('tab', { name: 'Map project' })).toHaveAttribute('aria-selected', 'true')
   mappingAttempt.state = 'submitted'
   mappingAttempt.proposalId = 'mapping-ui'
   mappingAttempt.systemCount = 7
   await expect(activity).toContainText('Map submitted. Closing the agent session.')
   await expect(activity).toContainText('7 systems')
-  await expect(page.getByRole('tab', { name: 'Map project' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('button', { name: 'Review architecture' })).toHaveCount(0)
   mappingAttempt.endedAt = Date.now()
-  await expect(page.getByRole('tab', { name: /Review$/ })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('heading', { name: 'Your architecture is ready' })).toBeVisible()
-  await expect(mascot).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Review architecture' })).toBeVisible()
   // The handoff is a stamped blueprint that says what the run produced and
   // leaves the systems to Review.
@@ -5786,10 +5693,10 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await expect(blueprint).toContainText('Claude Code CLI')
   await expect(page.locator('.ambio-connect__stage')).not.toContainText('Mapped Responsibility')
   await page.screenshot({ path: 'test-results/setup-mapping-settled.png' })
-  await page.getByRole('tab', { name: /Map project/ }).click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Project mapping is complete' })).toBeVisible()
   await expect(activity).toContainText('Mapping session finished')
-  await page.getByRole('tab', { name: /Review$/ }).click()
+  await page.getByRole('button', { name: 'Review the map', exact: true }).click()
   const mappedProposal = {
     id: 'mapping-ui', workspaceId: 'demo', currentRevision: 1,
     round: { rationale: 'This exact mapping attempt.', systems: [{ systemKey: 'mapping', name: 'Mapped Responsibility', description: 'Owns the canvas.', parentRefType: 'scope', parentRefId: null, depth: 0, decision: 'pending', fileCount: 1, affectedFileCount: 1 }], memberships: [{ id: 'mapped-file', fileId: 'file_canvas', rootId: 'root_demo', filePath: 'src/renderer/canvas/AmbioCanvas.tsx', targetSystemKey: 'mapping', disposition: 'assign' }], layouts: [] },
@@ -5805,6 +5712,35 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await expect(page.locator('.ambio-review__panel')).toContainText('Mapped Responsibility')
   await expect(page.locator('.ambio-review__panel')).toContainText('This exact mapping attempt.')
   await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('ambio:setup-mapping:')) localStorage.removeItem(key) })
+})
+
+test('a map drafted by an agent outside Ambio is offered for review as it arrives', async () => {
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith('ambio:setup-mapping:')) localStorage.removeItem(key) })
+  const proposal = (id: string, decision: string) => ({ id, workspaceId: 'demo', currentRevision: 1, createdBy: 'agent', round: { systems: [{ systemKey: id, name: `System ${id}`, decision }], memberships: [], layouts: [] } })
+  let proposals = [proposal('earlier', 'approved')]
+  let listed = 0
+  await page.route(/\/api\/architecture-proposals\?/, route => { listed++; return route.fulfill({ json: proposals }) })
+  const setupUrl = new URL(page.url())
+  setupUrl.searchParams.set('connect', '1')
+  for (const name of ['blank', 'review']) setupUrl.searchParams.delete(name)
+  await page.goto(setupUrl.toString())
+  await expect(page.getByRole('heading', { name: 'Set up an agent' })).toBeVisible()
+  await expect.poll(() => listed).toBeGreaterThan(1)
+  await expect(page.getByText('A map of this project is waiting for your review.')).toHaveCount(0)
+  proposals = [proposal('from-terminal', 'pending'), ...proposals]
+  await expect(page.getByRole('heading', { name: 'Your architecture is ready' })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('img', { name: /1 system proposed/ })).toContainText('Drafted by your agent')
+  // Going back keeps it on offer without taking the screen again.
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Set up an agent' })).toBeVisible()
+  await expect(page.getByText('A map of this project is waiting for your review.')).toBeVisible()
+  await page.route(/\/api\/architecture-proposals\/from-terminal\?/, route => route.fulfill({ json: proposals[0] }))
+  await page.getByRole('button', { name: 'Review it', exact: true }).click()
+  // `connect` holds this screen in the fixture, so Review opens on a reload.
+  setupUrl.searchParams.delete('connect')
+  setupUrl.searchParams.set('review', '1')
+  await page.goto(setupUrl.toString())
+  await expect(page.locator('.ambio-review__panel')).toContainText('System from-terminal')
 })
 
 test('an agent reply reads as formatted Markdown, with project files as chips', async () => {

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ModelOption } from '../../shared/agentDelivery'
 import { refreshAgentModelCatalog, useAgentModelCatalogs } from '../store/agentModelCatalog'
+import { updateAgent, useAgentVersions } from '../store/agentVersions'
+import { agentName } from '../../shared/agentDelivery'
 import { InboxIcon } from './InboxIcon'
 import { modelStorageKey, PREFERENCES_CHANGED, savePreferences, thinkingStorageKey } from '../agentPreferences'
 import { thinkingKey } from '../../shared/remote/preferences'
@@ -30,6 +32,8 @@ function rememberThinking(agent: string, model: string, level: string) {
 }
 
 export interface AgentModelChoice {
+  /** The agent Ambio runs, whose CLI version decides which models it knows. */
+  hostId?: string
   options: ModelOption[]
   /** '' is the agent's own default, for an agent Ambio runs. */
   value: string
@@ -93,7 +97,7 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const aliasThinking = selected?.thinkingLevels?.find(level => [current, saved].includes(`${selected.id}-${level.id}`))?.id
   const thinking = thought?.context === thoughtIdentity ? thought.value : currentThinking ?? rememberedThinking(key, value) ?? aliasThinking ?? selected?.defaultThinking
   return {
-    options, value, hasDefault: !chatOptions, loading: !chatOptions && loading,
+    ...(hostId ? { hostId } : {}), options, value, hasDefault: !chatOptions, loading: !chatOptions && loading,
     ...(hostId && typeof window.ambio?.refreshAgentModels === 'function' ? {
       refresh: () => void refreshAgentModelCatalog(hostId),
       refreshing: catalog?.refreshing,
@@ -119,9 +123,12 @@ export function modelChoices(model: AgentModelChoice): ModelOption[] {
   return [...(model.hasDefault ? [{ id: '', label: 'Default' }] : []), ...model.options]
 }
 
-/** The chosen model's name, or Default. */
+/** The model the agent uses when none is chosen, where it says. */
+export const agentDefault = (model: AgentModelChoice) => model.hasDefault ? model.options.find(option => option.isDefault)?.label : undefined
+
+/** The chosen model's name; without a choice, the one the agent uses by default, or Default. */
 export function modelLabel(model: AgentModelChoice): string {
-  return model.options.find(option => option.id === model.value)?.label ?? 'Default'
+  return model.options.find(option => option.id === model.value)?.label ?? agentDefault(model) ?? 'Default'
 }
 
 /**
@@ -169,11 +176,24 @@ export function ThinkingRow({ model, disabled }: { model: AgentModelChoice; disa
   </div>
 }
 
+/** New models often need a newer CLI, so the list says which version it came from and offers the update. */
+function ModelVersion({ hostId }: { hostId: string }) {
+  const version = useAgentVersions()[hostId]
+  if (!version?.behind && !version?.updating) return null
+  const name = agentName(hostId)
+  return <div className="ambio-agent-setup__version" role="status">
+    <span>{version.updating ? `Updating ${name}${version.latest ? ` to ${version.latest}` : ''}…`
+      : version.updateError ?? `${name} ${version.latest} is out. You have ${version.installed}, so its newest models may be missing here.`}</span>
+    {!version.updating && version.updater === 'ambio' && <button type="button" onClick={() => void updateAgent(hostId)}>{version.updateError ? 'Try again' : 'Update'}</button>}
+    {!version.updating && version.command && <code>{version.command}</code>}
+  </div>
+}
+
 export function ModelList({ model, disabled }: { model: AgentModelChoice; disabled?: boolean }) {
-  return <><div className="ambio-agent-menu__list ambio-agent-setup__list" role="menu" aria-label="Model">
+  return <>{model.hostId && <ModelVersion hostId={model.hostId} />}<div className="ambio-agent-menu__list ambio-agent-setup__list" role="menu" aria-label="Model">
     {modelChoices(model).map(option => <button key={option.id || 'default'} type="button" role="menuitemradio" aria-checked={model.value === option.id} aria-label={option.label}
       autoFocus={model.value === option.id} disabled={disabled} onClick={() => model.set(option.id)}>
-      <strong>{option.label}</strong>{option.id && idSaysMore(option) && <small>{option.id}</small>}{!option.id && <small>Whatever the agent is set to use</small>}
+      <strong>{option.label}</strong>{option.id && (option.detail ?? idSaysMore(option)) && <small>{option.detail ?? option.id}</small>}{!option.id && <small>{agentDefault(model) ? `${agentDefault(model)} right now` : 'Whatever the agent is set to use'}</small>}
       {model.value === option.id && <InboxIcon name="check" size={13} />}
     </button>)}
   </div>
@@ -207,7 +227,7 @@ export function AgentModelPicker({ model, disabled }: { model: AgentModelChoice;
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
   if (!model.loading && !model.options.length && !model.refresh) return null
-  const chosen = model.loading ? 'Loading models…' : model.value ? modelLabel(model) : 'Default model'
+  const chosen = model.loading ? 'Loading models…' : model.value || agentDefault(model) ? modelLabel(model) : 'Default model'
   const thinking = model.loading ? undefined : thinkingLabel(model)
   const close = () => { setOpen(false); setView('main') }
   return <div ref={anchor} className="ambio-agent-setup ambio-agent-setup--field" onKeyDown={event => {

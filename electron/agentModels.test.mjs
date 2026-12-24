@@ -3,7 +3,7 @@ import test from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { codexModels, copilotModels, grokModels, validModel, codexAvailableAccess, codexAccessPending, inspectCodex, listModels } from './agentModels.ts'
+import { claudeModels, codexModels, copilotModels, grokModels, validModel, codexAvailableAccess, codexAccessPending, inspectCodex, listModels } from './agentModels.ts'
 import { deliveryPlan } from './agentDelivery.ts'
 
 test('each agent’s own model list is read the way it publishes it', () => {
@@ -91,4 +91,24 @@ test('a refresh asks an updated Codex again, past both catalog caches', async ()
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('Claude Code’s models are named with their versions, and its default is marked', () => {
+  const listed = [
+    { value: 'default', resolvedModel: 'claude-opus-5-5', displayName: 'Default (recommended)' },
+    { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus 5.5', supportsEffort: true, supportedEffortLevels: ['low', 'high'] },
+    { value: 'sonnet', resolvedModel: 'claude-sonnet-5-5', displayName: 'Sonnet 5.5', supportsEffort: false },
+    { value: 'claude-opus-5-4', resolvedModel: 'claude-opus-5-4', displayName: 'Opus 5.4' },
+    { value: 'x; rm -rf /', displayName: 'Bad' },
+  ]
+  const models = claudeModels(listed)
+  assert.deepEqual(models.map(model => [model.id, model.label, model.detail, !!model.isDefault]), [
+    ['opus', 'Opus 5.5', 'Moves to newer versions', true],
+    ['sonnet', 'Sonnet 5.5', 'Moves to newer versions', false],
+    ['claude-opus-5-4', 'Opus 5.4', 'claude-opus-5-4', false],
+  ])
+  assert.deepEqual(models[0].thinkingLevels.map(level => level.id), ['low', 'high'])
+  assert.equal(models[1].thinkingLevels, undefined)
+  // The person's own Claude Code setting is what no choice runs with.
+  assert.deepEqual(claudeModels(listed, 'claude-sonnet-5-5').filter(model => model.isDefault).map(model => model.id), ['sonnet'])
 })

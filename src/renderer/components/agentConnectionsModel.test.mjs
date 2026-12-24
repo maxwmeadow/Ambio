@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentConnectionState, sortAgentConnections } from './agentConnectionsModel.ts'
+import { agentConnectionState, appPresentation, connectionCheckPrompt, runIntegrationHost } from './agentConnectionsModel.ts'
 
 const host = (id, facts = {}) => ({ id, detected: true, configured: false, unreadablePaths: [], workflowInstalled: false, ...facts })
 
@@ -15,18 +15,35 @@ test('files decide the state of an agent that is not connected', () => {
   assert.equal(agentConnectionState(host('a', { unreadablePaths: ['mcp.json'] }), []), 'repair')
   assert.equal(agentConnectionState(host('a'), []), 'available')
   assert.equal(agentConnectionState(host('a', { detected: false }), []), 'missing')
-  assert.equal(agentConnectionState(host('a', { detected: false, configured: true, workflowInstalled: true }), [{ hostId: 'b' }]), 'installed')
 })
 
-test('connected agents come first, then repairs, keeping the given order within a group', () => {
-  const hosts = [
-    host('missing', { detected: false }),
-    host('available-1'),
-    host('installed', { configured: true, workflowInstalled: true }),
-    host('repair', { configured: true }),
-    host('available-2'),
-    host('live'),
-  ]
-  assert.deepEqual(sortAgentConnections(hosts, [{ hostId: 'live' }]).map(item => item.id),
-    ['live', 'repair', 'installed', 'available-1', 'available-2', 'missing'])
+test('an app that shares a CLI’s identity is never said to be connected', () => {
+  const shared = host('codex-ide', { connectionHostId: 'codex', configured: true, workflowInstalled: true })
+  assert.equal(agentConnectionState(shared, [{ hostId: 'codex' }]), 'installed')
+})
+
+test('an app is green once Ambio is in it, and grey when it is not there', () => {
+  const tone = (facts, presence = []) => appPresentation(host('a', facts), presence).tone
+  assert.equal(tone({}, [{ hostId: 'a' }]), 'ready')
+  assert.equal(tone({ configured: true, workflowInstalled: true }), 'ready')
+  assert.equal(tone({ configured: true }), 'attention')
+  assert.equal(tone({}), 'attention')
+  assert.equal(tone({ detected: false }), 'off')
+  assert.equal(tone({ detected: false, configured: true, workflowInstalled: true }), 'off')
+  assert.equal(tone({ detected: false, detectionError: 'denied' }), 'attention')
+})
+
+test('a CLI reads its Ambio setup from its app when it can only reach Ambio there', () => {
+  const hosts = [host('codex', { modality: 'cli' }), host('cursor', { modality: 'editor' }), host('cursor-cli', { modality: 'cli' })]
+  assert.equal(runIntegrationHost('codex', hosts).id, 'codex')
+  assert.equal(runIntegrationHost('cursor-cli', hosts).id, 'cursor')
+  assert.equal(runIntegrationHost('unknown', hosts), undefined)
+})
+
+test('connection check names the exact project and changes nothing', () => {
+  const prompt = connectionCheckPrompt({ name: 'Draft', rootPath: '/tmp/draft' })
+  assert.match(prompt, /get_architecture with scope "overview"/)
+  assert.match(prompt, /"Draft"/)
+  assert.match(prompt, /Do not change anything/)
+  assert.match(prompt, /\/tmp\/draft/)
 })
