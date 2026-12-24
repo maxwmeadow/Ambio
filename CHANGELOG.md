@@ -11,6 +11,8 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-24
+
 ### New
 
 - **Set up agents in one place.** Set Up Agent… in the Agent menu takes you through signing in, a test message and mapping, for Ambio chat and every agent Ambio runs.
