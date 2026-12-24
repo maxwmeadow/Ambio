@@ -11,7 +11,7 @@
 // taking batches from one queue balances the load without recorded timings.
 //
 // Usage: node scripts/archd-parallel-tests.mjs [--race] [--tags=a,b]
-//          [--skip=regexp] [--timeout=40m] [--jobs=n]
+//          [--skip=regexp] [--timeout=40m] [--jobs=n] [--shard=1/2]
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
@@ -24,6 +24,14 @@ import { parseArgs } from 'node:util'
 export function batches(tests, size) {
   const count = Math.ceil(tests.length / size)
   return Array.from({ length: count }, (_, batch) => tests.filter((_, index) => index % count === batch))
+}
+
+// Every shard sees the same queue and takes every nth batch of it, so shards on
+// separate machines cover each batch exactly once.
+export function shardOf(queue, shard) {
+  const [, index, count] = /^(\d+)\/(\d+)$/.exec(shard)?.map(Number) ?? []
+  if (!(index >= 1 && index <= count)) throw new Error('--shard must look like 1/2')
+  return queue.filter((_, position) => position % count === index - 1)
 }
 
 // The top-level tests a `-test.v` run reported a result for. Subtests are
@@ -56,6 +64,7 @@ async function main() {
       skip: { type: 'string' },
       timeout: { type: 'string', default: '40m' },
       jobs: { type: 'string', default: String(availableParallelism()) },
+      shard: { type: 'string', default: '1/1' },
     },
   })
   const jobs = Number(values.jobs)
@@ -77,20 +86,24 @@ async function main() {
     execFileSync('go', ['test', '-c', ...build, '-o', `${binaries}/`, './...'], { cwd, stdio: 'inherit' })
     console.log(`Compiled ${packages.length} test packages in ${seconds(started)}s`)
 
-    const queue = []
+    const all = []
     for (const pkg of packages) {
       const tests = execFileSync(pkg.binary, ['-test.list', '.'], { cwd: pkg.dir, encoding: 'utf8' })
         .split(/\r?\n/).filter(name => /^(Test|Example|Fuzz)/.test(name) && !skip?.test(name))
-      for (const names of batches(tests, BATCH_SIZE)) queue.push({ pkg, names, of: tests.length })
-      pkg.left = tests.length
-      pkg.time = 0
+      for (const names of batches(tests, BATCH_SIZE)) all.push({ pkg, names, of: tests.length })
     }
     // The package with the most tests starts first, so its last batches do not
     // run alone at the end.
-    queue.sort((a, b) => b.of - a.of)
+    all.sort((a, b) => b.of - a.of)
+    const queue = shardOf(all, values.shard)
+    for (const { pkg, names } of queue) {
+      pkg.left = (pkg.left ?? 0) + names.length
+      pkg.time = 0
+    }
 
     const failed = []
-    const total = queue.reduce((sum, { names }) => sum + names.length, 0)
+    const count = units => units.reduce((sum, { names }) => sum + names.length, 0)
+    const total = count(queue), everything = count(all)
     await Promise.all(Array.from({ length: jobs }, async () => {
       for (let unit; (unit = queue.shift());) {
         const { pkg, names } = unit
@@ -110,7 +123,7 @@ async function main() {
         if (!pkg.left) console.log(`done ${pkg.name}  ${(pkg.time / 1000).toFixed(1)}s of test processes`)
       }
     }))
-    console.log(`${total} tests in ${seconds(started)}s with ${jobs} processes`)
+    console.log(`${total} of ${everything} tests in ${seconds(started)}s with ${jobs} processes`)
     if (failed.length) {
       console.error(`Failed:\n  ${failed.join('\n  ')}`)
       process.exitCode = 1
