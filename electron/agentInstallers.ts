@@ -1,24 +1,28 @@
-import { dirname, join, resolve } from 'path'
+import { dirname, isAbsolute, join, resolve } from 'path'
 import os from 'os'
 import fs from 'fs'
 import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
-import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, ruleInstalled, upgradeAgentRule, type AgentRuleFile } from './agentRules.ts'
+import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, KeptRuleError, rulePresent, upgradeAgentRule, type AgentRuleFile } from './agentRules.ts'
+import { editConfig, isObject, readConfig, valueAt, type ConfigObject } from './configFile.ts'
 import {
   getPlatformPaths,
   getClaudeDesktopConfigPath,
   getVsCodeUserMcpPath,
   getZedConfigPath,
   findJetBrainsDirectories,
+  jetBrainsReadsMcpJson,
 } from './platformPaths.ts'
 
 /**
  * Installing Ambio into an agent, per host and per modality, as an action
  * rather than an instruction.
  *
- * Every host reads a different file in a different format (JSON, TOML, XML),
- * across different operating systems (macOS, Windows, Linux) and modalities
- * (CLI, VS Code extension, dedicated desktop app, editor).
+ * A host is described by where it keeps MCP servers and what an entry there
+ * needs; one install, one refresh and one inspection work from that
+ * description, so they cannot disagree about a file. The files belong to the
+ * person and their client: configFile.ts changes one entry in them and
+ * nothing else.
  */
 
 export interface InstallResult {
@@ -32,6 +36,23 @@ export interface InstallResult {
 export type ModalityType = 'cli' | 'vscode' | 'desktop' | 'editor'
 export type TriggerKind = 'slash command' | 'skill command' | 'instruction' | 'chat prompt'
 
+export interface ServerLocation {
+  format: 'json' | 'toml'
+  path: string
+  /** Where the server map sits in the file. */
+  keyPath: string[]
+  /**
+   * `setup`: the client reads this file everywhere, so adding Ambio writes it.
+   * `project`: earlier versions of Ambio wrote this computer's paths here, into
+   * a file teams commit; adding Ambio takes them out again. Neither: the client
+   * reads it, so an entry already there is reported and kept current.
+   */
+  role?: 'setup' | 'project'
+}
+
+/** A file Ambio used to write that the client does not read. */
+export type RetiredLocation = ServerLocation | { format: 'xml'; path: string }
+
 export interface HostDescriptor {
   id: string
   label: string
@@ -43,6 +64,13 @@ export interface HostDescriptor {
   configPath: () => string
   /** Dedicated configurations Ambio owns for this client and may remove. */
   serverLocations: (projectRoot?: string) => ServerLocation[]
+  /** What an entry needs beyond command and args before this client loads it. */
+  entryDefaults?: ConfigObject
+  /** Moved out of on install and at launch, cleaned on uninstall. */
+  retiredLocations?: () => RetiredLocation[]
+  retiredSkillPaths?: () => string[]
+  /** Host ids Ambio's entry carried before two hosts became one. */
+  formerIds?: string[]
   /** Compatibility files owned by other clients; report without editing them. */
   inheritedServerLocations?: (projectRoot?: string) => ServerLocation[]
   inheritedSkillPaths?: () => string[]
@@ -58,13 +86,16 @@ export interface HostDescriptor {
    * distinguishing parent folder of its own.
    */
   detectPaths?: () => string[]
+  /** The only evidence, where the config's own folder is not evidence at all. */
+  detectOnly?: () => boolean
   /** Where its reusable workflow lives, if this host supports one. */
   commandPath?: (projectRoot?: string) => string | null
   additionalCommandPaths?: () => string[]
   /** Always-loaded project instructions, where the host supports them. */
   ruleFiles?: (projectRoot?: string) => AgentRuleFile[]
   ruleCleanupFiles?: (projectRoot?: string) => AgentRuleFile[]
-  /** Undo what install changed beyond the server entry and workflow files. */
+  /** What install changes beyond the server entry and workflow files. */
+  installExtras?: (brief: string, projectRoot?: string) => string[]
   uninstallExtras?: () => string[]
   /** The command a user types once installed. */
   command?: string
@@ -78,10 +109,12 @@ export interface HostDescriptor {
   install: (command: string, args: string[], brief: string, projectRoot?: string) => InstallResult
 }
 
-export type ServerLocation =
-  | { format: 'json'; path: string; keyPath: string[] }
-  | { format: 'toml'; path: string }
-  | { format: 'xml'; path: string }
+/** Why a client that has an Ambio entry will not start Ambio. */
+export interface ConfigurationProblem {
+  path: string
+  kind: 'disabled' | 'malformed' | 'missing' | 'absent'
+  detail: string
+}
 
 export interface HostConfigurationStatus {
   configured: boolean
@@ -89,6 +122,8 @@ export interface HostConfigurationStatus {
   configuredPaths: string[]
   /** Existing files that could not be safely inspected. */
   unreadablePaths: string[]
+  /** Entries that are there and will not work. */
+  problems: ConfigurationProblem[]
   /** Whether the host-specific reusable workflow is present. */
   workflowInstalled: boolean
   workflowPath: string | null
@@ -96,7 +131,7 @@ export interface HostConfigurationStatus {
 }
 
 const home = () => os.homedir()
-const jsonObject = (value: unknown): value is Record<string, any> => value !== null && typeof value === 'object' && !Array.isArray(value)
+const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
 /** Grok loads each project config between cwd and the nearest git boundary. */
 function grokProjectDirectories(projectRoot: string): string[] {
@@ -118,23 +153,6 @@ function projectPathVariants(projectRoot: string): string[] {
   ])]
 }
 
-/** Read JSON that may be absent or damaged without destroying it. */
-export function readJson(path: string): Record<string, any> | null {
-  try {
-    if (!fs.existsSync(path)) return {}
-    const raw = fs.readFileSync(path, 'utf8').trim()
-    if (!raw) return {}
-    return JSON.parse(raw) as Record<string, any>
-  } catch {
-    return null
-  }
-}
-
-export function writeJson(path: string, value: unknown): void {
-  fs.mkdirSync(join(path, '..'), { recursive: true })
-  fs.writeFileSync(path, JSON.stringify(value, null, 2), 'utf8')
-}
-
 /**
  * Antigravity CLI asks before each MCP call its settings do not allow. Installing
  * Ambio into Antigravity allows Ambio's own server there, and only that, so the
@@ -142,6 +160,7 @@ export function writeJson(path: string, value: unknown): void {
  * antigravity.google/docs/permissions). The turns Ambio starts do not need it.
  */
 export const ANTIGRAVITY_CLI_ALLOW_RULE = 'mcp(ambio/*)'
+const ANTIGRAVITY_ALLOW = ['permissions', 'allow']
 
 export function antigravityCliSettingsPath(homeDir: string): string {
   return join(homeDir, '.gemini', 'antigravity-cli', 'settings.json')
@@ -151,52 +170,50 @@ export function antigravityCliSettingsPath(homeDir: string): string {
 export function allowAmbioInAntigravityCli(homeDir: string): string | null {
   const path = antigravityCliSettingsPath(homeDir)
   if (!fs.existsSync(join(path, '..'))) return null
-  const settings = readJson(path)
-  if (!settings) return null
-  const permissions = settings.permissions && typeof settings.permissions === 'object' ? settings.permissions : {}
-  const allow: unknown[] = Array.isArray(permissions.allow) ? permissions.allow : []
-  if (allow.includes(ANTIGRAVITY_CLI_ALLOW_RULE)) return null
-  writeJson(path, { ...settings, permissions: { ...permissions, allow: [...allow, ANTIGRAVITY_CLI_ALLOW_RULE] } })
-  return path
+  try {
+    return editConfig(path, 'json', ANTIGRAVITY_ALLOW, current => {
+      if (current !== undefined && !Array.isArray(current)) return current
+      return current?.includes(ANTIGRAVITY_CLI_ALLOW_RULE) ? current : [...(current ?? []), ANTIGRAVITY_CLI_ALLOW_RULE]
+    }) ? path : null
+  } catch { return null } // Antigravity asks about Ambio's tools instead.
 }
 
 /** Removes the rule again, leaving everything else the user allowed. */
 export function disallowAmbioInAntigravityCli(homeDir: string): string | null {
   const path = antigravityCliSettingsPath(homeDir)
   if (!fs.existsSync(path)) return null
-  const settings = readJson(path)
-  const allow = settings?.permissions?.allow
-  if (!settings || !Array.isArray(allow) || !allow.includes(ANTIGRAVITY_CLI_ALLOW_RULE)) return null
-  writeJson(path, { ...settings, permissions: { ...settings.permissions, allow: allow.filter((rule: unknown) => rule !== ANTIGRAVITY_CLI_ALLOW_RULE) } })
-  return path
+  return editConfig(path, 'json', ANTIGRAVITY_ALLOW, current =>
+    Array.isArray(current) ? current.filter(rule => rule !== ANTIGRAVITY_CLI_ALLOW_RULE) : current) ? path : null
 }
 
-/** Merge an `ambio` entry into a host's JSON config under the given key. */
-function installJsonServer(
-  path: string,
-  key: string,
-  command: string,
-  args: string[],
-  label: string,
-  // Some hosts require fields beyond command/args before they will load a
-  // server at all. Zed is the live example: see its descriptor below.
-  extraEntryFields: Record<string, unknown> = {},
-): InstallResult {
-  const existing = readJson(path)
-  if (existing === null) {
-    return {
-      ok: false,
-      detail: `${path} could not be read as JSON. Fix or move it, then try again - Ambio will not overwrite configuration it cannot understand.`,
-      paths: [path],
-    }
-  }
-  if (!jsonObject(existing) || existing[key] !== undefined && !jsonObject(existing[key])) {
-    return { ok: false, detail: `${path} is valid JSON, but must contain an object with a "${key}" server map. Fix that structure, then try again; Ambio left it unchanged.`, paths: [path] }
-  }
-  const servers = (existing[key] ?? {}) as Record<string, unknown>
-  existing[key] = { ...servers, ambio: { ...extraEntryFields, command, args } }
-  writeJson(path, existing)
-  return { ok: true, detail: `Added Ambio to ${label}.`, paths: [path] }
+const entryPath = (location: ServerLocation, name = 'ambio') => [...location.keyPath, name]
+
+/** The entry this location has, or undefined. Throws when the file cannot be read. */
+function readEntry(location: ServerLocation, name = 'ambio'): unknown {
+  return valueAt(readConfig(location.path, location.format), entryPath(location, name))
+}
+
+/** An argument naming Ambio's own MCP server script, from any Ambio build. */
+const AMBIO_SERVER_SCRIPT = /(?:^|[\\/])ambio-mcp\.(?:ts|mjs|js)$/
+
+const stringArgs = (entry: unknown): string[] | undefined =>
+  isObject(entry) && Array.isArray(entry.args) && entry.args.every(arg => typeof arg === 'string') ? entry.args as string[] : undefined
+
+/** Whether an entry starts an Ambio server, rather than a wrapper of someone's own. */
+export const launchesAmbio = (entry: unknown): boolean => !!stringArgs(entry)?.some(arg => AMBIO_SERVER_SCRIPT.test(arg))
+
+/**
+ * The `ambio` entry adding Ambio leaves behind: this launch, the fields the
+ * client needs, and whatever else the person set (an environment, a timeout, a
+ * list of tools). Adding Ambio means wanting it on.
+ */
+function installedEntry(current: unknown, defaults: ConfigObject, command: string, args: string[]): ConfigObject {
+  const remote = isObject(current) && ['url', 'serverUrl', 'httpUrl'].some(field => field in current)
+  const kept: ConfigObject = isObject(current) && !remote ? { ...current } : {}
+  if (kept.disabled !== undefined) delete kept.disabled
+  if (kept.enabled === false) kept.enabled = true
+  if (kept.type !== undefined && kept.type !== 'stdio' && kept.type !== 'local') delete kept.type
+  return { ...defaults, ...kept, command, args }
 }
 
 /**
@@ -212,46 +229,16 @@ const TRANSPORT_FIELDS = ['type', 'transport', 'enabled', 'mode', 'source', 'too
  */
 export function installToolsEntry(host: HostDescriptor, command: string, args: string[], projectRoot?: string): string[] {
   const changed: string[] = []
-  const hostArgs = identifiedArgs(args, host.id)
   for (const location of host.serverLocations(projectRoot)) {
-    if (!fs.existsSync(location.path)) continue
     try {
-      if (location.format === 'json') {
-        const document = readJson(location.path)
-        let servers: unknown = document
-        for (const key of location.keyPath) servers = jsonObject(servers) ? servers[key] : undefined
-        if (!jsonObject(servers) || !jsonObject(servers.ambio)) continue
-        const ambio = servers.ambio
-        const entry = { ...Object.fromEntries(TRANSPORT_FIELDS.filter(field => field in ambio).map(field => [field, ambio[field]])), command, args: hostArgs }
-        if (JSON.stringify(servers[TOOLS_SERVER_NAME]) === JSON.stringify(entry)) continue
-        servers[TOOLS_SERVER_NAME] = entry
-        writeJson(location.path, document)
-        changed.push(location.path)
-      } else if (location.format === 'toml') {
-        const source = fs.readFileSync(location.path, 'utf8')
-        if (!/^\s*\[\s*mcp_servers\s*\.\s*(?:ambio|"ambio"|'ambio')\s*\]\s*(?:#.*)?$/m.test(source)) continue
-        const block = [
-          `[mcp_servers.${TOOLS_SERVER_NAME}]`,
-          `command = ${JSON.stringify(command)}`,
-          `args = [${hostArgs.map(arg => JSON.stringify(arg)).join(', ')}]`,
-        ].join('\n')
-        const next = upsertTomlTable(source, /^\s*\[\s*mcp_servers\s*\.\s*(?:ambio-tools|"ambio-tools"|'ambio-tools')\s*\]\s*(?:#.*)?$/, block)
-        if (next === source) continue
-        fs.writeFileSync(location.path, next, 'utf8')
-        changed.push(location.path)
-      } else if (location.format === 'xml') {
-        const source = fs.readFileSync(location.path, 'utf8')
-        if (!source.includes('<entry key="ambio">')) continue
-        const result = upsertJetBrainsXml(location.path, command, hostArgs, TOOLS_SERVER_NAME)
-        if (result.ok && fs.readFileSync(location.path, 'utf8') !== source) changed.push(location.path)
-      }
-    } catch { /* a file Ambio cannot read keeps Ambio's entry alone */ }
+      const ambio = readEntry(location)
+      if (!isObject(ambio)) continue
+      const entry = { ...Object.fromEntries(TRANSPORT_FIELDS.filter(field => field in ambio).map(field => [field, ambio[field]])), command, args: identifiedArgs(args, host.id) }
+      if (editConfig(location.path, location.format, entryPath(location, TOOLS_SERVER_NAME), () => entry)) changed.push(location.path)
+    } catch { /* a file Ambio cannot change keeps Ambio's entry alone */ }
   }
   return changed
 }
-
-/** An argument naming Ambio's own MCP server script, from any Ambio build. */
-const AMBIO_SERVER_SCRIPT = /(?:^|[\\/])ambio-mcp\.(?:ts|mjs|js)$/
 
 /**
  * The same `ambio` entry launched by this Ambio: its command and its leading
@@ -262,10 +249,9 @@ const AMBIO_SERVER_SCRIPT = /(?:^|[\\/])ambio-mcp\.(?:ts|mjs|js)$/
 export function refreshedAmbioLaunch(
   entry: { command?: unknown; args?: unknown }, command: string, args: string[],
 ): { command: string; args: string[] } | undefined {
-  if (!Array.isArray(entry.args) || !entry.args.every(arg => typeof arg === 'string')) return undefined
-  const current = entry.args as string[]
-  const script = current.findIndex(arg => AMBIO_SERVER_SCRIPT.test(arg))
-  if (script < 0) return undefined
+  const current = stringArgs(entry)
+  const script = current?.findIndex(arg => AMBIO_SERVER_SCRIPT.test(arg)) ?? -1
+  if (!current || script < 0) return undefined
   const next = { command, args: [...args, ...current.slice(script + 1)] }
   return entry.command === next.command && JSON.stringify(current) === JSON.stringify(next.args) ? undefined : next
 }
@@ -280,57 +266,83 @@ export function refreshedAmbioLaunch(
 export function refreshAmbioEntry(host: HostDescriptor, command: string, args: string[], projectRoots: string[] = []): string[] {
   const locations = new Map<string, ServerLocation>()
   for (const location of [...host.serverLocations(), ...projectRoots.flatMap(root => host.serverLocations(root))]) {
-    locations.set(JSON.stringify(location), location)
+    locations.set(JSON.stringify([location.path, location.keyPath]), location)
   }
   const changed = new Set<string>()
   for (const location of locations.values()) {
     if (!fs.existsSync(location.path)) continue
     try {
-      if (location.format === 'json') {
-        const document = readJson(location.path)
-        let servers: unknown = document
-        for (const key of location.keyPath) servers = jsonObject(servers) ? servers[key] : undefined
-        if (!jsonObject(servers) || !jsonObject(servers.ambio)) continue
-        const next = refreshedAmbioLaunch(servers.ambio, command, args)
-        if (!next) continue
-        servers.ambio = { ...servers.ambio, ...next }
-        writeJson(location.path, document)
-        changed.add(location.path)
-      } else if (location.format === 'toml') {
-        const source = fs.readFileSync(location.path, 'utf8')
-        const newline = source.includes('\r\n') ? '\r\n' : '\n'
-        const lines = source.split(/\r?\n/)
-        const start = lines.findIndex(line => /^\s*\[\s*mcp_servers\s*\.\s*(?:ambio|"ambio"|'ambio')\s*\]\s*(?:#.*)?$/.test(line))
-        if (start < 0) continue
-        let end = lines.findIndex((line, index) => index > start && /^\s*\[/.test(line))
-        if (end < 0) end = lines.length
-        const commandLine = lines.findIndex((line, index) => index > start && index < end && /^\s*command\s*=/.test(line))
-        const argsLine = lines.findIndex((line, index) => index > start && index < end && /^\s*args\s*=\s*\[.*\]\s*$/.test(line))
-        if (commandLine < 0 || argsLine < 0) continue
-        let entry: { command?: unknown; args?: unknown }
-        try {
-          entry = {
-            command: JSON.parse(lines[commandLine].replace(/^\s*command\s*=\s*/, '').trim()),
-            args: JSON.parse(lines[argsLine].replace(/^\s*args\s*=\s*/, '').trim()),
-          }
-        } catch { continue } // literal strings or a split array: leave it
-        const next = refreshedAmbioLaunch(entry, command, args)
-        if (!next) continue
-        lines[commandLine] = `command = ${JSON.stringify(next.command)}`
-        lines[argsLine] = `args = [${next.args.map(arg => JSON.stringify(arg)).join(', ')}]`
-        fs.writeFileSync(location.path, lines.join(newline), 'utf8')
-        changed.add(location.path)
-      } else {
-        const source = fs.readFileSync(location.path, 'utf8')
-        const next = refreshJetBrainsLaunch(source, command, args)
-        if (next === source) continue
-        fs.writeFileSync(location.path, next, 'utf8')
-        changed.add(location.path)
-      }
-    } catch { /* a file Ambio cannot read keeps its entry */ }
+      if (editConfig(location.path, location.format, entryPath(location), entry => {
+        const next = isObject(entry) ? refreshedAmbioLaunch(entry, command, args) : undefined
+        return next ? { ...entry as ConfigObject, ...next } : entry
+      })) changed.add(location.path)
+    } catch { /* a file Ambio cannot change keeps its entry */ }
   }
   return [...changed]
 }
+
+/**
+ * Whether this host was set up by a version of Ambio that wrote somewhere the
+ * client does not read, or not everywhere it does. Installing again moves it;
+ * once moved this is false, so nothing the person removes later comes back.
+ * Installing turns Ambio on, so an entry they turned off stays where it is.
+ */
+export function needsMigration(host: HostDescriptor): boolean {
+  const former = (host.formerIds ?? []).map(id => `--ambio-host=${id}`)
+  const has = (location: RetiredLocation, matches: (entry: unknown) => boolean) => {
+    try { return location.format === 'xml' ? hasXmlEntry(location.path) : matches(readEntry(location)) } catch { return false }
+  }
+  const off = (entry: unknown) => entryProblem(entry)?.kind === 'disabled'
+  const locations = host.serverLocations()
+  if (locations.some(location => location.role === 'setup' && has(location, off))) return false
+  return (host.retiredLocations?.() ?? []).some(location => has(location, entry => launchesAmbio(entry) && !off(entry)))
+    || locations.some(location => has(location, entry => launchesAmbio(entry) && !off(entry) && !!stringArgs(entry)?.some(arg => former.includes(arg))))
+}
+
+// ── The JetBrains file Ambio wrote before it knew the real one ───────────────
+
+/** Whether an earlier Ambio put its own component into this IDE options file. */
+function hasXmlEntry(path: string, name = 'ambio'): boolean {
+  try { return fs.readFileSync(path, 'utf8').includes(`<entry key="${name}">`) } catch { return false }
+}
+
+/** An options document without Ambio's `name` entry. */
+export function removeXmlAmbioEntry(source: string, name = 'ambio'): string {
+  return source.replace(new RegExp(`[ \\t]*<entry key="${name}">[\\s\\S]*?<\\/entry>\\r?\\n?`), '')
+}
+
+/** What is left of a document only Ambio ever wrote: its component, with no servers. */
+const EMPTY_JETBRAINS_XML = /^\s*<application>\s*<component name="LlmMcpServers">\s*<option name="servers">\s*<map>\s*<\/map>\s*<\/option>\s*<\/component>\s*<\/application>\s*$/
+
+/** Take the named entries out of a location, whatever its format. True when it changed. */
+export function removeEntries(location: RetiredLocation, names: string[], only: (entry: unknown) => boolean = () => true): boolean {
+  if (!fs.existsSync(location.path)) return false
+  if (location.format === 'xml') {
+    const source = fs.readFileSync(location.path, 'utf8')
+    const next = names.reduce((text, name) => removeXmlAmbioEntry(text, name), source)
+    if (next === source) return false
+    if (EMPTY_JETBRAINS_XML.test(next)) fs.rmSync(location.path)
+    else fs.writeFileSync(location.path, next, 'utf8')
+    return true
+  }
+  let changed = false
+  for (const name of names) {
+    changed = editConfig(location.path, location.format, entryPath(location, name), entry => only(entry) ? undefined : entry) || changed
+  }
+  // A project file that only ever held Ambio goes with it.
+  if (changed && location.role === 'project') {
+    const left = readConfig(location.path, location.format)
+    const servers = valueAt(left, location.keyPath)
+    if (Object.keys(left).length === 1 && isObject(servers) && Object.keys(servers).length === 0) {
+      fs.rmSync(location.path)
+      try { fs.rmdirSync(dirname(location.path)) } catch { /* holds other files */ }
+    }
+  }
+  return changed
+}
+
+/** Ambio's own entries, as opposed to a wrapper someone wrote under its name. */
+const ownEntry = (entry: unknown) => launchesAmbio(entry) || !!stringArgs(entry)?.some(arg => /(?:^|[\\/])ambio-tools\.(?:ts|mjs|js)$/.test(arg))
 
 function installCommandFile(path: string, brief: string): string {
   fs.mkdirSync(join(path, '..'), { recursive: true })
@@ -411,134 +423,32 @@ function identifiedArgs(args: string[], hostId: string): string[] {
   return [...args, `--ambio-host=${hostId}`]
 }
 
-function upsertTomlTable(source: string, table: RegExp, block: string): string {
-  const newline = source.includes('\r\n') ? '\r\n' : '\n'
-  const lines = source.split(/\r?\n/)
-  const tableHeader = /^\s*\[[^\]]+\]\s*(?:#.*)?$/
-  const start = lines.findIndex(line => table.test(line))
-
-  if (start < 0) {
-    return source.trimEnd() + (source.trim() ? newline + newline : '') + block.replaceAll('\n', newline) + newline
+/** What stops this entry from starting Ambio on this computer. */
+function entryProblem(entry: unknown): { kind: ConfigurationProblem['kind']; detail: string } | undefined {
+  if (!isObject(entry) || typeof entry.command !== 'string' || !entry.command.trim() || entry.args !== undefined && !stringArgs(entry)) {
+    return { kind: 'malformed', detail: 'Its Ambio entry is incomplete' }
   }
-
-  let end = start + 1
-  while (end < lines.length && !tableHeader.test(lines[end])) end += 1
-  lines.splice(start, end - start, ...block.split('\n'), '')
-  return lines.join(newline)
+  if (entry.disabled === true || entry.enabled === false) return { kind: 'disabled', detail: 'Ambio is turned off in its settings' }
+  const args = stringArgs(entry) ?? []
+  const programs = [entry.command, ...(args[0] === 'mcp-run' ? [args[1]] : []), ...args.filter(arg => AMBIO_SERVER_SCRIPT.test(arg))]
+  const gone = programs.find(file => typeof file === 'string' && isAbsolute(file) && !fs.existsSync(file))
+  return gone ? { kind: 'missing', detail: 'It starts a copy of Ambio that is no longer on this computer' } : undefined
 }
 
-/**
- * XML attribute values are user-controlled here: `command` is an absolute node
- * path and the args carry the MCP path and project root. A home directory
- * containing & or < is enough to corrupt a real IDE configuration file, so
- * every value is escaped rather than interpolated raw.
- */
-export function escapeXmlAttribute(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&apos;')
-}
-
-function refreshJetBrainsLaunch(source: string, command: string, args: string[]): string {
-  return source.replace(/<entry key="ambio">[\s\S]*?<\/entry>/, entry =>
-    entry.replace(/(<McpServerConfiguration\b[^>]*?\bcommand=")([^"]*)("[^>]*>[\s\S]*?<args>)([\s\S]*?)(<\/args>)/,
-      (match, opening, currentCommand, argsOpening, xmlArgs, argsClosing) => {
-        const argPattern = /<arg value="([^"]*)"\s*\/>/g
-        if (xmlArgs.replace(argPattern, '').trim()) return match
-        const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
-        const decode = (value: string) => value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => entities[name])
-        const current = [...xmlArgs.matchAll(argPattern)].map(([, value]) => decode(value))
-        const next = refreshedAmbioLaunch({ command: decode(currentCommand), args: current }, command, args)
-        if (!next) return match
-        const leading = xmlArgs.match(/^\s*/)?.[0] ?? ''
-        const trailing = xmlArgs.match(/\s*$/)?.[0] ?? ''
-        const gap = xmlArgs.match(/\/>(\s+)<arg/)?.[1] ?? (leading || ' ')
-        const newArgs = next.args.map(arg => `<arg value="${escapeXmlAttribute(arg)}" />`).join(gap)
-        return opening + escapeXmlAttribute(next.command) + argsOpening + leading + newArgs + trailing + argsClosing
-      }))
-}
-
-export function upsertJetBrainsXml(
-  path: string,
-  command: string,
-  args: string[],
-  // Ambio's own server, or Ambio tools beside it.
-  name = 'ambio',
-): InstallResult {
-  try {
-    fs.mkdirSync(join(path, '..'), { recursive: true })
-    const argsXml = args
-      .map(arg => `<arg value="${escapeXmlAttribute(arg)}" />`)
-      .join('\n              ')
-    const ambioEntry = [
-      `        <entry key="${name}">`,
-      '          <value>',
-      `            <McpServerConfiguration name="${name}" command="${escapeXmlAttribute(command)}">`,
-      '              <args>',
-      `              ${argsXml}`,
-      '              </args>',
-      '            </McpServerConfiguration>',
-      '          </value>',
-      '        </entry>',
-    ].join('\n')
-
-    if (!fs.existsSync(path)) {
-      const initialXml = [
-        '<application>',
-        '  <component name="LlmMcpServers">',
-        '    <option name="servers">',
-        '      <map>',
-        ambioEntry,
-        '      </map>',
-        '    </option>',
-        '  </component>',
-        '</application>',
-      ].join('\n')
-      fs.writeFileSync(path, initialXml, 'utf8')
-      return { ok: true, detail: 'Configured Ambio for JetBrains AI Assistant.', paths: [path] }
-    }
-
-    const existing = fs.readFileSync(path, 'utf8')
-    let updated: string
-    if (existing.includes(`<entry key="${name}">`)) {
-      updated = existing.replace(new RegExp(`<entry key="${name}">[\\s\\S]*?<\\/entry>`), ambioEntry.trim())
-    } else if (existing.includes('<map>')) {
-      updated = existing.replace('<map>', `<map>\n${ambioEntry}`)
-    } else {
-      updated = existing.replace(
-        '</component>',
-        `  <option name="servers">\n      <map>\n${ambioEntry}\n      </map>\n    </option>\n  </component>`,
-      )
-    }
-
-    // Every branch above is a string replace, and a replace that matches
-    // nothing returns the input untouched. Writing that back and reporting
-    // success would tell the user Ambio was installed into a file it never
-    // changed - so an unrecognised document is a failure, not a silent no-op.
-    if (updated === existing) {
-      if (existing.includes(ambioEntry.trim())) {
-        return { ok: true, detail: 'Ambio is already configured for JetBrains AI Assistant.', paths: [] }
-      }
+/** How this client starts Ambio, read from the client's own settings. */
+export function configuredLaunch(host: HostDescriptor, projectRoot?: string): { path: string; command: string; args: string[]; env: Record<string, string> } | undefined {
+  const locations = host.serverLocations(projectRoot)
+  for (const location of [...locations.filter(item => item.role === 'setup'), ...locations.filter(item => item.role !== 'setup')]) {
+    try {
+      const entry = readEntry(location)
+      if (!isObject(entry) || entryProblem(entry)) continue
       return {
-        ok: false,
-        detail: `Could not find an MCP server section to update in ${path}. `
-          + 'Add Ambio through Settings > Tools > AI Assistant > MCP Servers instead.',
-        paths: [path],
+        path: location.path, command: entry.command as string, args: stringArgs(entry) ?? [],
+        env: Object.fromEntries(Object.entries(isObject(entry.env) ? entry.env : {}).filter((item): item is [string, string] => typeof item[1] === 'string')),
       }
-    }
-
-    fs.writeFileSync(path, updated, 'utf8')
-    return { ok: true, detail: 'Added Ambio to JetBrains AI Assistant.', paths: [path] }
-  } catch (error) {
-    return {
-      ok: false,
-      detail: `Could not write JetBrains configuration: ${error instanceof Error ? error.message : String(error)}`,
-      paths: [path],
-    }
+    } catch { /* reported by inspectHostConfiguration */ }
   }
+  return undefined
 }
 
 /**
@@ -550,64 +460,31 @@ export function inspectHostConfiguration(
 ): HostConfigurationStatus {
   const configuredPaths = new Set<string>()
   const unreadablePaths = new Set<string>()
+  const problems: ConfigurationProblem[] = []
+  const without: string[] = []
 
-  for (const location of host.serverLocations(projectRoot)) {
-    if (!fs.existsSync(location.path)) continue
-
-    if (location.format === 'json') {
-      const config = readJson(location.path)
-      if (!jsonObject(config)) {
-        unreadablePaths.add(location.path)
-        continue
-      }
-      let servers: unknown = config
-      for (const key of location.keyPath) {
-        if (servers === undefined) break
-        if (!jsonObject(servers)) { unreadablePaths.add(location.path); break }
-        servers = (servers as Record<string, unknown>)[key]
-      }
-      if (servers !== undefined && !jsonObject(servers)) unreadablePaths.add(location.path)
-      if (
-        servers !== null &&
-        typeof servers === 'object' &&
-        !Array.isArray(servers) &&
-        Object.prototype.hasOwnProperty.call(servers, 'ambio')
-      ) {
-        configuredPaths.add(location.path)
-      }
-      continue
-    }
-
-    if (location.format === 'toml') {
-      try {
-        const config = fs.readFileSync(location.path, 'utf8')
-        if (/^\s*\[\s*mcp_servers\s*\.\s*(?:ambio|"ambio"|'ambio')\s*\]\s*(?:#.*)?$/m.test(config)) {
-          configuredPaths.add(location.path)
-        }
-      } catch {
-        unreadablePaths.add(location.path)
-      }
-      continue
-    }
-
-    if (location.format === 'xml') {
-      try {
-        const content = fs.readFileSync(location.path, 'utf8')
-        if (content.includes('key="ambio"') || content.includes('name="ambio"')) {
-          configuredPaths.add(location.path)
-        }
-      } catch {
-        unreadablePaths.add(location.path)
-      }
-    }
+  const locations = host.serverLocations(projectRoot)
+  for (const location of locations) {
+    let entry: unknown
+    try {
+      const config = readConfig(location.path, location.format)
+      const servers = valueAt(config, location.keyPath)
+      if (location.keyPath.some((_, depth) => { const value = valueAt(config, location.keyPath.slice(0, depth + 1)); return value !== undefined && !isObject(value) })) unreadablePaths.add(location.path)
+      entry = isObject(servers) && Object.hasOwn(servers, 'ambio') ? servers.ambio ?? null : undefined
+    } catch { unreadablePaths.add(location.path); continue }
+    if (entry === undefined) { if (location.role === 'setup') without.push(location.path); continue }
+    configuredPaths.add(location.path)
+    const problem = entryProblem(entry)
+    if (problem) problems.push({ path: location.path, ...problem })
+  }
+  // Two apps read two files, and only one of them has Ambio.
+  if (locations.some(location => location.role === 'setup' && configuredPaths.has(location.path))) {
+    problems.push(...without.filter(path => !unreadablePaths.has(path)).map(path => ({ path, kind: 'absent' as const, detail: 'One of its settings files does not have Ambio' })))
   }
 
   const isDesktopChat = host.triggerKind === 'chat prompt'
   const inheritedPaths = (host.inheritedServerLocations?.(projectRoot) ?? []).filter(location => {
-    if (location.format !== 'json' || !fs.existsSync(location.path)) return false
-    let value: unknown = readJson(location.path)
-    for (const key of location.keyPath) value = jsonObject(value) ? value[key] : undefined
-    return jsonObject(value) && Object.hasOwn(value, 'ambio')
+    try { return readEntry(location) !== undefined } catch { return false }
   }).map(location => location.path)
   inheritedPaths.push(...(host.inheritedSkillPaths?.() ?? []).filter(path => fs.existsSync(path)))
 
@@ -615,11 +492,12 @@ export function inspectHostConfiguration(
     configured: configuredPaths.size > 0,
     configuredPaths: [...configuredPaths],
     unreadablePaths: [...unreadablePaths],
+    problems,
     workflowInstalled: (isDesktopChat || (() => {
       const path = host.commandPath?.(projectRoot)
       return path ? [path, ...(host.additionalCommandPaths?.() ?? [])].every(path =>
         fs.existsSync(path) && !fs.existsSync(buildSkillPath(path))) : false
-    })()) && (host.ruleFiles?.(projectRoot) ?? []).every(ruleInstalled),
+    })()) && (host.ruleFiles?.(projectRoot) ?? []).every(rulePresent),
     workflowPath: host.commandPath?.(projectRoot) ?? null,
     inheritedPaths: [...new Set(inheritedPaths)],
   }
@@ -628,45 +506,120 @@ export function inspectHostConfiguration(
 /** A user-supplied config location for a host Ambio could not find itself. */
 export type ConfigOverrides = Record<string, string>
 
+type HostSpec = Omit<HostDescriptor, 'install' | 'ruleFiles' | 'ruleCleanupFiles'> & {
+  /** Said when it worked. */
+  added: string
+}
+
+/** Add Ambio to one client: every file it reads, then its skill and rule. */
+function installHost(host: HostDescriptor, added: string, command: string, args: string[], brief: string, projectRoot?: string): InstallResult {
+  const hostArgs = identifiedArgs(args, host.id)
+  const locations = host.serverLocations(projectRoot)
+  const paths = new Set<string>()
+  const failures: string[] = []
+  let written = 0
+  const entry = (current: unknown) => installedEntry(current, host.entryDefaults ?? {}, command, hostArgs)
+
+  for (const location of locations.filter(item => item.role === 'setup')) {
+    paths.add(location.path)
+    try { editConfig(location.path, location.format, entryPath(location), entry); written += 1 } catch (error) { failures.push(message(error)) }
+  }
+  if (!written) return { ok: false, detail: failures.join(' '), paths: [...paths] }
+
+  // Other places the client looks can hold an older entry that would win.
+  for (const location of locations.filter(item => item.role !== 'setup')) {
+    try {
+      if (!launchesAmbio(readEntry(location))) continue
+      if (location.role === 'project') removeEntries(location, ['ambio', TOOLS_SERVER_NAME], ownEntry)
+      else editConfig(location.path, location.format, entryPath(location), entry)
+      paths.add(location.path)
+    } catch (error) { failures.push(message(error)) }
+  }
+  for (const location of host.retiredLocations?.() ?? []) {
+    try { if (removeEntries(location, ['ambio', TOOLS_SERVER_NAME], ownEntry)) paths.add(location.path) } catch { /* the client does not read it */ }
+  }
+
+  const notes: string[] = []
+  const attempt = (work: () => void) => {
+    try { work() } catch (error) {
+      if (error instanceof KeptRuleError) notes.push(error.message)
+      else failures.push(message(error))
+    }
+  }
+  for (const path of host.retiredSkillPaths?.() ?? []) attempt(() => { if (fs.existsSync(path)) { fs.rmSync(path); try { fs.rmdirSync(dirname(path)) } catch { /* holds other files */ } } })
+  for (const path of [host.commandPath?.(projectRoot), ...(host.additionalCommandPaths?.() ?? [])]) {
+    if (path) attempt(() => { for (const file of installAgentSkill(path, brief)) paths.add(file) })
+  }
+  attempt(() => { for (const file of host.installExtras?.(brief, projectRoot) ?? []) paths.add(file) })
+  if (host.id === 'muse') attempt(() => installMuseContext(projectRoot))
+  const rules = host.ruleFiles?.(projectRoot) ?? []
+  for (const rule of rules) attempt(() => { installAgentRule(rule); paths.add(rule.path) })
+
+  const finished = [added, ...(rules.length ? ['Added project instructions to draw structural changes before code.'] : ['Draw-first guidance is available through Ambio MCP.']), ...notes]
+  return failures.length
+    ? { ok: false, detail: `Ambio was added, but part of the setup needs repair. ${failures.join(' ')}`, paths: [...paths] }
+    : { ok: true, detail: finished.join(' '), paths: [...paths] }
+}
+
+/**
+ * `env` holds the variables that move a client's own folder. They describe this
+ * person's home, so another home (a test's) never uses them.
+ */
 export function buildHosts(
   homeDir = home(),
   explicitAppDataDir?: string,
   platform: NodeJS.Platform = process.platform,
   overrides: ConfigOverrides = {},
+  env: NodeJS.ProcessEnv = homeDir === home() ? process.env : {},
 ): HostDescriptor[] {
-  const paths = getPlatformPaths(homeDir, platform)
+  const paths = getPlatformPaths(homeDir, platform, env)
   const appDataDir = explicitAppDataDir ?? paths.appDataDir
+  const xdgConfig = env.XDG_CONFIG_HOME || join(homeDir, '.config')
 
   // One resolver for both halves of a host. Detection, inspection and install
   // have to agree on the file: an override that moved only the first would
   // report a tool configured while writing somewhere it never reads.
   const primary = (hostId: string, fallback: string): string => overrides[hostId] ?? fallback
+  const skill = (folder: string) => join(folder, 'skills', 'ambio-map', 'SKILL.md')
+  const json = (path: string, key: string | string[], role?: ServerLocation['role']): ServerLocation => ({ format: 'json', path, keyPath: [key].flat(), ...(role ? { role } : {}) })
+  const toml = (path: string, role?: ServerLocation['role']): ServerLocation => ({ format: 'toml', path, keyPath: ['mcp_servers'], ...(role ? { role } : {}) })
 
-  const claudeCodeConfig = primary('claude-code', join(homeDir, '.claude.json'))
+  // Claude Code keeps its state file inside CLAUDE_CONFIG_DIR when that is set,
+  // and beside ~/.claude when it is not.
+  const claudeDir = env.CLAUDE_CONFIG_DIR || join(homeDir, '.claude')
+  const claudeCodeConfig = primary('claude-code', join(env.CLAUDE_CONFIG_DIR || homeDir, '.claude.json'))
   const claudeDesktopConfig = primary(
     'claude-desktop', getClaudeDesktopConfigPath(homeDir, platform, appDataDir),
   )
-  const copilotVsCodeConfig = primary('copilot', getVsCodeUserMcpPath(homeDir, platform, false, appDataDir))
-  const copilotCliConfig = primary('copilot-cli', join(homeDir, '.copilot', 'mcp-config.json'))
-  const codexConfig = primary('codex', join(homeDir, '.codex', 'config.toml'))
-  const grokConfig = primary('grok', join(homeDir, '.grok', 'config.toml'))
+  const copilotDir = env.COPILOT_HOME || join(homeDir, '.copilot')
+  const copilotConfig = primary('copilot-cli', join(copilotDir, 'mcp-config.json'))
+  const vsCodeFiles = [...new Set([
+    ...(overrides.copilot ? [overrides.copilot] : []),
+    getVsCodeUserMcpPath(homeDir, platform, false, appDataDir), getVsCodeUserMcpPath(homeDir, platform, true, appDataDir),
+  ])]
+  const codexConfig = primary('codex', join(env.CODEX_HOME || join(homeDir, '.codex'), 'config.toml'))
+  const grokDir = env.GROK_HOME || join(homeDir, '.grok')
+  const grokConfig = primary('grok', join(grokDir, 'config.toml'))
   // Muse uses XDG configuration on every platform, rather than Electron's
-  // application-data folder. An injected home must never use our real XDG dir.
-  const museDir = join(homeDir === home() ? process.env.XDG_CONFIG_HOME || join(homeDir, '.config') : join(homeDir, '.config'), 'muse')
+  // application-data folder.
+  const museDir = join(xdgConfig, 'muse')
   const museConfig = primary('muse', join(museDir, 'settings.json'))
   const cursorConfig = primary('cursor', join(homeDir, '.cursor', 'mcp.json'))
   const windsurfConfig = primary('windsurf', join(homeDir, '.codeium', 'windsurf', 'mcp_config.json'))
+  // Cascade reads %APPDATA%\devin on Windows and the XDG folder on macOS and
+  // Linux (docs.devin.ai, "mcp_config.json").
+  const devinDir = join(paths.isWin ? appDataDir : xdgConfig, 'devin')
+  const formerDevinDir = join(appDataDir, 'devin')
   const antigravityConfig = primary('antigravity', join(homeDir, '.gemini', 'config', 'mcp_config.json'))
-  const zedConfig = primary('zed', getZedConfigPath(homeDir, platform, appDataDir))
+  const zedConfig = primary('zed', getZedConfigPath(homeDir, platform, appDataDir, env))
+  // AI Assistant keeps one file for every JetBrains IDE. A file someone located
+  // for an earlier Ambio was the per-IDE XML, which it does not read.
+  const jetbrainsConfig = overrides.jetbrains && !/\.xml$/i.test(overrides.jetbrains)
+    ? overrides.jetbrains : join(homeDir, '.ai', 'mcp', 'mcp.json')
   const jetbrainsDirectories = findJetBrainsDirectories(homeDir, platform, appDataDir)
-  const jetbrainsConfig = primary(
-    'jetbrains',
-    jetbrainsDirectories[0]
-      ? join(jetbrainsDirectories[0], 'options', 'llm.mcpServers.xml')
-      : join(appDataDir, 'JetBrains', 'options', 'llm.mcpServers.xml'),
-  )
+  const oldJetBrains = jetbrainsDirectories.length > 0 && !jetbrainsDirectories.some(jetBrainsReadsMcpJson)
 
-  const hosts: HostDescriptor[] = [
+  const hosts: HostSpec[] = [
     // ── Anthropic Claude Family ──────────────────────────────────────────────
     {
       id: 'claude-code',
@@ -682,38 +635,20 @@ export function buildHosts(
       configPath: () => claudeCodeConfig,
       // ~/.claude.json sits directly in the home directory, so its parent
       // proves nothing. The CLI's own ~/.claude directory is the real marker.
-      detectPaths: () => [join(homeDir, '.claude')],
+      detectPaths: () => [claudeDir],
       serverLocations: projectRoot => [
-        { format: 'json', path: claudeCodeConfig, keyPath: ['mcpServers'] },
+        json(claudeCodeConfig, 'mcpServers', 'setup'),
         ...(projectRoot ? [
-          ...projectPathVariants(projectRoot).map(projectPath => ({
-            format: 'json' as const,
-            path: claudeCodeConfig,
-            keyPath: ['projects', projectPath, 'mcpServers'],
-          })),
-          {
-            format: 'json' as const,
-            path: join(projectRoot, '.mcp.json'),
-            keyPath: ['mcpServers'],
-          },
+          ...projectPathVariants(projectRoot).map(projectPath => json(claudeCodeConfig, ['projects', projectPath, 'mcpServers'])),
+          json(join(projectRoot, '.mcp.json'), 'mcpServers'),
         ] : []),
       ],
-      commandPath: () => join(homeDir, '.claude', 'skills', 'ambio-map', 'SKILL.md'),
+      commandPath: () => skill(claudeDir),
       command: '/ambio-map',
       triggerKind: 'slash command',
       restartAction: 'Restart CLI session',
       restartDetail: 'Close the existing terminal session and run claude in a new one, or run /skills reload.',
-      install: (command, args, brief) => {
-        const hostArgs = identifiedArgs(args, 'claude-code')
-        const result = installJsonServer(claudeCodeConfig, 'mcpServers', command, hostArgs, 'Claude Code')
-        if (!result.ok) return result
-        const skillPaths = installAgentSkill(join(homeDir, '.claude', 'skills', 'ambio-map', 'SKILL.md'), brief)
-        return {
-          ok: true,
-          detail: 'Added Ambio and installed the /ambio-map skill. Restart Claude Code only if its skills folder was created after this session started.',
-          paths: [...result.paths, ...skillPaths],
-        }
-      },
+      added: 'Added Ambio and installed the /ambio-map skill. Restart Claude Code only if its skills folder was created after this session started.',
     },
     {
       id: 'claude-desktop',
@@ -723,77 +658,20 @@ export function buildHosts(
       modality: 'desktop',
       modalityLabel: 'Claude Desktop',
       configPath: () => claudeDesktopConfig,
-      serverLocations: () => [
-        { format: 'json', path: claudeDesktopConfig, keyPath: ['mcpServers'] },
-      ],
+      serverLocations: () => [json(claudeDesktopConfig, 'mcpServers', 'setup')],
       command: 'Ask Claude in chat to map this project',
       triggerKind: 'chat prompt',
       promptText: "Use Ambio's tools (get_architecture, edit_systems) to map this codebase's architecture into a semantic system tree.",
       restartAction: 'Quit & Relaunch Claude Desktop',
       restartDetail: 'Fully quit Claude Desktop (Cmd+Q on macOS, Alt+F4 on Windows) and relaunch it.',
-      install: (command, args) => {
-        const hostArgs = identifiedArgs(args, 'claude-desktop')
-        const target = claudeDesktopConfig
-        const result = installJsonServer(target, 'mcpServers', command, hostArgs, 'Claude Desktop')
-        if (!result.ok) return result
-        return {
-          ok: true,
-          detail: 'Added Ambio to Claude Desktop. Quit and restart Claude Desktop to load the tools.',
-          paths: result.paths,
-        }
-      },
+      added: 'Added Ambio to Claude Desktop. Quit and restart Claude Desktop to load the tools.',
     },
 
     // ── GitHub Copilot Family ────────────────────────────────────────────────
-    {
-      id: 'copilot',
-      label: 'GitHub Copilot (VS Code)',
-      familyId: 'copilot',
-      familyLabel: 'GitHub Copilot',
-      modality: 'vscode',
-      modalityLabel: 'VS Code Extension',
-      configPath: () => copilotVsCodeConfig,
-      serverLocations: projectRoot => [
-        { format: 'json', path: copilotVsCodeConfig, keyPath: ['servers'] },
-        { format: 'json', path: getVsCodeUserMcpPath(homeDir, platform, true, appDataDir), keyPath: ['servers'] },
-        ...(projectRoot ? [
-          {
-            format: 'json' as const,
-            path: join(projectRoot, '.vscode', 'mcp.json'),
-            keyPath: ['servers'],
-          },
-        ] : []),
-        { format: 'json', path: copilotCliConfig, keyPath: ['mcpServers'] },
-      ],
-      commandPath: () => join(homeDir, '.copilot', 'skills', 'ambio-map', 'SKILL.md'),
-      command: '/ambio-map',
-      triggerKind: 'slash command',
-      restartAction: 'Reload VS Code Window',
-      restartDetail: 'Press Cmd+Shift+P (or Ctrl+Shift+P) and run "Developer: Reload Window".',
-      install: (command, args, brief, projectRoot) => {
-        const hostArgs = identifiedArgs(args, 'copilot')
-        const userMcp = copilotVsCodeConfig
-        const user = installJsonServer(userMcp, 'servers', command, hostArgs, 'VS Code User MCP')
-        const paths = [...user.paths]
-        let configured = user.ok
-
-        if (projectRoot) {
-          const ws = installJsonServer(join(projectRoot, '.vscode', 'mcp.json'), 'servers', command, hostArgs, 'Workspace VS Code')
-          paths.push(...ws.paths)
-          configured = configured || ws.ok
-
-          const legacyPrompt = join(projectRoot, '.github', 'prompts', 'ambio-map.prompt.md')
-          if (removeGeneratedFile(legacyPrompt, brief)) paths.push(legacyPrompt)
-        }
-
-        paths.push(...installAgentSkill(join(homeDir, '.copilot', 'skills', 'ambio-map', 'SKILL.md'), brief))
-        return {
-          ok: configured,
-          detail: 'Added Ambio and installed the /ambio-map Agent Skill for Copilot in VS Code. Reload your window to apply.',
-          paths,
-        }
-      },
-    },
+    // Copilot in VS Code reads the CLI's own file ("Copilot Global" in its
+    // guided setup), so the two are one setup. The editor's `servers` files
+    // serve only its deprecated local harness: an entry there is kept current,
+    // never added.
     {
       id: 'copilot-cli',
       label: 'GitHub Copilot CLI',
@@ -801,25 +679,24 @@ export function buildHosts(
       familyLabel: 'GitHub Copilot',
       modality: 'cli',
       modalityLabel: 'Copilot CLI',
-      configPath: () => copilotCliConfig,
-      serverLocations: () => [
-        { format: 'json', path: copilotCliConfig, keyPath: ['mcpServers'] },
+      sharedSurfaces: [{ id: 'copilot', label: 'GitHub Copilot in VS Code' }],
+      formerIds: ['copilot'],
+      configPath: () => copilotConfig,
+      serverLocations: projectRoot => [
+        json(copilotConfig, 'mcpServers', 'setup'),
+        ...vsCodeFiles.map(path => json(path, 'servers')),
+        ...(projectRoot ? [json(join(projectRoot, '.vscode', 'mcp.json'), 'servers', 'project')] : []),
       ],
-      commandPath: () => join(homeDir, '.copilot', 'skills', 'ambio-map', 'SKILL.md'),
+      entryDefaults: { type: 'local', tools: ['*'] },
+      commandPath: () => skill(copilotDir),
       command: '/ambio-map',
       triggerKind: 'slash command',
       restartAction: 'Restart CLI session',
       restartDetail: 'Run /skills reload in Copilot CLI, or exit and start a new terminal session.',
-      install: (command, args, brief) => {
-        const hostArgs = identifiedArgs(args, 'copilot-cli')
-        const user = installJsonServer(copilotCliConfig, 'mcpServers', command, hostArgs, 'Copilot CLI')
-        const paths = [...user.paths]
-        paths.push(...installAgentSkill(join(homeDir, '.copilot', 'skills', 'ambio-map', 'SKILL.md'), brief))
-        return {
-          ok: user.ok,
-          detail: 'Added Ambio and installed the /ambio-map Agent Skill for Copilot CLI.',
-          paths,
-        }
+      added: 'Added Ambio and installed the /ambio-map Agent Skill for GitHub Copilot, in its CLI and in VS Code.',
+      installExtras: (brief, projectRoot) => {
+        const legacyPrompt = projectRoot && join(projectRoot, '.github', 'prompts', 'ambio-map.prompt.md')
+        return legacyPrompt && removeGeneratedFile(legacyPrompt, brief) ? [legacyPrompt] : []
       },
     },
 
@@ -840,39 +717,15 @@ export function buildHosts(
       ],
       configPath: () => codexConfig,
       serverLocations: projectRoot => [
-        { format: 'toml', path: codexConfig },
-        ...(projectRoot
-          ? [{ format: 'toml' as const, path: join(projectRoot, '.codex', 'config.toml') }]
-          : []),
+        toml(codexConfig, 'setup'),
+        ...(projectRoot ? [toml(join(projectRoot, '.codex', 'config.toml'))] : []),
       ],
-      commandPath: () => join(homeDir, '.agents', 'skills', 'ambio-map', 'SKILL.md'),
+      commandPath: () => skill(join(homeDir, '.agents')),
       command: '$ambio-map',
       triggerKind: 'skill command',
       restartAction: 'Start fresh Codex session',
       restartDetail: 'Exit the current terminal session and launch codex in your project.',
-      install: (command, args, brief) => {
-        const path = codexConfig
-        fs.mkdirSync(join(homeDir, '.codex'), { recursive: true })
-        const existing = fs.existsSync(path) ? fs.readFileSync(path, 'utf8') : ''
-        const hostArgs = identifiedArgs(args, 'codex')
-        const block = [
-          '[mcp_servers.ambio]',
-          `command = ${JSON.stringify(command)}`,
-          `args = [${hostArgs.map(a => JSON.stringify(a)).join(', ')}]`,
-        ].join('\n')
-        const next = upsertTomlTable(
-          existing,
-          /^\s*\[\s*mcp_servers\s*\.\s*(?:ambio|"ambio"|'ambio')\s*\]\s*(?:#.*)?$/,
-          block,
-        )
-        fs.writeFileSync(path, next, 'utf8')
-        const skillPaths = installAgentSkill(join(homeDir, '.agents', 'skills', 'ambio-map', 'SKILL.md'), brief)
-        return {
-          ok: true,
-          detail: 'Added Ambio and installed the $ambio-map skill. Restart Codex if it is not visible yet.',
-          paths: [path, ...skillPaths],
-        }
-      },
+      added: 'Added Ambio and installed the $ambio-map skill. Restart Codex if it is not visible yet.',
     },
 
     // ── Grok Build ───────────────────────────────────────────────────────────
@@ -885,39 +738,24 @@ export function buildHosts(
       modalityLabel: 'Grok Build CLI',
       configPath: () => grokConfig,
       inheritedServerLocations: projectRoot => [
-        { format: 'json', path: claudeCodeConfig, keyPath: ['mcpServers'] },
-        { format: 'json', path: cursorConfig, keyPath: ['mcpServers'] },
+        json(claudeCodeConfig, 'mcpServers'),
+        json(cursorConfig, 'mcpServers'),
         ...(projectRoot ? grokProjectDirectories(projectRoot).flatMap(root => [
-          { format: 'json' as const, path: join(root, '.mcp.json'), keyPath: ['mcpServers'] },
-          { format: 'json' as const, path: join(root, '.cursor', 'mcp.json'), keyPath: ['mcpServers'] },
+          json(join(root, '.mcp.json'), 'mcpServers'),
+          json(join(root, '.cursor', 'mcp.json'), 'mcpServers'),
         ]) : []),
       ],
-      inheritedSkillPaths: () => ['.agents', '.claude'].map(dir => join(homeDir, dir, 'skills', 'ambio-map', 'SKILL.md')),
+      inheritedSkillPaths: () => ['.agents', '.claude'].map(dir => skill(join(homeDir, dir))),
       serverLocations: projectRoot => [
-        { format: 'toml', path: grokConfig },
-        ...(projectRoot ? grokProjectDirectories(projectRoot).map(root => ({ format: 'toml' as const, path: join(root, '.grok', 'config.toml') })) : []),
+        toml(grokConfig, 'setup'),
+        ...(projectRoot ? grokProjectDirectories(projectRoot).map(root => toml(join(root, '.grok', 'config.toml'))) : []),
       ],
-      commandPath: () => join(homeDir, '.grok', 'skills', 'ambio-map', 'SKILL.md'),
+      commandPath: () => skill(grokDir),
       command: '/ambio-map',
       triggerKind: 'slash command',
       restartAction: 'Start fresh Grok session',
       restartDetail: 'Exit the current session and run grok in your project. Use /mcps to check Ambio and /ambio-map to map it.',
-      install: (command, args, brief) => {
-        const existing = fs.existsSync(grokConfig) ? fs.readFileSync(grokConfig, 'utf8') : ''
-        const block = [
-          '[mcp_servers.ambio]',
-          `command = ${JSON.stringify(command)}`,
-          `args = [${identifiedArgs(args, 'grok').map(arg => JSON.stringify(arg)).join(', ')}]`,
-        ].join('\n')
-        fs.mkdirSync(join(grokConfig, '..'), { recursive: true })
-        fs.writeFileSync(grokConfig, upsertTomlTable(existing,
-          /^\s*\[\s*mcp_servers\s*\.\s*(?:ambio|"ambio"|'ambio')\s*\]\s*(?:#.*)?$/, block), 'utf8')
-        return {
-          ok: true,
-          detail: 'Added Ambio and installed /ambio-map and /ambio-build for Grok Build. Start a fresh Grok session.',
-          paths: [grokConfig, ...installAgentSkill(join(homeDir, '.grok', 'skills', 'ambio-map', 'SKILL.md'), brief)],
-        }
-      },
+      added: 'Added Ambio and installed /ambio-map for Grok Build. Start a fresh Grok session.',
     },
 
     // ── Meta Muse Code ───────────────────────────────────────────────────────
@@ -929,22 +767,15 @@ export function buildHosts(
       modality: 'cli',
       modalityLabel: 'Muse Code CLI',
       configPath: () => museConfig,
-      inheritedSkillPaths: () => ['.agents', '.claude', '.codex'].map(dir => join(homeDir, dir, 'skills', 'ambio-map', 'SKILL.md')),
-      serverLocations: () => [{ format: 'json', path: museConfig, keyPath: ['mcp_servers'] }],
-      commandPath: () => join(museDir, 'skills', 'ambio-map', 'SKILL.md'),
+      inheritedSkillPaths: () => ['.agents', '.claude', '.codex'].map(dir => skill(join(homeDir, dir))),
+      serverLocations: () => [json(museConfig, 'mcp_servers', 'setup')],
+      entryDefaults: { transport: 'stdio', enabled: true, mode: 'optional' },
+      commandPath: () => skill(museDir),
       command: '/ambio-map',
       triggerKind: 'slash command',
       restartAction: 'Start fresh Muse session',
       restartDetail: 'Exit the current session and run muse in your project. Trust the project to load its instructions; use /mcp to check Ambio and /ambio-map to map it.',
-      install: (command, args, brief) => {
-        const result = installJsonServer(museConfig, 'mcp_servers', command, identifiedArgs(args, 'muse'), 'Muse Code', { transport: 'stdio', enabled: true, mode: 'optional' })
-        if (!result.ok) return result
-        return {
-          ok: true,
-          detail: 'Added Ambio and installed /ambio-map and /ambio-build for Muse Code. Start a fresh Muse session.',
-          paths: [...result.paths, ...installAgentSkill(join(museDir, 'skills', 'ambio-map', 'SKILL.md'), brief)],
-        }
-      },
+      added: 'Added Ambio and installed /ambio-map for Muse Code. Start a fresh Muse session.',
     },
 
     // ── Cursor Family ────────────────────────────────────────────────────────
@@ -958,33 +789,15 @@ export function buildHosts(
       sharedSurfaces: [{ id: 'cursor-cli', label: 'cursor-agent CLI' }],
       configPath: () => cursorConfig,
       serverLocations: projectRoot => [
-        { format: 'json', path: cursorConfig, keyPath: ['mcpServers'] },
-        ...(projectRoot
-          ? [{ format: 'json' as const, path: join(projectRoot, '.cursor', 'mcp.json'), keyPath: ['mcpServers'] }]
-          : []),
+        json(cursorConfig, 'mcpServers', 'setup'),
+        ...(projectRoot ? [json(join(projectRoot, '.cursor', 'mcp.json'), 'mcpServers', 'project')] : []),
       ],
-      commandPath: () => join(homeDir, '.cursor', 'skills', 'ambio-map', 'SKILL.md'),
+      commandPath: () => skill(join(homeDir, '.cursor')),
       command: '/ambio-map',
       triggerKind: 'slash command',
       restartAction: 'Reload Window in Cursor',
       restartDetail: 'Press Cmd+Shift+P (or Ctrl+Shift+P) and run "Developer: Reload Window" or restart Cursor.',
-      install: (command, args, brief, projectRoot) => {
-        const hostArgs = identifiedArgs(args, 'cursor')
-        const global = installJsonServer(cursorConfig, 'mcpServers', command, hostArgs, 'Cursor')
-        const paths = [...global.paths]
-        let configured = global.ok
-        if (projectRoot) {
-          const local = installJsonServer(join(projectRoot, '.cursor', 'mcp.json'), 'mcpServers', command, hostArgs, 'Cursor')
-          paths.push(...local.paths)
-          configured = configured || local.ok
-        }
-        paths.push(...installAgentSkill(join(homeDir, '.cursor', 'skills', 'ambio-map', 'SKILL.md'), brief))
-        return {
-          ok: configured,
-          detail: 'Added Ambio and installed the /ambio-map Agent Skill for Cursor. Start a new chat if it is not visible yet.',
-          paths,
-        }
-      },
+      added: 'Added Ambio and installed the /ambio-map Agent Skill for Cursor. Start a new chat if it is not visible yet.',
     },
 
     // ── Windsurf Family ──────────────────────────────────────────────────────
@@ -997,47 +810,19 @@ export function buildHosts(
       modalityLabel: 'Windsurf IDE',
       configPath: () => windsurfConfig,
       serverLocations: projectRoot => [
-        {
-          format: 'json',
-          path: windsurfConfig,
-          keyPath: ['mcpServers'],
-        },
-        {
-          format: 'json',
-          path: join(appDataDir, 'devin', 'mcp_config.json'),
-          keyPath: ['mcpServers'],
-        },
-        ...(projectRoot ? [{
-          format: 'json' as const,
-          path: join(projectRoot, '.devin', 'mcp_config.local.json'),
-          keyPath: ['mcpServers'],
-        }] : []),
+        json(windsurfConfig, 'mcpServers', 'setup'),
+        json(join(devinDir, 'mcp_config.json'), 'mcpServers', 'setup'),
+        ...(projectRoot ? [json(join(projectRoot, '.devin', 'mcp_config.local.json'), 'mcpServers')] : []),
       ],
-      commandPath: () => join(homeDir, '.codeium', 'windsurf', 'skills', 'ambio-map', 'SKILL.md'),
-      additionalCommandPaths: () => [join(appDataDir, 'devin', 'skills', 'ambio-map', 'SKILL.md')],
+      retiredLocations: () => formerDevinDir === devinDir ? [] : [json(join(formerDevinDir, 'mcp_config.json'), 'mcpServers')],
+      retiredSkillPaths: () => formerDevinDir === devinDir ? [] : [skill(formerDevinDir)],
+      commandPath: () => skill(join(homeDir, '.codeium', 'windsurf')),
+      additionalCommandPaths: () => [skill(devinDir)],
       command: '/ambio-map',
       triggerKind: 'slash command',
       restartAction: 'Restart Windsurf',
       restartDetail: 'Quit and relaunch Windsurf or click the Refresh icon in the MCP Cascade panel.',
-      install: (command, args, brief) => {
-        const hostArgs = identifiedArgs(args, 'windsurf')
-        const cascade = installJsonServer(
-          windsurfConfig,
-          'mcpServers', command, hostArgs, 'Windsurf Cascade',
-        )
-        const devin = installJsonServer(
-          join(appDataDir, 'devin', 'mcp_config.json'),
-          'mcpServers', command, hostArgs, 'Windsurf / Devin Local',
-        )
-        const paths = [...cascade.paths, ...devin.paths]
-        paths.push(...installAgentSkill(join(homeDir, '.codeium', 'windsurf', 'skills', 'ambio-map', 'SKILL.md'), brief))
-        paths.push(...installAgentSkill(join(appDataDir, 'devin', 'skills', 'ambio-map', 'SKILL.md'), brief))
-        return {
-          ok: cascade.ok || devin.ok,
-          detail: 'Added Ambio and installed its Agent Skill for Windsurf Cascade and Devin Local.',
-          paths,
-        }
-      },
+      added: 'Added Ambio and installed its Agent Skill for Windsurf Cascade and Devin Local.',
     },
 
     // ── Google Antigravity Family ────────────────────────────────────────────
@@ -1051,66 +836,23 @@ export function buildHosts(
       sharedSurfaces: [{ id: 'antigravity-cli', label: 'Antigravity CLI (agy)' }],
       configPath: () => antigravityConfig,
       serverLocations: projectRoot => [
-        {
-          format: 'json',
-          path: antigravityConfig,
-          keyPath: ['mcpServers'],
-        },
-        {
-          format: 'json',
-          path: join(homeDir, '.gemini', 'antigravity-ide', 'mcp_config.json'),
-          keyPath: ['mcpServers'],
-        },
-        ...(projectRoot ? [{
-          format: 'json' as const,
-          path: join(projectRoot, '.agents', 'mcp_config.json'),
-          keyPath: ['mcpServers'],
-        }] : []),
+        json(antigravityConfig, 'mcpServers', 'setup'),
+        json(join(homeDir, '.gemini', 'antigravity-ide', 'mcp_config.json'), 'mcpServers'),
+        ...(projectRoot ? [json(join(projectRoot, '.agents', 'mcp_config.json'), 'mcpServers', 'project')] : []),
       ],
-      commandPath: () => join(homeDir, '.gemini', 'config', 'skills', 'ambio-map', 'SKILL.md'),
+      commandPath: () => skill(join(homeDir, '.gemini', 'config')),
       command: 'Use the ambio-map skill',
       triggerKind: 'skill command',
       restartAction: 'Reload Window in Antigravity',
       restartDetail: 'Press Cmd+Shift+P (or Ctrl+Shift+P) and choose "Reload Window" or start a new agent chat.',
-      install: (command, args, brief, projectRoot) => {
-        const hostArgs = identifiedArgs(args, 'antigravity')
-        const global = installJsonServer(
-          antigravityConfig,
-          'mcpServers', command, hostArgs, 'Antigravity',
-        )
-        const paths = [...global.paths]
-        let configured = global.ok
-        const legacyPath = join(homeDir, '.gemini', 'antigravity-ide', 'mcp_config.json')
-        if (fs.existsSync(legacyPath)) {
-          const legacy = installJsonServer(
-            legacyPath, 'mcpServers', command, hostArgs, 'legacy Antigravity IDE',
-          )
-          paths.push(...legacy.paths)
-        }
-        if (projectRoot) {
-          const local = installJsonServer(
-            join(projectRoot, '.agents', 'mcp_config.json'),
-            'mcpServers', command, hostArgs, 'Antigravity workspace',
-          )
-          paths.push(...local.paths)
-          configured = configured || local.ok
-        }
-        if (!configured) return { ...global, paths }
-        paths.push(...installAgentSkill(join(homeDir, '.gemini', 'config', 'skills', 'ambio-map', 'SKILL.md'), brief))
-        const allowed = allowAmbioInAntigravityCli(homeDir)
-        if (allowed) paths.push(allowed)
-        return {
-          ok: true,
-          detail: allowed
-            ? 'Added Ambio, installed the ambio-map Agent Skill for Antigravity, and allowed Ambio\u2019s tools in Antigravity CLI.'
-            : 'Added Ambio and installed the ambio-map Agent Skill for Antigravity.',
-          paths,
-        }
-      },
+      added: 'Added Ambio and installed the ambio-map Agent Skill for Antigravity.',
+      installExtras: () => [allowAmbioInAntigravityCli(homeDir)].filter((path): path is string => !!path),
       uninstallExtras: () => [disallowAmbioInAntigravityCli(homeDir)].filter((path): path is string => !!path),
     },
 
     // ── JetBrains IDE Family ─────────────────────────────────────────────────
+    // One file per person for every IDE: AI Assistant's since 2025.3, and Air's
+    // beside it.
     {
       id: 'jetbrains',
       label: 'JetBrains (AI Assistant)',
@@ -1119,59 +861,24 @@ export function buildHosts(
       modality: 'editor',
       modalityLabel: 'JetBrains AI Assistant',
       configPath: () => jetbrainsConfig,
-      serverLocations: () => {
-        if (overrides.jetbrains) return [{ format: 'xml', path: jetbrainsConfig }]
-        const dirs = findJetBrainsDirectories(homeDir, platform, appDataDir)
-        const fallback = join(appDataDir, 'JetBrains', 'options', 'llm.mcpServers.xml')
-        const locations: ServerLocation[] = [
-          ...dirs.map(dir => ({ format: 'xml' as const, path: join(dir, 'options', 'llm.mcpServers.xml') })),
-          { format: 'xml' as const, path: fallback },
-        ]
-        return locations
-      },
+      detectOnly: () => jetbrainsDirectories.length > 0,
+      serverLocations: () => [
+        json(jetbrainsConfig, 'mcpServers', 'setup'),
+        json(join(homeDir, '.jetbrains', 'mcp', 'mcp.json'), 'mcpServers', 'setup'),
+      ],
+      retiredLocations: () => [
+        ...jetbrainsDirectories.map(dir => join(dir, 'options', 'llm.mcpServers.xml')),
+        join(appDataDir, 'JetBrains', 'options', 'llm.mcpServers.xml'),
+        ...(overrides.jetbrains && overrides.jetbrains !== jetbrainsConfig ? [overrides.jetbrains] : []),
+      ].map(path => ({ format: 'xml' as const, path })),
       command: 'Prompt AI Assistant in chat to map this project',
       triggerKind: 'chat prompt',
       promptText: "Use the Ambio MCP tools (get_architecture, edit_systems) to map this codebase's architecture into a tree of semantic systems.",
-      restartAction: 'Restart JetBrains IDE',
-      restartDetail: 'Restart your JetBrains IDE (IntelliJ, WebStorm, PyCharm) or open Settings > Tools > AI Assistant > MCP Servers.',
-      install: (command, args) => {
-        const hostArgs = identifiedArgs(args, 'jetbrains')
-        // A user who pointed Ambio at a specific IDE profile means that one,
-        // not every profile discovery happens to turn up.
-        if (overrides.jetbrains) {
-          const res = upsertJetBrainsXml(jetbrainsConfig, command, hostArgs)
-          return {
-            ok: res.ok,
-            detail: res.ok
-              ? `Configured Ambio for JetBrains AI Assistant at ${jetbrainsConfig}.`
-              : res.detail,
-            paths: res.paths,
-          }
-        }
-        const dirs = jetbrainsDirectories
-        const paths: string[] = []
-        let ok = false
-
-        if (dirs.length === 0) {
-          const fallbackPath = join(appDataDir, 'JetBrains', 'options', 'llm.mcpServers.xml')
-          const res = upsertJetBrainsXml(fallbackPath, command, hostArgs)
-          paths.push(...res.paths)
-          ok = res.ok
-        } else {
-          for (const dir of dirs) {
-            const xmlPath = join(dir, 'options', 'llm.mcpServers.xml')
-            const res = upsertJetBrainsXml(xmlPath, command, hostArgs)
-            paths.push(...res.paths)
-            if (res.ok) ok = true
-          }
-        }
-
-        return {
-          ok,
-          detail: 'Configured Ambio for JetBrains AI Assistant. You can also click "Import from Claude Desktop" in Settings > Tools > AI Assistant > MCP Servers.',
-          paths,
-        }
-      },
+      restartAction: oldJetBrains ? 'Update your JetBrains IDE' : 'Turn Ambio on in your JetBrains IDE',
+      restartDetail: oldJetBrains
+        ? 'AI Assistant reads this setup from version 2025.3 on. In an older IDE, add Ambio by hand in Settings | Tools | AI Assistant | Model Context Protocol (MCP).'
+        : 'Restart the IDE. New servers can start switched off: turn on Ambio in Settings | Tools | AI Assistant | Model Context Protocol (MCP), or in Settings | AI | Air | MCP Servers.',
+      added: 'Added Ambio for JetBrains AI Assistant and Air.',
     },
 
     // ── Zed Editor Family ────────────────────────────────────────────────────
@@ -1183,53 +890,27 @@ export function buildHosts(
       modality: 'editor',
       modalityLabel: 'Zed Editor',
       configPath: () => zedConfig,
-      serverLocations: () => [
-        { format: 'json', path: zedConfig, keyPath: ['context_servers'] },
-      ],
+      serverLocations: () => [json(zedConfig, 'context_servers', 'setup')],
+      // Older versions of Zed ignore a manually added context server unless it
+      // declares source: "custom"; current ones accept it.
+      entryDefaults: { source: 'custom' },
       command: 'Ask Zed AI Assistant to map this project',
       triggerKind: 'chat prompt',
       promptText: "Use Ambio's tools to map this codebase's architecture into a semantic system tree.",
       restartAction: 'Restart Zed',
       restartDetail: 'Restart Zed or open Settings -> AI -> MCP Servers to verify the active connection.',
-      install: (command, args) => {
-        const hostArgs = identifiedArgs(args, 'zed')
-        const target = zedConfig
-        // Zed ignores a manually added context server unless it declares
-        // source: "custom". Without this the write succeeds, the file looks
-        // right, and Zed silently never loads Ambio.
-        const result = installJsonServer(
-          target, 'context_servers', command, hostArgs, 'Zed Editor',
-          { source: 'custom' },
-        )
-        return {
-          ok: result.ok,
-          detail: 'Added Ambio to Zed settings.json context_servers.',
-          paths: result.paths,
-        }
-      },
+      added: 'Added Ambio to Zed settings.json context_servers.',
     },
   ]
-  return hosts.map(host => {
-    const install = host.install
-    return {
-      ...host,
-      ruleFiles: (projectRoot?: string) => agentRuleFiles(host.id, projectRoot),
-      ruleCleanupFiles: (projectRoot?: string) => agentRuleCleanupFiles(host.id, projectRoot),
-      promptText: host.promptText ? `${host.promptText}\n\n${AGENT_GUIDE}` : undefined,
-      install: (command: string, args: string[], brief: string, projectRoot?: string): InstallResult => {
-        const result = install(command, args, brief, projectRoot)
-        if (!result.ok) return result
-        const rules = agentRuleFiles(host.id, projectRoot)
-        const paths = [...result.paths]
-        try {
-          if (host.id === 'muse') installMuseContext(projectRoot)
-          for (const rule of rules) { installAgentRule(rule); paths.push(rule.path) }
-          return { ...result, paths, detail: result.detail + (rules.length ? ' Added project instructions to draw structural changes before code.' : ' Draw-first guidance is available through Ambio MCP.') }
-        } catch (error) {
-          return { ok: false, paths, detail: `MCP was configured, but draw-first instructions need repair: ${error instanceof Error ? error.message : String(error)}` }
-        }
-      },
+  return hosts.map(({ added, ...spec }) => {
+    const host: HostDescriptor = {
+      ...spec,
+      ruleFiles: projectRoot => agentRuleFiles(spec.id, projectRoot),
+      ruleCleanupFiles: projectRoot => agentRuleCleanupFiles(spec.id, projectRoot),
+      promptText: spec.promptText ? `${spec.promptText}\n\n${AGENT_GUIDE}` : undefined,
+      install: (command, args, brief, projectRoot) => installHost(host, added, command, args, brief, projectRoot),
     }
+    return host
   })
 }
 
@@ -1241,10 +922,12 @@ export function detectHosts(
   explicitAppDataDir?: string,
   platform: NodeJS.Platform = process.platform,
   overrides: ConfigOverrides = {},
+  env: NodeJS.ProcessEnv = homeDir === home() ? process.env : {},
 ): Record<string, boolean> {
   const seen: Record<string, boolean> = {}
   const homeResolved = resolve(homeDir)
-  for (const host of buildHosts(homeDir, explicitAppDataDir, platform, overrides)) {
+  for (const host of buildHosts(homeDir, explicitAppDataDir, platform, overrides, env)) {
+    if (host.detectOnly) { seen[host.id] = host.detectOnly() || !!overrides[host.id]; continue }
     const configPath = host.configPath()
     const parent = resolve(join(configPath, '..'))
     // A config folder of the host's own (~/.codex, ~/.cursor) is good evidence
@@ -1255,57 +938,7 @@ export function detectHosts(
     seen[host.id] = parentIsEvidence ||
       fs.existsSync(configPath) ||
       (host.detectPaths?.() ?? []).some(path => fs.existsSync(path)) ||
-      host.serverLocations().some(location => fs.existsSync(location.path))
+      host.serverLocations().some(location => location.role === 'setup' && fs.existsSync(location.path))
   }
   return seen
-}
-
-/**
- * Batch-installs Ambio into all detected modalities for an agent family,
- * or all modalities if none are detected yet.
- */
-export function installFamily(
-  familyId: string,
-  command: string,
-  args: string[],
-  brief: string,
-  projectRoot?: string,
-  homeDir = home(),
-  explicitAppDataDir?: string,
-  platform: NodeJS.Platform = process.platform,
-): InstallResult {
-  const allHosts = buildHosts(homeDir, explicitAppDataDir, platform)
-  const familyHosts = allHosts.filter(h => h.familyId === familyId)
-  if (familyHosts.length === 0) {
-    return { ok: false, detail: `Unknown agent family "${familyId}".`, paths: [] }
-  }
-
-  const detected = detectHosts(homeDir, explicitAppDataDir, platform)
-  let targets = familyHosts.filter(h => detected[h.id] === true)
-  if (targets.length === 0) {
-    targets = familyHosts // Fallback to all modalities in the family
-  }
-
-  const touchedPaths: string[] = []
-  let allOk = true
-  const successes: string[] = []
-
-  for (const target of targets) {
-    const res = target.install(command, args, brief, projectRoot)
-    touchedPaths.push(...res.paths)
-    if (res.ok) {
-      successes.push(target.modalityLabel)
-    } else {
-      allOk = false
-    }
-  }
-
-  const familyLabel = familyHosts[0].familyLabel
-  return {
-    ok: allOk,
-    detail: allOk
-      ? `Installed Ambio into all detected ${familyLabel} modalities (${successes.join(', ')}).`
-      : `Partially configured ${familyLabel}: ${successes.join(', ')} ready.`,
-    paths: [...new Set(touchedPaths)],
-  }
 }

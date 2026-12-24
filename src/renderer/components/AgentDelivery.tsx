@@ -2,7 +2,7 @@ import { taskRunning } from '../../shared/backgroundTasks'
 import { AgentSignIn } from './AgentSignIn'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { CHAT_DELIVERY, DESTINATION_GUIDE, RUN_NEEDS_INSTALL, chooseDeliveryHost, type AgentAccess, type AgentToolSetup, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
+import { CHAT_DELIVERY, DESTINATION_GUIDE, RUN_NEEDS_INSTALL, chooseDeliveryHost, toolSetupOf, type AgentAccess, type AgentToolSetup, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
 import type { DeliveryReadinessResult } from '../../shared/agentReadiness'
 import { archdApi } from '../archdEndpoint.ts'
 import { TurnLogo } from './AgentTurn'
@@ -36,7 +36,7 @@ export function useAgentToolSetup(hostId: string | undefined, projectRoot: strin
       }
       // Development can hot-reload the renderer or preload before main restarts.
       const host = (await window.ambio.listAgentHosts(projectRoot)).find(item => item.id === installerId)
-      return host?.configured ? 'configured' : !host || host.unreadablePaths?.length ? 'unavailable' : 'missing'
+      return toolSetupOf(host)
     }
     const refresh = async () => {
       if (!active || reading) return
@@ -93,7 +93,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     // Start on an agent that can receive the request: the one used last here,
     // else one connected now, else one Ambio is installed in.
     const installed = Promise.resolve().then(() => window.ambio.listAgentHosts(rootPath))
-      .then(items => items.filter(item => item.configured && item.workflowInstalled).map(item => item.id), () => [] as string[])
+      .then(items => items.filter(item => item.configured && !item.problems?.length && item.workflowInstalled).map(item => item.id), () => [] as string[])
     const live = fetch(`${archdApi()}/api/agent/presence?workspace=${encodeURIComponent(workspaceId)}`)
       .then(response => response.ok ? response.json() as Promise<{ connections?: Array<{ hostId: string }> }> : {})
       .then(body => (body as { connections?: Array<{ hostId: string }> }).connections?.map(item => item.hostId) ?? [], () => [] as string[])

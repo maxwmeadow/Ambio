@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentHostInfo } from '../../../electron/preload'
 import type { ChatProvider } from '../../shared/agentChat'
-import { CLI_CLIENTS, RUN_NEEDS_INSTALL, type AgentToolSetup, type DeliveryHost } from '../../shared/agentDelivery'
+import { CLI_CLIENTS, RUN_NEEDS_INSTALL, toolSetupOf, type AgentToolSetup, type DeliveryHost } from '../../shared/agentDelivery'
 import { agentReadiness, type AgentReadiness } from '../../shared/agentReadiness'
 import type { AgentSignInHost } from '../../shared/agentSignIn'
 import { archdApi } from '../archdEndpoint.ts'
@@ -73,7 +73,7 @@ export function useAgentStatus({ workspaceId, projectRoot }: { workspaceId?: str
     const host = targets?.find(target => target.id === id)
     const integration = runIntegrationHost(id, hosts ?? [])
     const toolSetup: AgentToolSetup | undefined = !RUN_NEEDS_INSTALL[id] || !hosts ? undefined
-      : integration?.configured ? 'configured' : !integration || integration.unreadablePaths.length ? 'unavailable' : 'missing'
+      : toolSetupOf(integration)
     return agentReadiness({ host, toolSetup, signIn: host?.signIn && signIns[host.signIn], startError: versions[id]?.startError, test: tests[testKey(workspaceId, id)] })
   }
   return { hosts, targets, providers, presence, versions, error, checking, refresh, checkAgain, readiness }

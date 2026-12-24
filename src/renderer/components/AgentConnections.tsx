@@ -6,7 +6,7 @@ import { versionText, type AgentVersion } from '../../shared/agentVersions'
 import { useAgentStatus, type AgentStatus } from '../store/agentStatus'
 import { updateAgent } from '../store/agentVersions'
 import { rememberDeliveryHost } from '../projectLocalState'
-import { appPresentation } from './agentConnectionsModel'
+import { agentConnectionState, appPresentation, repairReason } from './agentConnectionsModel'
 import { AgentCard, AgentPill, AgentPills, AgentProblem, AgentRow, Spinner } from './AgentCards'
 import { rememberAccess, useRememberedAccess } from './AgentAccess'
 import { AgentSignInDetails } from './AgentSignIn'
@@ -92,7 +92,7 @@ function RunCard({ status, id, project, isDefault, onDefault }: { status: AgentS
   const { name, host, integration, needs, readiness, flow, note, busy } = agent
   const title = useId()
   const on = !!integration && (integration.configured || integration.unreadablePaths.length > 0)
-  const incomplete = !!integration && (integration.unreadablePaths.length > 0 || integration.configured && !integration.workflowInstalled)
+  const incomplete = !!integration && (agentConnectionState(integration, []) === 'repair')
   const canSignOut = !!flow.state && signInControls(flow.state).signOut
   const action = readiness.state === 'ready'
     ? isDefault ? <span className="ambio-agent-card__aside">Your default agent</span>
@@ -114,7 +114,7 @@ function RunCard({ status, id, project, isDefault, onDefault }: { status: AgentS
         : `Lets ${name} see and draw on your map when you start it yourself in a terminal or editor. Messaging it from Ambio works without this.`}
       {integration.sharedSurfaces.length > 0 && !needs && ` It also covers ${integration.sharedSurfaces.map(surface => surface.label).join(' and ')}.`}</>}
       note={<>
-        {incomplete && !busy && <small className="ambio-agent-card__warning">{integration.unreadablePaths.length ? 'Ambio could not read its settings file. ' : 'Part of this setup is missing. '}
+        {incomplete && !busy && <small className="ambio-agent-card__warning">{repairReason(integration)}.{' '}
           <button type="button" className="ambio-settings__link" onClick={() => void agent.addAmbio()}>Repair</button></small>}
         {note && <small className="ambio-agent-card__note" data-failed={!note.ok || undefined} role={note.ok ? 'status' : 'alert'}>{note.text}</small>}
       </>}>

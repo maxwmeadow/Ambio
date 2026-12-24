@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from 'fs'
-import { join } from 'path'
+import { basename, join } from 'path'
 import os from 'os'
 import { execSync } from 'child_process'
 import { execFile } from 'node:child_process'
@@ -44,22 +44,23 @@ export interface PlatformPaths {
 export function getPlatformPaths(
   homeDir = os.homedir(),
   platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
 ): PlatformPaths {
   const isMac = platform === 'darwin'
   const isWin = platform === 'win32'
   const isLinux = !isMac && !isWin
 
   const appDataDir = isWin
-    ? (process.env.APPDATA ?? join(homeDir, 'AppData', 'Roaming'))
+    ? (env.APPDATA ?? join(homeDir, 'AppData', 'Roaming'))
     : isMac
       ? join(homeDir, 'Library', 'Application Support')
-      : (process.env.XDG_CONFIG_HOME ?? join(homeDir, '.config'))
+      : (env.XDG_CONFIG_HOME ?? join(homeDir, '.config'))
 
   const configDir = isWin
     ? appDataDir
     : isMac
       ? join(homeDir, 'Library', 'Application Support')
-      : (process.env.XDG_CONFIG_HOME ?? join(homeDir, '.config'))
+      : (env.XDG_CONFIG_HOME ?? join(homeDir, '.config'))
 
   return { homeDir, appDataDir, configDir, isMac, isWin, isLinux }
 }
@@ -141,8 +142,9 @@ export function getZedConfigPath(
   homeDir = os.homedir(),
   platform: NodeJS.Platform = process.platform,
   explicitAppDataDir?: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): string {
-  const paths = getPlatformPaths(homeDir, platform)
+  const paths = getPlatformPaths(homeDir, platform, env)
   if (paths.isWin) {
     return join(explicitAppDataDir ?? paths.appDataDir, 'Zed', 'settings.json')
   }
@@ -157,6 +159,15 @@ export function getZedConfigPath(
   // which is a different location on macOS and only coincides with the config
   // directory on Linux. It applies to Windows alone here.
   return join(paths.configDir, 'zed', 'settings.json')
+}
+
+/** An IDE's settings folder: its product and release, unlike Toolbox, consent or shared caches. */
+const JETBRAINS_PRODUCT = /^[A-Za-z]+(\d{4})\.(\d+)$/
+
+/** AI Assistant took up ~/.ai/mcp/mcp.json in 2025.3. */
+export function jetBrainsReadsMcpJson(directory: string): boolean {
+  const release = JETBRAINS_PRODUCT.exec(basename(directory))
+  return !!release && (Number(release[1]) > 2025 || release[1] === '2025' && Number(release[2]) >= 3)
 }
 
 /**
@@ -176,7 +187,7 @@ export function findJetBrainsDirectories(
   try {
     const entries = readdirSync(jetbrainsRoot, { withFileTypes: true })
     return entries
-      .filter(entry => entry.isDirectory() && !entry.name.startsWith('.') && entry.name.toLowerCase() !== 'options')
+      .filter(entry => entry.isDirectory() && JETBRAINS_PRODUCT.test(entry.name))
       .map(entry => join(jetbrainsRoot, entry.name))
   } catch {
     return []

@@ -4,18 +4,15 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { buildHosts, inspectHostConfiguration } from './agentInstallers.ts'
-import { removeLegacyServer, removeTomlAmbioTable, removeXmlAmbioEntry, uninstallAll, uninstallHost } from './agentUninstall.ts'
+import { buildHosts, inspectHostConfiguration, installToolsEntry, removeXmlAmbioEntry } from './agentInstallers.ts'
+import { editConfig, readConfig, valueAt } from './configFile.ts'
+import { removeLegacyServer, uninstallAll, uninstallHost, uninstallHostEverywhere } from './agentUninstall.ts'
 
 function fixture() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-uninstall-'))
   const appData = path.join(home, 'AppData')
   const project = path.join(home, 'project')
   fs.mkdirSync(project, { recursive: true })
-  // Linux Zed reads XDG_CONFIG_HOME rather than the injected appData root.
-  // Keep installs/removals inside this fixture instead of racing other workers.
-  const previousXdg = process.env.XDG_CONFIG_HOME
-  process.env.XDG_CONFIG_HOME = path.join(home, 'xdg-config')
   // Other tools' configuration that must survive.
   fs.mkdirSync(path.join(home, '.cursor'), { recursive: true })
   fs.writeFileSync(path.join(home, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { github: { command: 'gh' } } }))
@@ -23,12 +20,7 @@ function fixture() {
   fs.writeFileSync(path.join(home, '.codex', 'config.toml'), 'model = "o3"\n\n[mcp_servers.github]\ncommand = "gh"\n')
   return {
     home, appData, project,
-    cleanup: () => {
-      try { fs.rmSync(home, { recursive: true, force: true }) } finally {
-        if (previousXdg === undefined) delete process.env.XDG_CONFIG_HOME
-        else process.env.XDG_CONFIG_HOME = previousXdg
-      }
-    },
+    cleanup: () => fs.rmSync(home, { recursive: true, force: true }),
   }
 }
 
@@ -42,7 +34,7 @@ test('uninstalling every agent removes only what Ambio wrote', () => {
       assert.ok(inspectHostConfiguration(host, project).configured, `${host.id} not configured after install`)
     }
 
-    const result = uninstallAll(hosts, project)
+    const result = uninstallAll(hosts, [project])
     assert.ok(result.ok, result.detail)
     for (const host of hosts) {
       const status = inspectHostConfiguration(host, project)
@@ -101,26 +93,44 @@ test('an agent set up under the old name loses only its axiom entries', () => {
   }
 })
 
-test('a workflow folder shared with a still-configured agent is kept', () => {
+test('a project file an earlier Ambio wrote loses its entry, and goes when that was all it held', () => {
   const { home, appData, project, cleanup } = fixture()
   try {
+    const old = { command: '/old/archd', args: ['mcp-run', '/old/Ambio', '/old/mcp/ambio-mcp.mjs', '--ambio-host=cursor'] }
+    const files = { cursor: ['.cursor/mcp.json', 'mcpServers'], antigravity: ['.agents/mcp_config.json', 'mcpServers'], 'copilot-cli': ['.vscode/mcp.json', 'servers'] }
     const hosts = buildHosts(home, appData, 'linux')
-    const copilot = hosts.find(host => host.id === 'copilot')
-    const copilotCli = hosts.find(host => host.id === 'copilot-cli')
-    copilot.install('node', ['/mcp.mjs'], '# Ambio', project)
-    copilotCli.install('node', ['/mcp.mjs'], '# Ambio', project)
-    uninstallHost(copilot, project, hosts)
-    // VS Code's own files lose the entry...
-    const vscodeFiles = copilot.serverLocations(project)
-      .map(location => location.path)
-      .filter(file => !copilotCli.serverLocations(project).some(location => location.path === file))
-    for (const file of vscodeFiles) {
-      if (!fs.existsSync(file)) continue
-      assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /"ambio"/, `${file} still has Ambio`)
+    for (const [id, [file, key]] of Object.entries(files)) {
+      const host = hosts.find(candidate => candidate.id === id)
+      const target = path.join(project, file)
+      editConfig(target, 'json', [key, 'ambio'], () => old)
+      assert.ok(host.install('node', ['/new/ambio-mcp.mjs'], '# Ambio', project).ok)
+      assert.equal(fs.existsSync(target), false, `${file} held only this computer's paths`)
+      // Others' servers, and a wrapper the team wrote themselves, stay.
+      editConfig(target, 'json', [key], () => ({ ambio: old, github: { command: 'gh' } }))
+      host.install('node', ['/new/ambio-mcp.mjs'], '# Ambio', project)
+      assert.deepEqual(readConfig(target), { [key]: { github: { command: 'gh' } } })
+      editConfig(target, 'json', [key, 'ambio'], () => ({ command: './scripts/ambio.sh' }))
+      host.install('node', ['/new/ambio-mcp.mjs'], '# Ambio', project)
+      assert.deepEqual(readConfig(target)[key].ambio, { command: './scripts/ambio.sh' })
     }
-    // ...while the CLI keeps its entry and the skill folder it shares.
-    assert.ok(inspectHostConfiguration(copilotCli, project).configured, 'the CLI lost its configuration')
-    assert.ok(fs.existsSync(copilotCli.commandPath(project)), 'the CLI lost the skill it still uses')
+  } finally {
+    cleanup()
+  }
+})
+
+test('removing an agent clears every known project, not only the open one', () => {
+  const { home, appData, project, cleanup } = fixture()
+  try {
+    const other = path.join(home, 'other')
+    fs.mkdirSync(other)
+    const cursor = buildHosts(home, appData, 'linux').find(host => host.id === 'cursor')
+    for (const root of [project, other]) assert.ok(cursor.install('node', ['/mcp.mjs'], '# Ambio', root).ok)
+    const result = uninstallHostEverywhere(cursor, [project, other, path.join(home, 'deleted project')])
+    assert.ok(result.ok, result.detail)
+    assert.match(result.detail, /Removed Ambio from Cursor/)
+    for (const root of [project, other]) assert.equal(fs.existsSync(cursor.ruleFiles(root)[0].path), false)
+    assert.equal(fs.existsSync(path.join(home, 'deleted project')), false)
+    assert.match(uninstallHostEverywhere(cursor, []).detail, /was not installed/)
   } finally {
     cleanup()
   }
@@ -140,17 +150,12 @@ test('unparseable configuration is reported, never rewritten', () => {
   }
 })
 
-test('TOML and XML removal touch only the ambio entry', () => {
-  assert.equal(
-    removeTomlAmbioTable('a = 1\n\n[mcp_servers.ambio]\ncommand = "x"\n\n[mcp_servers.ambio.env]\nK = "v"\n\n[other]\nb = 2\n'),
-    'a = 1\n\n[other]\nb = 2\n',
-  )
+test('the JetBrains file an earlier Ambio wrote loses only the ambio entry', () => {
   const xml = '<map>\n        <entry key="github"><value/></entry>\n        <entry key="ambio">\n          <value/>\n        </entry>\n      </map>'
   assert.equal(removeXmlAmbioEntry(xml), '<map>\n        <entry key="github"><value/></entry>\n      </map>')
 })
 
 test('Ambio tools sits beside every Ambio entry and leaves with it', async () => {
-  const { installToolsEntry } = await import('./agentInstallers.ts')
   const { home, appData, project, cleanup } = fixture()
   try {
     const hosts = buildHosts(home, appData, 'linux')
@@ -184,7 +189,6 @@ test('Ambio tools sits beside every Ambio entry and leaves with it', async () =>
 })
 
 test('Ambio tools is not added where Ambio is not installed', async () => {
-  const { installToolsEntry } = await import('./agentInstallers.ts')
   const { home, appData, project, cleanup } = fixture()
   try {
     for (const host of buildHosts(home, appData, 'linux')) {
@@ -196,21 +200,9 @@ test('Ambio tools is not added where Ambio is not installed', async () => {
 })
 
 test('every host Ambio installs into gets Ambio tools beside Ambio, in its own format, and loses it on uninstall', async () => {
-  const { installToolsEntry, readJson } = await import('./agentInstallers.ts')
   const { home, appData, project, cleanup } = fixture()
   // Where a host keeps servers, whether it names this server there.
-  const has = (location, name) => {
-    if (!fs.existsSync(location.path)) return false
-    if (location.format === 'json') {
-      let node = readJson(location.path)
-      for (const key of location.keyPath) node = node?.[key]
-      return !!node && Object.hasOwn(node, name)
-    }
-    const text = fs.readFileSync(location.path, 'utf8')
-    return location.format === 'toml'
-      ? text.split(/\r?\n/).some(line => [`[mcp_servers.${name}]`, `[mcp_servers."${name}"]`].includes(line.trim()))
-      : text.includes(`<entry key="${name}">`)
-  }
+  const has = (location, name) => valueAt(readConfig(location.path, location.format), [...location.keyPath, name]) !== undefined
   try {
     const hosts = buildHosts(home, appData, 'linux')
     const covered = []
@@ -223,10 +215,7 @@ test('every host Ambio installs into gets Ambio tools beside Ambio, in its own f
       covered.push(host.id)
     }
     assert.deepEqual(covered, hosts.map(host => host.id), 'no host is skipped')
-    const xml = hosts.find(host => host.id === 'jetbrains').serverLocations(project).find(location => has(location, 'ambio-tools'))
-    assert.match(fs.readFileSync(xml.path, 'utf8'), /<McpServerConfiguration name="ambio-tools" command="\/opt\/ambio\/archd">[\s\S]*?--ambio-host=jetbrains/)
-
-    uninstallAll(hosts, project)
+    uninstallAll(hosts, [project])
     for (const host of hosts) for (const location of host.serverLocations(project)) {
       if (has(location, 'ambio-tools')) assert.fail(`${host.id}: ${location.path} still has Ambio tools:
 ${fs.readFileSync(location.path, 'utf8')}`)

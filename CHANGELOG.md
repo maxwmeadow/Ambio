@@ -11,10 +11,20 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### New
+
+- **JetBrains AI Assistant and Air** can use Ambio. Turn it on in the IDE’s MCP settings after adding it.
+
 ### Fixed
 
 - **See what the phone is connecting to.** Each computer spins while it connects, then lights up or turns red, in about ten seconds at most.
+- **Conversations fade out under the header** on the phone instead of being cut off.
 - **Session times line up with the arrow** in the phone’s list.
+- **Your apps’ settings stay as you wrote them.** Adding or removing Ambio changes only its own entry, comments included, and tells you when it can’t.
+- **The Agents page notices when Ambio is switched off or broken** in another app, and Repair fixes it. Test connection now tries what that app would run.
+- **Copilot in VS Code and Devin on Mac** now find Ambio. Setups from earlier versions move over by themselves.
+- **On Linux, agents can start Ambio while it is closed** when you use the AppImage.
+- **Nothing about your computer goes into shared project settings** when you add Ambio to Cursor, Copilot or Antigravity.
 
 ## [0.2.4] - 2026-12-24
 

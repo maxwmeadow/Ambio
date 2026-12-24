@@ -3,11 +3,22 @@ import { join, dirname } from 'path'
 import { createHash } from 'crypto'
 import { AGENT_RULE } from '../src/shared/agentWorkflow.ts'
 
-export interface AgentRuleFile { path: string; prefix: string; shared: boolean }
+export interface AgentRuleFile {
+  path: string
+  prefix: string
+  shared: boolean
+  /** Another file the same client always loads, where an earlier setup put the rule. */
+  alternative?: string
+}
+
+/** The person's own text is where Ambio's rule would go. It stays; setup carries on. */
+export class KeptRuleError extends Error {}
+
 const END = '<!-- /ambio:draw-first -->'
 const START = /<!-- ambio:draw-first:v1 sha256=([a-f0-9]{64}) -->\r?\n([\s\S]*?)<!-- \/ambio:draw-first -->/g
 const hash = (text: string) => createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex')
 const candidates = ['AGENTS.md', 'CLAUDE.md', '.agents/AGENTS.md', '.claude/CLAUDE.md']
+const COPILOT_INSTRUCTIONS = '.github/copilot-instructions.md'
 const sharedAgentHosts = ['codex', 'grok', 'copilot-cli', 'muse']
 function ruleBlock(_file: AgentRuleFile): string {
   const payload = AGENT_RULE + '\n'
@@ -29,7 +40,7 @@ export function installMuseContext(projectRoot?: string): void {
   const agents = join(projectRoot, 'AGENTS.md')
   const source = fs.existsSync(agents) ? fs.readFileSync(agents, 'utf8') : ''
   if (source.includes(MUSE_START)) {
-    if (!museContextBlock(source)) throw new Error(`Ambio's Muse context in ${agents} was edited. Keep your edits and repair it manually.`)
+    if (!museContextBlock(source)) throw new KeptRuleError(`Ambio's Muse context in ${agents} was edited. Ambio kept your edits.`)
     return // Choose once, never during inspection.
   }
   const include = !authoredText(agents) ? candidates.slice(1).find(candidate => authoredText(join(projectRoot, candidate))) : undefined
@@ -66,11 +77,10 @@ export function agentRuleFiles(hostId: string, projectRoot?: string): AgentRuleF
   switch (hostId) {
     case 'claude-code': return file('.claude/rules/ambio-draw-first.md')
     case 'codex':
-    case 'grok':
-    case 'copilot-cli': return file('AGENTS.md', '', true)
+    case 'grok': return file('AGENTS.md', '', true)
+    case 'copilot-cli': return file('AGENTS.md', '', true).map(rule => ({ ...rule, alternative: join(projectRoot, COPILOT_INSTRUCTIONS) }))
     // Muse's durable, scoped context pointer preserves its lower-priority file.
     case 'muse': return file('AGENTS.md', '', true)
-    case 'copilot': return file('.github/copilot-instructions.md', '', true)
     case 'cursor': return file('.cursor/rules/ambio-draw-first.mdc', '---\nalwaysApply: true\n---\n\n')
     case 'windsurf': return [
       ...file('.windsurf/rules/ambio-draw-first.md', '---\ntrigger: always_on\n---\n\n'),
@@ -86,7 +96,7 @@ export function agentRuleFiles(hostId: string, projectRoot?: string): AgentRuleF
 /** Earlier installs may have written a different file before precedence changed. */
 export function agentRuleCleanupFiles(hostId: string, projectRoot?: string): AgentRuleFile[] {
   return projectRoot && sharedAgentHosts.includes(hostId)
-    ? candidates.map(path => ({ path: join(projectRoot, path), prefix: '', shared: true }))
+    ? [...candidates, ...(hostId === 'copilot-cli' ? [COPILOT_INSTRUCTIONS] : [])].map(path => ({ path: join(projectRoot, path), prefix: '', shared: true }))
     : agentRuleFiles(hostId, projectRoot)
 }
 
@@ -106,6 +116,18 @@ export function ruleInstalled(file: AgentRuleFile): boolean {
     const legacy = /^Read and follow the project's existing instructions in (?:CLAUDE\.md|\.agents\/AGENTS\.md|\.claude\/CLAUDE\.md) before working\. Ambio's setup created this file; it does not replace those instructions\.\n\n/.test(payload)
     return !!managed && (payload === AGENT_RULE + '\n' || (legacy && payload.slice(payload.indexOf('\n\n') + 2) === AGENT_RULE + '\n')) && source.startsWith(file.prefix)
   } catch { return false }
+}
+
+/**
+ * Nothing left for setup to do about this rule: today's is there, or the person
+ * wrote or edited what is. Their text wins, so it is never something to repair.
+ */
+export function rulePresent(file: AgentRuleFile): boolean {
+  if (ruleInstalled(file) || file.alternative && ruleInstalled({ path: file.alternative, prefix: '', shared: true })) return true
+  let source: string
+  try { source = fs.readFileSync(file.path, 'utf8') } catch { return false }
+  const marked = source.includes('<!-- ambio:draw-first:') || source.includes(END)
+  return marked ? !managedBlock(source) || !source.replaceAll('\r\n', '\n').startsWith(file.prefix) : !file.shared && !!source.trim()
 }
 
 /**
@@ -130,16 +152,17 @@ export function upgradeAgentRule(file: AgentRuleFile): boolean {
 
 /** Keep authored text verbatim, and refuse to overwrite an edited managed block. */
 export function installAgentRule(file: AgentRuleFile): void {
+  if (file.alternative && ruleInstalled({ path: file.alternative, prefix: '', shared: true })) return
   const block = ruleBlock(file)
   const source = fs.existsSync(file.path) ? fs.readFileSync(file.path, 'utf8') : ''
   const newline = source.includes('\r\n') ? '\r\n' : '\n'
   const managed = managedBlock(source)
   let next: string
   if (source.includes('<!-- ambio:draw-first:') || source.includes(END)) {
-    if (!managed || !source.replaceAll('\r\n', '\n').startsWith(file.prefix)) throw new Error(`Ambio's rule in ${file.path} was edited or is incomplete. Keep your edits and repair it manually.`)
+    if (!managed || !source.replaceAll('\r\n', '\n').startsWith(file.prefix)) throw new KeptRuleError(`Ambio's rule in ${file.path} was edited or is incomplete. Ambio kept your edits.`)
     next = source.slice(0, managed.index) + block.replaceAll('\n', newline) + source.slice(managed.index! + managed[0].length)
   } else {
-    if (!file.shared && source.trim()) throw new Error(`${file.path} already contains an authored rule. Ambio left it unchanged.`)
+    if (!file.shared && source.trim()) throw new KeptRuleError(`${file.path} already contains an authored rule. Ambio left it unchanged.`)
     next = source + (source ? (source.endsWith('\n') ? newline : newline + newline) : file.prefix) + block.replaceAll('\n', newline) + newline
   }
   fs.mkdirSync(dirname(file.path), { recursive: true })

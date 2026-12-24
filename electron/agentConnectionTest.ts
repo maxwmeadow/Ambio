@@ -1,13 +1,12 @@
-import fs from 'fs'
 import { spawn as nodeSpawn, type ChildProcess } from 'child_process'
-import type { HostConfigurationStatus } from './agentInstallers.ts'
+import { refreshedAmbioLaunch, type HostConfigurationStatus } from './agentInstallers.ts'
 
 /**
  * Testing an agent connection, from Ambio's side.
  *
  * Ambio cannot ask an agent to call a tool: every host starts the MCP server
  * itself and nothing lets another program drive its chat. What can be checked
- * is everything the agent depends on: that its configuration names this
+ * is everything the agent depends on: that its configuration starts this
  * install, that the workflow files are in place, and that the tool server it
  * would launch starts and lists its tools. Whether the agent is talking to
  * Ambio right now is a separate fact, read from presence by the renderer.
@@ -32,16 +31,6 @@ export interface ProbeResult {
   detail: string
 }
 
-/** Whether a configuration file's text names this install's MCP server. */
-export function configNamesServer(text: string, serverPath: string): boolean {
-  const forward = serverPath.replaceAll('\\', '/')
-  const back = serverPath.replaceAll('/', '\\')
-  // JSON and TOML write a Windows path with doubled backslashes.
-  const variants = new Set([serverPath, forward, back, back.replaceAll('\\', '\\\\')])
-  const haystack = text.toLowerCase()
-  return [...variants].some(variant => haystack.includes(variant.toLowerCase()))
-}
-
 type Spawn = (command: string, args: string[], options: { env: NodeJS.ProcessEnv; stdio: ['pipe', 'pipe', 'pipe']; windowsHide: boolean }) => ChildProcess
 
 /**
@@ -49,11 +38,11 @@ type Spawn = (command: string, args: string[], options: { env: NodeJS.ProcessEnv
  * AMBIO_SELF_TEST keeps the probe out of presence, so a test never shows up
  * as a connected agent.
  */
-export function probeMcpServer(command: string, args: string[], timeoutMs = 15_000, spawn: Spawn = nodeSpawn as Spawn): Promise<ProbeResult> {
+export function probeMcpServer(command: string, args: string[], timeoutMs = 15_000, spawn: Spawn = nodeSpawn as Spawn, env: Record<string, string> = {}): Promise<ProbeResult> {
   return new Promise(resolve => {
     let child: ChildProcess
     try {
-      child = spawn(command, args, { env: { ...process.env, AMBIO_SELF_TEST: '1' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+      child = spawn(command, args, { env: { ...process.env, ...env, AMBIO_SELF_TEST: '1' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     } catch (error) {
       resolve({ ok: false, tools: 0, detail: `Could not start the tool server: ${error instanceof Error ? error.message : String(error)}` })
       return
@@ -112,26 +101,32 @@ export function probeMcpServer(command: string, args: string[], timeoutMs = 15_0
   })
 }
 
-/** The checks that read files: is Ambio installed for this agent, and is the install current. */
+/**
+ * The checks that read files: is Ambio installed for this agent, will its entry
+ * start, and does it start this Ambio. `configured` is the command in the
+ * agent's own settings, `own` the one this Ambio writes.
+ */
 export function configurationChecks(
   label: string,
   status: HostConfigurationStatus,
-  serverPath: string,
-  readText: (path: string) => string = path => fs.readFileSync(path, 'utf8'),
+  configured: { path: string; command: string; args: string[] } | undefined,
+  own: { command: string; args: string[] },
 ): ConnectionCheck[] {
   const checks: ConnectionCheck[] = []
+  const problems = status.problems.map(problem => `${problem.detail} (${problem.path}).`).join(' ')
   if (status.unreadablePaths.length > 0) {
     checks.push({ id: 'configured', label: 'Configuration', state: 'fail', detail: `Could not read ${status.unreadablePaths.join(', ')}. Fix or remove the file, then repair.` })
   } else if (!status.configured) {
     checks.push({ id: 'configured', label: 'Configuration', state: 'fail', detail: `Ambio is not in ${label}'s configuration. Install it first.` })
+  } else if (problems) {
+    checks.push({ id: 'configured', label: 'Configuration', state: 'fail', detail: `${problems} Repair fixes it.` })
   } else {
     checks.push({ id: 'configured', label: 'Configuration', state: 'pass', detail: `Ambio is in ${status.configuredPaths.join(', ')}.` })
-    const stale = status.configuredPaths.filter(path => {
-      try { return !configNamesServer(readText(path), serverPath) } catch { return true }
-    })
-    checks.push(stale.length === 0
-      ? { id: 'current', label: 'Points at this Ambio', state: 'pass', detail: 'The configuration starts this install.' }
-      : { id: 'current', label: 'Points at this Ambio', state: 'fail', detail: `${stale.join(', ')} starts a different or moved Ambio. Repair rewrites it.` })
+  }
+  if (configured) {
+    checks.push(refreshedAmbioLaunch(configured, own.command, own.args)
+      ? { id: 'current', label: 'Points at this Ambio', state: 'fail', detail: `${configured.path} starts a different or moved Ambio. Repair rewrites it.` }
+      : { id: 'current', label: 'Points at this Ambio', state: 'pass', detail: 'The configuration starts this install.' })
   }
   if (status.configured) {
     checks.push(status.workflowInstalled

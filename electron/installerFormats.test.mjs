@@ -19,24 +19,6 @@ const MCP = '/opt/ambio/mcp/ambio-mcp.mjs'
 
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
 
-/**
- * Every path here is meant to sit under an injected temp home. Zed's Linux
- * location resolves through XDG_CONFIG_HOME, which GitHub's Ubuntu image sets,
- * so leaving it in place lets these tests read - and write - the real machine:
- * detection reports whatever is actually installed, and the install test
- * rewrites a developer's own Zed settings.
- */
-function withoutXdgConfigHome(run) {
-  const previous = process.env.XDG_CONFIG_HOME
-  delete process.env.XDG_CONFIG_HOME
-  try {
-    run()
-  } finally {
-    if (previous === undefined) delete process.env.XDG_CONFIG_HOME
-    else process.env.XDG_CONFIG_HOME = previous
-  }
-}
-
 function installAll(platform) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fmt-home-'))
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'fmt-appdata-'))
@@ -52,18 +34,20 @@ function installAll(platform) {
 
 for (const platform of ['darwin', 'win32', 'linux']) {
   test(`every installer writes the shape its tool documents (${platform})`, () => {
-    withoutXdgConfigHome(() => {
-    const { byId } = installAll(platform)
+    const { byId, home, appData, project } = installAll(platform)
 
     for (const [id, entry] of Object.entries(byId)) {
       assert.equal(entry.result.ok, true, `${id} reported failure: ${entry.result.detail}`)
     }
 
-    // VS Code keys MCP servers under "servers". Using mcpServers there - the
-    // Claude/Cursor spelling - produces a file VS Code ignores.
-    const vscode = readJson(byId.copilot.configPath)
-    assert.ok(vscode.servers?.ambio, 'VS Code must use the servers key')
-    assert.equal(vscode.mcpServers, undefined, 'VS Code must NOT use mcpServers')
+    // Copilot in VS Code reads the CLI's file; the editor's own is not created.
+    assert.equal(byId.copilot, undefined)
+    assert.deepEqual([byId['copilot-cli'].host.sharedSurfaces[0].id], ['copilot'])
+    assert.equal(fs.existsSync(path.join(appData, 'Code', 'User', 'mcp.json')), false)
+    const copilot = readJson(byId['copilot-cli'].configPath).mcpServers.ambio
+    assert.deepEqual([copilot.type, copilot.tools], ['local', ['*']], 'the fields the CLI writes itself')
+    // Nothing on this computer belongs in the project's shared settings.
+    for (const file of ['.vscode/mcp.json', '.cursor/mcp.json', '.agents/mcp_config.json']) assert.equal(fs.existsSync(path.join(project, file)), false, file)
 
     // Zed skips any context server that does not declare source: "custom".
     const zed = readJson(byId.zed.configPath)
@@ -72,7 +56,7 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     assert.equal(zed.context_servers.ambio.command, NODE)
 
     // Everything else in this set documents an mcpServers object.
-    for (const id of ['claude-code', 'claude-desktop', 'copilot-cli', 'cursor', 'windsurf', 'antigravity']) {
+    for (const id of ['claude-code', 'claude-desktop', 'copilot-cli', 'cursor', 'windsurf', 'antigravity', 'jetbrains']) {
       const config = readJson(byId[id].configPath)
       assert.ok(config.mcpServers?.ambio, `${id} must write mcpServers.ambio`)
       assert.equal(config.mcpServers.ambio.command, NODE, `${id} command`)
@@ -83,11 +67,12 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     const codex = fs.readFileSync(byId.codex.configPath, 'utf8')
     assert.match(codex, /^\s*\[mcp_servers\.ambio\]/m, 'Codex must declare [mcp_servers.ambio]')
 
-    // JetBrains is XML, and every interpolated value must be escaped.
-    const jetbrains = fs.readFileSync(byId.jetbrains.configPath, 'utf8')
-    assert.match(jetbrains, /<entry key="ambio">/, 'JetBrains must declare an ambio entry')
-    assert.ok(!/&(?!amp;|lt;|gt;|quot;|apos;)/.test(jetbrains), 'JetBrains XML must stay escaped')
-    })
+    // One file per person for AI Assistant, one for Air.
+    assert.equal(byId.jetbrains.configPath, path.join(home, '.ai', 'mcp', 'mcp.json'))
+    assert.ok(readJson(path.join(home, '.jetbrains', 'mcp', 'mcp.json')).mcpServers.ambio)
+
+    // Cascade's own file: %APPDATA% on Windows, the XDG folder elsewhere.
+    assert.ok(readJson(path.join(platform === 'win32' ? appData : path.join(home, '.config'), 'devin', 'mcp_config.json')).mcpServers.ambio)
   })
 
   test(`nothing is reported present on a machine with nothing installed (${platform})`, () => {
@@ -97,11 +82,9 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-home-'))
     const emptyAppData = fs.mkdtempSync(path.join(os.tmpdir(), 'empty-appdata-'))
 
-    withoutXdgConfigHome(() => {
       const detected = detectHosts(emptyHome, emptyAppData, platform)
       const present = Object.entries(detected).filter(([, value]) => value).map(([id]) => id)
       assert.deepEqual(present, [], `nothing should be detected, got: ${present.join(', ')}`)
-    })
   })
 
   test(`a host is detected once its own marker exists (${platform})`, () => {
@@ -111,12 +94,10 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
     fs.mkdirSync(path.join(home, '.codex'), { recursive: true })
 
-    withoutXdgConfigHome(() => {
       const detected = detectHosts(home, appData, platform)
       assert.equal(detected['claude-code'], true, 'the ~/.claude directory should prove Claude Code')
       assert.equal(detected.codex, true, 'the ~/.codex directory should prove Codex')
       assert.equal(detected.cursor, false, 'Cursor was not installed and must stay undetected')
-    })
   })
 }
 

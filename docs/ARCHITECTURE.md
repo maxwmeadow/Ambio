@@ -867,10 +867,48 @@ On Windows, Claude Desktop's config may live under
 refresh prefer this config when present and also support the older Store
 LocalCache and roaming locations.
 
+Each client is a description in `buildHosts` (`electron/agentInstallers.ts`):
+the files it reads, what its entry needs, its skill and rule files. One install,
+refresh, inspection and uninstall work from it. A file has one of three roles:
+`setup` files get Ambio, and adding it succeeds only when all of them took it;
+`project` files are where earlier versions wrote this computer's paths, and
+lose them again; any other file the client reads is kept current when it
+already has Ambio, never given it. `retiredLocations` are files Ambio once
+wrote that the client does not read. An install found there moves once at
+launch (`needsMigration`), and never when the person turned Ambio off.
+
+| Client | Files that get Ambio |
+|---|---|
+| Claude Code | `~/.claude.json`, or inside `CLAUDE_CONFIG_DIR` |
+| Copilot, CLI and VS Code | `~/.copilot/mcp-config.json` (`COPILOT_HOME`) |
+| Codex | `~/.codex/config.toml` (`CODEX_HOME`) |
+| Grok Build | `~/.grok/config.toml` (`GROK_HOME`) |
+| Cursor | `~/.cursor/mcp.json` |
+| Windsurf and Devin Local | `~/.codeium/windsurf/mcp_config.json`, and `devin/mcp_config.json` in `%APPDATA%` or the XDG config folder |
+| Antigravity | `~/.gemini/config/mcp_config.json` |
+| JetBrains | `~/.ai/mcp/mcp.json` (AI Assistant 2025.3 and later), `~/.jetbrains/mcp/mcp.json` (Air) |
+| Zed | `settings.json`, `context_servers` |
+
+`electron/configFile.ts` is the only code that edits these files. It changes one
+value in the text of a JSON (comments allowed) or TOML file, keeps everything
+else byte for byte, checks that only that value changed, and replaces the file
+in one step. A file it cannot read or change safely is left alone and the reason
+is shown. An edited Ambio rule is the person's: setup keeps it and is complete.
+
+Inspection reports entries that will not start Ambio (turned off, incomplete, or
+naming a program that is gone) as `problems`, which the Agents page shows as a
+repair. Test connection starts the command in the client's own settings.
+
+`electron/agentLaunch.ts` decides the command written there, which must work
+with Ambio closed. An AppImage's contents are mounted only while it runs, so its
+entry names a copy of archd in `~/.ambio/launcher` and the AppImage file, and
+`archd mcp-run` loads the MCP script from wherever that run mounts it. A Mac copy
+running from a disk image or App Translocation is not written at all.
+
 On launch Ambio refreshes its existing `ambio` entries in global agent configs
-and in known projects. JSON, TOML and JetBrains XML entries that point to an
-Ambio MCP script get the current launcher. The refresh carries forward arguments
-after that script and preserves the other server settings.
+and in known projects. Entries that point to an Ambio MCP script get the current
+launcher. The refresh carries forward arguments after that script and preserves
+the other server settings.
 
 `electron/agentInstallers.ts` includes local MCP clients for Grok Build
 (`~/.grok/config.toml`, TOML `mcp_servers`) and Muse Code

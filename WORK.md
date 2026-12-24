@@ -312,6 +312,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 - ⬜ `muse-skills-test-cleanup` `electron/museTurns.test.mjs`, "Muse's skills are listed from a session it does not keep", fails on Windows: removing its temporary folder gives EPERM. (2026-12-23)
 - ⬜ `first-layout-overwrites` When a project's map first opens, the layout it makes for unplaced systems is saved without checking for one saved meanwhile, so positions an agent or phone just set can be replaced (AmbioCanvas `initialLayouts`). Seen in `agent-questions.spec.ts`, whose setup now waits for it. (2026-12-23)
 - ⬜ `codex-guide-late` At the start Codex sees only the first sentence of Ambio's guide, and the rest when it opens Ambio's tools. Check live whether its agents keep the map true and use investigations unprompted; if not, the first sentence must say so. (2026-12-23)
+- ⬜ `external-clients-live` Add Ambio to the real apps once each and call a tool: Cursor, VS Code Copilot, Windsurf and Devin Local, a JetBrains IDE (2025.3 or later) and Air, Zed; and from the real AppImage with Ambio closed. Their files follow the published docs and were tested in temporary homes. (2026-12-24)
 - ⬜ `sessions-untried-clients` Grok, Muse, Cursor and Devin have not used the `sessions` or `screen` tool live (not installed here), and Ambio chat only with a stand-in model. (2026-12-22)
 - ⬜ `screen-on-phone` From the phone, `screen` looks at and opens things on the computer, not the phone, and `ambio://` links in a reply are plain text there. (2026-12-23)
 - ⬜ `screen-untested-kinds` No app test opens infrastructure, a file's place on the map or a document through `screen`; systems, sheets, files and diffs are covered (`tests/e2e/agent-screen.spec.ts`). (2026-12-23)
@@ -497,7 +498,6 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
   Settings E2E now launches successfully with existing isolated `APPDATA` and `LOCALAPPDATA` directories as well as `HOME`/`USERPROFILE`; apply that isolation to the other Windows UI fixtures. (2026-10-13)
 - ⬜ `detail-panel-whitespace` **Remove existing trailing whitespace in `DetailPanel.tsx:74`.** Flagged by `git diff --check` while finishing branding; left out of this change. (2026-10-08)
 
-- Uninstalling Windsurf leaves the Devin Local skill (`<appData>/devin/skills/ambio-map`) behind: the installer writes it but `commandPath` names only the Windsurf one (`electron/agentInstallers.ts`, `agentUninstall.ts`).
 - Rename leftovers outside the repo: rename the GitHub repo to `maxwmeadow/Ambio` (links already point there), register `ambio.dev`, the npm name and a `.com`, check USPTO classes 9/42 and the `ambio` GitHub org.
 
 - ⬜ `coverage-gaps` Raise the lowest Go coverage: `internal/runtime` (.NET and Java tracing need netcoredbg and java-debug in CI), `internal/api` (49%); see `npm run coverage:archd`. (Done: watcher 16% → 77%, infradetect 32% → 59%, runtime 17% → 40%+ with live delve, gdb and rdbg tests.) (2026-10-01)
@@ -619,8 +619,6 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `hosted-system-reparent-persistence` The live Floor keeps infrastructure hosting geometry when a system is reparented, but archd's reparent deletes the saved row. Check which hosting placements should survive reload. (2026-11-23, live reparenting)
 - ⬜ `canvas-spec-failures-2026-11-24` Four `tests/e2e/canvas.spec.ts` tests fail on Windows at `24c385ab` (before and after `floor-close-departure-gaps`): proposal hierarchy review (stable geometry, line 1998), nested proposal compressed context (camera `scale(0.` expected, 3388), inbox conversation (`Answered 2` never appears, 4727), and Code sidebar camera (x offset by 280px, 5704). (2026-11-24)
 
-- ⬜ `installer-roaming-test-isolation` On Windows, an injected home without explicit app data still inherits the real `APPDATA`. Keep alternate-home installer tests away from real roaming configs. (2026-11-29, Claude Desktop connection repair)
-
 - ❓ `dev-daemon-build-identity` A dev checkout can reuse a same-version daemon started from another checkout after rebuilding its own binary. Decide how to surface stale development builds while preserving active agent sessions. (2026-11-29, Windows background Git console fix)
 
 - ⬜ `worktree-dictation-cmake-cache` A Windows worktree that shares node_modules can hit a stale CMake build path when bundling dictation into a fresh out directory. (2026-11-30, interactive minimap merge)
@@ -681,6 +679,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-24 `phone-header-fade` A phone conversation fades out under its header instead of ending in a hard edge (`ChatScreen.tsx`). Needs a new phone build; not tried on a phone. (`main`)
+- 2026-12-24 `external-client-setup` Setting up Ambio in other apps (also `installer-roaming-test-isolation` and the leftover Devin skill). Settings files are edited in place and never rewritten or broken (`electron/configFile.ts`); JetBrains, Copilot in VS Code and Devin on macOS get the files they read, and old setups move once at launch; the Agents page sees entries that are off or dead; Test connection starts the client's own command; an AppImage entry works with Ambio closed. Checked on temporary homes, not in the apps: `external-clients-live`. (`main`)
 - 2026-12-24 `phone-connection-state` Each computer on the phone spins while it is being tried, then shows a green or red dot; before, a sleeping one could sit in yellow for half a minute, because every retry restarted the wait. One answer kept through retries (`src/shared/remote/client/reach.ts`) now drives the pills, the offline line, the computer page and which computers start selected. Session times sit level with the arrow. Needs a new phone build; not tried on a phone. (`main`)
 - 2026-12-24 `teams-in-open-conversations` A team can take over an open conversation, on the desktop and the phone (`canTakeOver`, `lead.briefPending`), and the phone keeps showing the team after the lead replies: the host records who leads (`ConversationSummary.team`). Needs a new phone build. (main)
 - 2026-12-24 `e2e-updates-real-agents` The two tutorial specs run Ambio outside test mode and found the developer's own agents, so its auto-update began updating the real Codex and the test's end cut it off, leaving it broken. They now find no agents and have updates off (`withoutRealAgents` in `tests/e2e/isolatedHome.ts`, kept by `scripts/e2eIsolation.test.mjs`).

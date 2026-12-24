@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentConnectionState, appPresentation, connectionCheckPrompt, runIntegrationHost } from './agentConnectionsModel.ts'
+import { agentConnectionState, appPresentation, connectionCheckPrompt, repairReason, runIntegrationHost } from './agentConnectionsModel.ts'
+import { toolSetupOf } from '../../shared/agentDelivery.ts'
 
 const host = (id, facts = {}) => ({ id, detected: true, configured: false, unreadablePaths: [], workflowInstalled: false, ...facts })
 
@@ -15,6 +16,17 @@ test('files decide the state of an agent that is not connected', () => {
   assert.equal(agentConnectionState(host('a', { unreadablePaths: ['mcp.json'] }), []), 'repair')
   assert.equal(agentConnectionState(host('a'), []), 'available')
   assert.equal(agentConnectionState(host('a', { detected: false }), []), 'missing')
+})
+
+test('an entry that will not start Ambio is never green, and says why', () => {
+  const off = host('a', { configured: true, workflowInstalled: true, problems: [{ detail: 'Ambio is turned off in its settings' }] })
+  assert.deepEqual([appPresentation(off, []).tone, appPresentation(off, []).detail], ['attention', 'Ambio is turned off in its settings'])
+  assert.equal(appPresentation(off, [{ hostId: 'a' }]).state, 'live')
+  assert.equal(repairReason(host('a', { unreadablePaths: ['x'], problems: off.problems })), 'Ambio could not read its settings file')
+  assert.equal(toolSetupOf(off), 'missing')
+  assert.equal(toolSetupOf(host('a', { configured: true })), 'configured')
+  assert.equal(toolSetupOf(host('a', { unreadablePaths: ['x'] })), 'unavailable')
+  assert.equal(toolSetupOf(undefined), 'unavailable')
 })
 
 test('an app that shares a CLI’s identity is never said to be connected', () => {

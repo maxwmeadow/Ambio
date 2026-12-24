@@ -5,12 +5,15 @@ import path from 'node:path'
 import test from 'node:test'
 
 import {
+  allowAmbioInAntigravityCli,
   buildHosts,
+  configuredLaunch,
+  detectHosts,
   inspectHostConfiguration,
-  installFamily,
+  needsMigration,
   refreshAmbioEntry,
-  upsertJetBrainsXml,
 } from './agentInstallers.ts'
+import { readConfig } from './configFile.ts'
 import { getPlatformPaths } from './platformPaths.ts'
 
 function hostWith(locations) {
@@ -58,19 +61,19 @@ test('checks nested project configuration and deduplicates a shared file path', 
   }
 })
 
-test('detects exact Codex TOML tables but ignores comments and child tables', () => {
+test('detects exact Codex TOML tables but ignores comments and text that only looks like one', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-agent-toml-'))
   try {
     const configured = path.join(root, 'configured.toml')
     const unrelated = path.join(root, 'unrelated.toml')
     fs.writeFileSync(configured, '[mcp_servers."ambio"]\ncommand = "node"\n')
-    fs.writeFileSync(unrelated, '# [mcp_servers.ambio]\n[mcp_servers.ambio.env]\nA = "B"\n')
+    fs.writeFileSync(unrelated, '# [mcp_servers.ambio]\nnotes = """\n[mcp_servers.ambio]\n"""\n')
 
     assert.equal(inspectHostConfiguration(hostWith([
-      { format: 'toml', path: configured },
+      { format: 'toml', path: configured, keyPath: ['mcp_servers'] },
     ])).configured, true)
     assert.equal(inspectHostConfiguration(hostWith([
-      { format: 'toml', path: unrelated },
+      { format: 'toml', path: unrelated, keyPath: ['mcp_servers'] },
     ])).configured, false)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
@@ -123,7 +126,7 @@ test('Codex install and reinstall preserve TOML, write a skill, and tag the harn
 
     const config = fs.readFileSync(configPath, 'utf8')
     assert.match(config, /--ambio-host=codex/)
-    assert.equal((config.match(/^\[mcp_servers\.ambio\]$/gm) ?? []).length, 1)
+    assert.equal((config.match(/^\[mcp_servers\."?ambio"?\]$/gm) ?? []).length, 1)
     assert.doesNotMatch(config, /old-script|--old-option/)
     assert.match(config, /model = "gpt-5\.6"/)
     assert.match(config, /\[mcp_servers\.github\]\ncommand = "github-server"/)
@@ -158,19 +161,13 @@ test('every harness installs its workflow and MCP in current supported locations
   const brief = '# Map this codebase'
   fs.mkdirSync(project, { recursive: true })
 
-  // Every expectation below is relative to the injected home. A runner with
-  // XDG_CONFIG_HOME set - GitHub's Ubuntu image does - would otherwise send
-  // the XDG-based paths somewhere else entirely.
-  const previousXdgConfigHome = process.env.XDG_CONFIG_HOME
-  delete process.env.XDG_CONFIG_HOME
-
   try {
     const legacyCopilotPrompt = path.join(project, '.github', 'prompts', 'ambio-map.prompt.md')
     fs.mkdirSync(path.dirname(legacyCopilotPrompt), { recursive: true })
     fs.writeFileSync(legacyCopilotPrompt, brief)
     const legacyAntigravityConfig = path.join(home, '.gemini', 'antigravity-ide', 'mcp_config.json')
     fs.mkdirSync(path.dirname(legacyAntigravityConfig), { recursive: true })
-    fs.writeFileSync(legacyAntigravityConfig, JSON.stringify({ mcpServers: { ambio: { command: 'old' } } }))
+    fs.writeFileSync(legacyAntigravityConfig, JSON.stringify({ mcpServers: { ambio: { command: 'old', args: ['/old/ambio-mcp.mjs'] } } }))
 
     const expectations = {
       'claude-code': {
@@ -202,11 +199,6 @@ test('every harness installs its workflow and MCP in current supported locations
         skill: path.join(home, '.cursor', 'skills', 'ambio-map', 'SKILL.md'),
         config: path.join(home, '.cursor', 'mcp.json'),
       },
-      copilot: {
-        command: '/ambio-map',
-        skill: path.join(home, '.copilot', 'skills', 'ambio-map', 'SKILL.md'),
-        config: path.join(appData, 'Code', 'User', 'mcp.json'),
-      },
       'copilot-cli': {
         command: '/ambio-map',
         skill: path.join(home, '.copilot', 'skills', 'ambio-map', 'SKILL.md'),
@@ -224,7 +216,7 @@ test('every harness installs its workflow and MCP in current supported locations
       },
       jetbrains: {
         command: 'Prompt AI Assistant in chat to map this project',
-        config: path.join(appData, 'JetBrains', 'options', 'llm.mcpServers.xml'),
+        config: path.join(home, '.ai', 'mcp', 'mcp.json'),
       },
       zed: {
         command: 'Ask Zed AI Assistant to map this project',
@@ -264,29 +256,6 @@ test('every harness installs its workflow and MCP in current supported locations
     assert.equal(fs.existsSync(legacyCopilotPrompt), false, 'generated Copilot prompt was migrated to a skill')
     assert.match(fs.readFileSync(legacyAntigravityConfig, 'utf8'), /--ambio-host=antigravity/)
   } finally {
-    if (previousXdgConfigHome === undefined) delete process.env.XDG_CONFIG_HOME
-    else process.env.XDG_CONFIG_HOME = previousXdgConfigHome
-    fs.rmSync(root, { recursive: true, force: true })
-  }
-})
-
-test('installFamily installs all detected modalities in Claude family at once', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-family-install-'))
-  const home = path.join(root, 'home')
-  const appData = path.join(root, 'appdata')
-  const brief = '# Map this codebase'
-
-  try {
-    // Simulate Claude Code and Claude Desktop on disk
-    fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
-    fs.mkdirSync(path.join(appData, 'Claude'), { recursive: true })
-
-    const result = installFamily('claude', 'node', ['ambio-mcp.js'], brief, undefined, home, appData)
-    assert.equal(result.ok, true)
-    assert.equal(fs.existsSync(path.join(home, '.claude.json')), true)
-    assert.equal(fs.existsSync(path.join(appData, 'Claude', 'claude_desktop_config.json')), true)
-    assert.equal(fs.existsSync(path.join(home, '.claude', 'skills', 'ambio-map', 'SKILL.md')), true)
-  } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
@@ -324,47 +293,6 @@ test('platformPaths resolves correct directories for macOS, Windows, and Linux',
   }
 })
 
-test('JetBrains XML escapes every value it interpolates', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-jbxml-'))
-  const file = path.join(dir, 'llm.mcpServers.xml')
-  // A home directory really can contain these characters.
-  const command = '/Users/Tom & Jerry/<node>/bin/node'
-  const result = upsertJetBrainsXml(file, command, ['/path/with "quotes"/ambio-mcp.mjs'])
-
-  assert.equal(result.ok, true)
-  const xml = fs.readFileSync(file, 'utf8')
-  assert.ok(xml.includes('&amp;'), 'ampersand must be escaped')
-  assert.ok(xml.includes('&lt;node&gt;'), 'angle brackets must be escaped')
-  assert.ok(xml.includes('&quot;quotes&quot;'), 'quotes must be escaped')
-  assert.ok(!/&(?!amp;|lt;|gt;|quot;|apos;)/.test(xml), 'no raw ampersand may survive')
-  assert.ok(!xml.includes('command="/Users/Tom & Jerry'), 'the raw command must not be interpolated')
-})
-
-test('JetBrains XML inserts, then replaces rather than duplicating', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-jbxml2-'))
-  const file = path.join(dir, 'llm.mcpServers.xml')
-
-  assert.equal(upsertJetBrainsXml(file, '/usr/bin/node', ['/a.mjs']).ok, true)
-  assert.equal(upsertJetBrainsXml(file, '/usr/local/bin/node', ['/b.mjs']).ok, true)
-
-  const xml = fs.readFileSync(file, 'utf8')
-  assert.equal(xml.split('<entry key="ambio">').length - 1, 1, 'reinstall must not stack entries')
-  assert.ok(xml.includes('/usr/local/bin/node'), 'the newer command should win')
-  assert.ok(!xml.includes('/a.mjs'), 'the stale args should be gone')
-})
-
-test('JetBrains XML reports a document it cannot update instead of claiming success', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-jbxml3-'))
-  const file = path.join(dir, 'llm.mcpServers.xml')
-  // No <map> and no </component>: every branch is a replace that matches nothing.
-  const original = '<application>\n  <component name="Other" />\n</application>\n'
-  fs.writeFileSync(file, original)
-
-  const result = upsertJetBrainsXml(file, '/usr/bin/node', ['/a.mjs'])
-  assert.equal(result.ok, false, 'an unrecognised document is a failure, not a silent no-op')
-  assert.equal(fs.readFileSync(file, 'utf8'), original, 'the file must be left untouched')
-})
-
 test('the running Ambio takes over every ambio entry another build wrote, and nothing else', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-refresh-'))
   try {
@@ -399,34 +327,183 @@ test('the running Ambio takes over every ambio entry another build wrote, and no
   }
 })
 
-test('refreshing a JetBrains launch preserves server settings and custom commands', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-refresh-xml-'))
-  try {
-    const xmlPath = path.join(home, 'custom', 'llm.mcpServers.xml')
-    const host = buildHosts(home, path.join(home, 'appdata'), 'win32', { jetbrains: xmlPath })
-      .find(candidate => candidate.id === 'jetbrains')
-    assert.ok(host.install('node', ['/old & moved/mcp/ambio-mcp.ts', '--label=<keep>'], '').ok)
-    const original = fs.readFileSync(xmlPath, 'utf8')
-      .replace('command="node"', 'command="node" enabled="false"')
-      .replace('</args>', '</args><envs><env name="KEEP" value="1" /></envs>')
-    fs.writeFileSync(xmlPath, original)
+const old = (host, folder = '/old') => ({ command: `${folder}/archd`, args: ['mcp-run', `${folder}/Ambio`, `${folder}/mcp/ambio-mcp.mjs`, `--ambio-host=${host}`] })
+const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); return file }
+function fixture(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-external-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const appData = path.join(home, 'appdata')
+  return { home, appData, host: (id, platform = 'linux', overrides = {}) => buildHosts(home, appData, platform, overrides).find(host => host.id === id) }
+}
 
-    const command = path.join(home, 'Ambio & Agent', 'archd.exe')
-    const args = ['mcp-run', '/app/Node', '/app/mcp/ambio-mcp.mjs']
-    assert.deepEqual(refreshAmbioEntry(host, command, args), [xmlPath])
-    const updated = fs.readFileSync(xmlPath, 'utf8')
-    assert.ok(updated.includes('Ambio &amp; Agent'))
-    assert.ok(updated.includes('enabled="false"'))
-    assert.ok(updated.includes('<envs><env name="KEEP" value="1" /></envs>'))
-    assert.ok(updated.includes('value="--label=&lt;keep&gt;"'))
-    assert.ok(updated.includes('value="--ambio-host=jetbrains"'))
-    assert.deepEqual(refreshAmbioEntry(host, command, args), [])
-
-    const custom = updated.replace('/app/mcp/ambio-mcp.mjs', '/app/mcp/custom.mjs')
-    fs.writeFileSync(xmlPath, custom)
-    assert.deepEqual(refreshAmbioEntry(host, 'new-command', args), [])
-    assert.equal(fs.readFileSync(xmlPath, 'utf8'), custom)
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true })
+test('an entry that will not start Ambio is a problem, and adding Ambio again fixes it', t => {
+  const f = fixture(t)
+  const program = write(path.join(f.home, 'archd'), '')
+  const script = write(path.join(f.home, 'ambio-mcp.mjs'), '')
+  const args = ['mcp-run', program, script]
+  for (const id of ['claude-desktop', 'codex', 'cursor', 'muse', 'zed']) {
+    const host = f.host(id)
+    const problems = () => inspectHostConfiguration(host).problems.map(problem => problem.kind)
+    assert.ok(host.install(program, args, '# Ambio').ok)
+    assert.deepEqual(problems(), [], id)
+    const { format, path: file, keyPath } = host.serverLocations()[0]
+    const good = fs.readFileSync(file, 'utf8')
+    const spoil = [
+      ['disabled', entry => ({ ...entry, disabled: true })], ['disabled', entry => ({ ...entry, enabled: false })],
+      ['missing', () => old(id)], ['missing', entry => ({ ...entry, args: ['mcp-run', '/gone/Ambio', script] })],
+      ['malformed', () => ({ args: [] })], ['malformed', entry => ({ ...entry, args: 'one string' })],
+    ]
+    for (const [kind, change] of spoil) {
+      if (format === 'json') {
+        const document = JSON.parse(good)
+        document[keyPath[0]].ambio = change(document[keyPath[0]].ambio)
+        fs.writeFileSync(file, JSON.stringify(document))
+      } else {
+        const entry = change({ command: program, args })
+        fs.writeFileSync(file, '[mcp_servers.ambio]\n' + Object.entries(entry).map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join('\n') + '\n')
+      }
+      assert.deepEqual(problems(), [kind], `${id} ${kind}`)
+      assert.equal(configuredLaunch(host), undefined, 'a broken entry is not a launch to test')
+      const repaired = host.install(program, args, '# Ambio')
+      assert.ok(repaired.ok, repaired.detail)
+      assert.deepEqual(problems(), [], `${id} ${kind} repaired`)
+    }
+    assert.deepEqual(configuredLaunch(host), { path: file, command: program, args: [...args, `--ambio-host=${id}`], env: {} })
   }
+})
+
+test('adding Ambio again keeps what the person set on its entry', t => {
+  const f = fixture(t)
+  const cursor = f.host('cursor')
+  write(cursor.configPath(), { mcpServers: { ambio: { ...old('cursor'), env: { KEEP: '1' }, timeout: 60, disabled: true } } })
+  assert.ok(cursor.install('node', ['/new/ambio-mcp.mjs'], '# Ambio').ok)
+  assert.deepEqual(readConfig(cursor.configPath()).mcpServers.ambio, { command: 'node', args: ['/new/ambio-mcp.mjs', '--ambio-host=cursor'], env: { KEEP: '1' }, timeout: 60 })
+  // A remote server under Ambio's name shares nothing with a local one.
+  write(cursor.configPath(), { mcpServers: { ambio: { type: 'http', url: 'https://example.test', headers: { A: 'b' } } } })
+  assert.ok(cursor.install('node', ['/new/ambio-mcp.mjs'], '# Ambio').ok)
+  assert.deepEqual(readConfig(cursor.configPath()).mcpServers.ambio, { command: 'node', args: ['/new/ambio-mcp.mjs', '--ambio-host=cursor'] })
+  // A person's choice of tools outlives the default.
+  const copilot = f.host('copilot-cli')
+  write(copilot.configPath(), { mcpServers: { ambio: { ...old('copilot-cli'), tools: ['get_architecture'] } } })
+  assert.ok(copilot.install('node', ['/new/ambio-mcp.mjs'], '# Ambio').ok)
+  assert.deepEqual(readConfig(copilot.configPath()).mcpServers.ambio.tools, ['get_architecture'])
+})
+
+test('a file Ambio cannot change is a failure that says so, with nothing else set up', t => {
+  const f = fixture(t)
+  const project = path.join(f.home, 'project')
+  fs.mkdirSync(project)
+  for (const platform of ['linux', 'darwin', 'win32']) {
+    for (const host of buildHosts(f.home, f.appData, platform)) {
+      const files = host.serverLocations().filter(location => location.role === 'setup')
+      for (const location of files) write(location.path, '{ broken = [')
+      const result = host.install('node', ['/new/ambio-mcp.mjs'], '# Ambio', project)
+      assert.equal(result.ok, false, host.id)
+      assert.match(result.detail, /could not be read as (JSON|TOML)/, host.id)
+      assert.doesNotMatch(result.detail, /Added Ambio/)
+      assert.equal(!!host.commandPath && fs.existsSync(host.commandPath()), false, `${host.id} has no skill without its server`)
+      for (const location of files) assert.equal(fs.readFileSync(location.path, 'utf8'), '{ broken = [')
+      assert.equal(inspectHostConfiguration(host).unreadablePaths.length, files.length)
+      for (const location of files) fs.rmSync(location.path)
+    }
+  }
+  assert.deepEqual(fs.readdirSync(project), [])
+})
+
+test('an app that reads two files is only set up when both have Ambio', t => {
+  const f = fixture(t)
+  const windsurf = f.host('windsurf')
+  const script = write(path.join(f.home, 'ambio-mcp.mjs'), '')
+  const [cascade, devin] = windsurf.serverLocations().map(location => location.path)
+  write(devin, '{ broken')
+  const result = windsurf.install('node', [script], '# Ambio')
+  assert.equal(result.ok, false)
+  assert.match(result.detail, /part of the setup needs repair.*could not be read as JSON/)
+  assert.ok(readConfig(cascade).mcpServers.ambio)
+  fs.writeFileSync(devin, '{}')
+  assert.deepEqual(inspectHostConfiguration(windsurf).problems.map(problem => [problem.kind, problem.path]), [['absent', devin]])
+  assert.ok(windsurf.install('node', [script], '# Ambio').ok)
+  assert.deepEqual(inspectHostConfiguration(windsurf).problems, [])
+})
+
+test('Windsurf on macOS moves out of the folder it never read', t => {
+  const f = fixture(t)
+  const windsurf = f.host('windsurf', 'darwin')
+  const current = path.join(f.home, '.config', 'devin', 'mcp_config.json')
+  assert.ok(windsurf.serverLocations().some(location => location.path === current))
+  const former = write(path.join(f.appData, 'devin', 'mcp_config.json'), { mcpServers: { ambio: old('windsurf'), theirs: { command: 'x' } } })
+  const formerSkill = write(path.join(f.appData, 'devin', 'skills', 'ambio-map', 'SKILL.md'), 'ambio')
+  assert.equal(needsMigration(windsurf), true)
+  assert.ok(windsurf.install('node', ['/new/ambio-mcp.mjs'], '# Ambio').ok)
+  assert.ok(readConfig(current).mcpServers.ambio)
+  assert.deepEqual(readConfig(former).mcpServers, { theirs: { command: 'x' } })
+  assert.equal(fs.existsSync(formerSkill), false)
+  assert.equal(needsMigration(windsurf), false)
+  assert.equal(needsMigration(f.host('windsurf', 'win32')), false, 'on Windows that folder is the right one')
+})
+
+test('Copilot in VS Code moves once to the file its harness reads', t => {
+  const f = fixture(t)
+  const copilot = f.host('copilot-cli')
+  const profile = write(path.join(f.appData, 'Code', 'User', 'mcp.json'), { servers: { ambio: old('copilot'), theirs: { command: 'x' } } })
+  assert.equal(needsMigration(copilot), true)
+  assert.ok(copilot.install('node', ['/new/ambio-mcp.mjs'], '# Ambio').ok)
+  assert.deepEqual(readConfig(copilot.configPath()).mcpServers.ambio, { type: 'local', tools: ['*'], command: 'node', args: ['/new/ambio-mcp.mjs', '--ambio-host=copilot-cli'] })
+  assert.deepEqual(readConfig(profile).servers.theirs, { command: 'x' })
+  // Taking Ambio out of the new file by hand is the person's decision.
+  fs.writeFileSync(copilot.configPath(), '{}')
+  assert.equal(needsMigration(copilot), false)
+  // Nor does Ambio come back on for someone who turned it off.
+  fs.writeFileSync(profile, JSON.stringify({ servers: { ambio: { ...old('copilot'), disabled: true } } }))
+  assert.equal(needsMigration(copilot), false)
+  fs.writeFileSync(profile, JSON.stringify({ servers: { ambio: old('copilot') } }))
+  assert.equal(needsMigration(copilot), true)
+  fs.writeFileSync(copilot.configPath(), JSON.stringify({ mcpServers: { ambio: { ...old('copilot-cli'), disabled: true } } }))
+  assert.equal(needsMigration(copilot), false)
+  // A profile without Ambio is never given it.
+  fs.writeFileSync(profile, '{"servers":{}}')
+  assert.ok(copilot.install('node', ['/new/ambio-mcp.mjs'], '# Ambio').ok)
+  assert.deepEqual(readConfig(profile), { servers: {} })
+})
+
+test('JetBrains gets the file its IDEs read, and the one Ambio made up goes', t => {
+  const f = fixture(t)
+  const ide = path.join(f.appData, 'JetBrains', 'IntelliJIdea2025.3')
+  const invented = '<application>\n  <component name="LlmMcpServers">\n    <option name="servers">\n      <map>\n        <entry key="ambio">\n          <value>\n            <McpServerConfiguration name="ambio" command="node"><args /></McpServerConfiguration>\n          </value>\n        </entry>\n      </map>\n    </option>\n  </component>\n</application>'
+  const former = write(path.join(ide, 'options', 'llm.mcpServers.xml'), invented)
+  const mixed = write(path.join(f.appData, 'JetBrains', 'PyCharm2024.1', 'options', 'llm.mcpServers.xml'), invented.replace('</component>', '</component>\n  <component name="Theirs" />'))
+  // A file located for that version is not where servers go now.
+  const jetbrains = f.host('jetbrains', 'linux', { jetbrains: former })
+  assert.equal(needsMigration(jetbrains), true)
+  assert.ok(jetbrains.install('node', ['/new/ambio-mcp.mjs'], '# Ambio').ok)
+  assert.deepEqual(jetbrains.serverLocations().map(location => location.path), [path.join(f.home, '.ai', 'mcp', 'mcp.json'), path.join(f.home, '.jetbrains', 'mcp', 'mcp.json')])
+  for (const location of jetbrains.serverLocations()) assert.equal(readConfig(location.path).mcpServers.ambio.command, 'node')
+  assert.equal(fs.existsSync(former), false, 'nothing of anyone else was in it')
+  assert.match(fs.readFileSync(mixed, 'utf8'), /Theirs/)
+  assert.doesNotMatch(fs.readFileSync(mixed, 'utf8'), /ambio/)
+  assert.equal(needsMigration(jetbrains), false)
+})
+
+test('JetBrains is found by its IDEs, and an old one is told what it can read', t => {
+  const f = fixture(t)
+  assert.ok(f.host('jetbrains').install('node', ['/new/ambio-mcp.mjs'], '# Ambio').ok)
+  for (const folder of ['Toolbox', 'consentOptions', 'options']) fs.mkdirSync(path.join(f.appData, 'JetBrains', folder), { recursive: true })
+  assert.equal(detectHosts(f.home, f.appData, 'linux').jetbrains, false, 'its own files are no evidence of an IDE')
+  fs.mkdirSync(path.join(f.appData, 'JetBrains', 'WebStorm2025.2'))
+  assert.equal(detectHosts(f.home, f.appData, 'linux').jetbrains, true)
+  assert.match(f.host('jetbrains').restartDetail, /from version 2025\.3 on/)
+  fs.mkdirSync(path.join(f.appData, 'JetBrains', 'WebStorm2026.1'))
+  assert.match(f.host('jetbrains').restartDetail, /turn on Ambio/)
+})
+
+test('Antigravity CLI settings Ambio cannot read do not stop the setup', t => {
+  const f = fixture(t)
+  const settings = write(path.join(f.home, '.gemini', 'antigravity-cli', 'settings.json'), '{ broken')
+  assert.equal(allowAmbioInAntigravityCli(f.home), null)
+  assert.ok(f.host('antigravity').install('node', ['/new/ambio-mcp.mjs'], '# Ambio').ok)
+  assert.equal(fs.readFileSync(settings, 'utf8'), '{ broken')
+  fs.writeFileSync(settings, '// mine\n{ "permissions": { "allow": ["a"] } }\n')
+  assert.equal(allowAmbioInAntigravityCli(f.home), settings)
+  assert.match(fs.readFileSync(settings, 'utf8'), /^\/\/ mine/)
+  assert.deepEqual(readConfig(settings).permissions.allow, ['a', 'mcp(ambio/*)'])
 })

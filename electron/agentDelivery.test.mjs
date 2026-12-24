@@ -119,7 +119,7 @@ test('every installer host has a delivery route; editor hosts never masquerade a
   const targets = deliveryTargets(hosts, { PATH: root }, 'linux', root)
   assert.doesNotThrow(() => structuredClone(targets))
   assert.deepEqual(targets.map(host => host.id), [...hosts.map(host => host.id), ...CLI_CLIENTS.filter(client => !hosts.some(host => host.id === client.id)).map(client => client.id)])
-  for (const id of ['claude-desktop', 'copilot', 'cursor', 'windsurf', 'antigravity', 'jetbrains', 'zed']) {
+  for (const id of ['claude-desktop', 'cursor', 'windsurf', 'antigravity', 'jetbrains', 'zed']) {
     const target = targets.find(host => host.id === id)
     assert.notEqual(target.route, 'run')
     assert.equal(target.available, true)

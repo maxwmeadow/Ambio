@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import type { AgentHostInfo } from '../../../electron/preload'
 import { chatModelOptions } from '../../shared/agentChat'
-import { CLI_CLIENTS, RUN_NEEDS_INSTALL, TERMINAL_COMMAND, agentName, type DeliveryHost } from '../../shared/agentDelivery'
+import { CLI_CLIENTS, RUN_NEEDS_INSTALL, TERMINAL_COMMAND, agentName, toolSetupOf, type DeliveryHost } from '../../shared/agentDelivery'
 import { chatProviderUsable, chatReadiness } from '../../shared/agentReadiness'
 import { openModelServices } from '../modelServiceNavigation'
 import { rememberedChatConnection } from '../projectLocalState'
@@ -165,24 +165,25 @@ function RunSteps({ id, status, project, mapping }: { id: string; status: AgentS
       {state === 'signingIn' && <AgentSignInDetails flow={flow} />}
       {flow.error && <p className="ambio-agent-card__note" data-failed role="alert">{flow.error}</p>}
     </AgentStep>
+  const hasAmbio = toolSetupOf(integration) === 'configured'
   return <AgentCard clientId={id} name={name} tone={readiness.tone} detail={readiness.detail} busy={state === 'signingIn'}>
     <ol>
       {first}
       <TryStep number={2} ready={usable} test={test} answered={host.worked} project={project} onSend={agent.sendTest} />
       {project && mapping && <MapStep number={3} ready={usable} primary={!!host.worked || test?.state === 'answered'} name={name} project={project} mapping={mapping}
-        choice={{ id, label: host.label, kind: 'run', host: host as DeliveryHost }} required={RUN_NEEDS_INSTALL[id] && !integration?.configured ? integration : undefined}
+        choice={{ id, label: host.label, kind: 'run', host: host as DeliveryHost }} required={RUN_NEEDS_INSTALL[id] && !hasAmbio ? integration : undefined}
         text={`${name} reads your code and drafts the map. You review it before anything is saved. It sends the code it reads to ${CLI_CLIENTS.find(client => client.id === id)?.provider ?? 'its model service'}.${id === 'claude-code' ? ' It runs with full access while mapping.' : ''}`} />}
     </ol>
     {note && !note.ok && <p className="ambio-agent-card__note" data-failed role="alert">{note.text}</p>}
     {project && mapping && integration && <details className="ambio-agent-card__details">
       <DisclosureSummary>Map from my own terminal instead</DisclosureSummary>
       <ol>
-        <AgentStep number={1} state={integration.configured ? 'done' : 'now'} title={`Add Ambio to ${needs?.app ?? name}`}
-          text={integration.configured ? `Your own ${needs?.app ?? name} sessions can use Ambio.` : 'Lets sessions you start yourself see and draw on your map.'}
-          action={!integration.configured && <button type="button" className="ambio-settings__button" disabled={!!agent.busy} onClick={() => void agent.addAmbio()}>{agent.busy === 'install' ? 'Adding…' : 'Add Ambio'}</button>} />
-        <AgentStep number={2} state={integration.configured ? 'now' : 'wait'} title={`Start ${name} in your project folder`}
+        <AgentStep number={1} state={hasAmbio ? 'done' : 'now'} title={`Add Ambio to ${needs?.app ?? name}`}
+          text={hasAmbio ? `Your own ${needs?.app ?? name} sessions can use Ambio.` : 'Lets sessions you start yourself see and draw on your map.'}
+          action={!hasAmbio && <button type="button" className="ambio-settings__button" disabled={!!agent.busy} onClick={() => void agent.addAmbio()}>{agent.busy === 'install' ? 'Adding…' : integration.configured ? 'Repair' : 'Add Ambio'}</button>} />
+        <AgentStep number={2} state={hasAmbio ? 'now' : 'wait'} title={`Start ${name} in your project folder`}
           text={<>Open a terminal in <code>{project.rootPath}</code>. Use a new session, so it picks up Ambio.</>}><CopyLine text={TERMINAL_COMMAND[id]} label="the start command" /></AgentStep>
-        <AgentStep number={3} state={integration.configured ? 'now' : 'wait'} title="Ask it to map the project" text="Keep Ambio open. The draft appears here for you to review.">
+        <AgentStep number={3} state={hasAmbio ? 'now' : 'wait'} title="Ask it to map the project" text="Keep Ambio open. The draft appears here for you to review.">
           <CopyLine text={mapRequest(integration)} label="the mapping request" /></AgentStep>
       </ol>
     </details>}

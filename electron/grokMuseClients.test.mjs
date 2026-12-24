@@ -46,6 +46,7 @@ for (const platform of ['linux', 'darwin', 'win32']) {
       } else {
         assert.equal((config.match(/^\[mcp_servers\.ambio\]/gm) ?? []).length, 1)
         assert.match(config, /model = "chosen-model"/)
+        assert.doesNotMatch(config, /[^\r]\n/)
         assert.match(config, /\[mcp_servers.github\]\r\ncommand = "github-server"/)
         assert.equal(JSON.parse(config.match(/^command = (.+)$/gm).at(-1).slice('command = '.length)), command)
         assert.deepEqual(JSON.parse(config.match(/^args = (.+)$/m)[1]), [...args, '--ambio-host=grok'])

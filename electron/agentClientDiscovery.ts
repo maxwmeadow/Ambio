@@ -28,6 +28,10 @@ export function discoverAppClients(hosts: AgentHostInfo[], env = process.env, pl
   const extension = (prefix: string) => [join(home, '.vscode', 'extensions'), join(home, '.vscode-insiders', 'extensions')]
     .flatMap(dir => children(dir, name => name.toLowerCase().startsWith(`${prefix}-`), ['package.json']))
   const surfacePaths = (id: string): string[] => {
+    if (id === 'copilot') {
+      const root = platform === 'win32' ? roaming : platform === 'darwin' ? join(home, 'Library', 'Application Support') : env.XDG_CONFIG_HOME ?? join(home, '.config')
+      return ['Code', 'Code - Insiders'].map(app => join(root, app, 'User'))
+    }
     if (id === 'codex-ide') return extension('openai.chatgpt')
     if (id === 'claude-code-vscode') return extension('anthropic.claude-code')
     if (id === 'codex-app') return platform === 'win32'

@@ -14,6 +14,8 @@ interface HostFacts {
   configured: boolean
   unreadablePaths: string[]
   workflowInstalled: boolean
+  /** Entries that are there and will not start Ambio. */
+  problems?: Array<{ detail: string }>
   /** Set for an app that shares a CLI's settings and identity. */
   connectionHostId?: string
   detectionError?: string
@@ -27,9 +29,14 @@ interface HostFacts {
  */
 export function agentConnectionState(host: HostFacts, presence: AgentPresenceEntry[]): AgentConnectionState {
   if (!host.connectionHostId && presence.some(item => item.hostId === host.id)) return 'live'
-  if (host.unreadablePaths.length > 0) return 'repair'
+  if (host.unreadablePaths.length > 0 || host.problems?.length) return 'repair'
   if (host.configured) return host.workflowInstalled ? 'installed' : 'repair'
   return host.detected ? 'available' : 'missing'
+}
+
+/** What a repair would fix, in one line. */
+export function repairReason(host: Pick<HostFacts, 'unreadablePaths' | 'problems'>): string {
+  return host.unreadablePaths.length ? 'Ambio could not read its settings file' : host.problems?.[0]?.detail ?? 'Part of its Ambio setup is missing'
 }
 
 export interface AppPresentation { state: AgentConnectionState; tone: AgentTone; label: string; detail: string }
@@ -42,7 +49,7 @@ export function appPresentation(host: HostFacts, presence: AgentPresenceEntry[])
     case 'installed': return host.detected || host.connectionHostId
       ? { state, tone: 'ready', label: 'Ambio added', detail: 'Ambio added. Restart it if it was open.' }
       : { state, tone: 'off', label: 'App not found', detail: 'Ambio is in its settings, but the app was not found on this computer' }
-    case 'repair': return { state, tone: 'attention', label: 'Needs repair', detail: host.unreadablePaths.length ? 'Ambio could not read its settings file' : 'Part of its Ambio setup is missing' }
+    case 'repair': return { state, tone: 'attention', label: 'Needs repair', detail: repairReason(host) }
     case 'available': return { state, tone: 'attention', label: 'Ambio not added', detail: 'Found, but it can’t see your map yet' }
     case 'missing': return host.detectionError
       ? { state, tone: 'attention', label: 'Could not check', detail: 'Ambio could not check whether it is installed' }

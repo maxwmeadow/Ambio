@@ -366,9 +366,6 @@ contextBridge.exposeInMainWorld('ambio', {
   installAgent: (hostId: string, projectRoot?: string): Promise<AgentInstallResult> =>
     ipcRenderer.invoke('agent:install', hostId, projectRoot),
 
-  // Install all detected modalities for an agent family in one click
-  installFamily: (familyId: string, projectRoot?: string): Promise<AgentInstallResult> =>
-    ipcRenderer.invoke('agent:install-family', familyId, projectRoot),
   locateAgentHost: (hostId: string): Promise<AgentOverrideResult> =>
     ipcRenderer.invoke('agent:locate', hostId),
   clearAgentHostOverride: (hostId: string): Promise<AgentOverrideResult> =>
@@ -579,6 +576,8 @@ export interface AgentHostInfo {
   configuredPaths: string[]
   inheritedPaths?: string[]
   unreadablePaths: string[]
+  /** Entries that are there and will not start Ambio. */
+  problems?: Array<{ path: string; kind: 'disabled' | 'malformed' | 'missing' | 'absent'; detail: string }>
   workflowInstalled: boolean
   workflowPath: string | null
   configPath: string
@@ -792,7 +791,6 @@ declare global {
       listDeliveryEvents: (workspaceId: string, key: string, after?: number) => Promise<DeliveryEvent[]>
       onDeliveryUpdated: (callback: (update: { workspaceId: string; key: string }) => void) => () => void
       installAgent: (hostId: string, projectRoot?: string) => Promise<AgentInstallResult>
-      installFamily: (familyId: string, projectRoot?: string) => Promise<AgentInstallResult>
       locateAgentHost: (hostId: string) => Promise<AgentOverrideResult>
       clearAgentHostOverride: (hostId: string) => Promise<AgentOverrideResult>
       testAgentConnection: (hostId: string, projectRoot?: string) => Promise<ConnectionTestResult>

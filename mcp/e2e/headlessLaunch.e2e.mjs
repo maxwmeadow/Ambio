@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { buildHosts, inspectHostConfiguration, refreshAmbioEntry } from '../../electron/agentInstallers.ts'
+import { buildHosts, configuredLaunch, inspectHostConfiguration, refreshAmbioEntry } from '../../electron/agentInstallers.ts'
+import { readConfig, valueAt } from '../../electron/configFile.ts'
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 const command = join(root, 'archd-go', process.platform === 'win32' ? 'archd.exe' : 'archd')
@@ -16,26 +17,8 @@ const args = ['mcp-run', process.execPath, entry]
 const oldEntry = '/missing/old/ambio/mcp/ambio-mcp.ts'
 
 function readLaunch(location) {
-  const source = readFileSync(location.path, 'utf8')
-  if (location.format === 'json') {
-    const servers = location.keyPath.reduce((value, key) => value?.[key], JSON.parse(source))
-    if (!servers?.ambio) return undefined
-    return { command: servers.ambio.command, args: servers.ambio.args }
-  }
-  if (location.format === 'toml') {
-    const table = source.split('[mcp_servers.ambio]')[1].split(/^\s*\[/m)[0]
-    return {
-      command: JSON.parse(table.match(/^command = (.+)$/m)[1]),
-      args: JSON.parse(table.match(/^args = (.+)$/m)[1]),
-    }
-  }
-  const server = source.match(/<entry key="ambio">([\s\S]*?)<\/entry>/)[1]
-  const entities = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }
-  const decode = value => value.replace(/&(amp|quot|apos|lt|gt);/g, (_, name) => entities[name])
-  return {
-    command: decode(server.match(/<McpServerConfiguration [^>]*command="([^"]+)"/)[1]),
-    args: [...server.matchAll(/<arg value="([^"]+)"/g)].map(([, value]) => decode(value)),
-  }
+  const entry = valueAt(readConfig(location.path, location.format), [...location.keyPath, 'ambio'])
+  return entry && { command: entry.command, args: entry.args }
 }
 
 async function waitForDaemon(dataDir) {
@@ -54,8 +37,6 @@ async function waitForDaemon(dataDir) {
 
 test('every supported agent launch config starts Ambio with the app closed', { timeout: 180_000 }, async t => {
   const fixture = mkdtempSync(join(tmpdir(), 'ambio-headless-clients-'))
-  const previousXdg = process.env.XDG_CONFIG_HOME
-  delete process.env.XDG_CONFIG_HOME
   try {
     const hosts = buildHosts(join(fixture, 'home'), join(fixture, 'appdata'))
     for (const { id } of hosts) {
@@ -83,8 +64,10 @@ test('every supported agent launch config starts Ambio with the app closed', { t
           const saved = readLaunch(config)
           if (saved) assert.deepEqual(saved, expected)
         }
-        const launch = readLaunch(host.serverLocations(cwd).find(config => config.path === host.configPath()))
+        const { path: from, env: _env, ...launch } = configuredLaunch(host, cwd)
+        assert.equal(from, host.configPath())
         assert.deepEqual(launch, expected)
+        assert.deepEqual(inspectHostConfiguration(host, cwd).problems, [])
         const env = { ...process.env, HOME: home, USERPROFILE: home, AMBIO_ACTIVE_PROJECT: join(dataDir, 'active_project.json'), AMBIO_WORKSPACE_ID: 'cold-start-fixture' }
         for (const key of ['AMBIO_API_URL', 'AMBIO_API_TOKEN', 'AMBIO_API_TOKEN_FILE', 'AMBIO_SELF_TEST', 'AMBIO_MAPPING_ATTEMPT']) delete env[key]
         const transport = new StdioClientTransport({ ...launch, cwd, env })
@@ -113,7 +96,6 @@ test('every supported agent launch config starts Ambio with the app closed', { t
       })
     }
   } finally {
-    if (previousXdg !== undefined) process.env.XDG_CONFIG_HOME = previousXdg
     rmSync(fixture, { recursive: true, force: true, maxRetries: 5 })
   }
 })

@@ -71,10 +71,11 @@ import os from 'os'
 import fs from 'fs'
 import type { ProjectConfig, WsMessage } from '../src/shared/types'
 import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/shared/projectLifecycle'
-import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
+import { packagedLaunch, temporaryPlace, type AppPlace } from './agentLaunch'
+import { buildHosts, configuredLaunch, detectHosts, inspectHostConfiguration, installToolsEntry, needsMigration, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
-import { CHAT_DELIVERY, CLI_CLIENTS, currentClientId, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
+import { CHAT_DELIVERY, CLI_CLIENTS, currentClientId, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, toolSetupOf, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { mediaResponse } from './mediaProtocol'
 import { BrowserPages } from './browserPages'
@@ -86,7 +87,7 @@ import type { ClientUsage } from '../src/shared/agentUsage'
 import { commandCall, commandConnection, commandInput, nativeMaintenance, validCommandCall, type AgentCommand, type AgentCommandScope } from '../src/shared/agentCommands'
 import { discoverAppClients } from './agentClientDiscovery'
 import { readExecutableOverrides, setExecutableOverride, clearExecutableOverride } from './agentExecutableOverrides'
-import { removeLegacyServer, uninstallAll, uninstallHost } from './agentUninstall'
+import { removeLegacyServer, uninstallAll, uninstallHostEverywhere } from './agentUninstall'
 import { resolveNodeCommand } from './platformPaths'
 import { readOverrides, setOverride, clearOverride } from './agentOverrides'
 import { configurationChecks, probeMcpServer, type ConnectionTestResult } from './agentConnectionTest'
@@ -643,6 +644,21 @@ function mcpLaunchSpec(): { command: string; args: string[] } {
   return { command: archdBinaryPath(), args: ['mcp-run', runtime, mcpServerPath()] }
 }
 
+/** Where this copy of Ambio runs from, for commands other apps will keep. */
+const appPlace = (): AppPlace => ({ packaged: app.isPackaged, platform: process.platform, execPath: process.execPath, resourcesPath: process.resourcesPath, env: process.env })
+const LAUNCHER_DIR = join(os.homedir(), '.ambio', 'launcher')
+
+/** The command written into another app's settings: it must work with Ambio closed. */
+function clientLaunchSpec(): { command: string; args: string[] } {
+  return app.isPackaged ? packagedLaunch(appPlace(), archdBinaryPath(), 'ambio-mcp.mjs', LAUNCHER_DIR) : mcpLaunchSpec()
+}
+
+/** Why Ambio cannot be added to another app right now, if it cannot. */
+function clientLaunchProblem(): string | undefined {
+  const mcpPath = mcpServerPath()
+  return temporaryPlace(appPlace()) ?? (fs.existsSync(mcpPath) ? undefined : `This Ambio install has no MCP server at ${mcpPath}.`)
+}
+
 // ─── Ambio tools ─────────────────────────────────────────────────────────────
 // The MCP servers a person adds in Settings, held once by the gateway here and
 // offered to every agent through the `ambio-tools` entry beside `ambio`.
@@ -681,14 +697,13 @@ function ambioToolsLaunch(): { command: string; args: string[] } | undefined {
  * at least one server. Returns the agents that have it.
  */
 function installAmbioTools(hosts = buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)), projectRoot?: string): string[] {
-  if (toolsGateway.statuses().length === 0 || !fs.existsSync(toolsServerPath())) return []
-  const launch = toolsLaunchSpec()
+  if (toolsGateway.statuses().length === 0 || !fs.existsSync(toolsServerPath()) || clientLaunchProblem()) return []
+  const launch = app.isPackaged ? packagedLaunch(appPlace(), archdBinaryPath(), 'ambio-tools.mjs', LAUNCHER_DIR) : toolsLaunchSpec()
   const reached: string[] = []
   for (const host of hosts) {
     try {
       installToolsEntry(host, launch.command, launch.args, projectRoot)
-      const xmlOnly = host.serverLocations(projectRoot).every(location => location.format === 'xml')
-      if (!xmlOnly && inspectHostConfiguration(host, projectRoot).configured) reached.push(host.familyLabel)
+      if (inspectHostConfiguration(host, projectRoot).configured) reached.push(host.familyLabel)
     } catch (error) {
       console.warn(`[main] could not add Ambio tools to ${host.label}:`, error)
     }
@@ -2318,8 +2333,7 @@ function setupIPC(): void {
     if (!needs) return
     const installer = buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)).find(host => host.id === needs.installer)
     if (!installer) return 'unavailable'
-    const configuration = inspectHostConfiguration(installer, projectRoot)
-    return configuration.configured ? 'configured' : configuration.unreadablePaths.length ? 'unavailable' : 'missing'
+    return toolSetupOf(inspectHostConfiguration(installer, projectRoot))
   }
   // Read only the selected CLI's prerequisite. This avoids a discovery scan
   // or a daemon request while a conversation is open.
@@ -3393,8 +3407,9 @@ function setupIPC(): void {
     return hostRuntime.preferences.set(parsePreferencesPatch(patch))
   })
 
-  const publishAgentConfiguration = <T extends { ok: boolean }>(result: T): T => {
-    if (result.ok) for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:configuration-changed')
+  // A partly failed change still changed files, so every view reads them again.
+  const publishAgentConfiguration = <T extends { ok: boolean; paths?: string[] }>(result: T): T => {
+    if (result.ok || result.paths?.length) for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:configuration-changed')
     return result
   }
 
@@ -3404,48 +3419,21 @@ function setupIPC(): void {
     const host = buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))
       .find(candidate => candidate.id === hostId)
     if (!host) return { ok: false, detail: `Unknown agent "${hostId}".`, paths: [] }
-    const mcpPath = mcpServerPath()
-    if (!fs.existsSync(mcpPath)) {
-      return { ok: false, detail: `This Ambio install has no MCP server at ${mcpPath}.`, paths: [] }
-    }
-    const launch = mcpLaunchSpec()
+    const problem = clientLaunchProblem()
+    if (problem) return { ok: false, detail: problem, paths: [] }
     try {
+      const launch = clientLaunchSpec()
       const result = host.install(launch.command, launch.args, NAME_ARCHITECTURE_COMMAND, projectRoot)
       // An agent set up before the rename would otherwise list two servers.
-      if (result.ok) removeLegacyServer(host, projectRoot)
-      if (result.ok) installAmbioTools([host], projectRoot)
+      if (inspectHostConfiguration(host, projectRoot).configured) removeLegacyServer(host, projectRoot)
+      installAmbioTools([host], projectRoot)
       return publishAgentConfiguration(result)
     } catch (error) {
-      return {
+      return publishAgentConfiguration({
         ok: false,
         detail: error instanceof Error ? error.message : String(error),
         paths: [host.configPath()],
-      }
-    }
-  })
-
-  // Install Ambio into all detected modalities for an agent family in one action.
-  ipcMain.handle('agent:install-family', (_event, familyId: string, projectRoot?: string) => {
-    const mcpPath = mcpServerPath()
-    if (!fs.existsSync(mcpPath)) {
-      return { ok: false, detail: `This Ambio install has no MCP server at ${mcpPath}.`, paths: [] }
-    }
-    const launch = mcpLaunchSpec()
-    try {
-      const result = installFamily(familyId, launch.command, launch.args, NAME_ARCHITECTURE_COMMAND, projectRoot)
-      if (result.ok) {
-        for (const host of buildHosts().filter(candidate => candidate.familyId === familyId)) {
-          removeLegacyServer(host, projectRoot)
-        }
-        installAmbioTools(buildHosts().filter(candidate => candidate.familyId === familyId), projectRoot)
-      }
-      return publishAgentConfiguration(result)
-    } catch (error) {
-      return {
-        ok: false,
-        detail: error instanceof Error ? error.message : String(error),
-        paths: [],
-      }
+      })
     }
   })
 
@@ -3477,16 +3465,17 @@ function setupIPC(): void {
   })
 
   // Undo the installers: remove Ambio's MCP entry and workflow files from one
-  // agent, or from every agent Ambio knows about.
+  // agent, or from every agent Ambio knows about, in every project it knows.
+  const uninstallRoots = (projectRoot?: string) => [...(projectRoot ? [projectRoot] : []), ...loadRecentProjects().map(project => project.rootPath).filter(Boolean)]
   ipcMain.handle('agent:uninstall', (_event, hostId: string, projectRoot?: string) => {
     hostId = installerHostId(hostId)
     const hosts = buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))
     const host = hosts.find(candidate => candidate.id === hostId)
     if (!host) return { ok: false, detail: `Unknown agent "${hostId}".`, paths: [] }
-    return publishAgentConfiguration(uninstallHost(host, projectRoot, hosts))
+    return publishAgentConfiguration(uninstallHostEverywhere(host, uninstallRoots(projectRoot), hosts))
   })
   ipcMain.handle('agent:uninstall-all', (_event, projectRoot?: string) =>
-    publishAgentConfiguration(uninstallAll(buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)), projectRoot)))
+    publishAgentConfiguration(uninstallAll(buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)), uninstallRoots(projectRoot))))
 
   ipcMain.handle('agent:clear-override', (_event, hostId: string) =>
     publishAgentConfiguration(clearOverride(CONFIG_DIR, installerHostId(hostId))))
@@ -3500,13 +3489,16 @@ function setupIPC(): void {
     if (!host) {
       return { ok: false, testedAt: Date.now(), checks: [{ id: 'configured', label: 'Configuration', state: 'fail', detail: `Unknown agent "${hostId}".` }] }
     }
-    const mcpPath = mcpServerPath()
-    const checks = configurationChecks(host.modalityLabel || host.label, inspectHostConfiguration(host, projectRoot), mcpPath)
-    if (!fs.existsSync(mcpPath)) {
-      checks.push({ id: 'server', label: 'Tool server', state: 'fail', detail: `This Ambio install has no MCP server at ${mcpPath}.` })
+    const problem = clientLaunchProblem()
+    const configured = configuredLaunch(host, projectRoot)
+    const own = problem ? mcpLaunchSpec() : clientLaunchSpec()
+    const checks = configurationChecks(host.modalityLabel || host.label, inspectHostConfiguration(host, projectRoot), configured, own)
+    if (problem) {
+      checks.push({ id: 'server', label: 'Tool server', state: 'fail', detail: problem })
     } else {
-      const launch = mcpLaunchSpec()
-      const probe = await probeMcpServer(launch.command, launch.args)
+      // Start what the agent would start, not what Ambio would have written.
+      const launch = configured ?? { ...own, env: {} }
+      const probe = await probeMcpServer(launch.command, launch.args, undefined, undefined, launch.env)
       checks.push({ id: 'server', label: 'Tool server', state: probe.ok ? 'pass' : 'fail', detail: probe.detail })
     }
     return { ok: checks.every(check => check.state === 'pass'), checks, testedAt: Date.now() }
@@ -3514,14 +3506,14 @@ function setupIPC(): void {
 
   ipcMain.handle('agent:connection', () => {
     const mcpPath = mcpServerPath()
-    const { command, args } = mcpLaunchSpec()
+    const { command, args } = clientLaunchProblem() ? mcpLaunchSpec() : clientLaunchSpec()
     return {
       command,
       args,
       // Reported rather than assumed: a missing entry point is the difference
       // between "paste this" and "your install is incomplete", and the user
       // should be told which one they are looking at.
-      available: fs.existsSync(mcpPath),
+      available: !clientLaunchProblem(),
       path: mcpPath,
       config: JSON.stringify(
         { mcpServers: { ambio: { command, args } } },
@@ -3890,12 +3882,15 @@ if (app.isPackaged && !IS_E2E) app.setAsDefaultProtocolClient('ambio')
 
 async function refreshStartupIntegrations(): Promise<void> {
   linuxDesktopIntegration('refresh')
-  const launch = mcpLaunchSpec()
+  // A copy running from a temporary place must not take over good entries.
+  if (temporaryPlace(appPlace())) return
+  const launch = clientLaunchSpec()
   const projectRoots = loadRecentProjects().map(project => project.rootPath).filter(Boolean)
   for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
     // Let IPC for the first screen run between host config reads and writes.
     await new Promise<void>(resolve => setImmediate(resolve))
     if (quitting) return
+    try { if (needsMigration(host)) host.install(launch.command, launch.args, NAME_ARCHITECTURE_COMMAND) } catch (error) { console.warn(`[main] could not move Ambio's setup for ${host.label}:`, error) }
     try { refreshAmbioEntry(host, launch.command, launch.args, projectRoots) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
     try { refreshAgentGuidance(host, projectRoots) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
   }

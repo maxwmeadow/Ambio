@@ -46,6 +46,7 @@ export const SHARED_APP_CLIENTS = [
   { id: 'claude-code-jetbrains', installer: 'claude-code', label: 'Claude Code in JetBrains', modality: 'editor' },
   { id: 'codex-ide', installer: 'codex', label: 'Codex IDE extension', modality: 'vscode' },
   { id: 'codex-app', installer: 'codex', label: 'Codex desktop app', modality: 'desktop' },
+  { id: 'copilot', installer: 'copilot-cli', label: 'GitHub Copilot in VS Code', modality: 'vscode' },
 ] as const
 
 export function installerHostId(id: string): string {
@@ -54,7 +55,6 @@ export function installerHostId(id: string): string {
 
 export const APP_CLIENTS = [
   { id: 'claude-desktop', label: 'Claude Desktop' },
-  { id: 'copilot', label: 'GitHub Copilot in VS Code' },
   { id: 'antigravity', label: 'Antigravity (App & IDE)' },
   { id: 'cursor', label: 'Cursor IDE' },
   { id: 'windsurf', label: 'Windsurf IDE' },
@@ -446,6 +446,12 @@ export const TERMINAL_COMMAND: Record<string, string> = {
 }
 
 export type AgentToolSetup = 'configured' | 'missing' | 'unavailable'
+
+/** Whether a CLI that reads Ambio only from an app's settings will find it working there. */
+export function toolSetupOf(host: { configured: boolean; unreadablePaths: string[]; problems?: unknown[] } | undefined): AgentToolSetup {
+  if (!host) return 'unavailable'
+  return host.configured && !host.problems?.length ? 'configured' : host.unreadablePaths.length ? 'unavailable' : 'missing'
+}
 
 /**
  * Agents Ambio runs whose CLI has no way to be handed Ambio's MCP server for a

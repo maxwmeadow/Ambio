@@ -2,37 +2,34 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { configNamesServer, configurationChecks, probeMcpServer } from './agentConnectionTest.ts'
+import { configurationChecks, probeMcpServer } from './agentConnectionTest.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
-test('a configuration names this install however its path is written', () => {
-  const server = 'C:\\Program Files\\Ambio\\resources\\mcp\\ambio-mcp.js'
-  assert.equal(configNamesServer(JSON.stringify({ mcpServers: { ambio: { args: [server] } } }), server), true)
-  assert.equal(configNamesServer('args = ["C:/Program Files/Ambio/resources/mcp/ambio-mcp.js"]', server), true)
-  assert.equal(configNamesServer('args = ["c:\\program files\\ambio\\resources\\mcp\\ambio-mcp.js"]', server), true)
-  assert.equal(configNamesServer(JSON.stringify({ mcpServers: { ambio: { args: ['D:\\old\\ambio-mcp.js'] } } }), server), false)
-})
-
 test('configuration checks say what is wrong and what fixes it', () => {
-  const server = path.resolve('mcp', 'ambio-mcp.js')
-  const base = { configuredPaths: [], unreadablePaths: [], workflowInstalled: false, workflowPath: null }
+  const own = { command: '/app/archd', args: ['mcp-run', '/app/Ambio', '/app/mcp/ambio-mcp.mjs'] }
+  const launch = (command, script) => ({ path: 'mcp.json', command, args: ['mcp-run', '/app/Ambio', script, '--ambio-host=cursor'] })
+  const base = { configured: false, configuredPaths: [], unreadablePaths: [], problems: [], workflowInstalled: false, workflowPath: null, inheritedPaths: [] }
+  const states = checks => checks.map(check => [check.id, check.state])
 
-  const missing = configurationChecks('Cursor', { ...base, configured: false }, server)
-  assert.deepEqual(missing.map(check => [check.id, check.state]), [['configured', 'fail']])
+  const missing = configurationChecks('Cursor', base, undefined, own)
+  assert.deepEqual(states(missing), [['configured', 'fail']])
   assert.match(missing[0].detail, /Install it first/)
 
-  const unreadable = configurationChecks('Cursor', { ...base, configured: false, unreadablePaths: ['mcp.json'] }, server)
+  const unreadable = configurationChecks('Cursor', { ...base, unreadablePaths: ['mcp.json'] }, undefined, own)
   assert.match(unreadable[0].detail, /Could not read mcp\.json/)
 
-  const current = configurationChecks('Cursor', { ...base, configured: true, configuredPaths: ['mcp.json'], workflowInstalled: true }, server,
-    () => JSON.stringify({ args: [server] }))
-  assert.deepEqual(current.map(check => [check.id, check.state]), [['configured', 'pass'], ['current', 'pass'], ['workflow', 'pass']])
+  const there = { ...base, configured: true, configuredPaths: ['mcp.json'], workflowInstalled: true }
+  assert.deepEqual(states(configurationChecks('Cursor', there, launch('/app/archd', '/app/mcp/ambio-mcp.mjs'), own)), [['configured', 'pass'], ['current', 'pass'], ['workflow', 'pass']])
+  assert.deepEqual(states(configurationChecks('Cursor', there, { path: 'mcp.json', command: 'my-wrapper', args: [] }, own)), [['configured', 'pass'], ['current', 'pass'], ['workflow', 'pass']], 'a wrapper of their own is theirs')
 
-  const stale = configurationChecks('Cursor', { ...base, configured: true, configuredPaths: ['mcp.json'] }, server,
-    () => JSON.stringify({ args: ['/somewhere/else/ambio-mcp.js'] }))
-  assert.deepEqual(stale.map(check => [check.id, check.state]), [['configured', 'pass'], ['current', 'fail'], ['workflow', 'fail']])
+  const stale = configurationChecks('Cursor', { ...there, workflowInstalled: false }, launch('/old/archd', '/old/mcp/ambio-mcp.mjs'), own)
+  assert.deepEqual(states(stale), [['configured', 'pass'], ['current', 'fail'], ['workflow', 'fail']])
   assert.match(stale[1].detail, /Repair rewrites it/)
+
+  const off = configurationChecks('Cursor', { ...there, problems: [{ path: 'mcp.json', kind: 'disabled', detail: 'Ambio is turned off in its settings' }] }, undefined, own)
+  assert.deepEqual(states(off), [['configured', 'fail'], ['workflow', 'pass']])
+  assert.match(off[0].detail, /turned off in its settings \(mcp\.json\)\. Repair fixes it/)
 })
 
 test('the probe reports a server that lists tools, one that does not start, and one that never answers', { timeout: 30000 }, async () => {

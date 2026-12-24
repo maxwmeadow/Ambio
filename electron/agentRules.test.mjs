@@ -13,47 +13,42 @@ function fixture() {
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   fs.mkdirSync(project, { recursive: true })
-  // Zed honours XDG_CONFIG_HOME independently of the injected home/appdata.
-  // Each worker needs its own directory, including on GitHub's Ubuntu runner.
-  const previousXdg = process.env.XDG_CONFIG_HOME
-  process.env.XDG_CONFIG_HOME = path.join(root, 'xdg-config')
   return {
     root, home, project, hosts: buildHosts(home, path.join(root, 'appdata')),
-    cleanup: () => {
-      try { fs.rmSync(root, { recursive: true, force: true }) } finally {
-        if (previousXdg === undefined) delete process.env.XDG_CONFIG_HOME
-        else process.env.XDG_CONFIG_HOME = previousXdg
-      }
-    },
+    cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
   }
 }
 
-test('a fixture leaves the inherited XDG config untouched and restores it on cleanup', () => {
-  const inherited = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-inherited-xdg-'))
-  const previousXdg = process.env.XDG_CONFIG_HOME
-  process.env.XDG_CONFIG_HOME = inherited
+test('variables that move a client\'s folder apply to this person\'s home and never to another', () => {
+  const f = fixture()
+  const inherited = path.join(f.root, 'inherited')
+  const env = { XDG_CONFIG_HOME: inherited, CLAUDE_CONFIG_DIR: path.join(inherited, 'claude'), CODEX_HOME: path.join(inherited, 'codex'), COPILOT_HOME: path.join(inherited, 'copilot'), GROK_HOME: path.join(inherited, 'grok') }
+  const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  Object.assign(process.env, env)
   try {
-    const f = fixture()
-    try {
-      // Explicit Linux discovery exercises XDG even on macOS/Windows CI.
-      const zed = buildHosts(f.home, path.join(f.root, 'appdata'), 'linux').find(host => host.id === 'zed')
-      assert.equal(zed.configPath(), path.join(f.root, 'xdg-config', 'zed', 'settings.json'))
-      assert.ok(zed.install('node', ['ambio.mjs'], '# Ambio', f.project).ok)
-      assert.ok(uninstallHost(zed, f.project).ok)
-      assert.deepEqual(fs.readdirSync(inherited), [], 'fixture wrote to an inherited/shared config directory')
-    } finally { f.cleanup() }
-    assert.equal(process.env.XDG_CONFIG_HOME, inherited)
+    for (const platform of ['linux', 'darwin', 'win32']) {
+      for (const host of buildHosts(f.home, undefined, platform)) {
+        for (const location of host.serverLocations()) assert.ok(location.path.startsWith(f.home), `${platform} ${host.id}: ${location.path}`)
+      }
+      const moved = Object.fromEntries(buildHosts(f.home, undefined, platform, {}, env).map(host => [host.id, host]))
+      // Claude Code keeps its state file inside the folder it is pointed at.
+      assert.equal(moved['claude-code'].configPath(), path.join(inherited, 'claude', '.claude.json'))
+      assert.equal(moved['claude-code'].commandPath(), path.join(inherited, 'claude', 'skills', 'ambio-map', 'SKILL.md'))
+      assert.equal(moved.codex.configPath(), path.join(inherited, 'codex', 'config.toml'))
+      assert.equal(moved['copilot-cli'].configPath(), path.join(inherited, 'copilot', 'mcp-config.json'))
+      assert.equal(moved.grok.configPath(), path.join(inherited, 'grok', 'config.toml'))
+      assert.equal(moved.muse.configPath(), path.join(inherited, 'muse', 'settings.json'))
+    }
   } finally {
-    if (previousXdg === undefined) delete process.env.XDG_CONFIG_HOME
-    else process.env.XDG_CONFIG_HOME = previousXdg
-    fs.rmSync(inherited, { recursive: true, force: true })
+    for (const [key, value] of Object.entries(previous)) if (value === undefined) delete process.env[key]; else process.env[key] = value
+    f.cleanup()
   }
 })
 
 test('every supported host receives the Ambio guide and repairs missing project rules', () => {
   const f = fixture()
   try {
-    assert.equal(f.hosts.length, 12)
+    assert.equal(f.hosts.length, 11)
     for (const host of f.hosts) {
       const result = host.install('node', ['ambio.mjs'], '# Ambio mapping', f.project)
       assert.ok(result.ok, `${host.id}: ${result.detail}`)
@@ -102,7 +97,7 @@ test('installation is idempotent and preserves authored instructions with CRLF',
   } finally { f.cleanup() }
 })
 
-test('edited rules are neither overwritten nor removed, and partial installs report repair', () => {
+test('edited rules are neither overwritten nor removed, and never leave an agent asking for repair', () => {
   const f = fixture()
   try {
     const host = f.hosts.find(host => host.id === 'cursor')
@@ -114,9 +109,11 @@ test('edited rules are neither overwritten nor removed, and partial installs rep
     assert.throws(() => installAgentRule(rule), /edited/)
     assert.equal(removeAgentRule(rule), false)
     const reinstall = host.install('node', ['ambio.mjs'], '# Ambio', f.project)
-    assert.equal(reinstall.ok, false)
-    assert.match(reinstall.detail, /need repair/)
-    assert.ok(inspectHostConfiguration(host, f.project).configured)
+    assert.equal(reinstall.ok, true)
+    assert.match(reinstall.detail, /was edited or is incomplete. Ambio kept your edits/)
+    assert.equal(fs.readFileSync(rule.path, 'utf8'), edited)
+    const status = inspectHostConfiguration(host, f.project)
+    assert.deepEqual([status.configured, status.workflowInstalled], [true, true])
     uninstallHost(host, f.project)
     assert.equal(fs.readFileSync(rule.path, 'utf8'), edited)
   } finally { f.cleanup() }
@@ -147,12 +144,26 @@ test('shared AGENTS instructions survive removing one host and clean up after th
     uninstallHost(copilot, f.project)
     assert.equal(fs.existsSync(path.join(f.project, 'AGENTS.md')), false)
     for (const host of f.hosts) host.install('node', ['ambio.mjs'], '# Ambio', f.project)
-    assert.ok(uninstallAll(f.hosts, f.project).ok)
+    assert.ok(uninstallAll(f.hosts, [f.project]).ok)
     for (const host of f.hosts) {
       for (const rule of host.ruleFiles(f.project)) assert.equal(fs.existsSync(rule.path), false, host.id)
       if (host.commandPath) assert.equal(fs.existsSync(buildSkillPath(host.commandPath(f.project))), false, host.id)
       for (const workflow of host.additionalCommandPaths?.() ?? []) assert.equal(fs.existsSync(buildSkillPath(workflow)), false, `${host.id} secondary workflow`)
     }
+  } finally { f.cleanup() }
+})
+
+test('the rule an earlier Copilot setup put in its own instructions file still counts, and leaves with it', () => {
+  const f = fixture()
+  try {
+    const copilot = f.hosts.find(host => host.id === 'copilot-cli')
+    const former = { path: path.join(f.project, '.github', 'copilot-instructions.md'), prefix: '', shared: true }
+    installAgentRule(former)
+    assert.ok(copilot.install('node', ['ambio.mjs'], '# Ambio', f.project).ok)
+    assert.equal(fs.existsSync(path.join(f.project, 'AGENTS.md')), false, 'the same client is not told twice')
+    assert.equal(inspectHostConfiguration(copilot, f.project).workflowInstalled, true)
+    assert.ok(uninstallHost(copilot, f.project).ok)
+    assert.equal(fs.existsSync(former.path), false)
   } finally { f.cleanup() }
 })
 
