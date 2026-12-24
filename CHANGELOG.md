@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-24
+
 - On your phone, explore a project's systems and files with the folder button at the top of any conversation. It is no longer in the message box's + or the conversation menu.
 - Wide tables and code blocks in replies scroll sideways on the phone again instead of starting a reply, and a table's columns line up.
 - Add a project from your phone: open the project picker and tap Add project to make a new one or open a folder on a paired computer, then start a conversation in it. Projects you add on the computer show up on a connected phone right away.
