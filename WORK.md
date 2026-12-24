@@ -351,6 +351,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 - 👤 `site-review` Max to review the live copy on useambio.com and arrange legal review of the policy drafts. (2026-12-13)
 
 - ⬜ `tutorial-e2e-floor` `tests/e2e/tutorial.spec.ts` "a first launch opens Harbor…" fails on main (87ff9d9f) on Windows: the tour never shows "The Floor". (2026-12-08, agent-setup-installer)
+- ⬜ `compact-sheet-scroll-pans-map` `canvas.spec.ts` "compact sheet review retains exact decisions" fails every run on Windows at bf7420e9: the camera moves sideways between scrolling a planned item's description and the check that it stayed put. Possibly a camera flight still ending when the test records its start. (2026-12-23)
 - ⬜ `mapping-review-hosts-flaky` `canvas.spec.ts:6884` (mapping review systems inside hosts) failed twice beside other journeys, then passed alone and repeated, on main and on agent-setup-installer: the `docker_api` host save is timing-dependent. (2026-12-08)
 - ⬜ `dictation-build-cmake` `npm run build` stops at `build:dictation` on Max's Windows PC (`spawnSync cmake ENOENT`), so the two dictation e2e journeys fail locally. Install CMake there, or say so in the build's error. (2026-12-08)
 - ⬜ `agent-chat-e2e-ack` `tests/e2e/agent-chat.spec.ts` fails on `claude/confident-cray-7fstv3`, also at `20e94909` before the plan-flag change: the first turn stays Working after its reply and the next send reports "Send acknowledgement was lost". Find the cause.
