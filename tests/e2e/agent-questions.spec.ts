@@ -55,9 +55,17 @@ test('an agent pins a question on the map, carries on, and hears the answer in t
     const actor = { kind: 'human' }, workspaceId = 'shop'
     const checkout = await post('/api/systems', { workspaceId, name: 'Checkout', actor }), email = await post('/api/systems', { workspaceId, name: 'Email', actor })
     await post('/api/sheets', { workspaceId, name: 'Refund plan', actor })
-    await post('/api/layout/batch', { workspaceId, layouts: [[checkout.id, 0, 300], [email.id, 760, 300]].map(([nodeId, positionX, positionY]) => ({ workspaceId, nodeId, nodeType: 'system', parentNodeId: null, parentNodeType: null, containmentKind: '', positionX, positionY, width: 460, height: 300, scale: 1, interiorScale: 1 })) })
     await window.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: 'Map' }).click()
+    // The map places new systems itself first; that must not land on top of this.
+    // One under the other: side by side, a question shrinks to its mark whenever the opening zoom leaves it no room.
+    await expect(async () => {
+      await post('/api/layout/batch', { workspaceId, layouts: [[email.id, 0, 300], [checkout.id, 0, 1000]].map(([nodeId, positionX, positionY]) => ({ workspaceId, nodeId, nodeType: 'system', parentNodeId: null, parentNodeType: null, containmentKind: '', positionX, positionY, width: 460, height: 300, scale: 1, interiorScale: 1 })) })
+      await window.waitForTimeout(400)
+      const [upper, lower] = await Promise.all([email.id, checkout.id].map(id => window.locator(`.react-flow__node[data-id="${id}"]`).boundingBox({ timeout: 2000 })))
+      expect(lower!.y).toBeGreaterThan(upper!.y + upper!.height); expect(lower!.x).toBeCloseTo(upper!.x, 0)
+    }).toPass({ timeout: 20_000 })
     await openDrawer(window, 'Sessions')
+    await window.keyboard.press('ControlOrMeta+0')
     const ask = async (args: Record<string, unknown>) => { await box.fill(`ASK ${JSON.stringify({ meanwhile: 'Building it to keep them 30 days', ...args })}`); await box.press('Enter') }
     const shot = (name: string) => window.screenshot({ path: `test-results/question-${name}.png` })
     const system = window.locator(`.react-flow__node[data-id="${checkout.id}"]`)
