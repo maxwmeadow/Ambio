@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
+import { createReadStream, createWriteStream, existsSync } from 'node:fs'
 import { access, chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -79,6 +79,47 @@ function run(command, args) {
   if (result.status !== 0) throw new Error(`${command} failed (exit ${result.status}).`)
 }
 
+function onPath(name) {
+  const seen = new Set()
+  return (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)
+    .map(dir => path.join(dir, name))
+    .filter(file => existsSync(file) && !seen.has(file.toLowerCase()) && seen.add(file.toLowerCase()))
+}
+
+// ggml's CPU backend calls Windows 10 thread APIs that older MinGW headers
+// (TDM-GCC 10, for one) lack. Rather than build with whichever gcc PATH lists
+// first, use the first one - or $CC - whose headers compile those calls.
+const windowsApiProbe = `#include <windows.h>
+int main(void) {
+  THREAD_POWER_THROTTLING_STATE t = { THREAD_POWER_THROTTLING_CURRENT_VERSION, THREAD_POWER_THROTTLING_EXECUTION_SPEED, 0 };
+  return SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &t, sizeof t) ? 0 : 1;
+}
+`
+
+async function toolchain() {
+  if (spawnSync('cmake', ['--version'], { stdio: 'ignore' }).error) {
+    throw new Error('Dictation needs CMake to build whisper.cpp; install it (https://cmake.org/download/) and open a new terminal.')
+  }
+  if (!windows) return []
+  const probe = path.join(cache, 'windows-api-probe.c')
+  await writeFile(probe, windowsApiProbe)
+  const wanted = process.env.CC
+  const candidates = !wanted ? onPath('gcc.exe') : path.isAbsolute(wanted) ? [wanted] : onPath(path.extname(wanted) ? wanted : wanted + '.exe')
+  for (const gcc of candidates) {
+    if (spawnSync(gcc, ['-fsyntax-only', '-D_WIN32_WINNT=0x0A00', probe], { stdio: 'ignore' }).status !== 0) continue
+    const bin = path.dirname(gcc)
+    const make = path.join(bin, 'mingw32-make.exe')
+    return [
+      `-DCMAKE_C_COMPILER=${gcc}`,
+      `-DCMAKE_CXX_COMPILER=${process.env.CXX ?? path.join(bin, 'g++.exe')}`,
+      ...(existsSync(make) ? [`-DCMAKE_MAKE_PROGRAM=${make}`] : []),
+    ]
+  }
+  throw new Error(
+    `Dictation needs a MinGW-w64 gcc with current Windows headers; ${candidates.length ? `none of ${candidates.join(', ')} has them` : 'no gcc is on PATH'}. ` +
+    'Install one (winget install BrechtSanders.WinLibs.POSIX.UCRT) and open a new terminal, or point CC at it.')
+}
+
 const source = path.join(cache, `whisper.cpp-${sourceRevision}`)
 const flags = [
   '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_SHARED_LIBS=OFF',
@@ -95,6 +136,7 @@ const downloads = resources.map(async asset => {
   const destination = path.join(output, asset.name)
   if (!await matches(destination, asset.sha256)) await copyFile(await download(asset), destination)
 })
+let compilers
 const engine = async () => {
   for (const variant of variants) {
     const build = path.join(cache, `build-${process.platform}-${process.arch}${variant === 'avx2' ? '-avx2' : ''}`)
@@ -110,7 +152,16 @@ const engine = async () => {
       // "C:\..." as a remote host and fails.
       run(windows ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', await download(sourceArchive), '-C', cache])
     }
-    run('cmake', ['-S', source, '-B', build, ...flags, ...cpuFlags])
+    // CMake keeps the compiler it first configured a build folder with, so a
+    // folder configured with another toolchain starts over.
+    const tools = await (compilers ??= toolchain())
+    const toolsPath = path.join(build, 'toolchain.json')
+    if (await readFile(toolsPath, 'utf8').catch(() => '') !== JSON.stringify(tools)) {
+      await rm(build, { recursive: true, force: true })
+      await mkdir(build, { recursive: true })
+      await writeFile(toolsPath, JSON.stringify(tools))
+    }
+    run('cmake', ['-S', source, '-B', build, ...flags, ...tools, ...cpuFlags])
     run('cmake', ['--build', build, '--target', 'whisper-cli', '--parallel', '4'])
     const partial = bundled + '.' + process.pid + '.partial'
     await copyFile(path.join(build, 'bin', binary), partial)

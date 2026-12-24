@@ -8,7 +8,7 @@ import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared
 import type { BrowserBounds, BrowserBridge, BrowserEvent } from '../src/shared/browser'
 import type { AgentToolSetup, DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
 import type { ResumeState } from '../src/shared/agentResume'
-import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings'
+import type { RemoteGrantChange, RemotePairing, RemoteStatus, RemoteWay } from '../src/shared/remote/settings'
 import type { EffectiveCapability } from '../src/shared/remote/changes'
 import type { MemoryNoteText, MemorySaveResult, MemoryView } from '../src/shared/memory'
 import type { AgentPreferences, PreferencesPatch } from '../src/shared/remote/preferences'
@@ -284,7 +284,7 @@ contextBridge.exposeInMainWorld('ambio', {
     status: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:status'),
     setEnabled: (enabled: boolean): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-enabled', enabled),
     setKeepAwakeWhilePluggedIn: (enabled: boolean): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-keep-awake', enabled),
-    setRelay: (url: string | null): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-relay', url),
+    connect: (way: RemoteWay, url?: string): Promise<RemoteStatus> => ipcRenderer.invoke('remote:connect', way, url),
     signIn: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-sign-in'),
     signOut: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-sign-out'),
     cancelSignIn: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:account-cancel'),
@@ -739,7 +739,8 @@ declare global {
         status: () => Promise<RemoteStatus>
         setEnabled: (enabled: boolean) => Promise<RemoteStatus>
         setKeepAwakeWhilePluggedIn: (enabled: boolean) => Promise<RemoteStatus>
-        setRelay: (url: string | null) => Promise<RemoteStatus>
+        /** Chooses how phones reach this computer and turns remote access on; `url` is for a relay of one's own. */
+        connect: (way: RemoteWay, url?: string) => Promise<RemoteStatus>
         /** Ambio account: only Ambio's hosted relay needs it. Signs in through the browser. */
         signIn: () => Promise<RemoteStatus>
         signOut: () => Promise<RemoteStatus>

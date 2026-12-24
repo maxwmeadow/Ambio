@@ -2,7 +2,8 @@
 // on the phone (Apple) and the computer (the browser device flow with an
 // email code), entitlement tokens at the relay, the monthly allowance,
 // App Store purchases and notifications, Paddle checkout and webhooks,
-// linking sign-ins, and the admin page. Run in accounts/:
+// linking sign-ins, switching accounts on the sign-in page, and the admin
+// page. Run in accounts/:
 //   npm run test:cloudflare
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -473,4 +474,101 @@ test('the phone signs in with Google or GitHub through the browser, and only the
   assert.match(await (await fetch(`${accounts}/app/linked?provider=github&error=account_already_linked_to_different_user`)).text(), /already belongs to another Ambio account/)
   const toApp = await fetch(`${accounts}/app/linked?provider=github&return=${encodeURIComponent('ambio://linked')}`, { redirect: 'manual' })
   assert.equal(toApp.headers.get('location'), 'ambio://linked?linked=github')
+})
+
+/**
+ * The sign-in page in a browser: its own script, run on a minimal document,
+ * with cookies kept between requests and left out when the page asks for that.
+ */
+async function openDevicePage(accounts, userCode, jar = new Map()) {
+  const html = await (await fetch(`${accounts}/device?user_code=${userCode}`)).text()
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
+  const elements = new Map()
+  const element = () => {
+    const children = new Map()
+    return {
+      hidden: false, disabled: false, textContent: '', innerHTML: '', value: '',
+      append() {}, replaceChildren() {}, focus() {}, requestSubmit() {},
+      querySelector: selector => { if (!children.has(selector)) children.set(selector, element()); return children.get(selector) },
+    }
+  }
+  const $ = id => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id) }
+  const browserFetch = async (url, init) => {
+    const response = await fetch(new URL(url, accounts), { method: init.method, body: init.body, headers: { ...init.headers, origin: accounts, ...(init.credentials !== 'omit' && jar.size ? { cookie: [...jar].map(([name, value]) => `${name}=${value}`).join('; ') } : {}) } })
+    if (init.credentials !== 'omit') for (const cookie of response.headers.getSetCookie()) {
+      const [, name, value] = cookie.match(/^([^=]+)=([^;]*)/)
+      if (!value || /max-age=0/i.test(cookie)) jar.delete(name)
+      else jar.set(name, value)
+    }
+    return response
+  }
+  new Function('document', 'fetch', 'location', script)({ getElementById: $, createElement: element }, browserFetch, { href: `${accounts}/device?user_code=${userCode}` })
+  const section = () => ['signin', 'approve', 'done'].find(id => elements.has(id) && !$(id).hidden && $('loading').hidden)
+  const shows = id => waitFor(() => section() === id, `the ${id} section (at ${section()}: ${$('problem').textContent})`)
+  return {
+    $, shows, jar,
+    click: id => $(id).onclick(),
+    async signIn(email) {
+      await shows('signin')
+      $('email').value = email
+      const event = { preventDefault() {}, submitter: element() }
+      $('email-form').onsubmit(event)
+      await waitFor(() => $('email-form').hidden, 'the email code to be sent')
+      $('otp').value = (await (await fetch(`${accounts}/v1/test/outbox?email=${encodeURIComponent(email)}`)).json()).otp
+      $('otp-form').onsubmit(event)
+      await shows('approve')
+      assert.equal($('who').querySelector('strong').textContent, email)
+    },
+  }
+}
+
+test('the sign-in page can switch accounts on the same code, and says when another account holds it', { timeout: 180_000 }, async t => {
+  const accounts = await startAccounts(t)
+  const post = (route, body) => fetch(`${accounts}/v1/auth${route}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: accounts }, body: JSON.stringify(body) })
+  const newCode = async () => (await post('/device/code', { client_id: 'ambio-desktop' })).json()
+  const token = async code => (await post('/device/token', { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: code.device_code, client_id: 'ambio-desktop' })).json()
+  const first = `first-${randomUUID()}@example.com`
+  const second = `second-${randomUUID()}@example.com`
+
+  // The browser is signed in to another account; switching keeps the same code.
+  const code = await newCode()
+  const { jar } = await (async () => { const page = await openDevicePage(accounts, code.user_code); await page.signIn(first); return page })()
+  const page = await openDevicePage(accounts, code.user_code, jar)
+  await page.shows('approve')
+  assert.equal(page.$('who').querySelector('strong').textContent, first)
+  await page.click('switch')
+  await page.signIn(second)
+  await page.click('yes')
+  await page.shows('done')
+  assert.equal(page.$('done-title').textContent, 'Your computer is signed in.')
+  const granted = await token(code)
+  assert.ok(granted.access_token, JSON.stringify(granted))
+  assert.equal((await me(accounts, granted.access_token)).user.email, second)
+
+  // Deny works after switching too, and an answered code is not offered again.
+  const denied = await newCode()
+  const denying = await openDevicePage(accounts, denied.user_code, jar)
+  await denying.shows('approve')
+  await denying.click('switch')
+  await denying.signIn(first)
+  const elsewhere = await openDevicePage(accounts, denied.user_code, new Map(jar))
+  await elsewhere.shows('approve')
+  await denying.click('no')
+  await denying.shows('done')
+  assert.equal(denying.$('done-title').textContent, 'Sign-in denied')
+  const late = await openDevicePage(accounts, denied.user_code, new Map(jar))
+  await late.shows('done')
+  assert.match(late.$('done-title').textContent, /already answered/)
+  assert.equal((await token(denied)).error, 'access_denied')
+
+  // A code another account holds: said plainly, with the way on.
+  const held = await newCode()
+  const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join('; ')
+  assert.equal((await (await fetch(`${accounts}/v1/auth/device?user_code=${held.user_code}`, { headers: { cookie } })).json()).client_id, 'ambio-desktop')
+  const other = await openDevicePage(accounts, held.user_code)
+  await other.signIn(second)
+  await other.click('yes')
+  await other.shows('done')
+  assert.match(other.$('done-title').textContent, /another account/)
+  assert.equal((await token(held)).error, 'authorization_pending')
 })

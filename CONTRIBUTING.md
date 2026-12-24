@@ -30,7 +30,10 @@ Then, per platform:
 - **Windows** - MSYS2 installed at `C:\msys64`, providing the MinGW64 GCC toolchain. This one is not interchangeable: TDM-GCC produces broken
   binaries on Win11 26200. If MSYS2 lives elsewhere, point `AMBIO_MSYS2_BASH`
   at its `usr/bin/bash.exe`.
-  Put its `mingw64/bin` directory on PATH when building dictation.
+  Put its `mingw64/bin` directory on PATH when building dictation. The
+  dictation build uses the first `gcc` on PATH (or `CC`) whose Windows headers
+  are current enough for whisper.cpp, so an older TDM-GCC earlier on PATH is
+  skipped; WinLibs (`winget install BrechtSanders.WinLibs.POSIX.UCRT`) works too.
 
 ### Install and run
 

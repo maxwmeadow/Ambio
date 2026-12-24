@@ -153,6 +153,10 @@
   margin: 0 0 8px;
 }
 
+.ambio-devices__status .ambio-devices__actions {
+  margin-top: 8px;
+}
+
 /* Pairing */
 
 .ambio-devices__pair {

@@ -86,6 +86,7 @@ ${HEADER}
     <div class="code" id="code"></div>
     <div class="choices"><button class="primary" id="yes">Approve</button><button id="no">Deny</button></div>
     <p class="who" id="who"></p>
+    <p class="who"><button class="link" type="button" id="switch">Use another account</button></p>
   </section>
   <section id="done" hidden>
     <h1 id="done-title"></h1>
@@ -101,8 +102,8 @@ const names = { apple: 'Apple', google: 'Google', github: 'GitHub' };
 const show = id => { for (const s of ['loading', 'signin', 'approve', 'done']) $(s).hidden = s !== id; };
 const problem = text => { $('problem').textContent = text || ''; };
 let email = '';
-async function call(path, body) {
-  const response = await fetch('/v1/auth' + path, { method: body ? 'POST' : 'GET', credentials: 'same-origin', headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+async function call(path, body, credentials = 'same-origin') {
+  const response = await fetch('/v1/auth' + path, { method: body ? 'POST' : 'GET', credentials, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error((data && (data.message || data.error_description || data.error)) || 'Something went wrong. Try again.');
   return data;
@@ -112,14 +113,24 @@ async function busy(button, work) {
   try { await work(); } catch (error) { problem(error.message); } finally { button.disabled = false; }
 }
 function finish(title, text) { $('done-title').textContent = title; $('done-text').textContent = text; show('done'); }
-// Signed in: claim the code for this session (it must still be waiting), then ask.
+const codePath = '/device?user_code=' + encodeURIComponent(config.userCode);
+// Reading the code with a session binds it to that account for good, so until the person answers it is read without one.
 async function ask(user) {
-  try { await call('/device?user_code=' + encodeURIComponent(config.userCode)); }
+  let code;
+  try { code = await call(codePath, undefined, 'omit'); }
   catch { finish('This sign-in has expired', 'Start again from Ambio on your computer: Settings, Account.'); return; }
+  if (code.status !== 'pending') { finish('This sign-in was already answered', 'If Ambio is not signed in, start again on your computer: Settings, Account.'); return; }
   email = (user && user.email) || email;
   $('who').innerHTML = email ? 'Signing in as <strong></strong>' : '';
   if (email) $('who').querySelector('strong').textContent = email;
   show('approve');
+}
+// Approve or Deny: bind the code to this account, then answer. Only the account it is bound to is told the client.
+async function answer(path) {
+  const code = await call(codePath);
+  if (!code.client_id) { finish('This code belongs to another account', 'It was opened with a different Ambio account. On your computer, press Cancel, then sign in again for a new code.'); return false; }
+  await call(path, { userCode: config.userCode });
+  return true;
 }
 async function start() {
   if (!config.userCode) { finish('Nothing to sign in', 'Start signing in from Ambio on your computer: Settings, Account.'); return; }
@@ -162,11 +173,18 @@ $('otp-form').onsubmit = event => {
 $('again').onclick = () => busy($('again'), sendCode);
 $('other').onclick = () => { problem(); $('otp-form').hidden = true; $('email-form').hidden = false; $('providers').hidden = false; $('or').hidden = !config.providers.length; $('email').focus(); };
 $('yes').onclick = () => busy($('yes'), async () => {
-  await call('/device/approve', { userCode: config.userCode });
+  if (!await answer('/device/approve')) return;
   finish('Your computer is signed in.', (email ? 'Ambio on your computer now uses ' + email + '. ' : '') + 'Close this tab and go back to Ambio to connect your phone.');
 });
+// A browser already signed in to another account: sign it out here, then sign in again.
+$('switch').onclick = () => busy($('switch'), async () => {
+  await call('/sign-out', {});
+  email = ''; $('email').value = '';
+  $('providers').replaceChildren(); $('providers').hidden = false; $('email-form').hidden = false; $('otp-form').hidden = true;
+  await start();
+});
 $('no').onclick = () => busy($('no'), async () => {
-  await call('/device/deny', { userCode: config.userCode });
+  if (!await answer('/device/deny')) return;
   finish('Sign-in denied', 'Ambio on that computer was not signed in. You can close this tab.');
 });
 start();
