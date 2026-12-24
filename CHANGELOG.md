@@ -19,6 +19,7 @@ leave out details they would never look for.
 
 - **See what the phone is connecting to.** Each computer spins while it connects, then lights up or turns red, in about ten seconds at most.
 - **Conversations fade out under the header** on the phone instead of being cut off.
+- **Wide tables and code scroll sideways** in replies on the phone. The fix in 0.2.2 didn’t work.
 - **Session times line up with the arrow** in the phone’s list.
 - **Your apps’ settings stay as you wrote them.** Adding or removing Ambio changes only its own entry, comments included, and tells you when it can’t.
 - **The Agents page notices when Ambio is switched off or broken** in another app, and Repair fixes it. Test connection now tries what that app would run.

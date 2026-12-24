@@ -5,7 +5,7 @@ import { copyText, tap, tick } from './feedback'
 import { Icon } from './Icon'
 import { ActionMenu, type MenuAction, type MenuAnchor } from './NavigationBar'
 import { Sheet, SheetRow, SheetSearch } from './Picker'
-import { SideTouch } from './SideScroll'
+import { HOLD_MS, SideTouch, type MessageTouch } from './SideScroll'
 import { type, usePalette } from './theme'
 import { findMessages, messageKey, messagesOf, type Message } from '@shared/remote/messages.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
@@ -22,15 +22,15 @@ export function MessageBody({ message, actions, children }: { message: Message; 
   const palette = usePalette()
   const offset = useRef(new Animated.Value(0)).current
   const armed = useRef(false)
-  const sideways = useRef(false)
+  const touch = useRef<MessageTouch>({ sideways: false, hold: () => {} })
   const reset = () => {
     armed.current = false
     Animated.spring(offset, { toValue: 0, useNativeDriver: true, speed: 30, bounciness: 3 }).start()
   }
   const pan = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponderCapture: () => { sideways.current = false; return false },
+    onStartShouldSetPanResponderCapture: () => { touch.current.sideways = false; return false },
     // Swipe left, leaving iOS's back gesture, vertical scrolling and wide tables and code alone.
-    onMoveShouldSetPanResponder: (_, g) => !sideways.current && g.dx < -12 && -g.dx > Math.abs(g.dy) * 2,
+    onMoveShouldSetPanResponder: (_, g) => !touch.current.sideways && g.dx < -12 && -g.dx > Math.abs(g.dy) * 2,
     onPanResponderMove: (_, g) => {
       offset.setValue(Math.min(0, Math.max(-74, g.dx * 0.78)))
       // Small reversals around the trigger must not chatter or cancel a reply.
@@ -46,10 +46,10 @@ export function MessageBody({ message, actions, children }: { message: Message; 
     onPanResponderTerminate: reset,
   }), [actions.reply, message.id, message.side, message.text, message.author])
   const bubble = useRef<ViewInstance>(null)
-  const open = (touch: number) => {
+  const open = (pageY: number) => {
     tap()
     const measure = () => bubble.current?.measureInWindow((_x, y, _width, height) => {
-      actions.menu({ message, anchor: { top: y, bottom: y + height, touch, edge: message.side === 'prompt' ? 'right' : 'left' } })
+      actions.menu({ message, anchor: { top: y, bottom: y + height, touch: pageY, edge: message.side === 'prompt' ? 'right' : 'left' } })
     })
     // The transcript moves as the keyboard retracts. Measure at its resting position.
     if (Keyboard.isVisible?.()) {
@@ -63,16 +63,17 @@ export function MessageBody({ message, actions, children }: { message: Message; 
       Keyboard.dismiss()
     } else measure()
   }
+  touch.current.hold = open
   return (
     <View {...(actions.reply ? pan.panHandlers : {})}>
       {actions.reply && <Animated.View pointerEvents="none" style={[styles.arrow, { opacity: offset.interpolate({ inputRange: [-48, 0], outputRange: [1, 0], extrapolate: 'clamp' }) }]}>
         <Icon name="reply" color={palette.accent} />
       </Animated.View>}
       <Animated.View style={{ transform: [{ translateX: offset }] }}>
-        <Pressable ref={bubble} collapsable={false} onLongPress={event => open(event.nativeEvent.pageY)} delayLongPress={390} accessible={false}
+        <Pressable ref={bubble} collapsable={false} onLongPress={event => open(event.nativeEvent.pageY)} delayLongPress={HOLD_MS} accessible={false}
           style={({ pressed }) => pressed && { opacity: 0.85 }}>
           {actions.target === messageKey(message) && <View pointerEvents="none" style={[styles.match, { backgroundColor: palette.accent }]} />}
-          <SideTouch.Provider value={sideways}>{children}</SideTouch.Provider>
+          <SideTouch.Provider value={touch}>{children}</SideTouch.Provider>
         </Pressable>
       </Animated.View>
     </View>
