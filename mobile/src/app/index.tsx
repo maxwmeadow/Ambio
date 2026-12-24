@@ -19,8 +19,8 @@ import { searchSessions, type SessionResult } from '@shared/remote/sessionSearch
 import { Icon } from '../ui/Icon'
 import { useAmbioAccount } from '../remote/ambioAccount'
 import { ProjectPicker } from '../ui/ProjectPicker'
-import { MachineStatus, connectionWord } from '../ui/MachineStatus'
-import { Picker, Sheet, SheetOption, SheetSearch, type PickerOption } from '../ui/Picker'
+import { ComputerPills } from '../ui/MachineStatus'
+import { Sheet, SheetOption, SheetSearch, type PickerOption } from '../ui/Picker'
 import { type, usePalette } from '../ui/theme'
 
 // Keep host-local IDs intact for routing and delivery. Only list keys are composite.
@@ -101,13 +101,13 @@ export default function Home() {
   const { signedIn, withoutAccount } = useAmbioAccount()
   const feeds = useFeeds()
   const several = computers.length > 1
-  const [choosingComputer, setChoosingComputer] = useState(false)
   const palette = usePalette()
   const insets = useSafeAreaInsets()
   const focused = useIsFocused()
   const { width } = useWindowDimensions()
   const [now, setNow] = useState(Date.now)
   const [projectId, setProjectId] = useState('')
+  const [chosenHost, setChosenHost] = useState('')
   const { placement, file } = useFiling(computers.map(entry => entry.paired.host.id))
   const [revealed, setRevealed] = useState('')
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
@@ -133,17 +133,20 @@ export default function Home() {
     const timer = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(timer)
   }, [])
-  const projects = useMemo(() => computers.flatMap(({ paired }) => paired.grants.projects.map(item => ({
+  // The computer whose sessions are shown, or '' for all. One that was forgotten is no longer a choice.
+  const hostId = several && computers.some(entry => entry.paired.host.id === chosenHost) ? chosenHost : ''
+  const projects = useMemo(() => computers.filter(entry => !hostId || entry.paired.host.id === hostId).flatMap(({ paired }) => paired.grants.projects.map(item => ({
     id: keyOf(paired.host.id, item.id), hostId: paired.host.id, workspaceId: item.id, name: item.name,
     hostName: paired.host.name, converse: paired.grants.converse,
-  }))), [computers])
+  }))), [computers, hostId])
   const preferred = projects.find(entry => entry.hostId === active) ?? projects[0]
   const project = projects.find(entry => entry.id === projectId) ?? (projectId === '' && projects.length > 1 ? undefined : preferred)
-  const machine = computers.find(entry => entry.paired.host.id === (project?.hostId ?? active)) ?? computers[0]
-  const names = new Map(projects.map(item => [item.id, several ? `${item.name} on ${item.hostName}` : item.name]))
+  const machine = computers.find(entry => entry.paired.host.id === (project?.hostId ?? (hostId || active))) ?? computers[0]
+  const names = new Map(projects.map(item => [item.id, several && !hostId ? `${item.name} on ${item.hostName}` : item.name]))
   const nameOf = (item: Session) => project ? undefined : names.get(keyOf(item.hostId, item.workspaceId))
-  const stale = project ? feeds.find(entry => entry.hostId === project.hostId)?.view.stale !== false : feeds.every(entry => entry.view.stale)
-  const visible = feeds.flatMap(({ hostId, view }) => {
+  const onlyHost = project?.hostId ?? hostId
+  const stale = onlyHost ? feeds.find(entry => entry.hostId === onlyHost)?.view.stale !== false : feeds.every(entry => entry.view.stale)
+  const visible = feeds.filter(entry => !hostId || entry.hostId === hostId).flatMap(({ hostId, view }) => {
     const granted = computers.find(entry => entry.paired.host.id === hostId)?.paired.grants.projects ?? []
     return inboxSections(view.conversations, granted).flatMap(section => section.conversations.map(item => ({ ...item, hostId })))
   })
@@ -174,7 +177,7 @@ export default function Home() {
 
   if (loading) return <View style={[styles.center, { backgroundColor: palette.background }]}><ActivityIndicator color={palette.accent} /></View>
   if (!machine) return <Redirect href={signedIn || withoutAccount ? '/pair' : '/welcome'} />
-  const { paired, state: { status } } = machine
+  const { paired } = machine
   const paper = palette.background
   const dockBottom = Math.max(insets.bottom, 14)
   const start = project ?? projects.find(entry => entry.converse && entry.hostId === active) ?? projects.find(entry => entry.converse)
@@ -184,13 +187,13 @@ export default function Home() {
     if (refreshing) return
     setRefreshing(true)
     try {
-      const targets = project ? [machine] : computers
+      const targets = onlyHost ? [machine] : computers
       await Promise.all(targets.map(entry => entry.client?.refreshFeed()))
       setNow(Date.now())
     } finally { setRefreshing(false) }
   }
   const options: PickerOption<string>[] = projects.map(entry => ({
-    value: entry.id, label: entry.name, detail: several ? entry.hostName : undefined,
+    value: entry.id, label: entry.name, detail: several && !hostId ? entry.hostName : undefined,
   }))
   const title = project?.name ?? (projects.length ? 'All projects' : 'Sessions')
   const closeSearch = () => { setSearching(false); setQuery(''); setArchiveOnly(false) }
@@ -218,24 +221,25 @@ export default function Home() {
     <View style={[styles.screen, { backgroundColor: paper }]}>
       <View style={[styles.hero, { paddingTop: insets.top + 4 }]}>
         <Lookout />
+        <ComputerPills computers={computers} value={hostId} onOpen={openComputer}
+          onChoose={host => { setChosenHost(host); setProjectId(''); setRevealed('') }} />
         <View style={styles.top}>
-          <MachineStatus name={paired.host.name} status={status} onPress={() => several ? setChoosingComputer(true) : openComputer(paired.host.id)} />
+          <Pressable accessibilityRole={projects.length > 1 ? 'button' : 'header'}
+            accessibilityLabel={projects.length > 1 ? `Switch project, ${title}` : title}
+            disabled={projects.length < 2} onPress={() => setPicking(true)}
+            style={({ pressed }) => [styles.project, { opacity: pressed ? 0.72 : 1 }]}>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62} style={[type.display, styles.title, { fontSize: Math.min(32, width * 0.082) }]}>{title}</Text>
+            {projects.length > 1 && <Icon name="down" color="white" size={19} />}
+          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Search sessions" onPress={() => setSearching(true)}
             style={({ pressed }) => [styles.search, { opacity: pressed ? 0.6 : 1 }]}>
             <Icon name="search" color="white" size={21} />
           </Pressable>
         </View>
-        <Pressable accessibilityRole={projects.length > 1 ? 'button' : 'header'}
-          accessibilityLabel={projects.length > 1 ? `Switch project, ${title}` : title}
-          disabled={projects.length < 2} onPress={() => setPicking(true)}
-          style={({ pressed }) => [styles.project, { opacity: pressed ? 0.72 : 1 }]}>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.62} style={[type.display, styles.title, { fontSize: Math.min(32, width * 0.082) }]}>{title}</Text>
-          {projects.length > 1 && <Icon name="down" color="white" size={19} />}
-        </Pressable>
         <View style={[styles.lip, { backgroundColor: paper }]} />
       </View>
       <SectionList
-        key={project?.id ?? ''}
+        key={project?.id ?? hostId}
         sections={sessions}
         keyExtractor={sessionKey}
         onViewableItemsChanged={track}
@@ -247,7 +251,8 @@ export default function Home() {
         contentContainerStyle={{ paddingBottom: start?.converse ? dockBottom + composeHeight + 12 : insets.bottom + 24 }}
         ListHeaderComponent={!all.length ? undefined :
           <View style={{ paddingHorizontal: 16, gap: 8 }}>
-            {computers.filter(entry => !project || project.hostId === entry.paired.host.id).map(entry => (
+            {/* With several in view, their pills say which are offline. */}
+            {computers.filter(entry => computers.length === 1 || onlyHost === entry.paired.host.id).map(entry => (
               <ConnectionBanner key={entry.paired.host.id} status={entry.state.status}
                 stale={feeds.find(feed => feed.hostId === entry.paired.host.id)?.view.stale} />
             ))}
@@ -288,10 +293,6 @@ export default function Home() {
           <Text style={[styles.label, { color: palette.onAccent }]}>New conversation</Text>
         </Pressable>}
       </View>
-      <Picker title="Computers" open={choosingComputer} value={paired.host.id}
-        options={computers.map(entry => ({ value: entry.paired.host.id, label: entry.paired.host.name,
-          detail: connectionWord(entry.state.status).word, icon: 'computer' as const }))}
-        onChoose={openComputer} onClose={() => setChoosingComputer(false)} />
       <ProjectPicker open={picking} value={project?.id ?? ''} options={options} includeAll waitingElsewhere={waitingElsewhere}
         onChoose={setProjectId} onClose={() => setPicking(false)} />
       <Sheet title={archiveOnly ? 'Archived' : 'Search sessions'} open={searching} onClose={closeSearch}
@@ -324,9 +325,9 @@ const styles = StyleSheet.create({
   archived: { flexDirection: 'row', gap: 8, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   undo: { alignSelf: 'stretch', marginHorizontal: 16, paddingHorizontal: 16, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center' },
   restore: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
+  top: { marginTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
   search: { width: 44, height: 44, borderRadius: 22, backgroundColor: '#0b35365c', borderWidth: 1, borderColor: '#ffffff55', justifyContent: 'center', alignItems: 'center' },
-  project: { marginTop: 6, minHeight: 44, maxWidth: '72%', flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 9 },
+  project: { minHeight: 44, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
   title: { color: 'white', flexShrink: 1, letterSpacing: -1.4,
     textShadowColor: '#051d2366', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   lip: { position: 'absolute', left: 0, right: 0, bottom: -1, height: 21, borderTopLeftRadius: 21, borderTopRightRadius: 21 },
