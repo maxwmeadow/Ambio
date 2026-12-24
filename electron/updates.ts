@@ -29,7 +29,8 @@ export function initUpdates(
   ipcMain.handle('update:get-status', () => status)
   ipcMain.handle('update:install', () => {
     if (status.state === 'ready') {
-      autoUpdater.quitAndInstall()
+      // Silent, so Windows shows no setup wizard, then open Ambio again.
+      autoUpdater.quitAndInstall(true, true)
       return
     }
     void shell.openExternal(RELEASES_URL)
