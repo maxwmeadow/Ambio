@@ -9,7 +9,7 @@ import { Handoff } from './Handoff'
 import { useDraft } from '../remote/useDraft'
 import { messageKey, withReply, type Fork, type Message } from '@shared/remote/messages.ts'
 import { ConversationSearch, MessageMenu, type MessageAction, type MessageSelection } from './MessageTools'
-import { useTranscript } from './useTranscript'
+import { FADE, useTranscript } from './useTranscript'
 import { MatchStepper, RevealMatch } from './Marks'
 import { useMatches, type WantedMatch } from './useMatches'
 import { tap } from './feedback'
@@ -111,6 +111,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const [renaming, setRenaming] = useState(false)
   const [space, setSpace] = useState(500)
   const isNew = !conversationId && !first
+  const paper = isNew ? palette.background : palette.chat
   const sendingFirst = !!first && !conversationId
   const requestedProject = draftProject ?? projects[0]?.id
   const workspaceId = conversationId ? created?.workspaceId ?? initialWorkspace ?? '' : projects.find(item => item.id === requestedProject)?.id ?? ''
@@ -385,7 +386,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const subtitle = isNew && fork ? project : isNew ? host : computers.length > 1 ? `${project} on ${host}` : project
 
   return (
-    <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
+    <Animated.View style={[styles.screen, { backgroundColor: paper }, keyboardRoom]}>
       <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined}
         onExplore={workspaceId && !sendingFirst ? () => setExplorer({}) : undefined}
         parent={parent && { title: parent.title || 'Conversation', onPress: () => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: parent.id } }) }}
@@ -464,6 +465,8 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                 answer={{ id: entry.id, question: entry.question, answer: entry.text, ...entry.pinned }} />)}
             </RevealMatch.Provider>}
           </ScrollView>
+          {/* What scrolls under the header fades out instead of being cut off. */}
+          <View pointerEvents="none" style={[styles.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${paper}, ${paper}cc 35%, ${paper}00)` }]} />
           {matches.total > 0 && <MatchStepper index={matches.index} total={matches.total} step={matches.step} onClose={matches.close} />}
           {transcript.away && <Pressable accessibilityRole="button" accessibilityLabel="Jump to latest" onPress={() => { tap(); transcript.latest() }}
             style={({ pressed }) => [styles.latest, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
@@ -545,7 +548,8 @@ const styles = StyleSheet.create({
   resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   screen: { flex: 1 },
   top: { position: 'absolute', top: 0 },
-  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16, gap: 20 },
+  fade: { position: 'absolute', top: 0, left: 0, right: 0, height: FADE },
+  content: { paddingHorizontal: 20, paddingTop: FADE - 4, paddingBottom: 16, gap: 20 },
   empty: { flex: 1, paddingHorizontal: 20 },
   balance: { flex: 0.24 },
   welcome: { flex: 1, justifyContent: 'center', width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center' },

@@ -4,6 +4,9 @@ import { Platform } from 'react-native'
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance, ViewInstance } from 'react-native'
 import { messageKey, nearEnd, type Message } from '@shared/remote/messages.ts'
 
+/** How far below the header the conversation fades in; what is opened or jumped to rests clear of it. */
+export const FADE = 28
+
 /** Only the reader can detach from the tail. Content growth, keyboard and
  * layout events must never be mistaken for an intentional upward scroll. */
 export function useTranscript() {
@@ -44,7 +47,7 @@ export function useTranscript() {
     if (y === undefined) return
     dragging.current = false
     const { content, viewport } = dimensions.current
-    const offset = Math.max(0, y - 10)
+    const offset = Math.max(0, y - FADE)
     // Short conversations and matches in the final viewport cannot scroll
     // any further. Don't put a jump button on top of the highlighted answer.
     follow(content > 0 && viewport > 0 && nearEnd(content, viewport, offset))
