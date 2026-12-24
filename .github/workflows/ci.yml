@@ -124,7 +124,9 @@ jobs:
       - name: Test archd
         if: runner.os != 'Linux'
         working-directory: archd-go
-        run: go test -tags=gitreadiness -skip="${{ env.GIT_TEST_SKIP }}" -timeout=40m ./...
+        # -count=1 skips caching results, which on Windows costs minutes after
+        # the tests have finished (scripts/archd.sh).
+        run: go test -count=1 -tags=gitreadiness -skip="${{ env.GIT_TEST_SKIP }}" -timeout=40m ./...
 
   units:
     name: JS units (${{ matrix.os }})
