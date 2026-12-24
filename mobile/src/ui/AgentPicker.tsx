@@ -143,7 +143,6 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   const footer = !searching && (!showTeams || team) && (
     <View style={[styles.footer, { borderColor: palette.line }]}>
       {!compact && effortPicker}
-      {!!team && !compact && <Text style={[type.small, { color: palette.muted }]}>Each member uses the settings from your computer.</Text>}
       <Pressable accessibilityRole="button" onPress={apply}
         accessibilityLabel={startsNew ? `Start a new chat with ${agent.label} in this project` : team ? `Use ${agent.label}` : 'Done'}
         style={({ pressed }) => [styles.apply, { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }]}>
@@ -184,8 +183,8 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
       {showTeams && !teams.length && !waitingForMade && <Text style={[type.body, styles.empty, { color: palette.muted }]}>
         A team has a lead that splits the work and hands each part to the agent you choose for it.
       </Text>}
-      {showTeams ? teams.map(item => (
-        <SheetOption key={item.client} label={item.label} selected={item.client === agent.client} onSelectedLayout={reveal}
+      {showTeams ? teams.map((item, index) => (
+        <SheetOption key={item.client} last={index === teams.length - 1} label={item.label} selected={item.client === agent.client} onSelectedLayout={reveal}
           mark={<TeamMark clients={item.team?.clients} size={42} />}
           detail={[`Led by ${item.team!.lead}`, item.team!.roles.length ? `Roles: ${item.team!.roles.join(', ')}` : ''].filter(Boolean).join('\n')}
           onPress={() => choose(item.client)} />

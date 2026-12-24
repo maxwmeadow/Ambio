@@ -66,15 +66,17 @@ export function SheetSearch({ label, value, onChange, autoFocus }: { label: stri
 }
 
 /** One choice in a sheet, checked when it is the current one. */
-export function SheetOption({ label, detail, badge, icon, client, mark, selected, onSelectedLayout, onPress }: {
+export function SheetOption({ label, detail, badge, icon, client, mark, selected, last, onSelectedLayout, onPress }: {
   label: string; detail?: string; badge?: string; icon?: IconName; client?: string; mark?: ReactNode; selected?: boolean
+  /** Ends its list: no line under it. */
+  last?: boolean
   onSelectedLayout?: (y: number) => void; onPress: () => void
 }) {
   const palette = usePalette()
   return (
     <Pressable accessibilityRole="radio" accessibilityState={{ selected: !!selected }} onPress={onPress}
       onLayout={selected && onSelectedLayout ? event => onSelectedLayout(event.nativeEvent.layout.y) : undefined}
-      style={({ pressed }) => [styles.option, {
+      style={({ pressed }) => [styles.option, last && { borderBottomWidth: 0 }, {
         backgroundColor: pressed ? palette.accentSoft : palette.raised,
         borderColor: palette.line,
       }]}>
