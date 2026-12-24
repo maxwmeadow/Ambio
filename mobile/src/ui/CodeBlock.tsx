@@ -24,6 +24,7 @@ import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import { Icon } from './Icon'
+import { SideScroll } from './SideScroll'
 import { copyText } from './feedback'
 import { mono, usePalette, type Palette } from './theme'
 
@@ -104,9 +105,9 @@ export const CodeBlock = memo(function CodeBlock({ code, language, marked }: { c
     </View>
   )
   const body = (expanded: boolean) => (
-    <ScrollView horizontal contentContainerStyle={styles.body} showsHorizontalScrollIndicator={expanded}>
+    <SideScroll contentStyle={styles.body} indicator={expanded}>
       <Text selectable style={[styles.code, { color: palette.ink }, expanded && styles.large]}>{marked ?? tokens}</Text>
-    </ScrollView>
+    </SideScroll>
   )
   return (
     <View style={[styles.block, { backgroundColor: palette.surface, borderColor: palette.line }]}>

@@ -5,6 +5,7 @@ import { copyText, tap, tick } from './feedback'
 import { Icon } from './Icon'
 import { ActionMenu, type MenuAction, type MenuAnchor } from './NavigationBar'
 import { Sheet, SheetRow, SheetSearch } from './Picker'
+import { SideTouch } from './SideScroll'
 import { type, usePalette } from './theme'
 import { findMessages, messageKey, messagesOf, type Message } from '@shared/remote/messages.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
@@ -21,13 +22,15 @@ export function MessageBody({ message, actions, children }: { message: Message; 
   const palette = usePalette()
   const offset = useRef(new Animated.Value(0)).current
   const armed = useRef(false)
+  const sideways = useRef(false)
   const reset = () => {
     armed.current = false
     Animated.spring(offset, { toValue: 0, useNativeDriver: true, speed: 30, bounciness: 3 }).start()
   }
   const pan = useMemo(() => PanResponder.create({
-    // Swipe left, leaving iOS's back gesture and vertical scrolling alone.
-    onMoveShouldSetPanResponder: (_, g) => g.dx < -12 && -g.dx > Math.abs(g.dy) * 2,
+    onStartShouldSetPanResponderCapture: () => { sideways.current = false; return false },
+    // Swipe left, leaving iOS's back gesture, vertical scrolling and wide tables and code alone.
+    onMoveShouldSetPanResponder: (_, g) => !sideways.current && g.dx < -12 && -g.dx > Math.abs(g.dy) * 2,
     onPanResponderMove: (_, g) => {
       offset.setValue(Math.min(0, Math.max(-74, g.dx * 0.78)))
       // Small reversals around the trigger must not chatter or cancel a reply.
@@ -69,7 +72,7 @@ export function MessageBody({ message, actions, children }: { message: Message; 
         <Pressable ref={bubble} collapsable={false} onLongPress={event => open(event.nativeEvent.pageY)} delayLongPress={390} accessible={false}
           style={({ pressed }) => pressed && { opacity: 0.85 }}>
           {actions.target === messageKey(message) && <View pointerEvents="none" style={[styles.match, { backgroundColor: palette.accent }]} />}
-          {children}
+          <SideTouch.Provider value={sideways}>{children}</SideTouch.Provider>
         </Pressable>
       </Animated.View>
     </View>

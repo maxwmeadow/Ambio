@@ -1,6 +1,6 @@
 import { CodeBlock } from './CodeBlock'
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native'
+import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Image as ImageNode, Nodes, Parents, Root, RootContent, PhrasingContent, Table } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
@@ -9,8 +9,10 @@ import { gfm } from 'micromark-extension-gfm'
 import { fileLinkTarget, messageMediaSource, normalizeAgentText, remarkCodeReferences, safeMessageUrl } from '@shared/agentMessageFormat.ts'
 import { useReplyImage } from '../remote/replyImages'
 import { Icon } from './Icon'
+import { SideScroll } from './SideScroll'
 import { MarkedRuns, MatchPlace } from './Marks'
 import { markPieces, type MarkedRun, type Marks } from '@shared/remote/turnMatches.ts'
+import { columnWidths } from '@shared/remote/tableWidths.ts'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '@shared/codeReference.ts'
 import { mono, usePalette, type Palette } from './theme'
 
@@ -283,20 +285,23 @@ function ImageViewer({ uri, caption, onClose }: { uri: string; caption: string; 
 
 function TableView({ table, context }: { table: Table; context: Context }) {
   const { palette, base } = context
+  const { fontScale } = useWindowDimensions()
+  // Every row uses the same widths, so columns line up.
+  const widths = useMemo(() => columnWidths(table.children.map(row => row.children.map(textOf)), (base.fontSize ?? 17) * 0.56 * fontScale, 18), [table, base.fontSize, fontScale])
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+    <SideScroll indicator>
       <View style={[styles.table, { borderColor: palette.line }]}>
         {table.children.map((row, r) => (
-          <View key={r} style={[styles.row, { borderColor: palette.line, backgroundColor: r === 0 ? palette.code : undefined }]}>
+          <View key={r} style={[styles.row, r === table.children.length - 1 && styles.lastRow, { borderColor: palette.line, backgroundColor: r === 0 ? palette.code : undefined }]}>
             {row.children.map((cell, c) => (
-              <Text key={c} selectable style={[base, styles.cell, r === 0 && styles.strong, { textAlign: table.align?.[c] ?? 'left' }]}>
+              <Text key={c} selectable={context.selectable} style={[base, styles.cell, r === 0 && styles.strong, { width: widths[c], textAlign: table.align?.[c] ?? 'left' }]}>
                 {inline(cell.children, `t.${r}.${c}`, context)}
               </Text>
             ))}
           </View>
         ))}
       </View>
-    </ScrollView>
+    </SideScroll>
   )
 }
 
@@ -313,9 +318,10 @@ const styles = StyleSheet.create({
   emphasis: { fontStyle: 'italic' },
   delete: { textDecorationLine: 'line-through' },
   rule: { height: StyleSheet.hairlineWidth, marginVertical: 4 },
-  table: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 6 },
+  table: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, overflow: 'hidden' },
   row: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
-  cell: { minWidth: 90, maxWidth: 240, paddingHorizontal: 8, paddingVertical: 6 },
+  lastRow: { borderBottomWidth: 0 },
+  cell: { paddingHorizontal: 8, paddingVertical: 6 },
   frame: { width: '100%', borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, overflow: 'hidden' },
   videoCard: { width: '100%', borderWidth: 1, borderStyle: 'dashed', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 8, gap: 2 },
   videoName: { fontSize: 14, fontWeight: '600' },
