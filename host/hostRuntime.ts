@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { EffectiveCapability } from '../src/shared/remote/changes.ts'
-import { relayUrlProblem, type RemoteGrantChange, type RemotePairing, type RemoteStatus } from '../src/shared/remote/settings.ts'
+import { relayUrlProblem, type RemoteGrantChange, type RemotePairing, type RemoteStatus, type RemoteWay } from '../src/shared/remote/settings.ts'
 import { ConversationService } from './conversations/conversationService.ts'
 import { EffectWorker } from './effects/effectWorker.ts'
 import { ChatEngine, chatConversationId, type ChatEngineOptions, type ChatSource } from './engines/chatEngine.ts'
@@ -24,7 +24,7 @@ import { RemoteGateway } from './remote/gateway.ts'
 import type { RelayState } from './remote/relayLink.ts'
 import { HostIdentity, type KeyVault } from './remote/identity.ts'
 import { AmbioAccount } from './remote/ambioAccount.ts'
-import { allowanceNotice, isHostedRelay, type AllowanceNotice } from '../src/shared/remote/accounts.ts'
+import { HOSTED_RELAY, allowanceNotice, isHostedRelay, type AllowanceNotice } from '../src/shared/remote/accounts.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
 import { ConversationIndexer } from './search/conversationIndexer.ts'
@@ -74,6 +74,8 @@ function byConversation(delivery: Partial<Record<EffectKind, EffectHandler>>, ch
 const ENABLED_KEY = 'remote-enabled'
 const KEEP_AWAKE_KEY = 'remote-keep-awake-while-plugged-in'
 const RELAY_KEY = 'remote-relay-url'
+/** Set when Tailscale alone was chosen. */
+const TAILSCALE_ONLY_KEY = 'remote-tailscale-only'
 
 export class HostRuntime {
   readonly store: HostStore
@@ -167,15 +169,18 @@ export class HostRuntime {
 
   status(): RemoteStatus {
     const connected = new Set(this.gateway?.connected() ?? [])
+    const devices = this.devices.list().filter(device => !device.revokedAt && this.devices.active(device.id))
+    const way = this.way(devices.length > 0)
     return {
       enabled: this.enabled,
+      ...(way ? { way } : {}),
       keepAwakeWhilePluggedIn: this.store.meta(KEEP_AWAKE_KEY) === 'true',
       listening: !!this.gateway?.running,
       routes: this.gateway?.routes ?? [],
       ...(this.problem ? { problem: this.problem } : {}),
       ...(this.relayUrl ? { relay: { url: this.relayUrl, ...relayView(this.gateway?.relayState) } } : {}),
       account: this.account.view(),
-      devices: this.devices.list().filter(device => !device.revokedAt && this.devices.active(device.id)).map(device => ({
+      devices: devices.map(device => ({
         id: device.id, name: device.name, grants: this.devices.active(device.id)!.grants, pairedAt: device.pairedAt,
         ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}), connected: connected.has(device.id),
       })),
@@ -192,13 +197,25 @@ export class HostRuntime {
 
   get relayUrl(): string | undefined { return this.store.meta(RELAY_KEY) || undefined }
 
-  /** Sets or clears the relay; remote access restarts to use it. */
-  async setRelay(url: string | undefined): Promise<RemoteStatus> {
-    const next = url?.trim().replace(/\/+$/, '') || undefined
-    const problem = next ? relayUrlProblem(next) : undefined
+  /** A phone paired with no relay set, such as before the relay existed, connects over Tailscale. */
+  private way(paired: boolean): RemoteWay | undefined {
+    const relay = this.relayUrl
+    if (relay) return isHostedRelay(relay) ? 'ambio' : 'custom'
+    return paired || this.store.meta(TAILSCALE_ONLY_KEY) === 'true' ? 'tailscale' : undefined
+  }
+
+  /** Chooses how phones reach this computer and turns remote access on, starting it again to use that. */
+  async connect(way: RemoteWay, url?: string): Promise<RemoteStatus> {
+    const relay = way === 'ambio' ? HOSTED_RELAY : way === 'custom' ? (url ?? '').trim().replace(/\/+$/, '') : ''
+    const problem = way === 'tailscale' ? undefined : relayUrlProblem(relay)
     if (problem) throw new Error(problem)
-    this.store.transaction(() => this.store.setMeta(RELAY_KEY, next ?? ''))
-    if (this.enabled) { await this.stopGateway(); await this.startGateway() }
+    this.store.transaction(() => {
+      this.store.setMeta(RELAY_KEY, relay)
+      this.store.setMeta(TAILSCALE_ONLY_KEY, String(way === 'tailscale'))
+      this.store.setMeta(ENABLED_KEY, 'true')
+    })
+    await this.stopGateway()
+    await this.startGateway()
     this.options.onChange?.()
     return this.status()
   }

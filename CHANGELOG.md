@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- **Use another account** on the browser sign-in page works. Approving after switching no longer says you are not authorized.
+- Settings, Devices no longer stays on "Connecting to the relay" when your phone was paired over Tailscale. It shows the connection in use and offers Ambio's relay beside it. Each phone also shows when it was paired.
+
 ## [0.2.0] - 2026-12-23
 
 - Setting up a project no longer freezes Ambio while it looks through your folders, and both setup and indexing show how far they are. The first index of a project is several times faster.

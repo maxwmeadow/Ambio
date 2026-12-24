@@ -15,8 +15,13 @@ export interface RemoteDeviceView {
   connected: boolean
 }
 
+/** How phones reach this computer: Ambio's relay, a relay of one's own, or Tailscale alone. */
+export type RemoteWay = 'ambio' | 'custom' | 'tailscale'
+
 export interface RemoteStatus {
   enabled: boolean
+  /** Absent until remote access is set up. */
+  way?: RemoteWay
   keepAwakeWhilePluggedIn: boolean
   listening: boolean
   routes: string[]

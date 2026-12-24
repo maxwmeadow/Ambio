@@ -12,7 +12,7 @@ import { ACCOUNTS_ORIGIN } from '../src/shared/remote/accounts'
 import { SEARCH_QUERY_MAX } from '../src/shared/conversationSearch'
 import { CAPABILITY_ORDER } from '../src/shared/remote/routes'
 import type { EffectiveCapability } from '../src/shared/remote/changes'
-import type { RemoteGrantChange, RemoteStatus } from '../src/shared/remote/settings'
+import type { RemoteGrantChange, RemoteStatus, RemoteWay } from '../src/shared/remote/settings'
 
 /** Seals the host's key with the system keychain. A keychain Electron cannot use (Linux's basic text store) is refused. */
 export const keychainVault: KeyVault = {
@@ -28,6 +28,7 @@ export const keychainVault: KeyVault = {
 }
 
 const isCapability = (value: unknown): value is EffectiveCapability => CAPABILITY_ORDER.includes(value as EffectiveCapability)
+const isWay = (value: unknown): value is RemoteWay => value === 'ambio' || value === 'custom' || value === 'tailscale'
 const isProjects = (value: unknown, known: (id: string) => boolean): value is string[] =>
   Array.isArray(value) && value.length > 0 && value.length <= 100 && value.every(id => typeof id === 'string' && known(id))
 
@@ -110,9 +111,12 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
     updateSleepBlocker(status)
     return status
   })
-  ipcMain.handle('remote:set-relay', async (_event, url: unknown) => {
-    if (url !== null && typeof url !== 'string') throw new Error('Enter the relay’s address.')
-    return (await ready).setRelay(url ?? undefined)
+  ipcMain.handle('remote:connect', async (_event, way: unknown, url: unknown) => {
+    if (!isWay(way)) throw new Error('Choose how phones reach this computer.')
+    if (way === 'custom' && typeof url !== 'string') throw new Error('Enter the relay’s address.')
+    const status = await (await ready).connect(way, way === 'custom' ? url as string : undefined)
+    updateSleepBlocker(status)
+    return status
   })
   ipcMain.handle('remote:account-sign-in', async () => (await ready).signIn())
   ipcMain.handle('remote:account-sign-out', async () => (await ready).signOut())

@@ -74,6 +74,11 @@ test('Devices manages phone access and closing Ambio disconnects a paired phone'
     const device = settings.getByLabel('Device Test iPhone')
     await expect(device).toContainText('Phone fixture')
     await expect(device).toContainText('Up to read only.')
+    await expect(device).toContainText(`Paired ${new Date().toLocaleDateString()}.`)
+    // On Tailscale, the relay is offered where the connection is shown, once.
+    await expect(settings.getByRole('button', { name: 'Use Ambio’s relay' })).toHaveCount(1)
+    await expect(settings.getByRole('button', { name: 'Use Ambio’s relay' })).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('paired.png') })
 
     const remote = settings.getByRole('switch', { name: 'Remote access' })
     const supportsKeepAwake = process.platform === 'win32' || process.platform === 'darwin'

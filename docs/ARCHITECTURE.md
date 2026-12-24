@@ -1015,7 +1015,10 @@ service (`accounts/`, a Worker on D1 with Better Auth, DECISIONS 2026-12-12):
 the phone signs in with Apple's native token or an email code
 (`mobile/src/remote/ambioAccount.ts`), the computer through the browser with
 the device flow (`host/remote/ambioAccount.ts`, the page in
-`accounts/src/devicePage.ts`); sign-ins never link by email. Every user has a
+`accounts/src/devicePage.ts`). Better Auth binds a device code to the first
+session that reads it, so the page reads it without cookies and binds it only
+on Approve or Deny; until then the person can switch accounts. Sign-ins never
+link by email. Every user has a
 personal organization holding the plan (Free or Pro, `billing.ts`), the
 monthly relay allowance and usage. `/v1/me` returns the account with a
 15-minute Ed25519 entitlement token (`accounts/src/entitlement.ts`), which the
@@ -1056,8 +1059,12 @@ becomes a channel on that link. The relay forwards only Noise and sealed frames
 from phones, stores nothing, and counts frames and bytes per computer for the
 pilot. On the computer, `RelayLink` (`host/remote/relayLink.ts`) turns each
 channel into a socket the gateway accepts as `relayed`, which must run end to
-end. The relay URL is set in Settings, Devices and kept in the host store
-(`remote-relay-url`); remote access then runs without Tailscale if need be.
+end. How phones reach the computer (`RemoteStatus.way`: Ambio's relay, one's
+own or Tailscale alone) is chosen in Settings, Devices through
+`HostRuntime.connect` and kept in the host store (`remote-relay-url`,
+`remote-tailscale-only`). A computer with a paired phone and no relay is on
+Tailscale; one with neither has no way yet, and Devices shows its setup. With
+a relay, remote access runs without Tailscale if need be.
 The gateway's routes list direct addresses first, then the relay; `welcome`
 carries them, so paired phones learn a relay set later. The client tries each
 route in turn with an 8-second connect timeout, falling through to the next at

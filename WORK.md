@@ -304,6 +304,9 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- 👤 `sign-in-page-deploy` Deploy the accounts service (`npm run deploy` in `accounts/`) so switching accounts on the browser sign-in page works for everyone. (2026-12-23)
+- ❓ `account-computers-on-phone` Signing in on a computer does not show it on the phone; each computer is paired by QR code, which pins its key. Should the phone list the account's other computers and offer to pair them? The accounts service would then know which computers an account has. (2026-12-23)
+- ⬜ `muse-skills-test-cleanup` `electron/museTurns.test.mjs`, "Muse's skills are listed from a session it does not keep", fails on Windows: removing its temporary folder gives EPERM. (2026-12-23)
 - ⬜ `codex-guide-late` At the start Codex sees only the first sentence of Ambio's guide, and the rest when it opens Ambio's tools. Check live whether its agents keep the map true and use investigations unprompted; if not, the first sentence must say so. (2026-12-23)
 - ⬜ `sessions-untried-clients` Grok, Muse, Cursor and Devin have not used the `sessions` or `screen` tool live (not installed here), and Ambio chat only with a stand-in model. (2026-12-22)
 - ⬜ `screen-on-phone` From the phone, `screen` looks at and opens things on the computer, not the phone, and `ambio://` links in a reply are plain text there. (2026-12-23)
@@ -675,6 +678,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-23 `account-device-fixes` The browser sign-in page binds a code to an account only on Approve or Deny, so switching accounts works on the same code. The host, not the window, says how phones reach the computer, so a phone paired over Tailscale no longer leaves Devices on "Connecting to the relay". The page's own script is tested against the real service (`accounts/src/accounts.e2e.mjs`). (`claude/account-device-fixes`)
 - 2026-12-19 `dictation-build-cmake` `build:dictation` says when CMake is missing and, on Windows, builds with the first gcc on PATH (or `CC`) whose headers have the Windows 10 APIs ggml needs, skipping TDM-GCC; a build folder configured with another toolchain starts over. Built on Max's PC with WinLibs GCC 16.
 - 2026-12-23 `setup-scan-and-index-progress` Setup's folder scan moved off Electron's main thread (it froze the app for 6 s on a 4,000-file project) with live progress; the first index parses each file once and batches its writes (1,682 files: 22.6 s to 5.8 s; 4,166 files: 57 s to 11 s, warm disk), and reports finding, reading and linking. `BenchmarkIndexRoot` measures a real project. (`claude/indexing-progress`)
 - 2026-12-23 `agent-ask-on-map` Agents pin a question to a system or sheet (`screen` op `ask`) and carry on; answered on the map, in the conversation or on the phone, it reaches the same session, and the conversation keeps the question, the answer and a check once it was received. (`claude/agent-sessions`)
