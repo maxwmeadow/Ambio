@@ -677,6 +677,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⏸ `map-sync-recovery` Persist pending work, deduplicate uncertain delivery and pause on interrupted or unverified Git state. Run the [recovery release checks](docs/CLOUD_MAP_SYNC.md#recovery-and-delivery-requirements) alongside `map-sync-operations` before hosted writes.
 - ⏸ `map-sync-branch-provenance` Keep each decision's authoring repository and branch layer, including inherited and shared systems. Replay with durable per-branch checkpoints and handle missing reflogs or a rewind after pairing. [Phase 7](docs/testing/GIT_MAP_READINESS.md#phase-7-two-local-devices)
 - ⬜ `team-limit-on-continue` (2026-12-24, teams in open conversations) A phone starts or hands a conversation to a team only when every member fits its limit, but continuing a team conversation the computer started checks only the lead's level, so its members can do more than the phone's limit. Decide whether the phone should be refused, or its turns should lower the members.
+- ⬜ `memory-e2e-late-stub` `tests/e2e/memory.spec.ts` failed all three attempts in one of four eight-shard Linux runs ([run 51680347305](https://github.com/maxwmeadow/Ambio/actions/runs/51680347305), attempt 1): a "Could not save the map layout" notice covered Back to Memory. Likely cause, not reproduced: the spec stubs archd only after the window has begun loading, so an early layout save finds nothing listening. Stub it on the app's context right after launch. (2026-12-24, CI timings)
 
 ## Done log
 
