@@ -4,7 +4,7 @@ import { useReducedMotion } from 'react-native-reanimated'
 import type { ConversationSummary } from '@shared/remote/changes.ts'
 import type { Nesting, Placement } from '@shared/remote/liveInbox.ts'
 import { ago, standing } from '@shared/remote/inbox.ts'
-import { AgentMark, agentName } from './Artwork'
+import { AgentMark, agentName, TeamMark } from './Artwork'
 import { Icon } from './Icon'
 import { Clock } from './TurnActivity'
 import { tick } from './feedback'
@@ -96,13 +96,13 @@ export function ConversationRow({ summary, project, now, onPress, first, last, a
       </View>}
       <Animated.View style={{ transform: [{ translateX: slide }] }}>
         <Pressable accessibilityRole="button"
-          accessibilityLabel={[title, unread ? 'Unread' : '', nesting?.depth ? 'Started by another session' : '', pinned ? 'Pinned' : '', agentName(summary.client), project, detail, when].filter(Boolean).join(', ')}
+          accessibilityLabel={[title, unread ? 'Unread' : '', nesting?.depth ? 'Started by another session' : '', pinned ? 'Pinned' : '', summary.team?.name ?? agentName(summary.client), project, detail, when].filter(Boolean).join(', ')}
           accessibilityActions={actions ? [{ name: 'actions', label: 'Conversation actions' }] : undefined}
           onAccessibilityAction={actions?.menu} onLongPress={actions?.menu} delayLongPress={390}
           onPress={() => open ? actions?.reveal(false) : onPress()}
           style={({ pressed }) => [styles.row, !!nesting?.depth && { paddingLeft: 17 + Math.min(nesting.depth, 3) * 22 }, { backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
           {unread && <View style={[styles.dot, { backgroundColor: palette.accent }]} />}
-          <AgentMark client={summary.client} size={24} />
+          {summary.team ? <TeamMark clients={summary.team.clients} size={24} /> : <AgentMark client={summary.client} size={24} />}
           <View style={[styles.content, !first && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.line }]}>
             <View style={styles.line}>
               <Text numberOfLines={2} style={[styles.title, { color: palette.ink }, unread && { fontWeight: '700' }]}>{title}</Text>

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  canTakeOver,
   AMBIO_CHAT_CLIENT, TEAM_LIMITS, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, taskPlaces, teamClientIds, teamIdOf, teamLead, validateTeam, wakeTaskIds,
 } from './agentTeams.ts'
 
@@ -91,4 +92,16 @@ test('a team’s logo is split between its lead and each role’s first usable a
   team.roles[0].candidates = [{ client: 'gemini-cli' }, { client: 'antigravity-cli' }]
   team.roles.push({ id: 'reviewer', name: 'Reviewer', purpose: '', candidates: [{ client: 'claude-code' }] })
   assert.deepEqual(teamClientIds(team, member => clients.has(member.client)), ['claude-code', 'antigravity-cli'])
+})
+
+test('a team takes over an open conversation when its lead can continue it', () => {
+  // Agents Ambio runs hand a conversation to each other.
+  assert.equal(canTakeOver({ client: 'claude-code' }, { client: 'claude-code' }), true)
+  assert.equal(canTakeOver({ client: 'claude-code' }, { client: 'codex' }), true)
+  // Ambio chat keeps its conversations, on the connection each started on.
+  assert.equal(canTakeOver({ client: 'claude-code' }, { client: 'ambio-chat', connection: 'a' }), false)
+  assert.equal(canTakeOver({ client: 'ambio-chat', connection: 'a' }, { client: 'claude-code' }), false)
+  assert.equal(canTakeOver({ client: 'ambio-chat', connection: 'a' }, { client: 'ambio-chat', connection: 'a' }), true)
+  assert.equal(canTakeOver({ client: 'ambio-chat', connection: 'a' }, { client: 'ambio-chat', connection: 'b' }), false)
+  assert.equal(canTakeOver({ client: 'ambio-chat', connection: 'a' }, { client: 'ambio-chat' }), false)
 })

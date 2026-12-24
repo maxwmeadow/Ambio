@@ -19,7 +19,7 @@
  */
 import type { DeliveryEvent, DeliveryRequest, DeliveryRun } from '../../src/shared/agentDelivery.ts'
 import { currentClientId } from '../../src/shared/agentDelivery.ts'
-import { isChatConversation, turnItemId, type AgentQuestion, type Attention, type Principal, type TurnItem } from '../../src/shared/remote/changes.ts'
+import { isChatConversation, turnItemId, type AgentQuestion, type Attention, type ConversationTeam, type Principal, type TurnItem } from '../../src/shared/remote/changes.ts'
 import { CAPABILITY_ORDER, effectiveCapability } from '../../src/shared/remote/routes.ts'
 import { eventKind } from '../../src/shared/turnPresentation.ts'
 import { attachmentReference, type Attachment } from '../../src/shared/attachments.ts'
@@ -48,6 +48,8 @@ export interface DeliveryEngineOptions {
   runs: RunSource
   /** A conversation's name as the desktop keeps it (the person's, the agent app's, or the one the agent gave). */
   title?: (workspaceId: string, conversationId: string) => string | undefined
+  /** The team that leads a conversation (its host id). */
+  team?: (workspaceId: string, conversationId: string) => ConversationTeam | undefined
   /** Projects where a session has a card of its own up (electron/agentSessions.ts). */
   asking?: () => Array<{ workspaceId: string }>
   /** How often the permission desk is read while a host turn runs. */
@@ -321,6 +323,8 @@ export class DeliveryEngine {
     })
     const title = this.options.title?.(workspaceId, conversationId)
     if (title) reports.push({ kind: 'engine.titled', conversationId, title })
+    const team = this.options.team?.(workspaceId, conversationId)
+    if (team) reports.push({ kind: 'engine.teamed', conversationId, team })
     if (run.context && !this.ended.has(key)) {
       const { compacting, ...context } = run.context
       reports.push({ kind: 'engine.context', conversationId, context: compacting && ACTIVE.has(run.state) ? { ...context, compacting } : context })

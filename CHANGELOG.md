@@ -11,6 +11,14 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### New
+
+- **Hand a conversation to a team.** Pick a team in an open conversation and its lead carries on from there, on your computer or phone.
+
+### Fixed
+
+- **Teams on the phone** stay selected after the lead replies, and your next message goes to the team.
+
 ## [0.2.3] - 2026-12-24
 
 ### New

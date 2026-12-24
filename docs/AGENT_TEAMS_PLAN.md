@@ -380,6 +380,17 @@ One conversation shows the lead and every executor:
   counted on the lead in the strip.
 - The composer's Client row lists **Teams** above single clients; the
   closed button shows the team name. Settings → Agents → Teams edits them.
+- **A team can take over an open conversation** (DECISIONS 2026-12-24). Choosing
+  one there binds it with the next message (`bindLead`), in the same thread.
+  Its lead must be able to go on (`canTakeOver`): agents Ambio runs hand a
+  conversation to each other, and an Ambio chat conversation goes to a lead on
+  the same connection. Any other team says "Starts a new conversation". A
+  session the lead continues is given the brief once (`lead.briefPending`).
+  A conversation a team leads stays with it.
+- **On the phone** the host tells every client who leads a conversation
+  (`ConversationSummary.team`, reported as `engine.teamed` from the team
+  engine), so the picker and lists show the team. Messages go to `team:<id>`,
+  and the host sends them to whoever leads now, at the level it was given.
 
 ## 9. Universal clients
 

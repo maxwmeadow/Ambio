@@ -230,16 +230,16 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   beside?: ReactNode
   /** Opens the chosen team's page; a team sets its own models, so the menu offers this instead. */
   onEditTeam?: (teamId: string) => void
-  /** Saved teams (value `team:<id>`), offered for a new conversation; the detail names the lead. */
+  /** Saved teams (value `team:<id>`). In an open conversation one takes it over, or says it starts a new one. */
   teams?: AgentChoice[]
   /** The chosen team's lead (a host ID): its guide, access and sign-in stand for the team's. */
   teamLead?: string
   /** Present while composing with Ambio chat, including before setup. */
   connection?: ChatConnectionChoice
-  /** Set while another client's conversation is open: Ambio chat cannot continue it, so choosing chat starts a new one. */
+  /** Set while another client's conversation is open: a choice that cannot continue it (Ambio chat, some teams) starts a new one. */
   onNewConversation?: () => void
-  /** The agent an open conversation is bound to, shown instead of the picker; teamId when a team leads it. */
-  fixed?: { label: string; guideId: string; teamId?: string; clientIds?: string[]; disabled?: boolean }
+  /** The agent an open conversation is bound to, shown instead of the picker; teamId when a team leads it. offersTeams: a team may still take it over. */
+  fixed?: { label: string; guideId: string; teamId?: string; clientIds?: string[]; disabled?: boolean; offersTeams?: boolean }
   /** The level the chosen agent's next turn would run at; its guide asks for one while none is chosen. */
   access?: AgentAccessChoice
   /** The chosen agent's model and thinking level, chosen in the same control. */
@@ -261,7 +261,7 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   }
   const signInHostOf = (value: string) => hosts.find(item => item.id === guideOf(value))?.signIn
   const choose = (value: string) => {
-    if (value === CHAT_DELIVERY || value.startsWith('team:')) onNewConversation?.()
+    if (value === CHAT_DELIVERY || teams.find(item => item.value === value)?.startsNew) onNewConversation?.()
     onChange(value)
   }
   const choice = (item: DeliveryHost): AgentChoice => ({ value: item.id, label: item.label, disabled: !item.available })
@@ -273,8 +273,8 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   const groups: AgentChoiceGroup[] = [
     { label: 'Teams', items: teams },
     { label: 'Built into Ambio', items: [{ value: CHAT_DELIVERY, label: 'Ambio chat', detail: onNewConversation ? 'Starts a new conversation' : undefined }] },
-    { label: 'Ambio runs it for you', items: started.map(choice) },
-    { label: 'Not found on this computer', items: missing.map(choice) },
+    { label: 'Ambio runs it for you', items: fixed ? [] : started.map(choice) },
+    { label: 'Not found on this computer', items: fixed ? [] : missing.map(choice) },
   ].filter(group => group.items.length > 0).map(group => ({ ...group, items: group.items.map(item => ({ ...item, info: !!DESTINATION_GUIDE[guideOf(item.value)] })) }))
   const fixedField = fixed && <p className="ambio-inbox__delivery-fixed">{fixed.label}<small>Start a new conversation to use another agent.</small></p>
   const guidePicker = (value: string, onPick: (value: string) => void) => fixedField
@@ -292,7 +292,7 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   // One control in the message box's row: the agent, its model and thinking level.
   return <div className="ambio-inbox__agent-picker">
     <AgentSetupMenu value={hostId} groups={groups} disabled={disabled} onChange={choose} onInfo={setReading} connection={connection} onEditTeam={onEditTeam} teamLead={teamLead}
-      fixed={fixed ? { label: fixed.label, guideId: fixed.guideId, teamId: fixed.teamId, clientIds: fixed.clientIds, disabled: fixed.disabled, onAbout: () => setReading(fixed.guideId) } : undefined} model={model} modelDisabled={modelDisabled} />
+      fixed={fixed ? { label: fixed.label, guideId: fixed.guideId, teamId: fixed.teamId, clientIds: fixed.clientIds, disabled: fixed.disabled, offersTeams: fixed.offersTeams, onAbout: () => setReading(fixed.guideId) } : undefined} model={model} modelDisabled={modelDisabled} />
     {beside}
     {introduce
       ? <DestinationGuide name={nameOf(hostId)} guideId={guideId} accessHost={accessHostOf(hostId)} signInHost={signInHostOf(hostId)} picker={guidePicker(hostId, choose)}
@@ -314,6 +314,8 @@ export function DeliveryReadiness({ readiness, onFix }: { readiness: DeliveryRea
 
 /** info: the agent has a guide, opened from the row's info button. */
 export interface AgentChoice { value: string; label: string; detail?: string; disabled?: boolean; info?: boolean; clientId?: string
+  /** Cannot continue the open conversation. */
+  startsNew?: boolean
   /** A team's clients, lead first: its logo is split between them. */
   clientIds?: string[] }
 
@@ -409,7 +411,7 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   onEditTeam?: (teamId: string) => void; teamLead?: string
   onChange: (value: string) => void; onInfo: (value: string) => void
   /** A conversation keeps its client (or team): the client row names it and opens its guide. */
-  fixed?: { label: string; guideId: string; teamId?: string; clientIds?: string[]; onAbout: () => void; disabled?: boolean }
+  fixed?: { label: string; guideId: string; teamId?: string; clientIds?: string[]; onAbout: () => void; disabled?: boolean; offersTeams?: boolean }
   model?: AgentModelChoice; modelDisabled?: boolean
   connection?: ChatConnectionChoice
 }) {
@@ -454,7 +456,7 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
     </button>
     {open && <div className="ambio-agent-setup__panel" role="dialog" aria-label="Client and model">
       {view === 'main' && <div className="ambio-agent-setup__rows">
-        {fixed
+        {fixed && !fixed.offersTeams
           ? <button type="button" className="ambio-agent-setup__row" aria-label={`Client: ${fixed.label}`} title="How this client works here. Start a new conversation to use another client." onClick={() => { close(); fixed.onAbout() }}>
             <span className="ambio-agent-setup__label">Client</span>
             <span className="ambio-agent-setup__value"><span className="ambio-agent-setup__client"><ChoiceLogo clientId={clientLogoId} clientIds={clientLogoIds} className="ambio-agent-setup__logo" size={14} /><strong>{fixed.label}</strong></span><small>{fixed.teamId ? 'Team kept for this conversation' : 'Kept for this conversation'}</small></span>

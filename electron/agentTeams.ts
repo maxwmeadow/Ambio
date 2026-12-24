@@ -154,8 +154,9 @@ export class TeamEngine {
   }
 
   /**
-   * A conversation starts as a team's lead (the composer chose a team). The
-   * team is frozen into the session. An existing session is returned as is.
+   * A conversation leads a team from its next turn on (the composer chose a
+   * team), whether it is new or was under way. The team is frozen into the
+   * session. An existing session is returned as is.
    */
   bindLead(workspaceId: string, threadId: string, teamId: string, options: { access?: string; memberAccess?: Record<string, string> } = {}): TeamSession {
     const existing = this.ofThread(workspaceId, threadId)
@@ -167,7 +168,7 @@ export class TeamEngine {
     const candidate = Math.max(0, team.lead.findIndex(member => this.host.available(member)))
     const session: TeamSession = {
       id: `teamsession-${randomUUID()}`, workspaceId, team: structuredClone(team),
-      lead: { threadId, candidate, member: structuredClone(team.lead[candidate]), ...(options.access ? { access: options.access } : {}), ...(options.memberAccess && Object.keys(options.memberAccess).length ? { memberAccess: options.memberAccess } : {}) },
+      lead: { threadId, candidate, member: structuredClone(team.lead[candidate]), ...(options.access ? { access: options.access } : {}), ...(options.memberAccess && Object.keys(options.memberAccess).length ? { memberAccess: options.memberAccess } : {}), ...(threadId.startsWith('chat:') ? {} : { briefPending: true as const }) },
       tasks: [], createdAt: now, updatedAt: now,
     }
     this.sessionsOf(workspaceId).push(session)
@@ -180,6 +181,13 @@ export class TeamEngine {
     const session = this.session(sessionId)
     if (!session) return
     session.lead.threadId = threadId
+    this.persist(session.workspaceId)
+  }
+
+  /** A turn carried the team's brief, so the lead's own session knows it from here on. */
+  briefed(session: TeamSession) {
+    if (!session.lead.briefPending) return
+    delete session.lead.briefPending
     this.persist(session.workspaceId)
   }
 

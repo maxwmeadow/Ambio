@@ -14,7 +14,7 @@ export interface ChatTurnDraft {
   model?: string
   /** One of the model's thinking levels. */
   thinking?: string
-  /** A new conversation started with a team leads it. */
+  /** This team leads the conversation from this message on. */
   team?: string
   /** Each team member's own access level, by client. */
   teamAccess?: Record<string, AgentAccess>

@@ -147,3 +147,17 @@ test('how phones reach the computer is the host\'s to say: unset when new, Tails
   runtime.store.setMeta('remote-relay-url', 'wss://relay.useambio.com')
   assert.equal(runtime.status().way, 'ambio')
 })
+
+test('a conversation learns which team leads it, and keeps its place in the lists', async t => {
+  const team = { id: 'pair', name: 'Plan and build', lead: 'Claude Code', roles: ['Executor'], clients: ['claude-code', 'codex'] }
+  const runtime = await HostRuntime.open(options(tempDir(), { team: (workspaceId, id) => (workspaceId === 'ws1' && id === 'c1' ? team : undefined) }))
+  t.after(() => runtime.close())
+  runtime.service.reportAll(['c1', 'c2'].map(conversationId => ({
+    kind: 'engine.observed', conversationId, workspaceId: 'ws1', turnId: conversationId, at: 1000, by: { kind: 'desktop' },
+    client: 'claude-code', request: { text: 'Hello', plan: false }, effective: 'full', running: false,
+  })), 1000)
+  for (const id of ['c1', 'c2', 'unknown']) runtime.teamed('ws1', id)
+  assert.deepEqual(runtime.store.summary('c1').team, team)
+  assert.equal(runtime.store.summary('c1').updatedAt, 1000)
+  assert.equal(runtime.store.summary('c2').team, undefined)
+})

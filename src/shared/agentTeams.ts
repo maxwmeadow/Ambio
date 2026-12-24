@@ -117,6 +117,19 @@ export function memberWords(member: TeamMember, clientName: (client: string) => 
   return `${client}${model}${thinking}`
 }
 
+/** Where a conversation runs: a client Ambio runs, or Ambio chat on one connection. */
+export type ConversationSeat = Pick<TeamMember, 'client' | 'connection'>
+
+/**
+ * Whether a team led by `lead` can take over a conversation already under way.
+ * Agents Ambio runs hand a conversation to each other, its history included;
+ * an Ambio chat conversation stays in Ambio chat, on the connection it started on.
+ */
+export function canTakeOver(lead: ConversationSeat, conversation: ConversationSeat): boolean {
+  if (lead.client !== AMBIO_CHAT_CLIENT) return conversation.client !== AMBIO_CHAT_CLIENT
+  return conversation.client === AMBIO_CHAT_CLIENT && !!lead.connection && lead.connection === conversation.connection
+}
+
 // ─── Team sessions: one per team conversation (main keeps them) ──────────────
 
 export type TeamTaskState = 'starting' | 'working' | 'waiting-reset' | 'done' | 'failed' | 'stopped'
@@ -179,6 +192,8 @@ export interface TeamSession {
     access?: string
     /** Each member's own access level, by client, as the person set it for that agent (D3). */
     memberAccess?: Record<string, string>
+    /** Set until a turn carries the team's brief: a conversation that was under way continues a session that has not read it. Ambio chat is given it with every message. */
+    briefPending?: true
     /** Earlier leads, when one ran out and a backup took over. */
     previous?: Array<{ member: TeamMember; failure?: import('./agentFailure').AgentFailure; at: number }>
   }

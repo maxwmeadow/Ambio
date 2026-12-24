@@ -9,7 +9,7 @@ import { CHAT_DELIVERY, type AgentAccess } from '../../src/shared/agentDelivery.
 import { failureFrom, type AgentFailure } from '../../src/shared/agentFailure.ts'
 import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
 import type { ContextReading } from '../../src/shared/agentContext.ts'
-import { QUEUE_LIMIT, STEER_MAX, type Attention, type ConversationChange, type ConversationSummary, type EffectiveCapability, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
+import { QUEUE_LIMIT, STEER_MAX, type Attention, type ConversationChange, type ConversationSummary, type ConversationTeam, type EffectiveCapability, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
 import type { SentAttachment } from '../../src/shared/remote/attachments.ts'
 import { route } from '../../src/shared/remote/routes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
@@ -36,7 +36,7 @@ export type HostCommand =
     command?: CommandCall
     /** The queued message this send is, which leaves the queue as the turn starts. */
     fromQueue?: string
-    /** The conversation leads this team from its first message (docs/AGENT_TEAMS_PLAN.md). */
+    /** This team leads the conversation from this message on (docs/AGENT_TEAMS_PLAN.md); `client` is its lead's. */
     team?: string
     /** Each team member's level, by its team client id. */
     teamAccess?: Record<string, AgentAccess>
@@ -77,6 +77,8 @@ export type EngineReport =
   | { kind: 'engine.attention'; conversationId: string; attention: Attention }
   /** The conversation's name, as the desktop keeps it. */
   | { kind: 'engine.titled'; conversationId: string; title: string }
+  /** A team leads the conversation, as the computer's team engine keeps it. */
+  | { kind: 'engine.teamed'; conversationId: string; team: ConversationTeam }
   /** How full the agent's context window is. */
   | { kind: 'engine.context'; conversationId: string; context: ContextReading }
   | { kind: 'engine.attention-closed'; conversationId: string; attentionId: string; outcome: 'allowed' | 'denied' | 'answered' | 'expired' | 'cancelled' }
@@ -181,7 +183,8 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
       if (state && state.summary.workspaceId !== command.workspaceId) return refuse('invalid', 'The conversation belongs to another project')
       if (state && state.summary.status !== 'idle') return refuse('conflict', 'A turn is already under way in this conversation', 'conflict')
       if (command.fromQueue && !state?.summary.queued?.some(item => item.id === command.fromQueue)) return refuse('conflict', 'That message has left the queue', 'conflict')
-      if (state && state.summary.client !== command.client) return refuse('invalid', 'A conversation continues with the agent it started with')
+      // A team's lead takes the conversation over from the agent it was with.
+      if (state && state.summary.client !== command.client && !command.team) return refuse('invalid', 'A conversation continues with the agent it started with')
       // Ambio chat sends through AgentChat: RemoteCommands hands it to the chat engine, never here.
       if (command.client === CHAT_DELIVERY) return refuse('unavailable', 'Ambio chat sends through its own engine')
       const conversationId = state?.summary.id ?? ctx.newId('conv')
@@ -202,7 +205,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
           ...(command.model ? { model: command.model } : {}), ...(command.thinking ? { thinking: command.thinking } : {}),
           ...(command.access ? { access: command.access } : {}), effective: command.effective, ...(command.where ? { where: command.where } : {}),
         },
-        { kind: 'conversation.updated', patch: { status: 'starting', activeTurnId: turnId, ...(command.fromQueue ? { queued: state!.summary.queued!.filter(item => item.id !== command.fromQueue) } : {}) } },
+        { kind: 'conversation.updated', patch: { status: 'starting', activeTurnId: turnId, ...(state && state.summary.client !== command.client ? { client: command.client } : {}), ...(command.fromQueue ? { queued: state!.summary.queued!.filter(item => item.id !== command.fromQueue) } : {}) } },
       )
       const input: EffectInput = {
         workspaceId: command.workspaceId, conversationId, turnId, text: command.text, plan: !!command.plan, client: command.client,
@@ -306,6 +309,8 @@ function reportDecision(state: DecisionState | undefined, report: EngineReport, 
       return { changes: [{ kind: 'item.settled', turnId: report.turnId, item: report.item }], effects: [] }
     case 'engine.titled':
       return { changes: summary.title === report.title ? [] : [{ kind: 'conversation.updated', patch: { title: report.title } }], effects: [] }
+    case 'engine.teamed':
+      return { changes: JSON.stringify(summary.team) === JSON.stringify(report.team) ? [] : [{ kind: 'conversation.updated', patch: { team: report.team } }], effects: [] }
     case 'engine.context':
       return { changes: JSON.stringify(summary.context) === JSON.stringify(report.context) ? [] : [{ kind: 'conversation.updated', patch: { context: report.context } }], effects: [] }
     case 'engine.attention':

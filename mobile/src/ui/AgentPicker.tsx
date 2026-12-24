@@ -13,10 +13,11 @@ import { useTeamMaker } from './TeamMaker'
 import { type, usePalette } from './theme'
 
 /** Browsing never changes a draft or starts a chat. Only the bottom action commits the choice. */
-export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: {
+export function AgentPicker({ agents, choice, continues, onApply, onClose }: {
   agents: AgentRouteView[]
   choice: TurnChoice
-  lockedClient?: string
+  /** In an open conversation, whether an agent can go on with it; any other starts a new one. */
+  continues?: (agent: AgentRouteView) => boolean
   onApply: (next: TurnChoice) => void
   onClose: () => void
 }) {
@@ -70,7 +71,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   const draft = drafts[agent.client] ?? choiceFor(agent, preferences)
   const selected = agent.models.find(item => item.id === draft.model)
   const levels = selected?.thinkingLevels ?? []
-  const startsNew = !!lockedClient && agent.client !== lockedClient
+  const startsNew = !!continues && !continues(agent)
   const searching = query !== undefined
   const compact = height < 480 || fontScale > 1.55
   const filter = query?.trim().toLowerCase() ?? ''

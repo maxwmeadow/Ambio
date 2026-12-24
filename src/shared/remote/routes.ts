@@ -5,6 +5,7 @@
  * device may start or answer it only with the full ceiling.
  */
 import { AGENT_ACCESS, CHAT_DELIVERY, type AgentAccess, type ModelOption } from '../agentDelivery.ts'
+import type { ConversationSeat } from '../agentTeams.ts'
 import type { EffectiveCapability } from './changes.ts'
 
 export interface RouteCapabilities {
@@ -136,9 +137,11 @@ export interface AgentRouteView {
    * Set when the choice is a team (`team:<id>`, docs/AGENT_TEAMS_PLAN.md): who
    * leads it and its roles. It offers no models or levels: each member runs as
    * the person set it, within this device's limit, and `unset` is the most any
-   * of them may do.
+   * of them may do. `leadSeat` is where its lead runs, which decides the open
+   * conversations it can take over (canTakeOver); a computer on an older Ambio
+   * sends none and starts a new conversation for every team.
    */
-  team?: { lead: string; roles: string[]; clients?: string[] }
+  team?: { lead: string; roles: string[]; clients?: string[]; leadSeat?: ConversationSeat }
 }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -171,6 +174,7 @@ export function parseAgentRoutes(value: unknown): AgentRouteView[] | undefined {
           lead: item.team.lead, roles: item.team.roles.filter(words),
           // Older computers sent only the lead's display name and the roles.
           ...(Array.isArray(item.team.clients) ? { clients: [...new Set(item.team.clients.filter(words))] } : {}),
+          ...(record(item.team.leadSeat) && words(item.team.leadSeat.client) ? { leadSeat: { client: item.team.leadSeat.client, ...(words(item.team.leadSeat.connection) ? { connection: item.team.leadSeat.connection } : {}) } } : {}),
         } : undefined
     views.push({ client: item.client, label: item.label, models, access, ...(unset ? { unset } : {}), canSteer: item.canSteer === true, ...(team ? { team } : {}) })
   }

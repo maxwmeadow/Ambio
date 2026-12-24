@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseTeamState, teamTaskActive } from './teams.ts'
+import { agentsFor, continuesConversation, parseTeamState, runClient, teamTaskActive } from './teams.ts'
 import { parseAgentRoutes } from './routes.ts'
 
 test('a team state keeps the tasks it can read and drops the rest', () => {
@@ -22,4 +22,30 @@ test('a team offered among the agents keeps who leads it', () => {
   assert.deepEqual(team.team, { lead: 'Claude Code', roles: ['Executor'] })
   const [marked] = parseAgentRoutes([{ ...team, team: { ...team.team, clients: ['claude-code', 42, 'codex', 'claude-code', 'grok'] } }])
   assert.deepEqual(marked.team.clients, ['claude-code', 'codex', 'grok'])
+})
+
+test('the phone keeps a conversation with its team, and hands one agent\'s conversation to a team', () => {
+  const claude = { client: 'claude-code', label: 'Claude Code', models: [], access: [], canSteer: true }
+  const codex = { ...claude, client: 'codex', label: 'Codex' }
+  const offered = { client: 'team:t1', label: 'Renamed since', models: [], access: [], unset: 'commands', canSteer: false, team: { lead: 'Codex', roles: ['Reviewer'], clients: ['codex'], leadSeat: { client: 'claude-code' } } }
+  const alone = { client: 'claude-code', model: 'opus' }
+  const led = { client: 'claude-code', team: { id: 't1', name: 'Builders', lead: 'Claude Code', roles: ['Executor'], clients: ['claude-code', 'codex'] } }
+
+  // Led by a team, it is listed as it was when it took over, saved or not, and steers as its lead does.
+  const agents = agentsFor([claude, codex, offered], led)
+  assert.deepEqual(agents.map(agent => agent.label), ['Claude Code', 'Codex', 'Builders'])
+  assert.equal(agents[2].canSteer, true)
+  assert.equal(agentsFor([claude], led).at(-1).client, 'team:t1')
+  assert.equal(agentsFor([claude, offered], alone)[1], offered)
+
+  assert.equal(continuesConversation(offered, alone), true)
+  assert.equal(continuesConversation(codex, alone), false)
+  assert.equal(continuesConversation(agents[2], led), true)
+  assert.equal(continuesConversation(claude, led), false)
+  // A computer on an older Ambio does not say where the lead runs, and starts a new conversation.
+  assert.equal(continuesConversation({ ...offered, team: { lead: 'Claude Code', roles: [] } }, alone), false)
+
+  assert.equal(runClient(offered, alone), 'claude-code')
+  assert.equal(runClient(agents[2], { ...led, client: 'codex' }), 'codex')
+  assert.equal(runClient({ ...offered, team: { ...offered.team, leadSeat: { client: 'ambio-chat', connection: 'a' } } }), '@chat')
 })

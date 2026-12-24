@@ -1,21 +1,12 @@
-import { _electron as electron, expect, test } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, agentSetup, skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
 
-/**
- * A team in one conversation (docs/AGENT_TEAMS_PLAN.md §8, §11): the person
- * starts a conversation with a team; the lead hands a task to its executor;
- * the executor runs out of usage and its backup finishes it in the same
- * conversation; the result goes back to the lead, which answers. The person
- * sees all of it in the lead's conversation. Stand-in Claude Code
- * (fixtures/claude-team-agent.cjs) plays every part; archd is stood in for in
- * main, as in agent-delivery.spec.ts.
- */
-test('a team\'s lead delegates, a backup takes over when the executor runs out, and the lead is given the result', async () => {
-  test.setTimeout(150_000)
+/** Ambio with the team "Opus plans", its stand-in agents, and a journal of what they did. */
+async function withTeamApp(run: (context: { app: ElectronApplication; page: Page; root: string; journal: string }) => Promise<void>) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-teams-ui-'))
   const root = path.join(home, 'project')
   const bin = path.join(home, 'bin')
@@ -92,6 +83,29 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     })
 
+    await run({ app, page, root, journal })
+  } catch (error) {
+    // What the stand-in agents did, for a failure's report.
+    if (fs.existsSync(journal)) console.log(fs.readFileSync(journal, 'utf8'))
+    throw error
+  } finally {
+    await app.close()
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  }
+}
+
+/**
+ * A team in one conversation (docs/AGENT_TEAMS_PLAN.md §8, §11): the person
+ * starts a conversation with a team; the lead hands a task to its executor;
+ * the executor runs out of usage and its backup finishes it in the same
+ * conversation; the result goes back to the lead, which answers. The person
+ * sees all of it in the lead's conversation. Stand-in Claude Code
+ * (fixtures/claude-team-agent.cjs) plays every part; archd is stood in for in
+ * main, as in agent-delivery.spec.ts.
+ */
+test('a team\'s lead delegates, a backup takes over when the executor runs out, and the lead is given the result', async () => {
+  test.setTimeout(150_000)
+  await withTeamApp(async ({ page, root, journal }) => {
     await page.getByRole('button', { name: /^Message agent/ }).click()
     const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
     const destination = agentMenu(inbox)
@@ -179,13 +193,43 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
 
     // What happened, in order, in the agents' own words.
     const said = fs.readFileSync(journal, 'utf8')
-    expect(said).toMatch(/opus lead delegating \(endpoint given\)[\s\S]*delegate answered 200[\s\S]*tired executor out of usage[\s\S]*fresh executor building[\s\S]*lead woken with results/)
-  } catch (error) {
-    // What the stand-in agents did, for a failure's report.
-    if (fs.existsSync(journal)) console.log(fs.readFileSync(journal, 'utf8'))
-    throw error
-  } finally {
-    await app.close()
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })
-  }
+    expect(said).toMatch(/opus lead delegating \(endpoint given, new session\)[\s\S]*delegate answered 200[\s\S]*tired executor out of usage[\s\S]*fresh executor building[\s\S]*lead woken with results/)
+  })
+})
+
+test('a conversation with one agent is handed to a team, and stays the same conversation', async () => {
+  test.setTimeout(150_000)
+  await withTeamApp(async ({ app, page, journal }) => {
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+    const destination = agentMenu(inbox)
+    await destination.choose('claude-code')
+    await destination.close()
+    const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+    await box.fill('Look at the widget.')
+    await box.press('Enter')
+    await expect(inbox.getByText('Built the widget in widget.txt.').first()).toBeVisible({ timeout: 30_000 })
+
+    // The open conversation offers the team, whose lead can go on with it, and keeps its messages when it is chosen.
+    await destination.open()
+    const teamChoice = destination.group('Teams').filter({ hasText: 'Opus plans' })
+    await expect(teamChoice).not.toContainText('Starts a new conversation')
+    await destination.close()
+    await destination.choose('team:team-e2e')
+    await destination.close()
+    await expect(inbox.getByText('Look at the widget.').first()).toBeVisible()
+    await expect(agentSetup(inbox).trigger).toContainText('Opus plans')
+
+    await box.fill('Now build it with the team.')
+    await box.press('Enter')
+    // The lead goes on with the session it had, told now that it leads a team.
+    await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 90_000 })
+    await expect(inbox.getByText('Look at the widget.').first()).toBeVisible()
+    await expect(agentSetup(inbox).trigger).toContainText('Opus plans')
+    const threads = await app.evaluate(() => Object.values((globalThis as any).deliveryOrders as Record<string, any>)
+      .filter(order => ['Look at the widget.', 'Now build it with the team.'].includes(order.note)).map(order => order.threadId || order.id))
+    expect(threads).toHaveLength(2)
+    expect(new Set(threads).size).toBe(1)
+    expect(fs.readFileSync(journal, 'utf8')).toMatch(/opus lead delegating \(endpoint given, session continued\)/)
+  })
 })

@@ -4,7 +4,54 @@
  * The computer's team engine keeps the sessions; `team.state` reads one.
  */
 
-import { DEFAULT_ROLES, roleSlug, TEAM_LIMITS, type AgentTeam, type TeamMember, type TeamRole } from '../agentTeams.ts'
+import { chatRouteModelParts } from '../agentChat.ts'
+import { CHAT_DELIVERY } from '../agentDelivery.ts'
+import { AMBIO_CHAT_CLIENT, canTakeOver, DEFAULT_ROLES, isTeamChoice, roleSlug, TEAM_LIMITS, TEAM_PREFIX, type AgentTeam, type ConversationSeat, type TeamMember, type TeamRole } from '../agentTeams.ts'
+import type { ConversationTeam } from './changes.ts'
+import type { AgentRouteView } from './routes.ts'
+
+/** Where a conversation runs now, from its agent and, for Ambio chat, the model its last turn used. */
+export function conversationSeat(client: string, model?: string): ConversationSeat {
+  if (client !== CHAT_DELIVERY) return { client }
+  const connection = model && chatRouteModelParts(model)?.providerId
+  return { client: AMBIO_CHAT_CLIENT, ...(connection ? { connection } : {}) }
+}
+
+/**
+ * The agents to choose from in a conversation. The team that leads it is
+ * listed as it was when it took over, even if it was changed or deleted since,
+ * and takes a message while it works whenever its lead does.
+ */
+export function agentsFor(agents: AgentRouteView[], conversation?: { client: string; team?: ConversationTeam }): AgentRouteView[] {
+  const team = conversation?.team
+  if (!team) return agents
+  const client = TEAM_PREFIX + team.id
+  const view: AgentRouteView = {
+    client, label: team.name, models: [], access: [],
+    canSteer: !!agents.find(agent => agent.client === conversation.client)?.canSteer,
+    team: { lead: team.lead, roles: team.roles, clients: team.clients },
+  }
+  return agents.some(agent => agent.client === client) ? agents.map(agent => agent.client === client ? view : agent) : [...agents, view]
+}
+
+/**
+ * Whether choosing this agent goes on with an open conversation; any other
+ * starts a new one. A single agent's conversation can be taken over by a team
+ * whose lead can continue it; a team's stays with the team.
+ */
+export function continuesConversation(choice: AgentRouteView, conversation: { client: string; model?: string; team?: ConversationTeam }): boolean {
+  if (conversation.team) return choice.client === TEAM_PREFIX + conversation.team.id
+  if (!isTeamChoice(choice.client)) return choice.client === conversation.client
+  return !!choice.team?.leadSeat && canTakeOver(choice.team.leadSeat, conversationSeat(conversation.client, conversation.model))
+}
+
+/** The agent whose commands and turns a choice stands for: a team's are its lead's. */
+export function runClient(choice: AgentRouteView, conversation?: { client: string; team?: ConversationTeam }): string {
+  if (!isTeamChoice(choice.client)) return choice.client
+  if (conversation?.team) return conversation.client
+  const lead = choice.team?.leadSeat?.client
+  return lead === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : lead ?? choice.client
+}
 
 export type TeamTaskState = 'starting' | 'working' | 'waiting-reset' | 'done' | 'failed' | 'stopped'
 

@@ -49,6 +49,7 @@ import { BackgroundTasksButton, taskEndWords, useBackgroundTasks } from './Backg
 import { ContextGauge } from './ContextGauge'
 import { isTaskWake, taskRunning } from '@shared/backgroundTasks.ts'
 import { TeamTasks } from './TeamTasks'
+import { agentsFor, continuesConversation, runClient } from '@shared/remote/teams.ts'
 import { type, usePalette } from './theme'
 
 type InitialModel = Pick<TurnChoice, 'model' | 'thinking'>
@@ -87,7 +88,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   fork?: Fork & { source: string; title?: string }
   workspaceId?: string; conversationId?: string; client?: string; initialModel?: InitialModel
 }) {
-  const { client: remote, paired, status, agents, agentsProblem, routesLoaded, preferences, savePreferences, refreshPreferences } = useConnection()
+  const { client: remote, paired, status, agents: offered, agentsProblem, routesLoaded, preferences, savePreferences, refreshPreferences } = useConnection()
   // Keep the same screen and input mounted across send, acknowledgement and the first subscription.
   const [created, setCreated] = useState<{ workspaceId: string; conversationId: string }>()
   const [first, setFirst] = useState<{ request: FirstRequest; client: string }>()
@@ -180,13 +181,19 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   useEffect(() => {
     if (first && last) setFirst(undefined)
   }, [first, last])
-  const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client ?? first?.client
-  const agent = agents.find(item => item.client === client)
+  const agents = useMemo(() => agentsFor(offered, state?.summary), [offered, state?.summary.client, state?.summary.team])
+  // The team chosen for this conversation, until the computer says it leads it.
+  const [joining, setJoining] = useState<string>()
+  const taking = state?.summary.team ? undefined : agents.find(item => item.client === joining)
+  const agent = isNew ? startingAgent(agents, preferences, draftClient)
+    : agents.find(item => item.client === (state?.summary.team ? `team:${state.summary.team.id}` : taking?.client ?? state?.summary.client ?? first?.client))
+  const client = isNew ? agent?.client : state?.summary.client ?? first?.client
+  const commandClient = agent && runClient(agent, state?.summary)
   const { choice, change, setOwn } = useTurnChoice(agent, isNew ? undefined : last,
     !last && client === wantedClient ? initialModel : undefined)
   const attachments = useDraftAttachments(workspaceId)
-  const commands = useRead<AgentCommandView[]>('commands.list', { workspaceId, client, ...(conversationId ? { conversationId } : {}) },
-    `${workspaceId}:${client}:${conversationId ?? ''}`, !!workspaceId && !!client && !!paired?.grants.converse)
+  const commands = useRead<AgentCommandView[]>('commands.list', { workspaceId, client: commandClient, ...(conversationId ? { conversationId } : {}) },
+    `${workspaceId}:${commandClient}:${conversationId ?? ''}`, !!workspaceId && !!commandClient && !!paired?.grants.converse)
   const working = !!opening || (!!state && state.summary.status !== 'idle')
   const online = status.kind === 'online'
   // Past the relay allowance: reading, stopping and deciding still work; new messages wait.
@@ -274,8 +281,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
       const patch = rememberedPatch(next, { model: next.model, thinking: next.thinking })
       void savePreferences(patch).catch(() => { /* keep the selection in the draft */ })
     }
-    if (isNew || same) {
+    if (isNew || same || (state && continuesConversation(target, { ...state.summary, model: last?.model }))) {
       if (isNew) setDraftClient(next.client)
+      else if (!same) setJoining(target.team ? next.client : undefined)
       setOwn(next)
       return
     }
@@ -289,7 +297,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   }
   const send = async (sending: TurnChoice) => {
     const { model, thinking, access, plan, where } = sending
-    const command = fork || reply || attachedFile ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    const command = fork || reply || attachedFile ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], commandClient ?? sending.client)
     const body = fork ? forkedNote(fork.transcript, outgoing) : outgoing
     if (body.length > 100_000) {
       Alert.alert('Message too long', fork ? 'This fork exceeds the message limit. Try an earlier message or quote just the part you need.' : 'Shorten your message or quote before sending.')
@@ -323,6 +331,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
       void savePreferences({ lastClient: sending.client }).catch(() => {})
       // The next new conversation starts on this computer too.
       if (paired) setActive(paired.host.id)
+      if (agent?.team?.leadSeat) setJoining(sending.client)
       setCreated({ workspaceId, conversationId: result.conversationId })
     } else change({ plan: false })
   }
@@ -334,7 +343,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   }
   const queue = async (sending: TurnChoice) => {
     const { model, thinking, access, plan } = sending
-    const command = fork || reply || attachedFile ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    const command = fork || reply || attachedFile ? undefined : remoteCommandCall(text.trim(), commands.data ?? [], commandClient ?? sending.client)
     tap()
     const result = await run('queue', {
       workspaceId, conversationId, text: outgoing, client: sending.client, plan,
@@ -500,7 +509,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               : loading || (loadingAgents && !opening) ? <ChatSkeleton composer />
               : !isNew && !opening && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
               : (
-                <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
+                <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} continues={isNew || !state ? undefined : item => continuesConversation(item, { ...state.summary, model: last?.model })}
                   text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
                   working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
                   busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}

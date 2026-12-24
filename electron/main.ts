@@ -9,12 +9,12 @@ import { AgentScreen } from './agentScreen'
 import type { ScreenReply } from '../src/shared/agentScreen'
 import { AgentQuestions } from './agentQuestions'
 import { requestTitle } from '../src/shared/agentSessions'
-import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
+import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type TeamSession, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
 import { memoryClientName, type MemoryView } from '../src/shared/memory'
 import { taskRunning, taskWakeNote } from '../src/shared/backgroundTasks'
-import { deskConversationId, isChatConversation, remoteTasks } from '../src/shared/remote/changes'
+import { deskConversationId, isChatConversation, remoteTasks, type ConversationTeam } from '../src/shared/remote/changes'
 import { chatTodoTurns, currentTodos } from '../src/shared/agentTodos'
 import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
@@ -1635,8 +1635,8 @@ function setupIPC(): void {
   }))
   chatGPTHandler('chatgpt:usage', () => shell.openExternal(CHATGPT_USAGE_URL))
   /** Each team member's own access level, by client, as the renderer sent it. */
-  const memberAccess = (value: unknown): Record<string, string> => value && typeof value === 'object'
-    ? Object.fromEntries(Object.entries(value).filter(([client, level]) => client.length <= 100 && isAgentAccess(level)).slice(0, 20)) : {}
+  const memberAccess = (value: unknown): Record<string, AgentAccess> => value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, AgentAccess] => entry[0].length <= 100 && isAgentAccess(entry[1])).slice(0, 20)) : {}
   const ensureChatReady = () => { if (changingChatGPT) throw new Error('Finish or cancel ChatGPT sign-in before sending another conversation.') }
   ipcMain.handle('chat:providers', () => chatProviders.list())
   ipcMain.handle('chat:provider-save', (_event, input: ChatProviderInput) => { ensureChatIdle(); return chatProviders.save(input) })
@@ -1650,7 +1650,7 @@ function setupIPC(): void {
   ipcMain.handle('chat:commands', (_event, workspaceId: string) => { ensureChatReady(); return agentChat!.commands(workspaceId) })
   ipcMain.handle('chat:send', (_event, input: ChatSendInput) => {
     ensureChatReady(); resumeScheduler?.cancelThread(`chat:${input?.conversationId}`)
-    // A conversation started with a team leads it from its first message.
+    // A conversation sent to a team leads it from this message on.
     if (typeof input?.team === 'string' && input.team) {
       const conversation = agentChat!.cached(input.conversationId).conversation
       teamEngine?.bindLead(conversation.workspaceId, `chat:${conversation.id}`, input.team, { memberAccess: memberAccess(input.teamAccess) })
@@ -2676,7 +2676,7 @@ function setupIPC(): void {
       const conversation = typeof body.threadId === 'string' && body.threadId ? body.threadId : request.messageId
       // A turn the person sent replaces any continuation planned for this conversation.
       if (!origin.resume && !mapping) resumeScheduler?.cancel(project.id, conversation)
-      // A conversation started with a team leads it; a team's own turns carry their link.
+      // A conversation sent to a team leads it from this turn on; a team's own turns carry their link.
       if (request.team && !mapping && !origin.team) teamEngine?.bindLead(project.id, conversation, request.team, { ...(request.access ? { access: request.access } : {}), memberAccess: memberAccess(request.teamAccess) })
       const teamOf = mapping ? undefined : teamEngine?.ofThread(project.id, conversation)
       const leadSession = teamOf && !teamOf.task ? teamOf.session : undefined
@@ -2717,7 +2717,7 @@ function setupIPC(): void {
       const held = mapping ? undefined : await holdTurn(project.id, request.messageId, request.hostId, `ambio-run:${request.hostId}:${request.messageId}:${revision}`)
       // The turn's work session, opened and closed by Ambio.
       const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined }
-      // A lead's fresh session is told it leads a team; a continued one already knows (AGENT_TEAMS_PLAN §7.4).
+      // A lead's fresh session is told it leads a team, as is one the team just took over; any other already knows (AGENT_TEAMS_PLAN §7.4).
       const leadBrief = leadSession ? `${teamEngine!.leadBrief(leadSession)}\n\n` : ''
       let historyId: string | undefined
       try {
@@ -2761,7 +2761,7 @@ function setupIPC(): void {
       const omitRequest = review || compact || command?.standalone && !command.path
       const title = !command?.standalone
       const freshPrompt = workRequest ? (omitRequest ? '' : `${leadBrief}${directTurnPrompt(workRequest, { withConversation: true, title })}`) : prompt
-      if (workRequest) prompt = resume && freshPrompt ? directTurnPrompt(workRequest, { withConversation: false, title }) : freshPrompt
+      if (workRequest) prompt = resume && freshPrompt ? `${leadSession?.lead.briefPending ? leadBrief : ''}${directTurnPrompt(workRequest, { withConversation: false, title })}` : freshPrompt
       // A /plan turn, and Codex's /review, may not change files.
       const readOnly = planTurn || review
       const turn = { readOnly, ...(request.hostId === 'codex' ? { codexMemory: codexMemoryOn() } : {}), messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(sessionsAccess ? { sessions: sessionsAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
@@ -2855,6 +2855,7 @@ function setupIPC(): void {
       // A launch that never ran, or a run that had already happened, records nothing new.
       if (!['starting', 'running'].includes(run.state)) endHistory(run.state)
       if (run.state === 'launch-failed') await held?.settle(undefined)
+      else if (leadSession && freshPrompt && workRequest) teamEngine!.briefed(leadSession)
       return { detail: run.detail, run, ...(stepped ? { access: stepped } : {}) }
       } catch (error) {
         void changeHistory.end(project.id, historyId, 'failed')
@@ -2935,6 +2936,11 @@ function setupIPC(): void {
       roles: team.roles.map(role => role.name), clients: teamClientIds(team, teamMemberAvailable),
     }
   }
+  /** The team that leads a conversation, as paired devices are told. */
+  const conversationTeam = ({ team, lead }: TeamSession): ConversationTeam => ({
+    id: team.id, name: team.name || 'Team', lead: memberName(lead.member),
+    roles: team.roles.map(role => role.name), clients: teamClientIds(team),
+  })
   const teamMemberAvailable = (member: TeamMember) => member.client === AMBIO_CHAT_CLIENT
     ? chatProviders.list().some(item => item.id === member.connection)
     : availableTargets().some(host => host.id === member.client && host.route === 'run' && host.available)
@@ -3014,7 +3020,10 @@ function setupIPC(): void {
       return value
     },
     name: memberName,
-    changed: (workspaceId, sessions) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('team-sessions:changed', { workspaceId, sessions }) },
+    changed: (workspaceId, sessions) => {
+      for (const window of BrowserWindow.getAllWindows()) window.webContents.send('team-sessions:changed', { workspaceId, sessions })
+      for (const session of sessions) hostRuntime?.teamed(workspaceId, session.lead.threadId)
+    },
     teamsChanged: teams => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('teams:changed', teams) },
   }, () => new Set([...CLI_CLIENTS.map(client => client.id), AMBIO_CHAT_CLIENT]))
   // ─── Sessions agents start and message (electron/agentSessions.ts) ─────────
@@ -3293,8 +3302,13 @@ function setupIPC(): void {
     available: client => client === CHAT_DELIVERY
       ? !!agentChat && !changingChatGPT && chatProviders.list().some(chatProviderUsable)
       : availableTargets().some(host => host.id === client && host.route === 'run' && host.available),
+    // The team engine keeps a lead by its host id (`chat:<id>` for Ambio chat).
+    team: (workspaceId, conversationId) => {
+      const found = teamEngine?.ofThread(workspaceId, conversationId)
+      return found && !found.task ? conversationTeam(found.session) : undefined
+    },
     chat: agentChat!,
-    // As the desktop's chat:send: a conversation started with a team leads it from its first message.
+    // As the desktop's chat:send: a conversation sent to a team leads it from that message on.
     chatLead: (workspaceId, chatId, teamId, teamAccess) => { teamEngine?.bindLead(workspaceId, `chat:${chatId}`, teamId, { memberAccess: teamAccess }) },
     teams: {
       list: () => (teamEngine?.list() ?? []).map(teamOffer),
@@ -3315,6 +3329,13 @@ function setupIPC(): void {
             }
           }),
         }
+      },
+      leading: (workspaceId, conversationId) => {
+        const found = teamEngine?.ofThread(workspaceId, conversationId)
+        if (!found || found.task) return undefined
+        const { team, lead } = found.session
+        const own = isAgentAccess(lead.access) ? { [lead.member.client]: lead.access } : {}
+        return { id: team.id, lead: lead.member, access: { ...own, ...memberAccess(lead.memberAccess) } }
       },
       stop: (sessionId, taskId) => teamEngine!.cancel(sessionId, taskId),
       leads: workspaceId => (teamEngine?.snapshot(workspaceId) ?? []).map(session => ({
@@ -3361,6 +3382,8 @@ function setupIPC(): void {
     // Every window mirrors the person's agent choices, whoever changed them (the phone included).
     const broadcast = (preferences: AgentPreferences) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:preferences-changed', preferences) }
     runtime.preferences.subscribe(broadcast)
+    // Teams that took a conversation over before the host kept who leads it, or while it was opening.
+    for (const project of loadRecentProjects()) for (const session of teamEngine?.sessionsOf(project.id) ?? []) runtime.teamed(project.id, session.lead.threadId)
     broadcast(runtime.preferences.get())
   }, error => console.error('[host] could not start', error))
   // Until the host opens, windows keep their own copy and send nothing.

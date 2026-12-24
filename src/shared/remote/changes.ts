@@ -133,11 +133,24 @@ export interface QueuedMessage {
 }
 
 /** Where a conversation stands, for lists and the attention feed. */
+/** The team that leads a conversation, frozen when it took over (docs/AGENT_TEAMS_PLAN.md §8). */
+export interface ConversationTeam {
+  id: string
+  name: string
+  /** Who leads it now, in words. */
+  lead: string
+  roles: string[]
+  /** Every member's team client id, lead first. */
+  clients: string[]
+}
+
 export interface ConversationSummary {
   id: string
   workspaceId: string
   title?: string
+  /** The agent its next turn runs on; for a team, its lead's. */
   client: string
+  team?: ConversationTeam
   /** idle: no turn running. starting: committed, the engine not yet confirmed. */
   status: 'idle' | 'starting' | 'running' | 'stopping'
   /** The turn under way; null once it ends (null, not absent, so a patch can clear it). */

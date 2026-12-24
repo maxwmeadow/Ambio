@@ -38,7 +38,7 @@ import { AgentTodosButton } from './AgentTodos'
 import { BackgroundTasksButton } from './BackgroundTasks'
 import { chatTodoTurns, currentTodos } from '../../shared/agentTodos'
 import { ContextGauge } from './ContextGauge'
-import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, teamClientIds, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
+import { AMBIO_CHAT_CLIENT, canTakeOver, childThreads, isTeamChoice, isTeamWake, memberWords, teamClientIds, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
 import { TeamTaskCard } from './TeamView'
 import { chatModelOptions } from '../../shared/agentChat'
@@ -153,6 +153,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // The conversation on screen: undefined follows the most recent one, null is
   // a new conversation that has no turn yet.
   const [threadId, setThreadId] = useState<string | null | undefined>(undefined)
+  /** A team chosen for an open conversation, until its next message hands the conversation over. */
+  const [takeover, setTakeover] = useState<{ threadId: string; team: string } | null>(null)
   // Fork from here: the new conversation's first message carries the old one, up to that reply.
   const [fork, setFork] = useState<{ title: string; transcript: string } | null>(null)
   const [fileStep, setFileStep] = useState<AgentFileStep | null>(null)
@@ -512,8 +514,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   else if (retry.current) hostId = retry.current.hostId ?? ''
   else if (current && (hostId === CHAT_DELIVERY || isTeamChoice(hostId))) hostId = threadRuns[0]?.hostId ?? ''
   if (tutorial) hostId = 'tutorial'
-  // A team starts a new conversation on its first lead that can run, with
-  // that lead's model; the conversation then continues with that agent (AGENT_TEAMS_PLAN §8).
+  // A team chosen for the open conversation takes it over with the next message.
+  else if (takeover && takeover.threadId === currentThreadId && !ledSession && !retry.current) hostId = takeover.team
+  // A team's turns go to its first lead that can run, with that lead's model;
+  // the conversation then stays with the team (AGENT_TEAMS_PLAN §8).
   const teams = useTeams(isOpen && !tutorial)
   const teamClients = useTeamClients(!tutorial && isOpen && (teams.length > 0 || teamSessions.length > 0))
   const pickedValue = hostId
@@ -521,6 +525,20 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const teamLeader = chosenTeam && teamLead(chosenTeam, teamClients.usable)
   if (isTeamChoice(hostId)) hostId = !teamLeader ? '' : teamLeader.client === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : teamLeader.client
   const toChat = hostId === CHAT_DELIVERY
+  // The open conversation, for which teams can take it over: a team or a team's task keeps its own.
+  const openSeat = tutorial || ledSession || taskHere || chatCurrent?.mappingAttemptId ? undefined : chatCurrent ? { client: AMBIO_CHAT_CLIENT, connection: chatCurrent.providerId } : current ? { client: threadRuns[0]?.hostId ?? hostId } : undefined
+  const teamChoices = teams.map(team => {
+    const lead = teamLead(team, teamClients.usable)
+    const joins = !!openSeat && !!lead && canTakeOver(lead, openSeat)
+    return { value: `team:${team.id}`, label: team.name, clientId: lead?.client ?? team.lead[0]?.client, clientIds: teamClientIds(team, teamClients.usable), disabled: !lead, joins,
+      ...(openSeat && !joins ? { detail: 'Starts a new conversation', startsNew: true } : {}) }
+  }).filter(team => !taskHere && (!chatCurrent || team.joins))
+  const chooseDestination = (value: string) => {
+    const joins = !!teamChoices.find(team => team.value === value)?.joins
+    setTakeover(joins && currentThreadId ? { threadId: currentThreadId, team: value } : null)
+    // An open conversation's own choice is not where the next new one starts.
+    if (!joins && !chatCurrent) delivery.setHostId(value)
+  }
   const deliveryHost = delivery.hosts.find(host => host.id === hostId)
   const runHost = deliveryHost?.route === 'run' ? deliveryHost : undefined
   // Existing conversations always use their original connection. A new
@@ -701,7 +719,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const sendLabel = tutorial ? 'Send' : caseTarget ? 'Send to investigation' : inProgress || waitsFor ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
   const startingInThread = !!launching && (launching.message.threadId ?? launching.message.id) === currentThreadId
   // A team conversation, or a new one about to go to a team, splits the badge between the team's clients.
-  const headerTeam = ledSession?.team ?? (!current && !chatCurrent && isTeamChoice(hostId) ? teams.find(team => team.id === teamIdOf(hostId)) : undefined)
+  const headerTeam = ledSession?.team ?? (!current && !chatCurrent ? chosenTeam : undefined)
   const headerClients = conversationClients({
     tutorial,
     hasChatTurns: !!chatCurrent,
@@ -732,10 +750,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     .flatMap(client => { const level = rememberedAccess(client); return level ? [[client, level] as const] : [] }))
   const chatDraft = (): ChatTurnDraft => ({
     conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: forkNote(note.trim()), plan: planNext,
-    selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: (chosenTeam && !chatCurrent ? teamLeader?.model : agentModel.value) || undefined,
-    thinking: (chosenTeam && !chatCurrent ? teamLeader?.thinking : agentModel.thinking) || undefined,
+    selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: (chosenTeam ? teamLeader?.model : agentModel.value) || undefined,
+    thinking: (chosenTeam ? teamLeader?.thinking : agentModel.thinking) || undefined,
     command: chatCommandsEnabled ? commandCall(note, agentCommands, AMBIO_CHAT_CLIENT)?.name : undefined,
-    ...(chosenTeam && !chatCurrent ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}),
+    ...(chosenTeam ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}),
   })
   const deliveryText = (text: string, plan: boolean, hostId?: string) => {
     const command = hostId && hostId === commandHost && connection ? commandCall(text, agentCommands, hostId) ?? undefined : undefined
@@ -749,10 +767,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     const transport = hostId === 'codex' ? active ? openRun?.codexTransport ?? 'exec' : selectedCodexTransport : undefined
     const said = deliveryText(text, planNext, hostId)
     return { id, ...said, note: forkNote(said.note), selection: outgoing, sheetId: attachedSheetId, hostId, codeFitFileIds, threadId: currentThreadId ?? id,
-      model: (active && hostId !== runHost?.id ? openRun?.model : chosenTeam && !current ? teamLeader?.model : agentModel.value) || undefined,
-      thinking: active && hostId !== runHost?.id ? openRun?.thinking : chosenTeam && !current ? teamLeader?.thinking : agentModel.thinking,
+      model: (active && hostId !== runHost?.id ? openRun?.model : chosenTeam ? teamLeader?.model : agentModel.value) || undefined,
+      thinking: active && hostId !== runHost?.id ? openRun?.thinking : chosenTeam ? teamLeader?.thinking : agentModel.thinking,
       where: active ? 'here' : where, access: hostId && hostId !== runHost?.id ? rememberedAccess(hostId) : agentAccess.value,
-      codexTransport: transport, ...(chosenTeam && !active && !current ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}) }
+      codexTransport: transport, ...(chosenTeam && !active ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}) }
   }
   const saveDelivery = (draft: DeliveryTurnDraft) => sheet.send(graph.workspaceId, draft.note, draft.selection, draft.sheetId, draft.id, draft.codeFitFileIds, { threadId: draft.threadId, plan: !!draft.plan })
   const launchDelivery = (draft: DeliveryTurnDraft, reportFailure = false) => delivery.deliver(draft.id, draft.hostId, draft.model, draft.where,
@@ -1287,19 +1305,19 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {pickerOpen && <InboxSheetPicker sheets={sheet.sheets} attachedId={effectiveSheetId} attachedRefs={outgoing} onClose={dismissPicker} onSelect={id => { attachSheet(id); dismissPicker() }}
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}
-        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chosenTeam ? pickedValue : hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
+        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chosenTeam ? pickedValue : hostId} onChange={chooseDestination} disabled={locked || !!delivery.busy || inProgress}
           teamLead={chosenTeam ? hostId : undefined} onEditTeam={openTeamSettings}
-          teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, clientId: teamLead(team, teamClients.usable)?.client ?? team.lead[0]?.client, clientIds: teamClientIds(team, teamClients.usable), disabled: !team.lead.some(teamClients.usable) }))}
+          teams={teamChoices}
           connection={toChat && !chosenTeam ? {
             value: selectedConnectionId,
             items: chat.providers.map(provider => ({ value: provider.id, label: provider.auth === 'chatgpt' && chatGPTCount === 1 ? 'ChatGPT' : provider.name })),
             set: selectConnection,
             manage: manageChatConnections,
           } : undefined}
-          // A conversation under way keeps its client; Ambio chat is still offered, as a new conversation.
+          // Ambio chat, and a team whose lead cannot take this conversation over, start a new one.
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
           fixed={tutorial ? { label: 'Tutorial', guideId: 'tutorial', disabled: true } : ledSession ? { label: ledSession.team.name, guideId: chatCurrent ? CHAT_DELIVERY : (hostId || ledSession.lead.member.client), teamId: ledSession.team.id, clientIds: teamClientIds(ledSession.team) }
-            : chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined}
+            : chatCurrent ? { label: chosenTeam?.name ?? 'Ambio chat', guideId: CHAT_DELIVERY, ...(chosenTeam ? { teamId: chosenTeam.id, clientIds: teamClientIds(chosenTeam, teamClients.usable) } : {}), offersTeams: teamChoices.length > 0 } : undefined}
           access={tutorial ? undefined : agentAccess} model={tutorial ? undefined : agentModel} modelDisabled={locked || inProgress}
           beside={!tutorial && (current || chatCurrent) && <>
             <AgentTodosButton key={currentThreadId} list={todos} working={todosWorking} />

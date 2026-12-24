@@ -102,7 +102,7 @@ export class HostRuntime {
     this.store = new HostStore(path.join(options.directory, 'host.sqlite'))
     this.service = new ConversationService(this.store)
     this.engine = new DeliveryEngine(this.service, options)
-    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}), ...(options.chatLead ? { lead: options.chatLead } : {}) }) : undefined
+    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.team ? { team: options.team } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}), ...(options.chatLead ? { lead: options.chatLead } : {}) }) : undefined
     this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
     this.searchIndex = new SearchIndex(path.join(options.directory, 'search.sqlite'))
     this.indexer = new ConversationIndexer(this.searchIndex, this.service, { archd: options.archd, runs: options.runs, ...(options.chat ? { chat: options.chat } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.title ? { title: options.title } : {}) })
@@ -124,6 +124,14 @@ export class HostRuntime {
     const id = [conversationId, chatConversationId(conversationId)].find(candidate => this.store.summary(candidate)?.workspaceId === workspaceId)
     const title = id ? this.options.title?.(workspaceId, conversationId) : undefined
     if (id && title) this.service.report({ kind: 'engine.titled', conversationId: id, title })
+  }
+
+  /** A team took a conversation over, or its lead changed (host ids): every client hears who leads it. */
+  teamed(workspaceId: string, conversationId: string) {
+    const summary = this.store.summary(conversationId)
+    const team = summary?.workspaceId === workspaceId ? this.options.team?.(workspaceId, conversationId) : undefined
+    // Learning who leads it is not activity: the conversation keeps its place in the lists.
+    if (team) this.service.reportAll([{ kind: 'engine.teamed', conversationId, team }], summary!.updatedAt)
   }
 
   /** Conversations in these projects that match, for the desktop. */

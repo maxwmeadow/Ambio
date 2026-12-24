@@ -37,7 +37,7 @@ async function turn(prompt) {
     return done('The widget is built and checked.')
   }
   if (prompt.includes('You lead an Ambio team')) {
-    log(`lead delegating (endpoint ${team ? 'given' : 'missing'})`)
+    log(`lead delegating (endpoint ${team ? 'given' : 'missing'}, ${arg('--resume') ? 'session continued' : 'new session'})`)
     if (!team) log(`args ${JSON.stringify(args).slice(0, 3000)}`)
     let status = 0
     if (team) {

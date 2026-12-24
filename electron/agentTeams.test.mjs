@@ -316,3 +316,15 @@ test('the sessions endpoint knows the caller by its token; only Ambio chat names
   assert.equal(calls.at(-1)[1], 'cursor-thread')
   assert.equal((await post('/team/claim', token, { host: 'codex', cwd: '/repo' })).status, 404)
 })
+
+test('a lead is owed the brief until a turn carries it, across restarts', async t => {
+  const f = fixture(t)
+  const team = f.engine.save(teamInput())
+  const session = f.engine.bindLead('ws', 'under-way', team.id)
+  const saved = () => new TeamEngine(f.dir, {}, () => CLIENTS).sessionsOf('ws')[0].lead.briefPending
+  assert.equal(saved(), true)
+  f.engine.briefed(session)
+  assert.equal(saved(), undefined)
+  // Ambio chat is given it with every message.
+  assert.equal(f.engine.bindLead('ws', 'chat:one', team.id).lead.briefPending, undefined)
+})
