@@ -4710,13 +4710,14 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   padding-right: 0;
 }
 
-/* The title bar is dark in both themes, so the pill has one set of colours. */
+/* The title bar is dark in both themes, so the pill has one set of colours.
+   An odd height centres on whole pixels in both title bars, whose own rule
+   takes one; the padding puts the capitals in the middle. */
 .ambio-update-pill {
   flex: 0 0 auto;
-  height: 22px;
+  height: 21px;
   margin-left: 12px;
-  padding: 0 11px;
-  border: 1px solid #4f9e8d;
+  padding: 2px 12px 0;
   border-radius: 999px;
   color: #ffffff;
   background: #2c6b5f;

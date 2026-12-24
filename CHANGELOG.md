@@ -14,6 +14,8 @@ leave out details they would never look for.
 ### New
 
 - **Update from the title bar.** When an update is ready, a small button beside the window controls restarts Ambio into it. Nothing covers your map.
+- **Updates without the setup wizard.** On Windows, updating installs quietly and reopens Ambio. This starts with the update after this one.
+- **Collapse the left sidebar.** The arrow at the end of its title bar closes it, and its icons open it again.
 - **Release notes you can scan.** What's New groups each version's changes under short titles.
 - **Connected computers come first on the phone.** A dot shows each one's state: green connected, yellow connecting, red offline. Hold one for details.
 

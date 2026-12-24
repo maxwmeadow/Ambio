@@ -1322,9 +1322,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - One drawer on the left holds what a person picks from: Drawings, Sessions
   and Infrastructure on Map; Systems, Files and Sessions in Code (Max,
   2026-12-22). Its dark title bar starts with one icon button for each, then
-  the name of the open one and, for Sessions and Infrastructure, a `+`. A
-  button opens its list, and the lit button closes the drawer; there is no
-  other collapse, tab or restore control. The buttons never move: with the
+  the name of the open one, a `+` for Sessions and Infrastructure, and a
+  chevron that collapses the drawer (Max, 2026-12-24). A button opens its
+  list, and the lit button closes the drawer too. The buttons never move: with the
   drawer closed they are a small plate over the top left of the map, the start
   of the open files' row in Code, or the start of the leading panel's header
   while that panel covers the map. On a map too narrow for both, the minimap
