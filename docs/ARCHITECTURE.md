@@ -591,13 +591,18 @@ innermost host first), and a resend of a chunk under its chunkId may change
 `via`, as frames around the systems (`reviewHosting` in `hostingPlan.ts`), and
 a drop into or out of one sends `hostRefId` with the system's review layout.
 The review list builds the same tree (`reviewRows`), with host rows keyed
-`host:<id>`; keeping or dismissing a host sets its infra status straight away
-(`decideHost`), and keeping one also approves the pending systems it holds.
-Finish Review confirms each host holding an approved system, and the platforms
-that run it, and records `DEPLOYS_TO` with evidence `mapping:review`; the
-Floor's hosting pass then places the system in the new host. Once the frame
-holds it, hosting reconciliation rewrites the evidence to `canvas:hosted`, so
-the canvas owns the fact from then on.
+`host:<id>`. Keeping a host approves the pending systems it holds, then
+confirms it (`decideHost`); dismissing one lets its systems out where they were
+drawn. A hosted system's review position is inside its host's frame, so each
+approval, one at a time or at Finish Review, is one transaction: it confirms
+the host and the platforms that run it, records `DEPLOYS_TO` with evidence
+`mapping:review`, and saves the host frames and the system inside them
+(`reviewHostPlacement` in `proposal_host_frames.go`). The renderer sends the
+frames the review shows (`hostFrames`, `reviewHostFrames.ts`); archd works one
+out when none is sent or it would cover something, and keeps a host that
+someone arranged or that already holds other systems. While a proposal has
+systems to decide, the live Floor behind the review does not fill new hosts
+from folder evidence (`reviewDecidesHosting`).
 
 The first arrangement (`prepareFloorGeometrySteps`, only when no layout row
 exists) applies hosting, packs every frame, then runs the top-level force

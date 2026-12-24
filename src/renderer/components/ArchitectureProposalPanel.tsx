@@ -138,8 +138,8 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
   const approve = useCallback((row: Row) => {
     if (row.kind === 'system') { void decide(row.key, 'approved'); return }
     const { hostIds, systemKeys } = hostBranch(row.host.id)
-    void decideHost(hostIds.filter(id => hosting.infraNodes.find(host => host.id === id)?.status === 'proposed'), 'confirmed', systemKeys)
-  }, [decide, decideHost, hostBranch, hosting])
+    void decideHost(hostIds, 'confirmed', systemKeys)
+  }, [decide, decideHost, hostBranch])
 
   const dismissHost = useCallback((row: Row) => {
     if (row.kind === 'host') void decideHost([row.host.id], 'dismissed', [])

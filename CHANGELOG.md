@@ -16,6 +16,8 @@ in the app as "What's New" after updating, so write it for users.
 - On your phone, Explorer matches the rest of the app and no longer runs into the bottom edge of the screen. When a computer hasn't indexed the project, it says which computer, instead of "No indexed files yet".
 - Your phone shows every paired computer in a row at the top, each with whether it is connected. Tap one to show or hide its sessions; the connected ones start on. Hold one for its details.
 - On your phone, **New conversation** floats over your sessions, and the list scrolls behind it to the bottom of the screen.
+- Finishing a mapping review opens the map you reviewed. Approving systems one at a time could leave a hosting frame, such as Netlify, holding the wrong systems and covering the right ones.
+- Dismissing a host in a mapping review leaves its systems where they were instead of moving them over others.
 
 ## [0.2.1] - 2026-12-23
 
