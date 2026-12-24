@@ -60,14 +60,38 @@ export function parseTeamState(value: unknown): TeamStateView | null {
 /**
  * A team made on another device: its name, the lead, and who does each role.
  * The computer gives it an id and checks it as the desktop's editor does
- * (validateTeam); backups and lead instructions are added there.
+ * (validateTeam); backups and lead instructions are added there. With an id it
+ * changes that saved team, which keeps what the draft does not carry.
  */
 export interface TeamDraft {
+  id?: string
+  /** The saved team's `updatedAt` this change started from. */
+  updatedAt?: number
   name: string
   lead: TeamMember
-  roles: Array<{ name: string; purpose?: string; member: TeamMember }>
+  roles: Array<{ id?: string; name: string; purpose?: string; member: TeamMember }>
   maxChildren: number
   isolation: 'shared' | 'worktree'
+}
+
+/** A saved team as another device edits it: who does each part first. Backups, instructions and connections stay on the computer. */
+export interface TeamEdit {
+  id: string
+  updatedAt: number
+  name: string
+  lead: TeamMember
+  roles: Array<{ id: string; name: string; member: TeamMember }>
+  maxChildren: number
+  isolation: 'shared' | 'worktree'
+}
+
+export function teamForEditing(team: AgentTeam): TeamEdit {
+  const shown = ({ client, model, thinking }: TeamMember): TeamMember => ({ client, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) })
+  return {
+    id: team.id, updatedAt: team.updatedAt, name: team.name, lead: shown(team.lead[0]!),
+    roles: team.roles.map(role => ({ id: role.id, name: role.name, member: shown(role.candidates[0]!) })),
+    maxChildren: team.maxChildren, isolation: team.isolation,
+  }
 }
 
 const member = (value: unknown): TeamMember | undefined => {
@@ -79,8 +103,16 @@ const member = (value: unknown): TeamMember | undefined => {
   }
 }
 
-/** The team a draft describes, ready for the team engine to check and save; or why it cannot be read. */
-export function teamFromDraft(value: unknown): AgentTeam | string {
+/** Who does a part now, then the backups it had. An Ambio chat member keeps its connection. */
+const withBackups = (who: TeamMember, saved: TeamMember[] = []): TeamMember[] => {
+  const [first, ...backups] = saved
+  const kept = first?.client === who.client && first.connection ? { ...who, connection: first.connection } : who
+  const same = (item: TeamMember) => item.client === kept.client && item.connection === kept.connection && item.model === kept.model && item.thinking === kept.thinking
+  return [kept, ...backups.filter(item => !same(item))]
+}
+
+/** The team a draft describes, ready for the team engine to check and save; or why it cannot be read. `saved` is the team it changes. */
+export function teamFromDraft(value: unknown, saved?: AgentTeam): AgentTeam | string {
   if (!record(value) || typeof value.name !== 'string' || !Array.isArray(value.roles) || value.roles.length > TEAM_LIMITS.roles) return 'That team cannot be read.'
   const lead = member(value.lead)
   if (!lead) return 'Choose the lead.'
@@ -88,11 +120,15 @@ export function teamFromDraft(value: unknown): AgentTeam | string {
   for (const role of value.roles) {
     const who = record(role) ? member(role.member) : undefined
     if (!record(role) || typeof role.name !== 'string' || !who) return 'Choose who does each role.'
-    const id = roleSlug(role.name)
-    const purpose = typeof role.purpose === 'string' ? role.purpose : DEFAULT_ROLES.find(item => item.id === id)?.purpose ?? ''
-    roles.push({ id, name: role.name, purpose, candidates: [who] })
+    const before = saved?.roles.find(item => item.id === role.id)
+    const id = before?.id ?? roleSlug(role.name)
+    const purpose = before ? before.purpose : typeof role.purpose === 'string' ? role.purpose : DEFAULT_ROLES.find(item => item.id === id)?.purpose ?? ''
+    roles.push({ id, name: role.name, purpose, candidates: withBackups(who, before?.candidates) })
   }
   const isolation = value.isolation === 'worktree' ? 'worktree' : 'shared'
   const maxChildren = typeof value.maxChildren === 'number' ? value.maxChildren : 3
-  return { id: '', name: value.name, lead: [lead], roles, maxChildren, isolation, createdAt: 0, updatedAt: 0 }
+  return {
+    id: saved?.id ?? '', name: value.name, lead: withBackups(lead, saved?.lead), roles, maxChildren, isolation, createdAt: 0, updatedAt: 0,
+    ...(saved?.leadInstructions !== undefined ? { leadInstructions: saved.leadInstructions } : {}),
+  }
 }

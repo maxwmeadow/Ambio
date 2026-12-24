@@ -238,9 +238,9 @@ export default function Home() {
             <Icon name="search" color="white" size={21} />
           </Pressable>
         </View>
-        <View style={[styles.lip, { backgroundColor: paper }]} />
       </View>
-      <SectionList
+      {/* Overlaps the picture with rounded corners, and the list fills it, so rows scroll right up to its edge. */}
+      <View style={[styles.panel, { backgroundColor: paper }]}><SectionList
         key={project?.id ?? ''}
         sections={sessions}
         keyExtractor={sessionKey}
@@ -250,7 +250,8 @@ export default function Home() {
         contentInsetAdjustmentBehavior="never"
         alwaysBounceVertical
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={palette.accent} colors={[palette.accent]} />}
-        contentContainerStyle={{ paddingBottom: start?.converse ? dockBottom + composeHeight + 12 : insets.bottom + 24 }}
+        scrollIndicatorInsets={{ top: LIP }}
+        contentContainerStyle={{ paddingTop: LIP, paddingBottom: start?.converse ? dockBottom + composeHeight + 12 : insets.bottom + 24 }}
         ListHeaderComponent={!all.length ? undefined :
           <View style={{ paddingHorizontal: 16, gap: 8 }}>
             {/* With several in view, their pills say which are offline. */}
@@ -276,7 +277,7 @@ export default function Home() {
             : unreachable ? `${paired.host.name} isn’t reachable, and nothing from it is saved on this phone yet. Open Ambio on it to see your conversations here.`
             : stale ? 'Loading conversations…' : archived.length ? 'All conversations are archived.' : 'No conversations yet.'}
         </Text>}
-      />
+      /></View>
       {menu && <ComputerScope hostId={menu.hostId}>
         <Actions item={menu} pinned={placement(menu) === 'pinned'} pin={() => pin(menu)} archive={() => archive(menu)} close={() => setMenu(undefined)} />
       </ComputerScope>}
@@ -321,6 +322,9 @@ export default function Home() {
   )
 }
 
+/** How far the session list's rounded top reaches over the picture. */
+const LIP = 21
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
@@ -333,7 +337,7 @@ const styles = StyleSheet.create({
   project: { minHeight: 44, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
   title: { color: 'white', flexShrink: 1, letterSpacing: -1.4,
     textShadowColor: '#051d2366', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
-  lip: { position: 'absolute', left: 0, right: 0, bottom: -1, height: 21, borderTopLeftRadius: 21, borderTopRightRadius: 21 },
+  panel: { flex: 1, marginTop: -LIP, borderTopLeftRadius: LIP, borderTopRightRadius: LIP, overflow: 'hidden' },
   heading: { marginTop: 4, marginBottom: 9, marginHorizontal: 22, fontSize: 21, fontWeight: '700', letterSpacing: -0.55 },
   lead: { marginHorizontal: 16, marginTop: 1, marginBottom: 8 },
   byline: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44 },

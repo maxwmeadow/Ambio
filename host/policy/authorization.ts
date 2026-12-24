@@ -68,6 +68,7 @@ export const OPERATIONS = {
   'memory.delete': { grant: 'converse', checksCeiling: true },
   'memory.undo': { grant: 'converse', checksCeiling: true },
   'memory.saveFile': { grant: 'converse', checksCeiling: true },
+  'team.get': { grant: 'converse' },
   'team.save': { grant: 'converse' },
   'resume.now': { grant: 'converse' },
   'resume.cancel': { grant: 'converse' },

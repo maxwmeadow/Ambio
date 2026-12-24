@@ -1,8 +1,9 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import { ago } from '@shared/remote/inbox.ts'
 import type { SessionResult } from '@shared/remote/sessionSearch.ts'
 import { AgentMark, agentName } from './Artwork'
 import { MarkedText } from './Marks'
+import { SheetRow } from './Picker'
 import { usePalette } from './theme'
 
 /** One conversation a search found: its title, when, the words around the match, and its project. */
@@ -11,8 +12,8 @@ export function SearchResultRow({ result, query, project, now, onPress }: { resu
   const title = result.title || 'New conversation'
   const when = ago(result.at, now)
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={[title, agentName(result.client), project, when, result.snippet].filter(Boolean).join(', ')} onPress={onPress}
-      style={({ pressed }) => [styles.row, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : undefined }]}>
+    <SheetRow line accessibilityRole="button" accessibilityLabel={[title, agentName(result.client), project, when, result.snippet].filter(Boolean).join(', ')} onPress={onPress}
+      style={styles.row}>
       <AgentMark client={result.client} size={22} />
       <View style={styles.copy}>
         <View style={styles.line}>
@@ -22,12 +23,12 @@ export function SearchResultRow({ result, query, project, now, onPress }: { resu
         {!!result.snippet && <Text numberOfLines={3} style={[styles.snippet, { color: palette.muted }]}><MarkedText text={result.snippet} marks={{ query }} /></Text>}
         {!!project && <Text numberOfLines={1} style={[styles.small, { color: palette.muted }]}>{project}</Text>}
       </View>
-    </Pressable>
+    </SheetRow>
   )
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 12, paddingHorizontal: 6, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },
+  row: { flexDirection: 'row', gap: 12, paddingVertical: 10 },
   copy: { flex: 1, gap: 4 },
   line: { flexDirection: 'row', gap: 8 },
   title: { flex: 1, fontSize: 16, fontWeight: '600', letterSpacing: -0.3 },

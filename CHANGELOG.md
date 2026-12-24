@@ -8,6 +8,9 @@ in the app as "What's New" after updating, so write it for users.
 ## [Unreleased]
 
 - On your phone, explore a project's systems and files with the folder button at the top of any conversation. It is no longer in the message box's + or the conversation menu.
+- Edit a team on your phone: tap the pencil beside it to change its name, lead, roles, and each member's agent, model and effort. Making a team there can choose models too. Backups and instructions stay as they are on your computer.
+- On your phone, scrolled sessions go right up to the rounded top of the list instead of being cut off in a straight line below it.
+- On your phone, the highlight on a row you tap in a sheet is rounded and no longer cuts off at the text.
 - On your phone, Explorer matches the rest of the app and no longer runs into the bottom edge of the screen. When a computer hasn't indexed the project, it says which computer, instead of "No indexed files yet".
 - Your phone shows every paired computer in a row at the top, each with whether it is connected. Tap one to show or hide its sessions; the connected ones start on. Hold one for its details.
 - On your phone, **New conversation** floats over your sessions, and the list scrolls behind it to the bottom of the screen.

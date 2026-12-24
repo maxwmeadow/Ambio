@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { useFeeds } from '../remote/connection'
 import { tick } from './feedback'
 import { Icon } from './Icon'
-import { NoPickerMatches, Sheet, SheetSearch, type PickerOption } from './Picker'
+import { NoPickerMatches, SheetRow, Sheet, SheetSearch, type PickerOption } from './Picker'
 import { type, usePalette } from './theme'
 
 type Props = {
@@ -42,16 +42,16 @@ function ProjectList({ value, options, includeAll, waitingElsewhere, onChoose, o
   const rows = compact ? recent : matches
   const row = (item: PickerOption<string>) => {
     const selected = item.value === value
-    return <Pressable key={item.value} accessibilityRole="radio" accessibilityState={{ selected }}
+    return <SheetRow key={item.value} accessibilityRole="radio" accessibilityState={{ selected }}
       onPress={() => { if (!selected) tick(); onChoose(item.value); onClose() }}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
+      style={styles.row}>
       {!item.value && <Icon name="folders" color={palette.accent} />}
       <View style={styles.text}>
         <Text numberOfLines={2} style={[type.heading, { color: selected ? palette.accent : palette.ink }]}>{item.label}</Text>
         {!!item.detail && <Text style={[type.small, { color: palette.muted }]}>{item.detail}</Text>}
       </View>
       {selected && <Icon name="check" color={palette.accent} size={17} />}
-    </Pressable>
+    </SheetRow>
   }
   return (
     <Sheet open title={includeAll ? 'Projects' : 'Choose a project'} onClose={onClose}

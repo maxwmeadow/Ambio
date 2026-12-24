@@ -31,7 +31,7 @@ import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
 import { createHash } from 'node:crypto'
 import { chatRouteModel } from '../../src/shared/agentChat.ts'
 import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, type AgentTeam, type TeamMember } from '../../src/shared/agentTeams.ts'
-import { teamFromDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
+import { teamForEditing, teamFromDraft, type TeamDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
 import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
 import type { BackgroundTask } from '../../src/shared/backgroundTasks.ts'
 import type { AgentTodoList } from '../../src/shared/agentTodos.ts'
@@ -113,7 +113,9 @@ export interface ComputerReads {
     stop(sessionId: string, taskId: string): Promise<unknown>
     /** Every lead conversation in a project, with its tasks' conversations (desktop ids). */
     leads(workspaceId: string): Array<{ conversationId: string; tasks: string[] }>
-    /** Saves a new team, checked as the desktop's editor checks it; throws why it cannot be saved. */
+    /** A saved team in full, to change it from another device. */
+    get?(id: string): AgentTeam | undefined
+    /** Saves a new or changed team, checked as the desktop's editor checks it; throws why it cannot be saved. */
     save?(team: AgentTeam): TeamOffer
   }
 }
@@ -474,12 +476,24 @@ export class RemoteCommands {
           this.record(principal, operation, workspaceId, undefined, undefined, 'accepted')
           return writing.then(result => ({ ok: true as const, result }), error => refused('conflict', error instanceof Error ? error.message : 'The memory could not be changed'))
         }
+        case 'team.get': {
+          const teams = this.computer.teams
+          if (!teams?.get) return refused('unavailable', 'This computer cannot change teams from another device. Update Ambio on it.')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const team = this.editableTeam(principal, text(input.teamId, 'teamId'))
+          return team ? { ok: true, result: teamForEditing(team) } : refused('not-found', 'This team is no longer on the computer.')
+        }
         case 'team.save': {
           const teams = this.computer.teams
           if (!teams?.save) return refused('unavailable', 'This computer cannot make teams from another device. Update Ambio on it.')
           const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
           if (!allowed.ok) return refused(allowed.code, allowed.message)
-          const team = teamFromDraft(input.team)
+          const draft = input.team as Partial<TeamDraft> | undefined
+          const saved = draft?.id === undefined ? undefined : this.editableTeam(principal, text(draft.id, 'team.id'))
+          if (draft?.id !== undefined && !saved) return refused('not-found', 'This team is no longer on the computer.')
+          if (saved && saved.updatedAt !== draft?.updatedAt) return refused('conflict', 'This team changed on the computer. Go back and open it again.')
+          const team = teamFromDraft(input.team, saved)
           if (typeof team === 'string') return refused('invalid', team)
           try {
             const offer = teams.save(team)
@@ -710,6 +724,13 @@ export class RemoteCommands {
       return [{ client: `team:${team.id}`, label: team.name, models: [], access: [], unset: levels.effective, canSteer: false, team: { lead: team.leadName, roles: team.roles, clients: team.clients } }]
     })
     return [...agents, ...teams]
+  }
+
+  /** A saved team this device may change: one whose members all stay within its limit, as it is offered. */
+  private editableTeam(principal: Principal, id: string): AgentTeam | undefined {
+    const teams = this.computer.teams
+    const offer = teams?.list().find(item => item.id === id)
+    return offer && this.teamLevels(offer.clients, this.grantsFor(principal)?.ceiling) ? teams?.get?.(id) : undefined
   }
 
   /**

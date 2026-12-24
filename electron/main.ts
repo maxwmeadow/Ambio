@@ -3231,6 +3231,7 @@ function setupIPC(): void {
     chatLead: (workspaceId, chatId, teamId, teamAccess) => { teamEngine?.bindLead(workspaceId, `chat:${chatId}`, teamId, { memberAccess: teamAccess }) },
     teams: {
       list: () => (teamEngine?.list() ?? []).map(teamOffer),
+      get: id => teamEngine?.list().find(team => team.id === id),
       save: team => teamOffer(teamEngine!.save(team)),
       session: (workspaceId, conversationId) => {
         const session = teamEngine?.snapshot(workspaceId).find(item => item.lead.threadId === conversationId)

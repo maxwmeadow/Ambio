@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
+import type { TeamEdit } from '@shared/remote/teams.ts'
 import { choiceFor, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import { useConnection } from '../remote/connection'
 import { tick } from './feedback'
@@ -25,7 +26,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   const reveal = (y: number) => {
     if (y > 112) list.current?.scrollTo({ y: y - 56, animated: false })
   }
-  const { preferences, refreshPreferences, paired } = useConnection()
+  const { preferences, refreshPreferences, paired, client: remote } = useConnection()
   // A team can be created or edited on desktop while this chat stays open.
   useEffect(() => { refreshPreferences() }, [refreshPreferences])
   const { height, width, fontScale } = useWindowDimensions()
@@ -40,11 +41,29 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   const maker = useTeamMaker({ agents, onMade: (id, startable) => {
     setMaking(false); setTeamsOpen(true); setClient(`team:${id}`); setMade({ id, startable })
   } })
+  const [opening, setOpening] = useState('')
+  const [editError, setEditError] = useState('')
+  const startNew = () => { maker.start(); setMaking(true) }
+  const edit = async (id: string) => {
+    if (!remote || opening) return
+    tick()
+    setOpening(id)
+    setEditError('')
+    try {
+      maker.start(await remote.request<TeamEdit>('team.get', { teamId: id.slice('team:'.length) }))
+      setMaking(true)
+    } catch (failure) {
+      const message = failure instanceof Error ? failure.message : String(failure)
+      setEditError(message.startsWith('Unknown operation') ? 'Update Ambio on your computer to edit teams from this phone.' : message)
+    } finally {
+      setOpening('')
+    }
+  }
   const waitingForMade = !!made && !agents.some(item => item.client === `team:${made.id}`)
   const canMake = !!paired?.grants.converse
   const teams = agents.filter(item => item.team)
   const clients = agents.filter(item => !item.team)
-  const agent = agents.find(item => item.client === client) ?? agents.find(item => item.client === choice.client)
+  const agent = agents.find(item => item.client === client) ?? agents.find(item => item.client === choice.client) ?? clients[0]
   if (!agent) return null
   const team = agent.team
   const showTeams = !!team || teamsOpen
@@ -154,7 +173,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
   )
   if (making) {
     return (
-      <Sheet open title="New team" fixedHeight={616} footer={maker.footer} onClose={onClose} listKey="new-team"
+      <Sheet open title={maker.editing ? 'Edit team' : 'New team'} fixedHeight={616} footer={maker.footer} onClose={onClose} listKey="team-form"
         controls={
           <Pressable accessibilityRole="button" onPress={() => setMaking(false)} style={styles.back}>
             <Icon name="back" color={palette.accent} size={16} />
@@ -166,7 +185,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
     )
   }
   const newTeam = canMake && (
-    <Pressable accessibilityRole="button" onPress={() => setMaking(true)}
+    <Pressable accessibilityRole="button" onPress={startNew}
       style={({ pressed }) => [styles.newTeam, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
       <View style={[styles.plus, { backgroundColor: palette.accentSoft }]}><Icon name="plus" color={palette.accent} size={18} /></View>
       <Text style={[type.heading, { color: palette.accent }]}>New team</Text>
@@ -176,6 +195,7 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
     <Sheet open title={showTeams ? 'Choose a team' : 'Choose a model'} fixedHeight={616} controls={controls} footer={footer || undefined}
       onClose={onClose} listRef={list} listKey={showTeams ? 'teams' : searching ? 'search' : agent.client}>
       {compact && !searching && !showTeams && effortPicker}
+      {showTeams && !!editError && <Text accessibilityRole="alert" style={[type.small, styles.empty, { color: palette.danger }]}>{editError}</Text>}
       {showTeams && waitingForMade && <Text style={[type.small, styles.empty, { color: palette.muted }]}>
         {made.startable ? 'Your team is saved. It appears here in a moment.'
           : 'Your team is saved on the computer. One of its agents can do more than this phone allows, so it can’t start from here. Raise this phone’s limit on the computer, in Settings, Devices, to start it from your phone.'}
@@ -187,6 +207,10 @@ export function AgentPicker({ agents, choice, lockedClient, onApply, onClose }: 
         <SheetOption key={item.client} last={index === teams.length - 1} label={item.label} selected={item.client === agent.client} onSelectedLayout={reveal}
           mark={<TeamMark clients={item.team?.clients} size={42} />}
           detail={[`Led by ${item.team!.lead}`, item.team!.roles.length ? `Roles: ${item.team!.roles.join(', ')}` : ''].filter(Boolean).join('\n')}
+          trailing={canMake && <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.label}`} disabled={!!opening} onPress={() => { void edit(item.client) }}
+            style={({ pressed }) => [styles.edit, { backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
+            {opening === item.client ? <ActivityIndicator color={palette.accent} /> : <Icon name="rename" color={palette.accent} size={19} />}
+          </Pressable>}
           onPress={() => choose(item.client)} />
       )).concat(newTeam ? [<View key="new">{newTeam}</View>] : []) : models.map(option => (
         <SheetOption key={option.id} label={option.label} detail={!agent.models.length ? 'Uses the model configured on your computer.' : undefined} selected={(draft.model ?? '') === option.id}
@@ -215,6 +239,7 @@ const styles = StyleSheet.create({
   bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
   back: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 20, alignSelf: 'flex-start' },
   newTeam: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', paddingHorizontal: 14, marginTop: 4 },
+  edit: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   plus: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   empty: { marginHorizontal: 8, marginBottom: 12 },
   apply: { minHeight: 50, borderRadius: 16, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },

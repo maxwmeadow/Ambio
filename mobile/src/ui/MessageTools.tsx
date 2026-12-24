@@ -4,7 +4,7 @@ import { agentName } from './Artwork'
 import { copyText, tap, tick } from './feedback'
 import { Icon } from './Icon'
 import { ActionMenu, type MenuAction, type MenuAnchor } from './NavigationBar'
-import { Sheet, SheetSearch } from './Picker'
+import { Sheet, SheetRow, SheetSearch } from './Picker'
 import { type, usePalette } from './theme'
 import { findMessages, messageKey, messagesOf, type Message } from '@shared/remote/messages.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
@@ -117,12 +117,12 @@ export function ConversationSearch({ turns, onClose, jump }: {
       {!query.trim() ? <Text style={[type.small, styles.preview, { color: palette.muted }]}>Search your prompts and agent replies.</Text>
         : !results.length ? <Text style={[type.body, styles.preview, { color: palette.muted }]}>No matching messages</Text>
         : results.map(({ message, before, match, after }) => (
-          <Pressable key={messageKey(message)} accessibilityRole="button"
+          <SheetRow line key={messageKey(message)} accessibilityRole="button"
             onPress={() => { Keyboard.dismiss(); onClose(); jump(message) }}
-            style={({ pressed }) => [styles.result, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
+            style={styles.result}>
             <Text style={[type.small, { color: palette.muted }]}>{message.author}</Text>
             <Text style={[type.body, { color: palette.ink }]}>{before}<Text style={{ color: palette.onAccent, backgroundColor: palette.accent }}>{match}</Text>{after}</Text>
-          </Pressable>
+          </SheetRow>
         ))}
     </Sheet>
   )
@@ -132,5 +132,5 @@ const styles = StyleSheet.create({
   arrow: { position: 'absolute', right: 12, alignSelf: 'center', top: '50%', marginTop: -9 },
   match: { position: 'absolute', top: 0, bottom: 0, left: -10, width: 3, borderRadius: 2 },
   preview: { paddingBottom: 18, paddingTop: 6 },
-  result: { gap: 6, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth },
+  result: { gap: 6, paddingVertical: 10 },
 })

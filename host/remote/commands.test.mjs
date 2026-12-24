@@ -562,6 +562,49 @@ test('a phone makes a team: read from its draft, checked and saved by the comput
   assert.equal((await remote.run(phone, 'r4', 'team.save', { team: draft })).error.code, 'forbidden')
 })
 
+test('a phone changes a saved team, and what it does not show stays as it was', async t => {
+  let team = {
+    id: 't1', name: 'Builders', leadInstructions: 'Plan first.', maxChildren: 3, isolation: 'shared', createdAt: 1, updatedAt: 5,
+    lead: [{ client: 'claude-code', model: 'opus' }, { client: 'claude-code', model: 'sonnet' }],
+    roles: [
+      { id: 'executor', name: 'Executor', purpose: 'My own words.', candidates: [{ client: 'ambio-chat', connection: 'c1', model: 'm' }, { client: 'claude-code' }] },
+      { id: 'reviewer', name: 'Reviewer', purpose: 'Check it.', candidates: [{ client: 'claude-code' }] },
+    ],
+  }
+  let clients = ['claude-code']
+  const teams = {
+    list: () => [{ id: 't1', name: team.name, lead: team.lead[0], leadName: 'Claude Code', roles: [], clients }],
+    get: id => (id === 't1' ? structuredClone(team) : undefined),
+    session: () => undefined, stop: async () => {}, leads: () => [],
+    save: next => { team = { ...next, createdAt: 1, updatedAt: 6 }; return teams.list()[0] },
+  }
+  const { remote, current } = setup(t, undefined, { teams })
+  const { result: shown } = await remote.run(phone, 'e1', 'team.get', { teamId: 't1' })
+  assert.deepEqual(shown, {
+    id: 't1', updatedAt: 5, name: 'Builders', lead: { client: 'claude-code', model: 'opus' }, maxChildren: 3, isolation: 'shared',
+    roles: [{ id: 'executor', name: 'Executor', member: { client: 'ambio-chat', model: 'm' } }, { id: 'reviewer', name: 'Reviewer', member: { client: 'claude-code' } }],
+  })
+  // Renamed, the lead now what its backup was, and the reviewer dropped.
+  const change = { ...shown, name: 'Makers', lead: { client: 'claude-code', model: 'sonnet' }, roles: [shown.roles[0]] }
+  assert.equal((await remote.run(phone, 'e2', 'team.save', { team: change })).ok, true)
+  assert.equal(team.id, 't1')
+  assert.equal(team.name, 'Makers')
+  assert.equal(team.leadInstructions, 'Plan first.')
+  assert.deepEqual(team.lead, [{ client: 'claude-code', model: 'sonnet' }])
+  assert.deepEqual(team.roles, [{ id: 'executor', name: 'Executor', purpose: 'My own words.', candidates: [{ client: 'ambio-chat', model: 'm', connection: 'c1' }, { client: 'claude-code' }] }])
+
+  // Changed since it was opened, gone, beyond this phone's limit, or without the grant: nothing is saved.
+  assert.equal((await remote.run(phone, 'e3', 'team.save', { team: change })).error.code, 'conflict')
+  assert.equal((await remote.run(phone, 'e4', 'team.get', { teamId: 'gone' })).error.code, 'not-found')
+  assert.equal((await remote.run(phone, 'e5', 'team.save', { team: { ...change, id: 'gone' } })).error.code, 'not-found')
+  clients = ['claude-code', 'codex']
+  assert.equal((await remote.run(phone, 'e6', 'team.get', { teamId: 't1' })).error.code, 'not-found')
+  assert.equal((await remote.run(phone, 'e7', 'team.save', { team: { ...change, updatedAt: 6 } })).error.code, 'not-found')
+  current.grants = { ...current.grants, converse: false }
+  assert.equal((await remote.run(phone, 'e8', 'team.get', { teamId: 't1' })).error.code, 'forbidden')
+  assert.equal(team.updatedAt, 6)
+})
+
 test('a phone reads the to-do list a conversation shows, only in its own projects', async t => {
   const list = { items: [{ id: '1', text: 'Find it', state: 'active' }] }
   const { remote } = setup(t, undefined, { todos: (_workspaceId, conversationId) => (conversationId === 'thread' ? list : undefined) })
