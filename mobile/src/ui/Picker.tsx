@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type Ref } from 'react'
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native'
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type PressableProps, type ScrollViewInstance, type StyleProp, type ViewStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AgentMark } from './Artwork'
 import { Icon, type IconName } from './Icon'
@@ -65,19 +65,38 @@ export function SheetSearch({ label, value, onChange, autoFocus }: { label: stri
   )
 }
 
+/** A tappable row in a sheet. Its highlight is rounded and reaches past the content, which stays in line with the title. */
+export function SheetRow({ line, trailing, onLayout, style, children, ...press }: Omit<PressableProps, 'style' | 'children'> & {
+  /** A line under the row, up to the next one. */
+  line?: boolean
+  /** A control of its own at the right, such as Edit. */
+  trailing?: ReactNode
+  style?: StyleProp<ViewStyle>; children: ReactNode
+}) {
+  const palette = usePalette()
+  return (
+    <View onLayout={onLayout} style={styles.shell}>
+      <Pressable {...press} style={({ pressed }) => [style, styles.highlight, !!trailing && { paddingRight: 60 }, { backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
+        {children}
+      </Pressable>
+      {!!trailing && <View style={styles.trailing}>{trailing}</View>}
+      {line && <View style={[styles.rule, { backgroundColor: palette.line }]} />}
+    </View>
+  )
+}
+
 /** One choice in a sheet, checked when it is the current one. */
-export function SheetOption({ label, detail, badge, icon, client, mark, selected, onSelectedLayout, onPress }: {
+export function SheetOption({ label, detail, badge, icon, client, mark, selected, last, trailing, onSelectedLayout, onPress }: {
   label: string; detail?: string; badge?: string; icon?: IconName; client?: string; mark?: ReactNode; selected?: boolean
+  /** Ends its list: no line under it. */
+  last?: boolean
+  trailing?: ReactNode
   onSelectedLayout?: (y: number) => void; onPress: () => void
 }) {
   const palette = usePalette()
   return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ selected: !!selected }} onPress={onPress}
-      onLayout={selected && onSelectedLayout ? event => onSelectedLayout(event.nativeEvent.layout.y) : undefined}
-      style={({ pressed }) => [styles.option, {
-        backgroundColor: pressed ? palette.accentSoft : palette.raised,
-        borderColor: palette.line,
-      }]}>
+    <SheetRow accessibilityRole="radio" accessibilityState={{ selected: !!selected }} onPress={onPress} line={!last} trailing={trailing}
+      onLayout={selected && onSelectedLayout ? event => onSelectedLayout(event.nativeEvent.layout.y) : undefined} style={styles.option}>
       {mark}
       {!!client && <AgentMark client={client} />}
       {!!icon && <View style={[styles.optionIcon, { backgroundColor: selected ? palette.raised : palette.accentSoft }]}>
@@ -91,7 +110,7 @@ export function SheetOption({ label, detail, badge, icon, client, mark, selected
       {selected && <View style={[styles.check, { backgroundColor: palette.accent }]}>
         <Icon name="check" color={palette.onAccent} size={13} />
       </View>}
-    </Pressable>
+    </SheetRow>
   )
 }
 
@@ -143,7 +162,11 @@ const styles = StyleSheet.create({
   clear: { padding: 5 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   options: { paddingHorizontal: 20, gap: 0, paddingBottom: 4 },
-  option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth },
+  option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11, minHeight: 50 },
+  shell: { paddingVertical: 3 },
+  highlight: { marginHorizontal: -12, paddingHorizontal: 12, borderRadius: 16 },
+  trailing: { position: 'absolute', right: -8, top: 0, bottom: 0, justifyContent: 'center' },
+  rule: { position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
   optionIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   text: { flex: 1, gap: 3 },
   badge: { fontSize: 12, fontWeight: '600' },

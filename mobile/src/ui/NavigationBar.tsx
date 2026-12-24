@@ -7,14 +7,20 @@ import { usePalette } from './theme'
 
 export interface MenuAction { label: string; icon: IconName; onPress: () => void }
 
-function NavigationButton({ more, open, onPress }: { more?: boolean; open?: boolean; onPress: () => void }) {
+const buttons = {
+  back: { label: 'Back', size: 17 },
+  folder: { label: 'Explore project', size: 17 },
+  more: { label: 'Conversation actions', size: 19 },
+}
+
+function NavigationButton({ icon, open, onPress }: { icon: keyof typeof buttons; open?: boolean; onPress: () => void }) {
   const palette = usePalette()
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={more ? 'Conversation actions' : 'Back'} accessibilityState={more ? { expanded: !!open } : undefined}
+    <Pressable accessibilityRole="button" accessibilityLabel={buttons[icon].label} accessibilityState={icon === 'more' ? { expanded: !!open } : undefined}
       onPress={onPress} style={styles.target}>
       {({ pressed }) => (
         <View style={[styles.control, { backgroundColor: pressed || open ? palette.accentSoft : palette.surface }]}>
-          <Icon name={more ? 'more' : 'back'} size={more ? 19 : 17} color={palette.accent} />
+          <Icon name={icon} size={buttons[icon].size} color={palette.accent} />
         </View>
       )}
     </Pressable>
@@ -92,10 +98,12 @@ export function ActionMenu({ actions, anchor, onDismiss }: {
   )
 }
 
-export function NavigationBar({ title, subtitle, parent, actions, beside, back = true }: {
+export function NavigationBar({ title, subtitle, parent, actions, onExplore, beside, back = true }: {
   /** The session that started this one, above its title. */
   parent?: { title: string; onPress: () => void }
   title: string; subtitle?: string; actions?: MenuAction[]; back?: boolean
+  /** Opens the project's systems and files. */
+  onExplore?: () => void
   /** Beside the actions button. */
   beside?: ReactNode
 }) {
@@ -104,7 +112,7 @@ export function NavigationBar({ title, subtitle, parent, actions, beside, back =
   const [menu, setMenu] = useState(false)
   return (
     <View style={[styles.bar, { paddingTop: insets.top, backgroundColor: actions ? palette.chat : palette.background }]}>
-      {back ? <NavigationButton onPress={() => router.canGoBack() ? router.back() : router.replace('/')} /> : <View style={styles.target} />}
+      {back ? <NavigationButton icon="back" onPress={() => router.canGoBack() ? router.back() : router.replace('/')} /> : <View style={styles.target} />}
       <View style={styles.title}>
         {parent && <Pressable accessibilityRole="button" accessibilityLabel={`Started by ${parent.title}. Open it`} hitSlop={8} onPress={parent.onPress}>
           <Text numberOfLines={1} style={[styles.subtitle, { color: palette.accent }]}>{parent.title}</Text>
@@ -114,8 +122,11 @@ export function NavigationBar({ title, subtitle, parent, actions, beside, back =
           {!!subtitle && <Text numberOfLines={1} style={[styles.subtitle, { color: palette.muted }]}>{subtitle}</Text>}
         </View>
       </View>
-      {beside}
-      {actions?.length ? <NavigationButton more open={menu} onPress={() => setMenu(true)} /> : <View style={styles.target} />}
+      <View style={styles.controls}>
+        {beside}
+        {onExplore && <NavigationButton icon="folder" onPress={onExplore} />}
+        {actions?.length ? <NavigationButton icon="more" open={menu} onPress={() => setMenu(true)} /> : !onExplore && <View style={styles.target} />}
+      </View>
       {menu && !!actions?.length && <ActionMenu actions={actions} onDismiss={action => { setMenu(false); action?.onPress() }} />}
     </View>
   )
@@ -125,6 +136,7 @@ const styles = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 8 },
   target: { width: 44, height: 52, alignItems: 'center', justifyContent: 'center' },
   control: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  controls: { flexDirection: 'row', alignItems: 'center' },
   title: { flex: 1, alignItems: 'center', gap: 1, paddingVertical: 5 },
   names: { alignItems: 'center', gap: 1, maxWidth: '100%' },
   name: { fontSize: 16, fontWeight: '600', letterSpacing: -0.3 },

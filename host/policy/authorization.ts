@@ -23,6 +23,9 @@ export interface DeviceGrants {
   ceiling: EffectiveCapability
 }
 
+/** Adding a project widens what a device can reach, so only one already trusted with everything may. */
+export const mayAddProjects = (grants: DeviceGrants | undefined) => !!grants?.allProjects && grants.converse && grants.ceiling === 'full'
+
 /** The defaults at pairing: read, converse and approve, up to edits. Raising the ceiling is a desktop choice. */
 export const DEFAULT_GRANTS: Omit<DeviceGrants, 'projects'> = { read: true, converse: true, approve: true, git: false, ceiling: 'edits' }
 
@@ -68,6 +71,11 @@ export const OPERATIONS = {
   'memory.delete': { grant: 'converse', checksCeiling: true },
   'memory.undo': { grant: 'converse', checksCeiling: true },
   'memory.saveFile': { grant: 'converse', checksCeiling: true },
+  // Any folder can become a project, so these also need every project and full access (mayAddProjects).
+  'folders.list': { grant: 'converse' },
+  'project.open': { grant: 'converse' },
+  'project.create': { grant: 'converse' },
+  'team.get': { grant: 'converse' },
   'team.save': { grant: 'converse' },
   'resume.now': { grant: 'converse' },
   'resume.cancel': { grant: 'converse' },

@@ -12,7 +12,9 @@ it is published.
 2. **CHANGELOG.** Rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and
    start a new empty `## [Unreleased]` above it. That section is shown in the
    app as What's New after updating (`releaseNotes` in `electron/main.ts`),
-   so read it as a user would: what changed for them, not how.
+   so read it as a user would: what changed for them, not how. Group it under
+   `### ` headings, each entry a short bold title and one line, as the top of
+   CHANGELOG.md says; anything else falls back to plain Markdown.
 3. **Version.** Set `"version"` in `package.json` to `X.Y.Z` (and run
    `npm install` so `package-lock.json` agrees). The workflow refuses a tag
    that does not match: the updater compares this version, so a mismatch

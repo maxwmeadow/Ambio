@@ -88,6 +88,16 @@ test('the sidebar stack covers the map, beside the left drawer or under its butt
     const edges = async () => Promise.all((['Drawings', 'Sessions', 'Infrastructure'] as const).flatMap(name =>
       [drawerButton(page, name).boundingBox(), drawerButton(page, name).locator('svg').boundingBox()]))
     const originalEdges = await edges()
+    // The chevron collapses any of the lists, their names whole, and hands focus to the button that reopens it.
+    for (const name of ['Drawings', 'Sessions', 'Infrastructure'] as const) {
+      const list = await openDrawer(page, name)
+      expect(await list.getByRole('heading', { name, exact: true }).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await shot(`drawer-${name.toLowerCase()}`)
+      await list.getByRole('button', { name: 'Collapse sidebar' }).click()
+      await expect.poll(() => left(map)).toBe(0)
+      await expect(drawerButton(page, name)).toBeFocused()
+      expect(await edges()).toEqual(originalEdges)
+    }
     const before = await camera()
     await drag(handle, 10)
     await expect.poll(() => left(stack)).toBe(0)

@@ -5,18 +5,48 @@ All notable changes to Ambio are recorded here. The format follows
 [Semantic Versioning](https://semver.org/). Each release's section is shown
 in the app as "What's New" after updating, so write it for users.
 
+Group entries under `### ` headings and write each as `- **Short title.** One
+line.`: What's New lays them out that way. Lead with what people can do, and
+leave out details they would never look for.
+
 ## [Unreleased]
 
-- Settings, Agents is new. An agent's color now tells you whether you can message it: green is ready, yellow has a step left, red can't start and gray isn't installed. Pick one to see what it needs and fix it there.
-- **Set Up Agent…** in the Agent menu walks you through signing in, sending a test message and mapping a project, for Ambio chat and every agent Ambio runs. It also shows how to map from your own terminal or another app, and opens the draft for review when it arrives.
-- Using Ambio in an agent's own sessions is now a separate switch for each agent. You don't need it to message agents from Ambio.
-- Ambio keeps your agent CLIs up to date while they are idle, so new models show up without opening a terminal. Turn it off with **Keep agents up to date** in Settings, Agents.
-- Models show their exact version, such as Opus 5.6 instead of Opus, and each finished turn says which model answered.
-- **Use another account** on the browser sign-in page works. Approving after switching no longer says you are not authorized.
-- Settings, Devices no longer stays on "Connecting to the relay" when your phone was paired over Tailscale. It shows the connection in use and offers Ambio's relay beside it. Each phone also shows when it was paired.
-- On your phone, **New conversation** floats over your sessions, and the list scrolls behind it to the bottom of the screen.
-- Finishing a mapping review opens the map you reviewed. Approving systems one at a time could leave a hosting frame, such as Netlify, holding the wrong systems and covering the right ones.
-- Dismissing a host in a mapping review leaves its systems where they were instead of moving them over others.
+### New
+
+- **Set up agents in one place.** Set Up Agent… in the Agent menu takes you through signing in, a test message and mapping, for Ambio chat and every agent Ambio runs.
+- **Agent colors you can trust.** In Settings, Agents, green means you can message it now, yellow has a step left, red can't start and gray isn't installed.
+- **Agents stay up to date.** Ambio updates your agent CLIs while they are idle, so new models show up by themselves. Turn it off in Settings, Agents.
+- **Exact model versions.** Menus say Opus 5.6 instead of Opus, and each finished turn says which model answered.
+- **Map from your own terminal.** Setup shows how, and opens the draft for review when it arrives.
+- **Update from the title bar.** When an update is ready, a small button beside the window controls restarts Ambio into it. Nothing covers your map.
+- **Updates without the setup wizard.** On Windows, updating installs quietly and reopens Ambio. This starts with the update after this one.
+- **Collapse the left sidebar.** The arrow at the end of its title bar closes it, and its icons open it again.
+- **Release notes you can scan.** What's New groups each version's changes under short titles.
+- **Connected computers come first on the phone.** A dot shows each one's state: green connected, yellow connecting, red offline. Hold one for details.
+
+### Fixed
+
+- **A calmer map drawing in dark mode.** The one on "Your architecture is ready" is no longer bright teal.
+
+## [0.2.2] - 2026-12-24
+
+### On your phone
+
+- **Add a project.** Make a new one, or open a folder on a paired computer.
+- **Edit a team.** Change its name, lead and roles, and each member's agent, model and effort.
+- **See every paired computer.** Tap one at the top to show or hide its sessions. Hold it for details.
+- **Explore from any conversation.** The folder button at the top opens the project's systems and files.
+- **Start a conversation from anywhere in the list.** The button floats over your sessions as you scroll.
+
+### Fixed
+
+- **Wide tables and code on the phone.** They scroll sideways again, and table columns line up.
+- **Explorer on the phone.** It stays clear of the screen edge and says which computer hasn't indexed the project.
+- **Lists and sheets on the phone.** Sessions and tapped rows no longer cut off in straight lines.
+- **Mapping reviews.** Finishing one opens the map you reviewed, with the right systems inside each host.
+- **Dismissed hosts.** Their systems stay where they were.
+- **Signing in with another account.** Approving in the browser after you switch now works.
+- **Devices in Settings.** It no longer stays on "Connecting to the relay" for a phone paired over Tailscale.
 
 ## [0.2.1] - 2026-12-23
 

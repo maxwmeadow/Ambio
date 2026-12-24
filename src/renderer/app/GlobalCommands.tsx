@@ -1,5 +1,5 @@
 import { DisclosureSummary } from '../components/ui/Chevron'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { COMMANDS, buildMenu, commandForKey, commandIds, formatAccelerator, paletteCommands, type CommandId } from '../../shared/appMenu'
 import { DEFAULT_SETTINGS, UI_ZOOM_MAX, UI_ZOOM_MIN, type AppSettings, type ThemePreference } from '../../shared/appSettings'
 import { useTutorialStore } from '../store/tutorialStore'
@@ -7,6 +7,7 @@ import { TOUR_STOPS, TUTORIAL_PROJECT_ID } from '../../shared/tutorial'
 import { projectUsesBlankSetup, sourceBoundariesAreComplete } from '../../shared/projectLifecycle'
 import { useGraphStore } from '../store/graphStore'
 import { currentPlatform, emitCommand, useCommandHandlers } from './commands'
+import { WhatsNew } from './WhatsNew'
 import { AgentConnections } from '../components/AgentConnections'
 import { AgentSetup } from '../components/AgentSetup'
 import { useResumeEnabled } from '../components/UsageLimitNotice'
@@ -22,8 +23,6 @@ import { ToolServerSettings } from '../components/ToolServerSettings'
 import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
 import { OPEN_AGENT_SETTINGS, OPEN_MODEL_SERVICES, OPEN_TEAM_SETTINGS, type ModelServiceSetupRequest } from '../modelServiceNavigation'
 import type { ChatProvider } from '../../shared/agentChat'
-
-const MarkdownView = lazy(() => import('../components/MarkdownView').then(module => ({ default: module.MarkdownView })))
 
 type Dialog = 'palette' | 'settings' | 'agentSetup' | 'shortcuts' | 'about' | 'acknowledgements' | 'whatsNew' | null
 
@@ -190,7 +189,7 @@ export function GlobalCommands() {
       {dialog === 'acknowledgements' && <AcknowledgementsDialog onClose={() => setDialog(null)} />}
       {dialog === 'whatsNew' && whatsNew && (
         <Modal title={whatsNew.version === 'Unreleased' ? "What's New (unreleased)" : `What's New in ${whatsNew.version}`} width={620} onClose={() => setDialog(null)}>
-          <div className="ambio-whats-new"><Suspense fallback={null}><MarkdownView source={whatsNew.notes} /></Suspense></div>
+          <WhatsNew notes={whatsNew.notes} />
         </Modal>
       )}
       {toast && <div className="ambio-app-toast" role="status">{toast}</div>}

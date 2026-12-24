@@ -66,7 +66,8 @@ startup Playwright check budgets the JavaScript loaded by the launcher.
 `WorkbenchTitleBar` supplies the wordmark and application menu for the launcher
 and setup screens. Setup and review show progress in the page itself. On
 Windows, Electron reserves the bottom two pixels of the title bar for the
-underline below the native window controls.
+underline below the native window controls. `UpdatePill` sits beside the window
+controls there and in the workbench toolbar while an update waits.
 
 The launcher’s Open Codebase dialog can pick a local folder or clone a Git
 remote into a new subfolder of the selected location. The main process runs
@@ -443,6 +444,7 @@ shows the command instead. While *Keep agents up to date* is on, idle agents
 that are behind are updated a minute after start and every four hours. A turn
 sent during an update waits for it (`settled`), an agent at work is never
 updated, and a failed update is tried again after a day or on a newer release.
+An update runs on its own, so closing Ambio does not leave a CLI half installed.
 `agent-updates.json` in the settings folder keeps the last attempt. A CLI
 whose newest version nothing publishes is asked to update itself once a day.
 Claude Code's own channel and its settings that turn updates off are respected.
@@ -1190,6 +1192,15 @@ directly under the project's root. The index may use the opened or canonical
 root path. Reads exclude links below that root and common credential
 files. The draft carries a relative path and optional line range, rendered
 as a reference in the outgoing prompt. It does not upload the source.
+
+`folders.list`, `project.open` and `project.create` add a project from the
+phone. Any folder can become a project, so they need a device with every
+project, converse and the full ceiling (`mayAddProjects`).
+`electron/projectFolders.ts` lists folder names one level at a time and
+refuses a drive or the home folder as a project. Main registers the project
+as the desktop does, marks it `openedForCode` so the desktop still offers its
+setup, and has archd index it. Whenever the project list changes, the gateway
+sends connected devices a `grants` frame if what they may use differs.
 
 `conversation.handoff` requires the conversation's project and converse
 grant. The host derives the desktop thread ID and validates an optional

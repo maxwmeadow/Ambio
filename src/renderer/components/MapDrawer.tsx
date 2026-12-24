@@ -7,7 +7,7 @@ import { InfraSidebar } from './InfraSidebar'
 import { InboxIcon } from './InboxIcon'
 import { SessionList } from './SessionList'
 import { SheetRailContents } from './SheetRail'
-import { DRAWERS, MapDrawerButtons } from './ui/DrawerButtons'
+import { CollapseDrawer, DRAWERS, MapDrawerButtons } from './ui/DrawerButtons'
 
 const TUTORIAL_TARGETS = { drawings: 'sheet-rail', sessions: undefined, infra: 'infra-sidebar' }
 
@@ -43,6 +43,7 @@ export function MapDrawer() {
         {shown === 'sessions' && <NewSessionButton />}
         {shown === 'infra' && <button type="button" className="ambio-drawer__add" aria-label="Add infrastructure"
           title="Add a database, queue, API or host" onClick={() => setAddingInfra(true)}><InboxIcon name="plus" /></button>}
+        <CollapseDrawer drawer={shown} onCollapse={() => useDrawerStore.getState().setMap(null)} />
       </header>
       {/* Drawings stays mounted: which sheets are expanded, and a name being typed, survive a look at Sessions. */}
       <div className="ambio-sheet-rail ambio-sheet-rail__contents" hidden={shown !== 'drawings'}><SheetRailContents /></div>

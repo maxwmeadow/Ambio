@@ -20,7 +20,7 @@ import { canvasReference, codeReference } from './inboxModel'
 import { InboxIcon } from './InboxIcon'
 import { noteTitle } from './NoteMarkdown'
 import { Chevron } from './ui/Chevron'
-import { CodeDrawerButtons, DRAWERS } from './ui/DrawerButtons'
+import { CodeDrawerButtons, CollapseDrawer, DRAWERS } from './ui/DrawerButtons'
 import { NewSessionButton } from './MapDrawer'
 import { SessionList } from './SessionList'
 import { useGitFileStatuses } from './useGitFileStatuses'
@@ -544,6 +544,7 @@ export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOp
     {drawer && <header className="ambio-drawer__title">
       <h2>{DRAWERS[drawer].name}</h2>
       {drawer === 'sessions' && <NewSessionButton />}
+      <CollapseDrawer drawer={drawer} onCollapse={() => setView(null)} />
     </header>}
     {views.map(panel => {
       const tree = panel === 'systems' ? systemsTree : filesTree

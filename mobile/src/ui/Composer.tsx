@@ -57,7 +57,7 @@ function SettingSwitch({ icon, label, detail, value, onChange }: { icon: IconNam
  * from it too.
  */
 export function Composer({
-  inputRef, agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, onSteer, onQueue, busy, disabled, placeholder, isNew, accessNote, attachments, commands, onExplore, beside
+  inputRef, agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, onSteer, onQueue, busy, disabled, placeholder, isNew, accessNote, attachments, commands, beside
 }: {
   inputRef?: React.Ref<TextInputInstance>
   agents: AgentRouteView[]
@@ -82,7 +82,6 @@ export function Composer({
   isNew: boolean
   accessNote?: string
   /** The photos and files going with the message. */
-  onExplore?: () => void
   attachments?: DraftAttachments
   /** The agent's own commands and skills, as the computer listed them. */
   commands?: AgentCommandView[]
@@ -110,7 +109,6 @@ export function Composer({
     shownNotice.current = notice
   }, [attachments?.notice])
   // Access is one of the message's options; picking it closes that sheet first (iOS shows one sheet at a time).
-  const exploreAfterSheet = useRef(false)
   const accessAfterSheet = useRef(false)
   // Uploads finish before the message goes; a failed one is retried or removed first.
   const canSend = !busy && !disabled && !!text.trim() && !!choice && !!agent && !attachments?.uploading && !attachments?.failed && !dictation.listening
@@ -226,18 +224,12 @@ export function Composer({
 
       <Sheet title="Add to this message" open={open === 'more'} onClose={() => setOpen(undefined)}
         onDismiss={() => {
-          if (exploreAfterSheet.current) { exploreAfterSheet.current = false; onExplore?.(); return }
           const source = pickAfterSheet.current
           pickAfterSheet.current = undefined
           if (source === 'camera') setCamera(true)
           else if (source) void attachments?.pick(source)
           if (accessAfterSheet.current) { accessAfterSheet.current = false; setOpen('access') }
         }}>
-        {onExplore && <SheetOption label="Explore project" icon="folder" onPress={() => {
-          setOpen(undefined)
-          if (Platform.OS === 'ios') exploreAfterSheet.current = true
-          else onExplore()
-        }} />}
         {canAttach && <View style={styles.tiles}>
           {([['camera', 'camera', 'Camera'], ['library', 'photo', 'Photos'], ['files', 'document', 'Files']] as const).map(([source, icon, label]) => (
             <Pressable key={source} accessibilityRole="button" accessibilityLabel={source === 'camera' ? 'Take a photo' : `Add from ${label}`}

@@ -8,6 +8,7 @@ import { useSheetStore, refreshInbox } from '../store/sheetStore'
 import { ChromeButton } from './ui/ChromeButton'
 import { InvestigationsMenu } from './InvestigationsMenu'
 import { RecordingControl } from './RecordingControl'
+import { UpdatePill } from './ui/UpdatePill'
 import { WindowControls } from './ui/WindowControls'
 import { AppMenuBar } from '../app/AppMenuBar'
 import { AmbioWordmark } from './ui/AmbioBrand'
@@ -154,6 +155,7 @@ export function Toolbar({
           <AmbioWordmark reversed />
           <AppMenuBar />
         </div>
+        <UpdatePill />
         <WindowControls />
       </div>
 

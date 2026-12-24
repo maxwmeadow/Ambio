@@ -4710,6 +4710,31 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   padding-right: 0;
 }
 
+/* The title bar is dark in both themes, so the pill has one set of colours.
+   An odd height centres on whole pixels in both title bars, whose own rule
+   takes one; the padding puts the capitals in the middle. */
+.ambio-update-pill {
+  flex: 0 0 auto;
+  height: 21px;
+  margin-left: 12px;
+  padding: 2px 12px 0;
+  border-radius: 999px;
+  color: #ffffff;
+  background: #2c6b5f;
+  font: 600 11px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--motion-quick);
+  -webkit-app-region: no-drag;
+}
+
+.ambio-update-pill:hover { background: #357c6e; }
+
+.ambio-update-pill:focus-visible {
+  outline: 2px solid #6cc0ae;
+  outline-offset: 2px;
+}
+
 /* ── Custom Window Controls (Linux) ──────────────────────────────────────── */
 
 .ambio-window-controls {
@@ -5302,11 +5327,6 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   text-decoration: underline;
   text-decoration-color: light-dark(rgba(70, 83, 79, 0.35), color-mix(in srgb, var(--dark-ink-muted) 35%, transparent));
   text-underline-offset: 3px;
-}
-
-.ambio-launcher__support .ambio-launcher__update {
-  color: light-dark(#2f5f56, var(--dark-accent));
-  font-weight: 600;
 }
 
 .ambio-launcher__support button:hover {

@@ -48,6 +48,7 @@ import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './file
 import { ScopeScanner } from './scopeScanner'
 import type { ScopeProgress } from './scopeDefaults'
 import { cloneCodebase } from './projectClone'
+import { listFolders, parentFolder, projectFolder } from './projectFolders'
 import { parseAmbioUrl, parseLaunchRequests, resolvePathLaunch, type LaunchRequest } from './launchRequests'
 import { containsEditorPath, EditorFiles } from './editorFiles'
 import type { EditorFile, EditorOpenRequest } from '../src/shared/editorFiles'
@@ -308,6 +309,7 @@ function saveRecentProjects(projects: ProjectConfig[]): void {
   const temp = `${PROJECTS_FILE}.tmp`
   fs.writeFileSync(temp, JSON.stringify(projects, null, 2))
   fs.renameSync(temp, PROJECTS_FILE)
+  hostRuntime?.projectsChanged()
   // File → Open Recent mirrors the registry.
   if (app.isReady()) refreshApplicationMenu()
 }
@@ -403,6 +405,31 @@ function openExternalIfWeb(url: string): void {
     const parsed = new URL(url)
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') void shell.openExternal(parsed.href).catch(() => {})
   } catch { /* not a URL */ }
+}
+
+/** A new empty folder that an agent (or the person) builds into, registered as a project. */
+function createProject(parentDir: string, name: string): ProjectConfig {
+  const safe = sanitizeProjectName(name)
+  if (!safe) throw new Error('Project name is empty or contains only invalid characters.')
+  if (!parentDir) throw new Error('No location was chosen for the project.')
+  const rootPath = join(parentDir, safe)
+  if (fs.existsSync(rootPath) && fs.readdirSync(rootPath).length > 0) {
+    throw new Error(`A non-empty folder named "${safe}" already exists here.`)
+  }
+  fs.mkdirSync(rootPath, { recursive: true })
+  const config: ProjectConfig = completeSourceBoundaries({
+    id: createProjectId(),
+    name: safe,
+    rootPath,
+    creationSource: 'new-project',
+    rootIsEmpty: true,
+    ignoredPaths: [],
+    languageOverrides: {},
+    layoutPreferences: { zoom: 1, panX: 0, panY: 0 },
+    openedAt: Date.now(),
+  }, [])
+  upsertRecentProject(config)
+  return config
 }
 
 /** The project for a folder chosen by the user, registering it if new. */
@@ -1697,30 +1724,7 @@ function setupIPC(): void {
   // Create a project from scratch: make an empty folder that an agent (or the
   // user) can build into, then hand back a config the renderer opens like any
   // other project. The live Floor then materializes files as they appear.
-  ipcMain.handle('project:create', async (_event, { parentDir, name }: { parentDir: string; name: string }) => {
-    const safe = sanitizeProjectName(name)
-    if (!safe) throw new Error('Project name is empty or contains only invalid characters.')
-    if (!parentDir) throw new Error('No location was chosen for the project.')
-    const rootPath = join(parentDir, safe)
-    if (fs.existsSync(rootPath) && fs.readdirSync(rootPath).length > 0) {
-      throw new Error(`A non-empty folder named "${safe}" already exists here.`)
-    }
-    fs.mkdirSync(rootPath, { recursive: true })
-    const id = createProjectId()
-    const config: ProjectConfig = completeSourceBoundaries({
-      id,
-      name: safe,
-      rootPath,
-      creationSource: 'new-project',
-      rootIsEmpty: true,
-      ignoredPaths: [],
-      languageOverrides: {},
-      layoutPreferences: { zoom: 1, panX: 0, panY: 0 },
-      openedAt: Date.now(),
-    }, [])
-    upsertRecentProject(config)
-    return config
-  })
+  ipcMain.handle('project:create', async (_event, { parentDir, name }: { parentDir: string; name: string }) => createProject(parentDir, name))
 
   // A project folder was moved or renamed. Repoint the project at its new
   // location so its map, layout and history come along, rather than making
@@ -3200,6 +3204,25 @@ function setupIPC(): void {
     mappingLaunches.set(id, pending)
     return pending
   })
+  /**
+   * A project added from a paired device is indexed at once, so its map and
+   * Explorer work there. Like a project first opened for one file, its setup
+   * is still offered on the desktop.
+   */
+  const addedFromDevice = async (project: ProjectConfig, added: boolean) => {
+    if (added) project = updateRegistryProject(project.id, current => ({ ...current, openedForCode: true }))
+    const registering = publishedArchdPorts().then(ports => ports && archdJson('/api/workspace', {
+      method: 'POST',
+      body: JSON.stringify({
+        workspaceId: project.id, name: project.name, rootPath: project.rootPath,
+        ignoredPaths: project.ignoredPaths, sourceBoundariesReviewedAt: project.sourceBoundariesReviewedAt,
+      }),
+    })).then(answer => { if (answer && answer.status !== 200) console.error('[main] could not index a project added from a device:', answer.body?.error) },
+      error => console.error('[main] could not index a project added from a device:', error))
+    // A large folder takes longer to index than the device waits.
+    await Promise.race([registering, new Promise(resolve => setTimeout(resolve, 5000))])
+    return { id: project.id, name: project.name }
+  }
   // The host core runs host turns through the same `deliver` as the desktop.
   // A host that cannot open leaves the rest of Ambio working.
   hostStartup = startRemoteHost({
@@ -3214,6 +3237,21 @@ function setupIPC(): void {
     models: client => client === CHAT_DELIVERY ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
     attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
     projectRoot: workspaceId => loadRecentProjects().find(project => project.id === workspaceId)?.rootPath,
+    addProjects: {
+      folders: path => listFolders(path, userProjects(), os.homedir()),
+      open: async path => {
+        const root = projectFolder(path, os.homedir())
+        const existing = findProjectByRoot(loadRecentProjects(), root)
+        return addedFromDevice(existing ? updateRegistryProject(existing.id, project => ({ ...project, openedAt: Date.now(), hiddenFromRecents: false })) : registerFolder(root), !existing)
+      },
+      create: async (parent, name) => {
+        const root = join(parentFolder(parent), sanitizeProjectName(name))
+        // An empty folder that is a project already stays that project.
+        const existing = findProjectByRoot(loadRecentProjects(), root)
+        if (existing) throw new Error(`"${existing.name}" is already a project here.`)
+        return addedFromDevice(createProject(parent, name), true)
+      },
+    },
     handoff: async target => {
       const win = mainWindow
       if (!win || win.isDestroyed() || win.webContents.isLoadingMainFrame()) return false
@@ -3260,6 +3298,7 @@ function setupIPC(): void {
     chatLead: (workspaceId, chatId, teamId, teamAccess) => { teamEngine?.bindLead(workspaceId, `chat:${chatId}`, teamId, { memberAccess: teamAccess }) },
     teams: {
       list: () => (teamEngine?.list() ?? []).map(teamOffer),
+      get: id => teamEngine?.list().find(team => team.id === id),
       save: team => teamOffer(teamEngine!.save(team)),
       session: (workspaceId, conversationId) => {
         const session = teamEngine?.snapshot(workspaceId).find(item => item.lead.threadId === conversationId)

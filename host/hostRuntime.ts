@@ -246,6 +246,9 @@ export class HostRuntime {
     return revoked
   }
 
+  /** A project was added, renamed or removed on this computer. */
+  projectsChanged() { this.gateway?.projectsChanged() }
+
   /** Changes what a device may do; its connections close so it signs in under the new grants. */
   setGrants(deviceId: string, grants: RemoteGrantChange): RemoteStatus {
     const device = this.devices.active(deviceId)

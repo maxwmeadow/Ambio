@@ -303,7 +303,10 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `e2e-windows-take-focus` On Windows, running `playwright test` takes Max out of a fullscreen game, though the window opens with `showInactive()` and `skipTaskbar` (`electron/main.ts`). Make test windows unable to take the screen (off screen, or a separate desktop) while screenshots still render. Until then, ask before running e2e on a computer in use. (Max, 2026-12-24)
+- ⬜ `gdb-without-dap` `gdb_live_test.go` and `lldb_test.go` fail instead of skipping where GDB is too old for `--interpreter=dap` ("Interpreter `dap' unrecognized"), as on Max's PC. Probe for it, and tell the person when an investigation needs a newer GDB. (2026-12-24, merge checks)
 - ⬜ `agent-update-live` Watch Ambio update each real CLI once (`claude update`, `codex update`, `copilot update`, `agy update`, `grok update`, Cursor's `agent update`, `devin update`). Muse's `update` command is assumed, not documented. Only the npm route has been run, against a stand-in registry. (2026-12-24)
+- (2026-12-23, seen while fixing the phone's Explorer) `adapters/node/recorder.test.mjs`, "TypeScript that needs transforming", fails on main on Max-Laptop with Node v26.14.0: the recorded run writes no `.evidence` folder.
 - ❓ `account-computers-on-phone` Signing in on a computer does not show it on the phone; each computer is paired by QR code, which pins its key. Should the phone list the account's other computers and offer to pair them? The accounts service would then know which computers an account has. (2026-12-23)
 - ⬜ `muse-skills-test-cleanup` `electron/museTurns.test.mjs`, "Muse's skills are listed from a session it does not keep", fails on Windows: removing its temporary folder gives EPERM. (2026-12-23)
 - ⬜ `first-layout-overwrites` When a project's map first opens, the layout it makes for unplaced systems is saved without checking for one saved meanwhile, so positions an agent or phone just set can be replaced (AmbioCanvas `initialLayouts`). Seen in `agent-questions.spec.ts`, whose setup now waits for it. (2026-12-23)

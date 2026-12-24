@@ -67,9 +67,14 @@ export function installMethod(hostId: string, launcher: DriverLauncher, realpath
 }
 
 export interface CommandResult { code: number | null; stdout: string; stderr: string; timedOut?: boolean }
-type RunCommand = (launcher: DriverLauncher, args: string[], timeoutMs: number, env?: Readonly<Record<string, string>>) => Promise<CommandResult>
+type RunCommand = (launcher: DriverLauncher, args: string[], timeoutMs: number, env?: Readonly<Record<string, string>>, outlives?: boolean) => Promise<CommandResult>
 
-const runCommand: RunCommand = (launcher, args, timeoutMs, extra) => new Promise(resolve => {
+/**
+ * `outlives` keeps the program going when Ambio closes: an update stopped
+ * halfway leaves a broken CLI. Its output goes to a file, since writing to a
+ * pipe nobody holds any more would end it.
+ */
+const runCommand: RunCommand = (launcher, args, timeoutMs, extra, outlives = false) => new Promise(resolve => {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extra }
   if (launcher.bundledNode) env.ELECTRON_RUN_AS_NODE = '1'
   else delete env.ELECTRON_RUN_AS_NODE
@@ -78,7 +83,24 @@ const runCommand: RunCommand = (launcher, args, timeoutMs, extra) => new Promise
     const key = Object.keys(env).find(name => name.toLowerCase() === 'path') ?? 'PATH'
     env[key] = [dirname(launcher.command), env[key]].filter(Boolean).join(process.platform === 'win32' ? ';' : ':')
   }
-  const child = spawn(launcher.command, [...launcher.args, ...args], { cwd: os.tmpdir(), env, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
+  const options = { cwd: os.tmpdir(), env, windowsHide: true, shell: false }
+  if (outlives) {
+    const log = join(os.tmpdir(), `ambio-agent-update-${randomUUID()}.log`), output = fs.openSync(log, 'w')
+    let timedOut = false
+    const child = spawn(launcher.command, [...launcher.args, ...args], { ...options, detached: true, stdio: ['ignore', output, output] })
+    fs.closeSync(output)
+    const timer = setTimeout(() => { timedOut = true; child.kill() }, timeoutMs)
+    const finish = (code: number | null, failure = '') => {
+      clearTimeout(timer)
+      let text = ''
+      try { text = fs.readFileSync(log, 'utf8').slice(-65536); fs.rmSync(log, { force: true }) } catch { /* the outcome is read from the program itself */ }
+      resolve({ code, stdout: '', stderr: text || failure, timedOut })
+    }
+    child.once('error', error => finish(null, error.message))
+    child.once('close', code => finish(code))
+    return
+  }
+  const child = spawn(launcher.command, [...launcher.args, ...args], { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = '', stderr = '', timedOut = false
   child.stdout.setEncoding('utf8').on('data', chunk => { stdout = (stdout + chunk).slice(-65536) })
   child.stderr.setEncoding('utf8').on('data', chunk => { stderr = (stderr + chunk).slice(-65536) })
@@ -255,8 +277,8 @@ export class AgentVersions {
       if ((this.options.inUse ?? programInUse)(programFile(target.launcher))) return fail('It is open in another window. Close it there, then update.')
       const npm = this.options.npm(method.prefix)
       if (!npm) return fail(`Ambio could not find npm. Run npm install -g ${method.package}@latest to update it.`)
-      result = await this.run(npm, ['install', '-g', '--prefix', method.prefix, '--no-fund', '--no-audit', `${method.package}@${latest ?? 'latest'}`], 10 * 60_000)
-    } else result = await this.run(target.launcher, ['update'], 10 * 60_000)
+      result = await this.run(npm, ['install', '-g', '--prefix', method.prefix, '--no-fund', '--no-audit', `${method.package}@${latest ?? 'latest'}`], 10 * 60_000, undefined, true)
+    } else result = await this.run(target.launcher, ['update'], 10 * 60_000, undefined, true)
     this.options.onUpdated(hostId)
     const after = this.installed().find(item => item.id === hostId)
     if (!after) return fail('The update left no working program behind. Install it again.')

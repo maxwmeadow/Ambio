@@ -286,6 +286,26 @@ test('Explorer pages one indexed project, finds literal code and hands the verif
   assert.equal(opened.length, 2)
 })
 
+test('Explorer tells a project this computer never indexed from an empty one, and looks again', async t => {
+  let indexed = false
+  let files = []
+  const { remote } = setup(t, undefined, {
+    projectRoot: () => tempDir(),
+    archd: async url => url === '/api/snapshot/ws1' ? { status: 200, body: { files, systems: [] } }
+      : url === '/api/workspace-scope/ws1' ? { status: 200, body: { indexed } } : { status: 404, body: null },
+  })
+  const list = async () => (await remote.run(phone, 'q', 'explorer.list', { workspaceId: 'ws1', view: 'files' })).result
+  assert.deepEqual(await list(), { items: [], unindexed: true })
+  indexed = true
+  files = [{ id: 'f', relPath: 'a.ts' }]
+  const page = await list()
+  assert.equal(page.unindexed, undefined)
+  assert.deepEqual(page.items.map(item => item.name), ['a.ts'])
+  const empty = setup(t, undefined, { projectRoot: () => tempDir(), archd: async url =>
+    ({ status: 200, body: url.startsWith('/api/workspace-scope/') ? { indexed: true } : { files: [], systems: [] } }) })
+  assert.deepEqual((await empty.remote.run(phone, 'q', 'explorer.list', { workspaceId: 'ws1', view: 'files' })).result, { items: [] })
+})
+
 test('a phone searches the conversations of its own projects, and a computer without search says so', async t => {
   const asked = []
   const hit = { workspaceId: 'ws1', conversationId: 'c1', title: 'Limits', client: 'codex', at: 1, turnId: 't1', part: 'reply', snippet: 'the usage reset' }
@@ -540,6 +560,76 @@ test('a phone makes a team: read from its draft, checked and saved by the comput
   // Making teams needs the converse grant.
   current.grants = { ...current.grants, converse: false }
   assert.equal((await remote.run(phone, 'r4', 'team.save', { team: draft })).error.code, 'forbidden')
+})
+
+test('a phone trusted with everything lists folders and adds projects; any other may not', async t => {
+  const asked = []
+  const addProjects = {
+    folders: async path => { asked.push(['folders', path]); return { path: '/code', name: 'code', folders: [] } },
+    open: async path => { asked.push(['open', path]); if (path === '/') throw new Error('Choose a folder inside this one.'); return { id: 'ws9', name: 'app' } },
+    create: async (parent, name) => { asked.push(['create', parent, name]); return { id: 'ws10', name } },
+  }
+  const trusted = { ...DEFAULT_GRANTS, projects: ['ws1'], allProjects: true, ceiling: 'full' }
+  const { remote, current } = setup(t, trusted, { addProjects })
+  assert.equal((await remote.run(phone, 'a1', 'folders.list', {})).result.path, '/code')
+  assert.equal((await remote.run(phone, 'a2', 'folders.list', { path: '' })).ok, true)
+  assert.deepEqual((await remote.run(phone, 'a3', 'project.open', { path: '/code/app' })).result, { id: 'ws9', name: 'app' })
+  assert.deepEqual((await remote.run(phone, 'a4', 'project.create', { parent: '/code', name: 'game' })).result, { id: 'ws10', name: 'game' })
+  assert.deepEqual(asked, [['folders', undefined], ['folders', ''], ['open', '/code/app'], ['create', '/code', 'game']])
+  assert.equal((await remote.run(phone, 'a5', 'project.open', { path: '/' })).error.message, 'Choose a folder inside this one.')
+  assert.equal((await remote.run(phone, 'a6', 'project.create', { parent: '/code' })).error.code, 'invalid')
+  asked.length = 0
+  for (const less of [{ allProjects: undefined }, { ceiling: 'commands' }, { converse: false }]) {
+    current.grants = { ...trusted, ...less }
+    for (const op of ['folders.list', 'project.open', 'project.create']) {
+      assert.equal((await remote.run(phone, 'b', op, { path: '/code', parent: '/code', name: 'x' })).error.code, 'forbidden', `${op} ${JSON.stringify(less)}`)
+    }
+  }
+  assert.deepEqual(asked, [])
+  assert.equal((await setup(t, trusted).remote.run(phone, 'c', 'folders.list', {})).error.code, 'unavailable')
+})
+
+test('a phone changes a saved team, and what it does not show stays as it was', async t => {
+  let team = {
+    id: 't1', name: 'Builders', leadInstructions: 'Plan first.', maxChildren: 3, isolation: 'shared', createdAt: 1, updatedAt: 5,
+    lead: [{ client: 'claude-code', model: 'opus' }, { client: 'claude-code', model: 'sonnet' }],
+    roles: [
+      { id: 'executor', name: 'Executor', purpose: 'My own words.', candidates: [{ client: 'ambio-chat', connection: 'c1', model: 'm' }, { client: 'claude-code' }] },
+      { id: 'reviewer', name: 'Reviewer', purpose: 'Check it.', candidates: [{ client: 'claude-code' }] },
+    ],
+  }
+  let clients = ['claude-code']
+  const teams = {
+    list: () => [{ id: 't1', name: team.name, lead: team.lead[0], leadName: 'Claude Code', roles: [], clients }],
+    get: id => (id === 't1' ? structuredClone(team) : undefined),
+    session: () => undefined, stop: async () => {}, leads: () => [],
+    save: next => { team = { ...next, createdAt: 1, updatedAt: 6 }; return teams.list()[0] },
+  }
+  const { remote, current } = setup(t, undefined, { teams })
+  const { result: shown } = await remote.run(phone, 'e1', 'team.get', { teamId: 't1' })
+  assert.deepEqual(shown, {
+    id: 't1', updatedAt: 5, name: 'Builders', lead: { client: 'claude-code', model: 'opus' }, maxChildren: 3, isolation: 'shared',
+    roles: [{ id: 'executor', name: 'Executor', member: { client: 'ambio-chat', model: 'm' } }, { id: 'reviewer', name: 'Reviewer', member: { client: 'claude-code' } }],
+  })
+  // Renamed, the lead now what its backup was, and the reviewer dropped.
+  const change = { ...shown, name: 'Makers', lead: { client: 'claude-code', model: 'sonnet' }, roles: [shown.roles[0]] }
+  assert.equal((await remote.run(phone, 'e2', 'team.save', { team: change })).ok, true)
+  assert.equal(team.id, 't1')
+  assert.equal(team.name, 'Makers')
+  assert.equal(team.leadInstructions, 'Plan first.')
+  assert.deepEqual(team.lead, [{ client: 'claude-code', model: 'sonnet' }])
+  assert.deepEqual(team.roles, [{ id: 'executor', name: 'Executor', purpose: 'My own words.', candidates: [{ client: 'ambio-chat', model: 'm', connection: 'c1' }, { client: 'claude-code' }] }])
+
+  // Changed since it was opened, gone, beyond this phone's limit, or without the grant: nothing is saved.
+  assert.equal((await remote.run(phone, 'e3', 'team.save', { team: change })).error.code, 'conflict')
+  assert.equal((await remote.run(phone, 'e4', 'team.get', { teamId: 'gone' })).error.code, 'not-found')
+  assert.equal((await remote.run(phone, 'e5', 'team.save', { team: { ...change, id: 'gone' } })).error.code, 'not-found')
+  clients = ['claude-code', 'codex']
+  assert.equal((await remote.run(phone, 'e6', 'team.get', { teamId: 't1' })).error.code, 'not-found')
+  assert.equal((await remote.run(phone, 'e7', 'team.save', { team: { ...change, updatedAt: 6 } })).error.code, 'not-found')
+  current.grants = { ...current.grants, converse: false }
+  assert.equal((await remote.run(phone, 'e8', 'team.get', { teamId: 't1' })).error.code, 'forbidden')
+  assert.equal(team.updatedAt, 6)
 })
 
 test('a phone reads the to-do list a conversation shows, only in its own projects', async t => {

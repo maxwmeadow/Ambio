@@ -28,6 +28,7 @@
 }
 .ambio-infra-sidebar__group-head h3 {
   margin: 0;
+  white-space: nowrap;
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -36,7 +37,9 @@
 }
 .ambio-infra-sidebar__group-head button,
 .ambio-infra-sidebar__decide button {
+  flex: none;
   padding: 3px 8px;
+  white-space: nowrap;
   border: 1px solid light-dark(#2d625c, var(--dark-accent));
   border-radius: 2px;
   background: light-dark(#2d625c, var(--dark-action));

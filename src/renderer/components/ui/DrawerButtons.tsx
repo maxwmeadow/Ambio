@@ -8,6 +8,7 @@ import '../../styles/pinnedQuestion.css'
 import { useDrawerStore, type CodeDrawer, type MapDrawer } from '../../store/drawerStore'
 import { sessionsNotice } from '../sessionListModel'
 import { useInfraNotice } from '../useInfraNotice'
+import { Chevron } from './Chevron'
 
 type Drawer = MapDrawer | CodeDrawer
 
@@ -21,7 +22,7 @@ export const DRAWERS: Record<Drawer, { name: string; icon: ReactNode; command?: 
 
 /**
  * The drawer's buttons, one per thing it can show. A click opens it and a
- * click on the lit one closes the drawer. They never move: open, they are the
+ * click on the lit one closes the drawer, as CollapseDrawer does. They never move: open, they are the
  * start of the drawer's title bar; closed, they are all that is left of it.
  */
 export function MapDrawerButtons() {
@@ -34,6 +35,16 @@ export function MapDrawerButtons() {
 export function CodeDrawerButtons() {
   const open = useDrawerStore(s => s.code)
   return <DrawerButtons open={open} drawers={['systems', 'files', 'sessions']} onClick={useDrawerStore.getState().toggleCode} />
+}
+
+/** Ends the title bar of the open drawer. Its button above brings the list back, so focus goes there. */
+export function CollapseDrawer({ drawer, onCollapse }: { drawer: Drawer; onCollapse: () => void }) {
+  return <button type="button" className="ambio-drawer__add" aria-label="Collapse sidebar" title="Collapse sidebar"
+    onClick={event => {
+      event.currentTarget.closest('.ambio-map-workspace, .ambio-code-workspace')
+        ?.querySelector<HTMLElement>(`.ambio-drawer-buttons [data-drawer="${drawer}"]`)?.focus()
+      onCollapse()
+    }}><Chevron direction="left" /></button>
 }
 
 function DrawerButtons<T extends Drawer>({ open, drawers, onClick, infra }: {

@@ -259,7 +259,7 @@ export function InfraSidebar() {
               <h3>Found in your code</h3>
               {proposals.length > 1 && (
                 <button type="button" disabled={busy !== null} onClick={() => void decide(proposals, 'confirmed')}>
-                  {busy === 'all' ? 'Saving…' : `Confirm all ${proposals.length}`}
+                  {busy === 'all' ? 'Saving…' : 'Confirm all'}
                 </button>
               )}
             </div>

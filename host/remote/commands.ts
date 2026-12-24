@@ -10,7 +10,7 @@ import type { InstructionFileText, InstructionSaveResult, MemoryNoteText, Memory
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
-import { authorize, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
+import { authorize, mayAddProjects, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
 import { CAPABILITY_ORDER, effectiveCapability, route, ROUTES, startsRemotely, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
 import { AGENT_ACCESS, CHAT_DELIVERY, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
 import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
@@ -31,7 +31,7 @@ import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
 import { createHash } from 'node:crypto'
 import { chatRouteModel } from '../../src/shared/agentChat.ts'
 import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, type AgentTeam, type TeamMember } from '../../src/shared/agentTeams.ts'
-import { teamFromDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
+import { teamForEditing, teamFromDraft, type TeamDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
 import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
 import type { BackgroundTask } from '../../src/shared/backgroundTasks.ts'
 import type { AgentTodoList } from '../../src/shared/agentTodos.ts'
@@ -39,6 +39,7 @@ import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
 import { STEER_MAX } from '../../src/shared/remote/changes.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
 import type { ResumeEntry } from '../../src/shared/agentResume.ts'
+import type { AddedProject, FolderPage } from '../../src/shared/remote/projects.ts'
 import { SEARCH_QUERY_MAX, type ConversationHit } from '../../src/shared/conversationSearch.ts'
 import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
 
@@ -63,6 +64,12 @@ export interface ComputerReads {
   available?: (client: string) => boolean
   /** A project's folder on this computer, for images its replies name (`image.read`). */
   projectRoot?: (workspaceId: string) => string | undefined
+  /** Adding projects from another device (electron/projectFolders.ts). Each throws why it cannot be done. */
+  addProjects?: {
+    folders(path?: string): Promise<FolderPage>
+    open(path: string): Promise<AddedProject>
+    create(parent: string, name: string): Promise<AddedProject>
+  }
   /** Where Codex keeps the images it generates; default codexGeneratedImages(). */
   codexImages?: string
   /** Where photos and files from phones are kept until a message names them. */
@@ -113,7 +120,9 @@ export interface ComputerReads {
     stop(sessionId: string, taskId: string): Promise<unknown>
     /** Every lead conversation in a project, with its tasks' conversations (desktop ids). */
     leads(workspaceId: string): Array<{ conversationId: string; tasks: string[] }>
-    /** Saves a new team, checked as the desktop's editor checks it; throws why it cannot be saved. */
+    /** A saved team in full, to change it from another device. */
+    get?(id: string): AgentTeam | undefined
+    /** Saves a new or changed team, checked as the desktop's editor checks it; throws why it cannot be saved. */
     save?(team: AgentTeam): TeamOffer
   }
 }
@@ -474,12 +483,49 @@ export class RemoteCommands {
           this.record(principal, operation, workspaceId, undefined, undefined, 'accepted')
           return writing.then(result => ({ ok: true as const, result }), error => refused('conflict', error instanceof Error ? error.message : 'The memory could not be changed'))
         }
+        case 'folders.list':
+        case 'project.open':
+        case 'project.create': {
+          const adding = this.computer.addProjects
+          if (!adding) return refused('unavailable', 'This computer cannot add projects from another device. Update Ambio on it.')
+          const grants = this.grantsFor(principal)
+          const allowed = authorize(principal, grants, operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          if (!mayAddProjects(grants)) return refused('forbidden', 'This phone may use only some projects, or has limited access. Pair it again on the computer to add projects.')
+          const failed = (error: unknown) => {
+            const message = error instanceof Error ? error.message : 'That could not be done on the computer'
+            if (operation !== 'folders.list') this.record(principal, operation, undefined, undefined, undefined, 'refused', message)
+            return refused('invalid', message)
+          }
+          if (operation === 'folders.list') {
+            // An empty path is the list of drives.
+            const path = input.path === undefined || input.path === '' ? input.path : text(input.path, 'path', 4096)
+            return adding.folders(path).then(result => ({ ok: true as const, result }), failed)
+          }
+          const made = operation === 'project.open' ? adding.open(text(input.path, 'path', 4096)) : adding.create(text(input.parent, 'parent', 4096), text(input.name, 'name', 120))
+          return made.then(result => {
+            this.record(principal, operation, result.id, undefined, undefined, 'accepted')
+            return { ok: true as const, result }
+          }, failed)
+        }
+        case 'team.get': {
+          const teams = this.computer.teams
+          if (!teams?.get) return refused('unavailable', 'This computer cannot change teams from another device. Update Ambio on it.')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const team = this.editableTeam(principal, text(input.teamId, 'teamId'))
+          return team ? { ok: true, result: teamForEditing(team) } : refused('not-found', 'This team is no longer on the computer.')
+        }
         case 'team.save': {
           const teams = this.computer.teams
           if (!teams?.save) return refused('unavailable', 'This computer cannot make teams from another device. Update Ambio on it.')
           const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
           if (!allowed.ok) return refused(allowed.code, allowed.message)
-          const team = teamFromDraft(input.team)
+          const draft = input.team as Partial<TeamDraft> | undefined
+          const saved = draft?.id === undefined ? undefined : this.editableTeam(principal, text(draft.id, 'team.id'))
+          if (draft?.id !== undefined && !saved) return refused('not-found', 'This team is no longer on the computer.')
+          if (saved && saved.updatedAt !== draft?.updatedAt) return refused('conflict', 'This team changed on the computer. Go back and open it again.')
+          const team = teamFromDraft(input.team, saved)
           if (typeof team === 'string') return refused('invalid', team)
           try {
             const offer = teams.save(team)
@@ -710,6 +756,13 @@ export class RemoteCommands {
       return [{ client: `team:${team.id}`, label: team.name, models: [], access: [], unset: levels.effective, canSteer: false, team: { lead: team.leadName, roles: team.roles, clients: team.clients } }]
     })
     return [...agents, ...teams]
+  }
+
+  /** A saved team this device may change: one whose members all stay within its limit, as it is offered. */
+  private editableTeam(principal: Principal, id: string): AgentTeam | undefined {
+    const teams = this.computer.teams
+    const offer = teams?.list().find(item => item.id === id)
+    return offer && this.teamLevels(offer.clients, this.grantsFor(principal)?.ceiling) ? teams?.get?.(id) : undefined
   }
 
   /**

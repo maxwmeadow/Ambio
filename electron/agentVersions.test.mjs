@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -141,4 +142,30 @@ test('npm is found beside the packages it installed, else beside Node', t => {
   const script = path.join(prefix, 'node_modules', 'npm', 'bin', 'npm-cli.js')
   fs.mkdirSync(path.dirname(script), { recursive: true }); fs.writeFileSync(script, '')
   assert.deepEqual(findNpm(prefix, 'node').args, [script])
+})
+
+test('an update finishes even when Ambio closes during it', async t => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-agent-update-quit-')))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
+  const program = path.join(directory, 'agent.cjs'), started = path.join(directory, 'started'), finished = path.join(directory, 'finished')
+  // Prints after its parent is gone, as an updater reporting progress does.
+  fs.writeFileSync(program, `
+    const fs = require('node:fs')
+    if (process.argv[2] === '--version') console.log('1.0.0')
+    else { fs.writeFileSync(${JSON.stringify(started)}, ''); setTimeout(() => { console.log('installing'); setTimeout(() => fs.writeFileSync(${JSON.stringify(finished)}, ''), 200) }, 1000) }`)
+  const app = `
+    import fs from 'node:fs'
+    import { AgentVersions } from ${JSON.stringify(new URL('./agentVersions.ts', import.meta.url).href)}
+    const versions = new AgentVersions({
+      directory: ${JSON.stringify(directory)}, home: ${JSON.stringify(directory)},
+      targets: () => [{ id: 'devin-cli', label: 'Devin', available: true, launcher: { command: process.execPath, args: [${JSON.stringify(program)}] } }],
+      hasActiveRun: () => false, autoUpdate: () => true, npm: () => undefined, onChanged() {}, onUpdated() {}, fetch: async () => ({ ok: false, text: async () => '' }),
+    })
+    void versions.update('devin-cli')
+    setInterval(() => { if (fs.existsSync(${JSON.stringify(started)})) process.exit(0) }, 20)`
+  const { status, stderr } = spawnSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', '--input-type=module', '-e', app], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, TEMP: directory, TMP: directory, TMPDIR: directory } })
+  assert.equal(status, 0, stderr)
+  assert.equal(fs.existsSync(finished), false)
+  for (let tries = 0; tries < 100 && !fs.existsSync(finished); tries++) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(fs.existsSync(finished), true)
 })
