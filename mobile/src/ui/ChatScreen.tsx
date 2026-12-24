@@ -364,7 +364,6 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const follow = useFollowAction(state, stale)
   const actions: MenuAction[] = [
     ...follow,
-    { label: 'Explore project', icon: 'folder', onPress: () => setExplorer({}) },
     ...(canConverse ? [{ label: 'Continue on desktop', icon: 'computer' as const, onPress: () => setHandoff(true) }] : []),
     { label: 'New conversation', icon: 'new', onPress: () => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } }) },
     ...(turns.length ? [{ label: 'Find in conversation', icon: 'search' as const, onPress: () => setSearch(true) }] : []),
@@ -378,6 +377,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   return (
     <Animated.View style={[styles.screen, { backgroundColor: isNew ? palette.background : palette.chat }, keyboardRoom]}>
       <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined}
+        onExplore={workspaceId && !sendingFirst ? () => setExplorer({}) : undefined}
         parent={parent && { title: parent.title || 'Conversation', onPress: () => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: parent.id } }) }}
         beside={state?.summary.context && <ContextGauge context={state.summary.context} agent={agentName(state.summary.client)} />} />
       {isNew ? (
@@ -499,7 +499,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               : loading || (loadingAgents && !opening) ? <ChatSkeleton composer />
               : !isNew && !opening && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
               : (
-                <Composer onExplore={workspaceId && !sendingFirst ? () => setExplorer({}) : undefined} inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
+                <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
                   text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
                   working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
                   busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}

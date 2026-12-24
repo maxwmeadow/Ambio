@@ -7,6 +7,7 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On your phone, explore a project's systems and files with the folder button at the top of any conversation. It is no longer in the message box's + or the conversation menu.
 - Your phone shows every paired computer in a row at the top, each with whether it is connected. Tap one to show or hide its sessions; the connected ones start on. Hold one for its details.
 - On your phone, **New conversation** floats over your sessions, and the list scrolls behind it to the bottom of the screen.
 
