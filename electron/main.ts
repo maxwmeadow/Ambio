@@ -118,6 +118,7 @@ import {
   removeProjectData,
   writeResumeProjectId,
 } from './projectRegistry'
+import { removeTree } from './removeTree'
 
 // electron-vite injects ELECTRON_RENDERER_URL in dev. The name matters: this
 // used to read VITE_DEV_SERVER_URL, which is vite-plugin-electron's variable
@@ -1830,7 +1831,7 @@ function setupIPC(): void {
     stopArchd()
     await new Promise(resolve => setTimeout(resolve, 500))
     for (const target of [DATA_DIR, PROJECTS_FILE, SETTINGS_FILE, WINDOW_STATE_FILE, LOG_DIR, join(CONFIG_DIR, 'bin'), join(CONFIG_DIR, 'chat'), join(CONFIG_DIR, 'chatgpt')]) {
-      try { fs.rmSync(target, { recursive: true, force: true }) } catch (error) { console.error('[main] could not delete', target, error) }
+      try { await removeTree(target) } catch (error) { console.error('[main] could not delete', target, error) }
     }
     app.relaunch()
     app.exit(0)
@@ -1990,9 +1991,7 @@ function setupIPC(): void {
     upsertRecentProject({ ...config, openedAt: Date.now(), hiddenFromRecents: false })
     return refreshProjectDiskState(loadRecentProjects().find(project => project.id === config.id)!)
   })
-  ipcMain.handle('project:purge-trash', (_event, trashId: string) => {
-    fs.rmSync(trashEntryPath(DATA_DIR, trashId), { recursive: true, force: true })
-  })
+  ipcMain.handle('project:purge-trash', (_event, trashId: string) => removeTree(trashEntryPath(DATA_DIR, trashId)))
 
   // ─── Backups, export and import ──────────────────────────────────────────
   const archdJson = async (path: string, init: RequestInit = {}): Promise<{ status: number; body: any }> => {
@@ -3960,7 +3959,7 @@ app.whenReady().then(() => {
 
   checkWhatsNew()
   // Recently Deleted keeps maps for 30 days.
-  try { purgeExpiredTrash(DATA_DIR) } catch (error) { console.error('[main] trash purge failed', error) }
+  void purgeExpiredTrash(DATA_DIR).catch(error => console.error('[main] trash purge failed', error))
   setupIPC()
   if (!mainWindow) createWindow()
   if (!IS_E2E || IS_E2E_EDITOR_OPEN) archdStartup = startOrAttachArchd()

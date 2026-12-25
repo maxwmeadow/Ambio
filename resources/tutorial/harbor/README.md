@@ -15,3 +15,5 @@ anywhere: change it as much as you like.
 - `src/loyalty` gives points for every order.
 - `src/storage` talks to Postgres and caches in Redis.
 - `src/notifications` sends email through SendGrid.
+
+Agents working here read [AGENTS.md](AGENTS.md) first.

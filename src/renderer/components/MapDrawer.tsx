@@ -9,7 +9,7 @@ import { SessionList } from './SessionList'
 import { SheetRailContents } from './SheetRail'
 import { CollapseDrawer, DRAWERS, MapDrawerButtons } from './ui/DrawerButtons'
 
-const TUTORIAL_TARGETS = { drawings: 'sheet-rail', sessions: undefined, infra: 'infra-sidebar' }
+const TUTORIAL_TARGETS = { drawings: 'sheet-rail', sessions: 'sessions', infra: 'infra-sidebar' }
 
 /** The Map's left side: Drawings, Sessions or Infrastructure (drawerStore.ts). */
 export function MapDrawer() {

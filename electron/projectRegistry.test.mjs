@@ -178,7 +178,7 @@ test('a trashed map is listed, restored once, and purged after 30 days', async (
     const fresh = path.join(dataDir, '.trash', 'p4-1')
     fs.mkdirSync(fresh)
     writeTrashMeta(fresh, { ...config, id: 'p4' }, Date.now())
-    assert.equal(purgeExpiredTrash(dataDir), 2)
+    assert.equal(await purgeExpiredTrash(dataDir), 2)
     assert.deepEqual(fs.readdirSync(path.join(dataDir, '.trash')).sort().map(name => name.replace(/-\d{13}$/, '-t')), ['p4-1', 'p5-t', 'unknown'])
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true })

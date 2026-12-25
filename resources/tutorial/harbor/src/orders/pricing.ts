@@ -5,9 +5,9 @@ import type { OrderLine } from './orderTypes'
 const TAX_RATE = 0.0825
 
 /**
- * Prices a cart. Tax is worked out per line and rounded per line, which is
- * why a large order can come to a cent more than the receipt says (see the
- * saved investigation "Checkout total off by a cent").
+ * Prices a cart. Tax is rounded on each line, so an order with several lines
+ * can come out a cent away from tax on the whole order (see the saved
+ * investigation "Checkout total off by a cent").
  */
 export async function priceLines(shopId: string, lines: OrderLine[]): Promise<Cents> {
   const lineTotals = await Promise.all(lines.map(async line => {

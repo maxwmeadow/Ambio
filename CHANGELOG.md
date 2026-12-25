@@ -17,6 +17,7 @@ leave out details they would never look for.
 - **The Dynamic Island follows your work by itself** when you send a message or open a running conversation. Turn it off under Notifications on the phone.
 - **Agents can start a session with one of your teams**, not only a single agent. Nobody on it gets more access than the agent that started it.
 - **JetBrains AI Assistant and Air** can use Ambio. Turn it on in the IDE’s MCP settings after adding it.
+- **A new Getting Started tour** that matches today’s Ambio. Answer an agent’s question on the map, step through a real recorded bug, and see Sessions and Memory. Find it under Help.
 
 ### Fixed
 
@@ -29,6 +30,9 @@ leave out details they would never look for.
 - **The Agents page notices when Ambio is switched off or broken** in another app, and Repair fixes it. Test connection now tries what that app would run.
 - **Copilot in VS Code and Devin on Mac** now find Ambio. Setups from earlier versions move over by themselves.
 - **On Linux, agents can start Ambio while it is closed** when you use the AppImage.
+- **Start Tutorial Over works on Windows** instead of failing to open the tutorial project.
+- **Maps you import can be edited right away**, without a review in Source Control first.
+- **Memory shows your project’s instruction files** before any agent is installed.
 - **Nothing about your computer goes into shared project settings** when you add Ambio to Cursor, Copilot or Antigravity.
 
 ## [0.2.4] - 2026-12-24
