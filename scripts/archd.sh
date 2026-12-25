@@ -69,7 +69,10 @@ case "${1:-build}" in
     ;;
   test)
     shift
-    go test ./... "$@"
+    # -count=1: to cache a result, go test resolves every path the tests
+    # touched. internal/api touches so many that on Windows it kept a core busy
+    # for minutes after its tests had finished.
+    go test -count=1 ./... "$@"
     ;;
   vet)
     go vet ./...
