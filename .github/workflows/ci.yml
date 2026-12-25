@@ -182,6 +182,7 @@ jobs:
       - name: Check archd.exe needs only system DLLs
         if: runner.os == 'Windows'
         run: node scripts/check-archd-imports.mjs
+      - uses: ./.github/actions/dictation-cache
       - run: npm run build
       - name: Test integrated agent with the real harness
         run: npm run test:chat:built
@@ -220,6 +221,7 @@ jobs:
             scripts/archd.sh
       - run: npm ci
       - run: npm run build:archd
+      - uses: ./.github/actions/dictation-cache
       - run: npm run build
       - run: node scripts/playwright-shards.mjs 4 playwright-shards
       # Preserve the archd executable bit. Consumers already have the large

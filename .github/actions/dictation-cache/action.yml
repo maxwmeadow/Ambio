@@ -1,0 +1,17 @@
+name: Dictation cache
+description: Restore the built Whisper engines and models, and save them after a build that had to make them.
+
+# Compiling whisper.cpp was four fifths of `npm run build`. Run this after
+# `npm ci`, which empties node_modules, and before the build.
+# scripts/build-dictation.mjs still decides what is current: an engine whose
+# recorded source revision and flags differ is compiled again, and a model that
+# fails its checksum is downloaded again.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v5
+      with:
+        path: |
+          out/dictation
+          node_modules/.cache/ambio-dictation/build-*/engine.json
+        key: dictation-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-dictation.mjs') }}
