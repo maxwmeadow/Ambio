@@ -25,7 +25,7 @@ export function dictationWav(samples: Int16Array): Buffer {
   return bytes
 }
 
-type DictationRun = { id: string; phase: 'microphone' | 'captured' | 'transcribing'; controller: AbortController; preview?: AbortController }
+type DictationRun = { id: string; phase: 'microphone' | 'captured'; final?: AbortController; preview?: AbortController }
 
 export class Dictation {
   private readonly executable: string
@@ -50,7 +50,7 @@ export class Dictation {
     if (![this.executable, this.model, this.vad].every(existsSync)) {
       throw new Error('Local dictation files are missing. Reinstall Ambio, or run npm run build:dictation in a development checkout.')
     }
-    this.run = { id, phase: 'microphone', controller: new AbortController() }
+    this.run = { id, phase: 'microphone' }
   }
 
   get wantsMicrophone(): boolean { return this.run?.phase === 'microphone' }
@@ -66,10 +66,11 @@ export class Dictation {
 
   reset(): void {
     this.run?.preview?.abort()
-    this.run?.controller.abort()
+    this.run?.final?.abort()
     this.run = undefined
   }
 
+  /** Decodes one segment. A session decodes as many as its recording needs. */
   async transcribe(id: unknown, samples: unknown, vocabulary: unknown, mode: 'preview' | 'final' = 'final'): Promise<string> {
     const run = this.run
     if (!run || run.id !== id || run.phase !== 'captured') throw new Error('This dictation session has ended.')
@@ -78,11 +79,11 @@ export class Dictation {
       throw new Error('Invalid dictation audio.')
     }
     const preview = mode === 'preview'
-    if (preview && run.preview) throw new Error('A dictation preview is already running.')
-    const controller = preview ? new AbortController() : run.controller
+    if (run.final || preview && run.preview) throw new Error('Dictation is already transcribing.')
+    const controller = new AbortController()
     if (preview) run.preview = controller
     else {
-      run.phase = 'transcribing'
+      run.final = controller
       run.preview?.abort()
     }
     try {
@@ -116,11 +117,11 @@ export class Dictation {
       // Process diagnostics can include the project vocabulary.
       const failure = error as { killed?: boolean }
       throw new Error(failure.killed && !controller.signal.aborted
-        ? 'Local transcription timed out. Try a shorter recording.'
+        ? 'Local transcription timed out. Try recording again.'
         : 'Local transcription failed. Try recording again.')
     } finally {
       if (preview) run.preview = undefined
-      else if (this.run === run) this.run = undefined
+      else run.final = undefined
     }
   }
 }

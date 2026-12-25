@@ -11,6 +11,11 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dictate for as long as you like.** Dictation no longer stops after a minute.
+- **Dictation keeps your words.** It carries on when you minimize Ambio or change conversation, and closing the panel puts what you said in your draft.
+
 ## [0.2.5] - 2026-12-24
 
 ### New

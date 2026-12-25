@@ -1,9 +1,10 @@
 export const DICTATION_SAMPLE_RATE = 16_000
-export const DICTATION_MAX_SECONDS = 60
-export const DICTATION_MAX_SAMPLES = DICTATION_SAMPLE_RATE * DICTATION_MAX_SECONDS
+/** The most audio decoded at once, inside Whisper's 30 second window. Recordings have no limit. */
+export const DICTATION_MAX_SAMPLES = DICTATION_SAMPLE_RATE * 28
 export const DICTATION_MAX_HINT_LENGTH = 240
 
 export interface DictationBridge {
+  /** Opens a session, which lasts until `cancel`. */
   begin(id: string): Promise<void>
   captured(id: string): Promise<void>
   preview(id: string, samples: Int16Array, vocabulary: string): Promise<string>

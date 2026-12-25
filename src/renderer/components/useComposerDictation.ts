@@ -1,25 +1,20 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import {
-  DICTATION_MAX_HINT_LENGTH, DICTATION_MAX_SAMPLES, DICTATION_SAMPLE_RATE, type DictationSelection,
-} from '../../shared/dictation'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { DICTATION_MAX_HINT_LENGTH, DICTATION_SAMPLE_RATE, type DictationSelection } from '../../shared/dictation'
+import { DictationRecording } from '../../shared/dictationRecording'
 import captureModule from './dictationCapture.worklet.js?worker&url'
 
 export type { DictationSelection }
-type CaptureRequest = 'preview' | 'finish'
-type AudioCapture = { analyser: AnalyserNode; request(kind: CaptureRequest): Promise<Int16Array> }
+type AudioCapture = { analyser: AnalyserNode; finish(): Promise<void> }
 type Run = {
   id: string
   controller: AbortController
   selection: DictationSelection
-  vocabulary: string
-  preview: string
-  timer?: number
+  recording: DictationRecording
   capture?: AudioCapture
 }
 type Phase = { status: 'starting' | 'transcribing' } | { status: 'recording'; analyser: AnalyserNode }
-const PREVIEW_INTERVAL_MS = 1250
 
-async function captureAudio(run: Run, onLimit: () => void, onDeviceEnded: () => void): Promise<AudioCapture> {
+async function captureAudio(run: Run, onDeviceEnded: () => void): Promise<AudioCapture> {
   const { signal } = run.controller
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone capture is unavailable.')
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -43,17 +38,14 @@ async function captureAudio(run: Run, onLimit: () => void, onDeviceEnded: () => 
     if (context.sampleRate !== DICTATION_SAMPLE_RATE) throw new Error('The microphone could not use the dictation sample rate.')
     await context.audioWorklet.addModule(captureModule)
     signal.throwIfAborted()
-    const processor = new AudioWorkletNode(context, 'ambio-dictation', {
-      channelCount: 1, channelCountMode: 'explicit', processorOptions: { maxSamples: DICTATION_MAX_SAMPLES },
-    })
+    const processor = new AudioWorkletNode(context, 'ambio-dictation', { channelCount: 1, channelCountMode: 'explicit' })
     node = processor
-    const pending = new Map<number, (samples: Int16Array) => void>()
-    let request = 0
-    processor.port.onmessage = event => {
-      if (event.data === 'limit') { onLimit(); return }
-      const { id, samples } = event.data
-      if (samples instanceof Int16Array) pending.get(id)?.(samples)
-    }
+    const finished = new Promise<void>(resolve => {
+      processor.port.onmessage = ({ data }) => {
+        if (data instanceof Int16Array) run.recording.append(data)
+        else resolve()
+      }
+    })
     const analyser = context.createAnalyser()
     analyser.fftSize = 1024
     context.createMediaStreamSource(stream).connect(analyser).connect(processor)
@@ -62,29 +54,16 @@ async function captureAudio(run: Run, onLimit: () => void, onDeviceEnded: () => 
     await context.resume()
     signal.throwIfAborted()
     if (!stream.active) throw new Error('The microphone disconnected.')
-    const requestSamples = async (kind: CaptureRequest) => {
-      try {
-        const waiting = AbortSignal.any([signal, AbortSignal.timeout(2_000)])
-        waiting.throwIfAborted()
-        const id = ++request
-        return await new Promise<Int16Array>((resolve, reject) => {
-          const abort = () => {
-            pending.delete(id)
-            reject(waiting.reason)
-          }
-          waiting.addEventListener('abort', abort, { once: true })
-          pending.set(id, samples => {
-            pending.delete(id)
-            waiting.removeEventListener('abort', abort)
-            resolve(samples)
-          })
-          processor.port.postMessage({ id, kind })
-        })
-      } finally {
-        if (kind === 'finish') stop()
-      }
+    return {
+      analyser,
+      // Everything but the last fraction of a second has already arrived, so
+      // an audio graph that no longer answers does not hold up the words.
+      finish: async () => {
+        processor.port.postMessage('finish')
+        await Promise.race([finished, new Promise(resolve => window.setTimeout(resolve, 1_000))])
+        stop()
+      },
     }
-    return { analyser, request: requestSamples }
   } catch (error) {
     stop()
     throw error
@@ -96,7 +75,6 @@ function captureError(error: unknown): string {
     if (['NotAllowedError', 'SecurityError'].includes(error.name)) return 'Microphone access is off. Allow Ambio to use your microphone in system settings.'
     if (error.name === 'NotFoundError') return 'Connect a microphone to dictate.'
     if (error.name === 'NotReadableError') return 'The microphone could not start. Check that it is connected and available.'
-    if (error.name === 'TimeoutError') return 'The microphone did not return audio. Try recording again.'
     return 'Could not capture microphone audio. Try recording again.'
   }
   return error instanceof Error
@@ -104,10 +82,19 @@ function captureError(error: unknown): string {
     : 'Dictation failed. Try recording again.'
 }
 
+/**
+ * Dictation into the message draft, for as long as the person speaks. Only
+ * Cancel discards words: whatever else ends a recording commits them. Hiding
+ * the window or changing conversation does not end it.
+ *
+ * @param open the composer is on screen; closing it finishes the recording.
+ * @param insert puts the words in the draft and may return a message. With
+ *   `leaving` the composer is going away, so they must be saved at once.
+ */
 export function useComposerDictation(
-  scope: string,
+  open: boolean,
   vocabulary: string,
-  insert: (text: string, selection: DictationSelection) => string | undefined,
+  insert: (text: string, selection: DictationSelection, leaving?: boolean) => string | undefined,
 ) {
   const [phase, setPhase] = useState<Phase>()
   const [error, setError] = useState('')
@@ -118,27 +105,26 @@ export function useComposerDictation(
 
   const release = (run: Run) => {
     active.current = undefined
-    window.clearTimeout(run.timer)
+    run.recording.stop()
     run.controller.abort()
     void window.ambio.dictation.cancel(run.id).catch(() => {})
   }
 
+  // No time is left for a final decode here, so the words on screen are kept.
   useLayoutEffect(() => {
-    setPhase(undefined)
-    setError('')
-    setPreview(undefined)
-    const onVisibilityChanged = () => {
-      if (!document.hidden || !active.current) return
-      release(active.current)
-      setPhase(undefined)
-      setPreview(undefined)
+    const leave = () => {
+      const run = active.current
+      if (!run) return
+      const { text } = run.recording
+      release(run)
+      if (text) latestInsert.current(text, run.selection, true)
     }
-    document.addEventListener('visibilitychange', onVisibilityChanged)
+    window.addEventListener('pagehide', leave)
     return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChanged)
-      if (active.current) release(active.current)
+      window.removeEventListener('pagehide', leave)
+      leave()
     }
-  }, [scope])
+  }, [])
 
   const end = (run: Run, message = '') => {
     if (active.current !== run) return
@@ -148,53 +134,40 @@ export function useComposerDictation(
     setPreview(undefined)
   }
 
-  const schedulePreview = (run: Run) => {
-    run.timer = window.setTimeout(async () => {
-      const capture = run.capture
-      if (active.current !== run || !capture) return
-      const stillRecording = () => active.current === run && run.capture === capture
-      try {
-        const samples = await capture.request('preview')
-        if (!stillRecording()) return
-        const text = await window.ambio.dictation.preview(run.id, samples, run.vocabulary)
-        if (stillRecording() && text && text !== run.preview) {
-          run.preview = text
-          setPreview({ text, selection: run.selection })
-        }
-      } catch {
-        // A failed preview can be retried from the next snapshot. Finish
-        // still gets the complete recording and reports any decoding error.
-      }
-      if (stillRecording()) schedulePreview(run)
-    }, PREVIEW_INTERVAL_MS)
-  }
-
-  const finish = async (run: Run) => {
+  const finish = async (run: Run, reason = '') => {
     const capture = run.capture
     if (active.current !== run || !capture) return
     run.capture = undefined
-    window.clearTimeout(run.timer)
     setPhase({ status: 'transcribing' })
-    try {
-      const samples = await capture.request('finish')
-      if (active.current !== run) return
-      const text = await window.ambio.dictation.transcribe(run.id, samples, run.vocabulary)
-      if (active.current !== run) return
-      end(run, text ? latestInsert.current(text, run.selection) : 'No speech was heard. Try recording again.')
-    } catch (error) {
-      if (active.current !== run) return
-      const message = run.preview
-        ? latestInsert.current(run.preview, run.selection) ?? 'Final transcription failed. Kept the words recognized so far.'
-        : captureError(error)
-      end(run, message)
+    await capture.finish()
+    const { text, failure } = await run.recording.finish()
+    if (active.current !== run) return
+    if (!text) {
+      end(run, failure ? captureError(failure.error) : reason || 'No speech was heard. Try recording again.')
+      return
     }
+    const problem = latestInsert.current(text, run.selection)
+    end(run, problem || reason || (failure ? 'Part of the recording could not be transcribed. Kept the words recognized so far.' : ''))
   }
 
+  useEffect(() => {
+    const run = active.current
+    if (open || !run) return
+    if (run.capture) void finish(run)
+    // Nothing was recorded yet.
+    else if (phase?.status === 'starting') end(run)
+  }, [open])
+
   const start = async (selection: DictationSelection) => {
-    if (!scope || active.current) return
+    if (!open || active.current) return
+    const id = crypto.randomUUID()
+    const hint = vocabulary.slice(0, DICTATION_MAX_HINT_LENGTH)
     const run: Run = {
-      id: crypto.randomUUID(), controller: new AbortController(), selection,
-      vocabulary: vocabulary.slice(0, DICTATION_MAX_HINT_LENGTH), preview: '',
+      id, controller: new AbortController(), selection,
+      recording: new DictationRecording({
+        preview: samples => window.ambio.dictation.preview(id, samples, hint),
+        transcribe: samples => window.ambio.dictation.transcribe(id, samples, hint),
+      }, text => { if (active.current === run) setPreview({ text, selection }) }),
     }
     active.current = run
     setError('')
@@ -202,11 +175,13 @@ export function useComposerDictation(
     try {
       await window.ambio.dictation.begin(run.id)
       run.controller.signal.throwIfAborted()
-      run.capture = await captureAudio(run, () => { void finish(run) }, () => end(run, 'The microphone disconnected.'))
-      if (active.current === run) {
-        setPhase({ status: 'recording', analyser: run.capture.analyser })
-        schedulePreview(run)
-      }
+      const capture = await captureAudio(run, () => {
+        if (run.capture) void finish(run, 'The microphone disconnected.')
+        else end(run, 'The microphone disconnected.')
+      })
+      if (active.current !== run) return
+      run.capture = capture
+      setPhase({ status: 'recording', analyser: capture.analyser })
     } catch (error) {
       end(run, captureError(error))
     }

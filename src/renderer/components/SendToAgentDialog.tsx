@@ -680,29 +680,34 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // What goes with the message: the map selection, then attached code it does not already hold.
   const outgoing = [...selection, ...attachedCode.filter(ref => !selection.includes(ref))]
   const effectiveSelection = retry.current?.selection ?? outgoing
-  const dictationScope = !tutorial && isOpen && graph.workspaceId && !locked && (!caseTarget || caseAvailable)
-    ? JSON.stringify([graph.workspaceId, currentThreadId, caseTarget?.id])
-    : ''
+  // The draft belongs to the project, so dictation carries on across its conversations.
+  const canDictate = !tutorial && !!graph.workspaceId && !locked && (!caseTarget || caseAvailable)
   const vocabulary = [graph.name, ...outgoing.filter(ref => !attachmentOf(ref)).slice(0, 8).map(ref => referenceTarget(ref).label)].filter(Boolean).join(', ')
-  const dictation = useComposerDictation(dictationScope, vocabulary, (transcript, selection) => {
-    const input = textarea.current
-    if (!input) return
+  const dictation = useComposerDictation(isOpen, vocabulary, (transcript, selection, leaving) => {
     const next = dictatedDraft(note, transcript, selection)
     if (!next) return 'The draft is full. Shorten it before dictating again.'
+    if (leaving) {
+      try { localStorage.setItem(draftKey, next.value) } catch { /* no draft store to keep it in */ }
+      return
+    }
     setNote(next.value)
     setCommandsDismissed(true)
-    requestAnimationFrame(() => {
+    const input = textarea.current
+    if (isOpen && input) requestAnimationFrame(() => {
       if (textarea.current !== input || input.value !== next.value) return
       input.focus()
       input.setSelectionRange(next.caret, next.caret)
     })
-    return next.truncated ? 'Only part of the transcript fit in the draft.' : undefined
+    return next.truncated ? 'The draft is full. Only part of the transcript fit.' : undefined
   })
   const waitingForTranscript = dictation.phase?.status === 'transcribing'
   const dictationPhase = waitingForTranscript ? undefined : dictation.phase
   const cancelDictation = () => { dictation.cancel(); textarea.current?.focus() }
   // Keep revisable words in the textarea until Finish commits the draft.
   const liveDictation = dictation.preview && dictatedDraft(note, dictation.preview.text, dictation.preview.selection)
+  // Words past the end of a full draft would be lost, so recording stops there.
+  const draftFull = !!dictation.preview && (!liveDictation || liveDictation.truncated)
+  useEffect(() => { if (draftFull) dictation.finish() }, [draftFull])
   const liveAtEnd = !!liveDictation && liveDictation.caret === liveDictation.value.length
   useLayoutEffect(() => {
     if (liveAtEnd && textarea.current) textarea.current.scrollTop = textarea.current.scrollHeight
@@ -1328,7 +1333,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             data-transcribing={waitingForTranscript || undefined}
             aria-label={dictationPhase ? 'Finish dictation' : waitingForTranscript ? 'Transcribing dictation' : 'Dictate'}
             title={dictationPhase ? 'Finish dictation' : waitingForTranscript ? 'Transcribing…' : 'Dictate on this device'}
-            disabled={!dictationScope || waitingForTranscript} aria-disabled={dictationPhase?.status === 'starting' || undefined}
+            disabled={waitingForTranscript || !dictation.phase && !canDictate} aria-disabled={dictationPhase?.status === 'starting' || undefined}
             onClick={() => {
               const input = textarea.current
               if (dictationPhase?.status === 'recording') { dictation.finish(); input?.focus() }

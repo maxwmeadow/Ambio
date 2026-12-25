@@ -101,14 +101,15 @@ const SENDS_A_MESSAGE = new Set([
 ])
 const DICTATION_TEST = 'dictation opens and releases the microphone, preserving the draft on cancellation or silence'
 const LIVE_DICTATION_TEST = 'dictation shows words while recording and only commits them on finish'
+const INTERRUPTED_DICTATION_TEST = 'dictation outlives a hidden window and another conversation, and closing the panel keeps its words'
 
 test.beforeEach(async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...env } = process.env
   const isolated = isolatedHome()
   e2eHome = isolated.home
   const args = ['.']
-  if (testInfo.title === DICTATION_TEST || testInfo.title === LIVE_DICTATION_TEST) {
-    const audio = testInfo.title === LIVE_DICTATION_TEST
+  if ([DICTATION_TEST, LIVE_DICTATION_TEST, INTERRUPTED_DICTATION_TEST].includes(testInfo.title)) {
+    const audio = testInfo.title !== DICTATION_TEST
       // The opening of whisper.cpp's JFK sample at the revision in build-dictation.mjs.
       ? join(__dirname, '../fixtures/dictation-jfk.wav')
       : join(isolated.home, 'silence.wav')
@@ -5475,6 +5476,58 @@ test(LIVE_DICTATION_TEST, async () => {
   await expect(inbox.getByRole('button', { name: 'Dictate', exact: true })).toBeEnabled({ timeout: 16_000 })
   await expect(box).toHaveValue(visibleSpeech)
   expect((await box.inputValue()).match(/fellow america/gi)).toHaveLength(1)
+})
+
+test(INTERRUPTED_DICTATION_TEST, async () => {
+  test.skip(process.platform === 'darwin', 'macOS requests microphone access through a native permission dialog.')
+  test.setTimeout(65_000)
+  const openAgent = () => page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const savedDraft = () => page.evaluate(() => localStorage.getItem('ambio:inbox-draft:demo'))
+  await openAgent()
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const waveform = inbox.getByRole('status', { name: 'Recording', exact: true })
+  const dictate = inbox.getByRole('button', { name: 'Dictate', exact: true })
+  await box.fill('')
+  await dictate.click()
+  await expect(waveform).toBeVisible()
+
+  const minimized = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isMinimized())
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize())
+  await expect.poll(minimized).toBe(true)
+  // Playwright keeps a page reporting itself visible, so say what a minimized one says.
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await expect.poll(() => box.inputValue(), { timeout: 16_000 }).toMatch(/fellow america/i)
+  await page.evaluate(() => {
+    delete (document as { hidden?: boolean }).hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    window.restore()
+    window.webContents.send('app:open-conversation', { workspaceId: 'demo', threadId: 'another-conversation' })
+  })
+  await expect.poll(minimized).toBe(false)
+  await page.waitForTimeout(500)
+  await expect(waveform).toBeVisible()
+  await expect(box).toHaveValue(/fellow america/i)
+
+  // Closing the panel finishes the recording.
+  await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
+  await expect.poll(savedDraft, { timeout: 16_000 }).toMatch(/fellow america/i)
+  await openAgent()
+  await expect(box).toHaveValue(/fellow america/i)
+
+  // The page going away leaves no time for a final decode.
+  await box.fill('')
+  await dictate.click()
+  await expect(box).toHaveValue(/fellow america/i, { timeout: 16_000 })
+  expect(await savedDraft()).toBe('')
+  await page.reload()
+  expect(await savedDraft()).toMatch(/fellow america/i)
 })
 
 test('/worktree configures an eligible new conversation', async () => {

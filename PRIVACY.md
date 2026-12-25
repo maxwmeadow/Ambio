@@ -12,7 +12,9 @@ context its agent reads to the model service you configure.
 - **Project maps and history:** systems, layout, sheets, the change journal
   and agent activity, stored under `~/.ambio/data`.
 - **Settings and the project list:** `~/.ambio`.
-- **Dictation audio.** The microphone opens when you choose Dictate. The
+- **Dictation audio.** The microphone opens when you choose Dictate and stays
+  open until you finish or cancel, including while the window is minimized.
+  Closing the message panel also ends it. The
   bundled speech model transcribes audio on this device and Ambio discards
   the recording from memory. The text goes into the editable message draft.
 - **Logs:** `~/.ambio/logs`, rotated automatically and capped at a few

@@ -2357,17 +2357,25 @@ The composer shares one slot for Send and Stop. The CLI turn card appears as
 soon as Send is pressed, with the same message ID through save and launch.
 
 The Dictate button opens an audio-only permission request from the trusted
-renderer. An AudioWorklet captures up to 60 seconds of mono PCM, and Electron
-streams previews by piping snapshots to the bundled `whisper.cpp` process.
+renderer. An AudioWorklet streams mono PCM to `DictationRecording`
+(`src/shared/dictationRecording.ts`), which has no time limit: it cuts the audio
+into segments of at most 28 seconds, at the quietest moment of a full one, and
+drops a segment's audio once it has its final words. Electron pipes each
+segment, and previews of the one still growing, to the bundled `whisper.cpp`
+process.
 While recording, an analyser in the same audio graph drives the waveform in
 place of the composer toolbar. Each preview replaces the previous one without
-saving it to the draft. Only one preview decodes at a time. Stopping restores
-the editable composer while the full clip decodes. Editing during this pass
+saving it to the draft. Only one preview decodes at a time, and a final decode
+stops it. Stopping restores the editable composer while the last segment decodes. Editing during this pass
 keeps the visible draft and cancels the pending result. Builds verify and
 bundle the quantized multilingual Whisper Base and Silero speech detector
 weights. Transcription runs offline.
-Ambio holds recordings in memory and discards them on cancellation, close,
-or conversation changes. `/worktree` sets the launch destination for an
+Recorded audio stays in memory. Only Cancel (Escape) discards words. Recording
+carries on while the window is hidden and across conversations, since the draft
+belongs to the project. Closing the panel, a disconnected microphone or a full
+draft finishes it. When the composer goes away at once (another
+project, closing the window), the words on screen are saved to the draft
+without a final decode. `/worktree` sets the launch destination for an
 eligible new Build draft. The draft shows a removable Worktree chip.
 During an active turn, Send queues the follow-up in the transcript with a
 Steer now action under its text. `SendToAgentDialog` saves queued
