@@ -205,6 +205,7 @@ func (s *Server) reconcileBindings(database *sql.DB, root db.Root, folders []str
 		indexer.ForgetCheckout(root.ID)
 		s.mu.Lock()
 		delete(s.nestedCache, root.ID)
+		s.checkoutGeneration[root.WorkspaceID]++
 		delete(s.checkoutsCache, root.WorkspaceID)
 		s.mu.Unlock()
 	}

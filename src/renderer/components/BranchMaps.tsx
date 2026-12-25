@@ -31,7 +31,7 @@ export function BranchMapSync({ workspaceId }: { workspaceId: string }) {
   }, [focusedRoot, switching, workspaceId, refresh])
   useEffect(() => {
     if (!switching || switching.arrivedAt) return
-    const timer = setInterval(() => { void refresh(workspaceId); void useCheckoutStore.getState().refresh(workspaceId) }, 700)
+    const timer = setInterval(() => { void refresh(workspaceId) }, 700)
     return () => clearInterval(timer)
   }, [switching, workspaceId, refresh])
   return null

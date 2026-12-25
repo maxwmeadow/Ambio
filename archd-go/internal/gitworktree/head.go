@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,6 +38,54 @@ type Head struct {
 // Locate resolves the checkout containing path, or an error when path is not
 // inside a Git working tree.
 func Locate(path string) (Checkout, error) {
+	if kept, ok := located.Load(path); ok && kept.(Checkout).stillAt(path) {
+		return kept.(Checkout), nil
+	}
+	checkout, err := locate(path)
+	if err == nil && checkout.stillAt(path) {
+		located.Store(path, checkout)
+	}
+	return checkout, err
+}
+
+// located keeps where each checkout's administration was found.
+var located sync.Map
+
+// stillAt reports, without starting Git, that path is this checkout's top
+// folder: its own .git is, or points to, GitDir. A folder inside a checkout
+// has no .git to check and is always asked about.
+func (c Checkout) stillAt(path string) bool {
+	if c.Prefix != "" {
+		return false
+	}
+	dotGit := filepath.Join(path, ".git")
+	info, err := os.Stat(dotGit)
+	if err != nil {
+		return false
+	}
+	if info.IsDir() {
+		return dotGit == c.GitDir && c.CommonDir == c.GitDir
+	}
+	raw, err := os.ReadFile(dotGit)
+	if err != nil {
+		return false
+	}
+	target, found := strings.CutPrefix(strings.TrimSpace(string(raw)), "gitdir: ")
+	if !found {
+		return false
+	}
+	target = filepath.FromSlash(target)
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(path, target)
+	}
+	if filepath.Clean(target) != c.GitDir {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(c.GitDir, "HEAD"))
+	return err == nil
+}
+
+func locate(path string) (Checkout, error) {
 	output, err := gitOutput(path,
 		"rev-parse", "--path-format=absolute",
 		"--git-dir", "--git-common-dir", "--show-toplevel", "--show-prefix",

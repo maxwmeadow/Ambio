@@ -450,6 +450,10 @@ func (s *Server) syncWorkspaceWorktrees(
 	if _, err := s.ensureBranchMaps(sqlDB, workspaceID); err != nil {
 		log.Printf("[archd] branch maps for %s: %v", workspaceID, err)
 	}
+	if moved != "" {
+		// A snapshot built on the way says the Floor is still where it was.
+		s.invalidateCollisionCache(workspaceID)
+	}
 	if rootsChanged {
 		s.hub.Broadcast("roots:changed", map[string]any{"workspaceId": workspaceID})
 	}
@@ -677,6 +681,12 @@ func (s *Server) startWorktreeMonitor(
 			poll := time.NewTicker(gitAppearsPoll)
 			defer poll.Stop()
 			notGit = poll.C
+		} else if floor, _, err := s.focusedRoot(sqlDB, workspaceID); err == nil && branchKey(floor) == "" {
+			// It became a checkout after the open read it and before the watch began.
+			select {
+			case resync <- struct{}{}:
+			default:
+			}
 		}
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
@@ -684,7 +694,16 @@ func (s *Server) startWorktreeMonitor(
 		// Floor's overlays by polling Git here and pushing only differences.
 		checkoutPoll := time.NewTicker(s.checkoutPoll)
 		defer checkoutPoll.Stop()
+		// Reading every checkout takes many Git processes. It runs beside this
+		// loop, one at a time, so a branch switch never waits for it.
 		lastCheckouts := ""
+		checkoutsRead := make(chan string, 1)
+		readingCheckouts := false
+		defer func() {
+			if readingCheckouts {
+				<-checkoutsRead // the project's database closes after this loop
+			}
+		}()
 		var frameRootID string
 		var frameFolders []string
 		var nextBindingReview time.Time
@@ -770,6 +789,8 @@ func (s *Server) startWorktreeMonitor(
 					}
 				}
 				reconcile()
+			case lastCheckouts = <-checkoutsRead:
+				readingCheckouts = false
 			case <-checkoutPoll.C:
 				if floor, _, err := s.focusedRoot(sqlDB, workspaceID); err == nil {
 					if err := verifyBindings(sqlDB, floor); err != nil {
@@ -816,11 +837,17 @@ func (s *Server) startWorktreeMonitor(
 						}
 					}
 				}
-				lastCheckouts = s.pushCheckoutChanges(sqlDB, workspaceID, lastCheckouts)
-				// Edits through Ambio capture at once (broadcastMeaning); this
-				// catches what the indexer places on its own, every few seconds.
-				s.captureLiveBranchEvery(sqlDB, workspaceID, 10*time.Second)
-				s.detectBranchMerges(sqlDB, workspaceID)
+				if readingCheckouts {
+					continue
+				}
+				readingCheckouts = true
+				go func(last string) {
+					// Edits through Ambio capture at once (broadcastMeaning); this
+					// catches what the indexer places on its own, every few seconds.
+					s.captureLiveBranchEvery(sqlDB, workspaceID, 10*time.Second)
+					s.detectBranchMerges(sqlDB, workspaceID)
+					checkoutsRead <- s.pushCheckoutChanges(sqlDB, workspaceID, last)
+				}(lastCheckouts)
 			case <-notGit:
 				if _, err := os.Stat(filepath.Join(anchorPath, ".git")); err != nil || !watch() {
 					continue
@@ -859,8 +886,7 @@ func (s *Server) pushCheckoutChanges(sqlDB *sql.DB, workspaceID, last string) st
 	if err != nil || len(roots) < 2 {
 		return last
 	}
-	now := time.Now().UnixMilli()
-	snapshot, err := s.buildCheckouts(sqlDB, workspaceID, now)
+	snapshot, err := s.shareCheckouts(sqlDB, workspaceID, time.Now().UnixMilli(), true)
 	if err != nil {
 		return last
 	}
@@ -872,11 +898,6 @@ func (s *Server) pushCheckoutChanges(sqlDB *sql.DB, workspaceID, last string) st
 	if fingerprint == last {
 		return last
 	}
-	s.mu.Lock()
-	s.checkoutsCache[workspaceID] = checkoutsCacheEntry{
-		snapshot: snapshot, expiresAt: now + s.collisionCacheTTL.Milliseconds(),
-	}
-	s.mu.Unlock()
 	if last != "" {
 		s.hub.Broadcast("checkouts:changed", map[string]any{"workspaceId": workspaceID})
 	}

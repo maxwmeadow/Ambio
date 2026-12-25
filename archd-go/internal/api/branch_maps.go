@@ -173,6 +173,24 @@ func branchTip(repo, key string, roots []db.Root) string {
 	return tip
 }
 
+// branchTips answers branchTip for a pass over many branches from one listing.
+func branchTips(repo string, roots []db.Root) func(key string) string {
+	var tips map[string]string
+	return func(key string) string {
+		if detachedMap(key) || archivedMap(key) || strings.HasPrefix(key, "@base:") {
+			return branchTip(repo, key, roots)
+		}
+		if tips == nil {
+			listed, err := gitworktree.LocalTips(repo)
+			if err != nil {
+				return ""
+			}
+			tips = listed
+		}
+		return tips[key]
+	}
+}
+
 func (s *Server) broadcastBranchMaps(workspaceID, branch string) {
 	s.hub.Broadcast("branchmaps:changed", map[string]any{"workspaceId": workspaceID, "branch": branch})
 }
@@ -360,6 +378,7 @@ func (s *Server) ensureBranchMaps(sqlDB *sql.DB, workspaceID string) (bool, erro
 		}
 		s.broadcastBranchMaps(workspaceID, key)
 	}
+	tipOf := branchTips(floor.Path, roots)
 	for _, root := range roots {
 		other := branchKey(root)
 		if other == "" {
@@ -376,7 +395,7 @@ func (s *Server) ensureBranchMaps(sqlDB *sql.DB, workspaceID string) (bool, erro
 		}
 		// New commits after a merge can bring another set of map changes.
 		if row.MergedInto != "" && !detachedMap(other) {
-			tip, intoTip := branchTip(floor.Path, other, roots), branchTip(floor.Path, row.MergedInto, roots)
+			tip, intoTip := tipOf(other), tipOf(row.MergedInto)
 			if tip != "" && intoTip != "" && !gitworktree.IsAncestor(floor.Path, tip, intoTip) {
 				row.MergedInto, row.MergedAt = "", 0
 				if base, err := gitworktree.MergeBase(floor.Path, tip, intoTip); err == nil {
@@ -624,7 +643,7 @@ func (s *Server) openBranchShadow(ctx context.Context, sqlDB *sql.DB, workspaceI
 		// Read only this checkout. A full status snapshot inspects every
 		// worktree and may still describe the previous branch at this path.
 		// The shadow needs path changes, not the Floor's system labels.
-		overlay, _, err := checkoutOverlay(target.floor, nil, target.root)
+		overlay, _, err := checkoutOverlay(target.floor, nil, target.root, nil)
 		if err != nil {
 			return nil, fmt.Errorf("read %s's checkout: %w", target.key, err)
 		}
@@ -1093,14 +1112,14 @@ func (s *Server) detectBranchMerges(sqlDB *sql.DB, workspaceID string) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	tipOf := branchTips(floor.Path, roots)
 	for _, name := range names {
 		row := maps[name]
 		if name == state.RootBranch || row.Parent == "" || row.MergedInto != "" || row.Dismissed ||
 			len(row.Layer) == 0 || detachedMap(name) || archivedMap(name) || archivedMap(row.Parent) || detachedMap(row.Parent) {
 			continue
 		}
-		tip := branchTip(floor.Path, name, roots)
-		parentTip := branchTip(floor.Path, row.Parent, roots)
+		tip, parentTip := tipOf(name), tipOf(row.Parent)
 		if tip == "" || parentTip == "" || tip == row.ForkCommit {
 			continue
 		}

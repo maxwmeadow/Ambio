@@ -394,6 +394,30 @@ func TestGitInitInAnOpenFolderStartsBranchTracking(t *testing.T) {
 	waitForWorktreeTest(t, "a branch switch after git init", branchIs("first-feature"))
 }
 
+// `git init` between the open's read and the start of the watch leaves no
+// event behind, so the monitor has to notice by itself.
+func TestGitInitBeforeTheWatchBeginsStartsBranchTracking(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	writeCheckoutFile(t, folder, "main.go", "package main\n\nfunc main() {}\n")
+	server := openCheckoutServer(t, t.TempDir(), folder)
+	t.Cleanup(func() { server.closeDB("ws") })
+	sqlDB, _ := server.dbFor("ws")
+	server.mu.Lock()
+	monitor := server.worktreeMonitors["ws"]
+	delete(server.worktreeMonitors, "ws")
+	server.mu.Unlock()
+	monitor.cancel()
+	<-monitor.done
+
+	runWorktreeGit(t, folder, "init", "-b", "main")
+	server.startWorktreeMonitor(sqlDB, "ws", folder, rootOpenOptions{})
+	waitForWorktreeTest(t, "the branch of a repository made before the watch", func() bool {
+		roots, err := db.GetActiveRoots(sqlDB, "ws")
+		return err == nil && len(roots) == 1 && roots[0].Branch == "main"
+	})
+}
+
 func TestABranchSwitchInsideOneOfSeveralRepositoriesIsNotCode(t *testing.T) {
 	t.Parallel()
 	parent := t.TempDir()

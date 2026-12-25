@@ -252,11 +252,18 @@ func (s *Server) handleCheckouts(w http.ResponseWriter, r *http.Request) {
 }
 
 // checkouts serves a snapshot at most collisionCacheTTL old, like collisions.
+// The poll and the app ask at the same time; one builds and the rest share it.
 func (s *Server) checkouts(sqlDB *sql.DB, workspaceID string, now int64) (checkoutsSnapshot, error) {
+	return s.shareCheckouts(sqlDB, workspaceID, now, false)
+}
+
+func (s *Server) shareCheckouts(sqlDB *sql.DB, workspaceID string, now int64, fresh bool) (checkoutsSnapshot, error) {
+	defer s.buildLock("checkouts", workspaceID)()
 	s.mu.RLock()
 	cached, ok := s.checkoutsCache[workspaceID]
+	generation := s.checkoutGeneration[workspaceID]
 	s.mu.RUnlock()
-	if ok && cached.expiresAt > now {
+	if ok && !fresh && cached.expiresAt > now {
 		return cached.snapshot, nil
 	}
 	snapshot, err := s.buildCheckouts(sqlDB, workspaceID, now)
@@ -264,8 +271,10 @@ func (s *Server) checkouts(sqlDB *sql.DB, workspaceID string, now int64) (checko
 		return checkoutsSnapshot{}, err
 	}
 	s.mu.Lock()
-	s.checkoutsCache[workspaceID] = checkoutsCacheEntry{
-		snapshot: snapshot, expiresAt: now + s.collisionCacheTTL.Milliseconds(),
+	if s.checkoutGeneration[workspaceID] == generation {
+		s.checkoutsCache[workspaceID] = checkoutsCacheEntry{
+			snapshot: snapshot, expiresAt: time.Now().Add(s.collisionCacheTTL).UnixMilli(),
+		}
 	}
 	s.mu.Unlock()
 	return snapshot, nil
@@ -276,10 +285,11 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 	if err != nil {
 		return checkoutsSnapshot{}, err
 	}
-	collisions, err := s.cachedCrossBranchCollisions(sqlDB, workspaceID, now)
+	shared, err := s.collisionsOf(sqlDB, workspaceID, now)
 	if err != nil {
 		return checkoutsSnapshot{}, err
 	}
+	collisions := shared.snapshot
 	branches := make(map[string]collision.Branch, len(collisions.Branches))
 	for _, branch := range collisions.Branches {
 		branches[branch.RootID] = branch
@@ -326,15 +336,15 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 	}
 	s.mu.RUnlock()
 
-	for index := range snapshot.Checkouts {
+	eachCheckout(len(snapshot.Checkouts), func(index int) {
 		checkout := &snapshot.Checkouts[index]
 		if checkout.HeadState == headNone {
-			continue
+			return
 		}
 		gitStatus, statusErr := gitworktree.ReadStatus(checkout.Path)
 		if statusErr != nil {
 			checkout.Error = statusErr.Error()
-			continue
+			return
 		}
 		checkout.ChangedFiles = gitStatus.ChangedFiles
 		checkout.Upstream, checkout.Ahead, checkout.Behind = gitStatus.Upstream, gitStatus.Ahead, gitStatus.Behind
@@ -350,7 +360,7 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 				checkout.PublishRemote = gitworktree.PublishRemote(remoteNames(remotes))
 			}
 		}
-	}
+	})
 	var focused *db.Root
 	for index := range roots {
 		if snapshot.checkoutFocused(roots[index].ID) {
@@ -371,7 +381,7 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 				if root.ID != checkout.RootID {
 					continue
 				}
-				overlay, truncated, overlayErr := checkoutOverlay(*focused, floorFiles, root)
+				overlay, truncated, overlayErr := checkoutOverlay(*focused, floorFiles, root, shared.working[root.ID].paths)
 				if overlayErr != nil {
 					if checkout.Error == "" {
 						checkout.Error = overlayErr.Error()
@@ -457,7 +467,7 @@ func nestedWorktrees(floor db.Root, repository repositoryStatus, trees []gitwork
 		} else {
 			status.Error = err.Error()
 		}
-		if overlay, truncated, err := checkoutOverlay(focused, repositoryFiles, root); err == nil {
+		if overlay, truncated, err := checkoutOverlay(focused, repositoryFiles, root, nil); err == nil {
 			touched := map[string]bool{}
 			for i := range overlay {
 				overlay[i].Path = repository.Folder + "/" + overlay[i].Path

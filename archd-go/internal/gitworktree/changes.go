@@ -14,35 +14,54 @@ import (
 // branch changes. This is not conflict detection; it only defines the durable
 // pre-merge window whose files Ambio projects onto semantic systems.
 func MergeBase(worktreePath, leftCommit, rightCommit string) (string, error) {
-	output, err := gitOutput(worktreePath, "merge-base", leftCommit, rightCommit)
-	if err != nil {
-		return "", err
-	}
-	base := strings.TrimSpace(string(output))
-	if base == "" {
-		return "", fmt.Errorf("git merge-base returned no commit")
-	}
-	return base, nil
+	return remembered("merge-base", worktreePath, []string{leftCommit, rightCommit}, func() (string, error) {
+		output, err := gitOutput(worktreePath, "merge-base", leftCommit, rightCommit)
+		if err != nil {
+			return "", err
+		}
+		base := strings.TrimSpace(string(output))
+		if base == "" {
+			return "", fmt.Errorf("git merge-base returned no commit")
+		}
+		return base, nil
+	})
 }
 
 // CommittedChangedPaths lists files changed on head since base, relative to
 // (and limited to) the worktree folder, which may be a subfolder of the
 // repository. WorkingChangedPaths does the same.
 func CommittedChangedPaths(worktreePath, base, head string) ([]string, error) {
-	output, err := gitOutput(
-		worktreePath, "diff", "--relative", "--name-only", "-z", "--find-renames", base+".."+head,
-	)
+	return committedPaths(worktreePath, base, head, "--find-renames")
+}
+
+func committedPaths(worktreePath, base, head, renames string) ([]string, error) {
+	return remembered("diff "+renames, worktreePath, []string{base, head}, func() ([]string, error) {
+		output, err := gitOutput(worktreePath, "diff", "--relative", "--name-only", "-z", renames, base+".."+head)
+		if err != nil {
+			return nil, err
+		}
+		return normalizedPaths(output), nil
+	})
+}
+
+// ChangedOnBranch is ChangedSince for a caller that already holds the
+// checkout's WorkingChangedPaths: what head committed since base, plus
+// working. A file committed and then put back in the working folder is
+// listed too, so the caller compares contents.
+func ChangedOnBranch(worktreePath, base, head string, working []string) ([]string, error) {
+	committed, err := committedPaths(worktreePath, base, head, "--no-renames")
 	if err != nil {
 		return nil, err
 	}
-	return normalizedPaths(output), nil
+	return mergePaths(committed, working), nil
 }
 
 // WorkingChangedPaths includes tracked staged/unstaged changes and untracked
 // files. Agents often create a file before their first commit, and that must
-// still participate in a pre-merge semantic collision.
+// still participate in a pre-merge semantic collision. A staged rename lists
+// both names, as an unstaged one does.
 func WorkingChangedPaths(worktreePath string) ([]string, error) {
-	tracked, err := gitOutput(worktreePath, "diff", "--relative", "--name-only", "-z", "HEAD")
+	tracked, err := gitOutput(worktreePath, "diff", "--relative", "--name-only", "-z", "--no-renames", "HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +138,15 @@ func ChangedSince(worktreePath, base string) ([]string, error) {
 // IsAncestor reports whether commit is reachable from head: the branch it
 // tips has been merged into head's.
 func IsAncestor(worktreePath, commit, head string) bool {
-	return Command(worktreePath, "merge-base", "--is-ancestor", commit, head).Run() == nil
+	merged, err := remembered("is-ancestor", worktreePath, []string{commit, head}, func() (bool, error) {
+		err := Command(worktreePath, "merge-base", "--is-ancestor", commit, head).Run()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return false, nil // Git's answer; anything else is a failure to answer
+		}
+		return err == nil, err
+	})
+	return err == nil && merged
 }
 
 // CountCommits counts the commits on head since base, or -1 when Git cannot.

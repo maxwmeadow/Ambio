@@ -101,6 +101,9 @@ type Server struct {
 	rootQuietReconcile map[string]bool
 	collisionCache     map[string]collisionCacheEntry
 	checkoutsCache     map[string]checkoutsCacheEntry
+	// checkoutGeneration counts what made the two caches above stale.
+	checkoutGeneration map[string]uint64
+	buildLocks         sync.Map
 	// syncing marks projects with a fetch, pull or push under way (checkout_sync.go).
 	syncMu            sync.Mutex
 	syncing           map[string]bool
@@ -162,6 +165,7 @@ func NewServer(dataDir string, h *hub.Hub, rt *runtime.Manager) *Server {
 		rootQuietReconcile:  make(map[string]bool),
 		collisionCache:      make(map[string]collisionCacheEntry),
 		checkoutsCache:      make(map[string]checkoutsCacheEntry),
+		checkoutGeneration:  make(map[string]uint64),
 		syncing:             make(map[string]bool),
 		nestedCache:         make(map[string]nestedCacheEntry),
 		collisionCacheTTL:   2 * time.Second,
@@ -463,6 +467,7 @@ func (s *Server) closeDB(workspaceID string) {
 	s.branchMaps.dropShadows(workspaceID)
 	d := s.dbs[workspaceID]
 	delete(s.dbs, workspaceID)
+	s.checkoutGeneration[workspaceID]++
 	delete(s.collisionCache, workspaceID)
 	delete(s.checkoutsCache, workspaceID)
 	background := s.background[workspaceID]

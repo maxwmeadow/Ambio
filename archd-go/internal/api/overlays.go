@@ -121,7 +121,9 @@ func (folders folderSystems) owner(relPath string) string {
 
 // checkoutOverlay is what root changes against its merge base with the Floor's
 // checkout. truncated reports how many files were left out past the limit.
-func checkoutOverlay(focused db.Root, floorFiles []db.File, root db.Root) (files []overlayFile, truncated int, err error) {
+// working is the checkout's uncommitted paths when the caller has just read
+// them; nil reads them here.
+func checkoutOverlay(focused db.Root, floorFiles []db.File, root db.Root, working []string) (files []overlayFile, truncated int, err error) {
 	if headStateOf(root) == headUnborn || headStateOf(focused) == headUnborn ||
 		headStateOf(root) == headNone || headStateOf(focused) == headNone {
 		return []overlayFile{}, 0, nil
@@ -138,7 +140,12 @@ func checkoutOverlay(focused db.Root, floorFiles []db.File, root db.Root) (files
 	if err != nil {
 		return nil, 0, err
 	}
-	changed, err := gitworktree.ChangedSince(root.Path, base)
+	var changed []string
+	if working != nil {
+		changed, err = gitworktree.ChangedOnBranch(root.Path, base, root.HeadCommit, working)
+	} else {
+		changed, err = gitworktree.ChangedSince(root.Path, base)
+	}
 	if err != nil {
 		return nil, 0, err
 	}

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"ambio.local/archd/internal/collision"
@@ -14,6 +15,7 @@ import (
 
 type collisionCacheEntry struct {
 	snapshot  collision.Snapshot
+	working   map[string]workingChanges
 	expiresAt int64
 }
 
@@ -50,26 +52,89 @@ func (s *Server) cachedCrossBranchCollisions(
 	workspaceID string,
 	now int64,
 ) (collision.Snapshot, error) {
+	entry, err := s.collisionsOf(sqlDB, workspaceID, now)
+	return entry.snapshot, err
+}
+
+// collisionsOf is the collision snapshot with the uncommitted paths it was
+// built from, so a checkouts snapshot does not read every checkout again.
+// One caller builds at a time; the others wait and share it.
+func (s *Server) collisionsOf(sqlDB *sql.DB, workspaceID string, now int64) (collisionCacheEntry, error) {
+	defer s.buildLock("collisions", workspaceID)()
 	s.mu.RLock()
 	cached, ok := s.collisionCache[workspaceID]
+	generation := s.checkoutGeneration[workspaceID]
 	s.mu.RUnlock()
 	if ok && cached.expiresAt > now {
-		return cached.snapshot, nil
+		return cached, nil
 	}
-	snapshot, err := s.crossBranchCollisions(sqlDB, workspaceID, now)
+	roots, err := db.GetActiveRoots(sqlDB, workspaceID)
 	if err != nil {
-		return collision.Snapshot{}, err
+		return collisionCacheEntry{}, err
+	}
+	working := readWorkingChanges(roots)
+	snapshot, err := s.crossBranchCollisions(sqlDB, workspaceID, now, roots, working)
+	if err != nil {
+		return collisionCacheEntry{}, err
+	}
+	entry := collisionCacheEntry{
+		snapshot: snapshot, working: working, expiresAt: time.Now().Add(s.collisionCacheTTL).UnixMilli(),
 	}
 	s.mu.Lock()
-	s.collisionCache[workspaceID] = collisionCacheEntry{
-		snapshot: snapshot, expiresAt: now + s.collisionCacheTTL.Milliseconds(),
+	if s.checkoutGeneration[workspaceID] == generation {
+		s.collisionCache[workspaceID] = entry
 	}
 	s.mu.Unlock()
-	return snapshot, nil
+	return entry, nil
+}
+
+// buildLock lets one caller at a time build a project's snapshot of a kind.
+func (s *Server) buildLock(kind, workspaceID string) func() {
+	lock, _ := s.buildLocks.LoadOrStore(kind+"\x00"+workspaceID, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	return lock.(*sync.Mutex).Unlock
+}
+
+// workingChanges is what one checkout has not committed.
+type workingChanges struct {
+	paths []string
+	err   error
+}
+
+func readWorkingChanges(roots []db.Root) map[string]workingChanges {
+	read := make([]workingChanges, len(roots))
+	eachCheckout(len(roots), func(index int) {
+		read[index].paths, read[index].err = gitworktree.WorkingChangedPaths(roots[index].Path)
+	})
+	working := make(map[string]workingChanges, len(roots))
+	for index, root := range roots {
+		working[root.ID] = read[index]
+	}
+	return working
+}
+
+// checkoutReaders is how many checkouts are read at once: enough that the
+// wait is not the sum of them, few enough to leave the computer alone.
+const checkoutReaders = 4
+
+func eachCheckout(count int, read func(index int)) {
+	var wait sync.WaitGroup
+	slots := make(chan struct{}, checkoutReaders)
+	for index := range count {
+		slots <- struct{}{}
+		wait.Add(1)
+		go func() {
+			defer func() { <-slots; wait.Done() }()
+			read(index)
+		}()
+	}
+	wait.Wait()
 }
 
 func (s *Server) invalidateCollisionCache(workspaceID string) {
 	s.mu.Lock()
+	// A snapshot being built now may already have read the old state.
+	s.checkoutGeneration[workspaceID]++
 	delete(s.collisionCache, workspaceID)
 	delete(s.checkoutsCache, workspaceID)
 	s.mu.Unlock()
@@ -79,11 +144,9 @@ func (s *Server) crossBranchCollisions(
 	sqlDB *sql.DB,
 	workspaceID string,
 	now int64,
+	roots []db.Root,
+	working map[string]workingChanges,
 ) (collision.Snapshot, error) {
-	roots, err := db.GetActiveRoots(sqlDB, workspaceID)
-	if err != nil {
-		return collision.Snapshot{}, err
-	}
 	systems, err := db.GetSystems(sqlDB, workspaceID)
 	if err != nil {
 		return collision.Snapshot{}, err
@@ -115,8 +178,6 @@ func (s *Server) crossBranchCollisions(
 	}
 
 	inputs := make([]collision.BranchInput, 0, len(roots))
-	working := make(map[string][]string, len(roots))
-	workingErrors := make(map[string]error, len(roots))
 	for _, root := range roots {
 		pathSystems := make(map[string]collision.Boundary, len(globalBoundaries))
 		for path, boundary := range globalBoundaries {
@@ -159,7 +220,6 @@ func (s *Server) crossBranchCollisions(
 			IsPrimary: root.IsPrimary, PathSystems: pathSystems, Claims: claims,
 			ActiveWork: activeWork,
 		})
-		working[root.ID], workingErrors[root.ID] = gitworktree.WorkingChangedPaths(root.Path)
 	}
 
 	pairs := make([]collision.PairInput, 0, len(roots)*(len(roots)-1)/2)
@@ -170,10 +230,10 @@ func (s *Server) crossBranchCollisions(
 			switch {
 			case headStateOf(left) == headUnborn || headStateOf(right) == headUnborn:
 				pair.Error = "no commits yet: branches are compared after the first commit"
-			case workingErrors[left.ID] != nil:
-				pair.Error = workingErrors[left.ID].Error()
-			case workingErrors[right.ID] != nil:
-				pair.Error = workingErrors[right.ID].Error()
+			case working[left.ID].err != nil:
+				pair.Error = working[left.ID].err.Error()
+			case working[right.ID].err != nil:
+				pair.Error = working[right.ID].err.Error()
 			default:
 				base, baseErr := gitworktree.MergeBase(left.Path, left.HeadCommit, right.HeadCommit)
 				if baseErr != nil {
@@ -194,8 +254,8 @@ func (s *Server) crossBranchCollisions(
 					pair.Error = rightErr.Error()
 					break
 				}
-				pair.LeftPaths = unionPaths(leftCommitted, working[left.ID])
-				pair.RightPaths = unionPaths(rightCommitted, working[right.ID])
+				pair.LeftPaths = unionPaths(leftCommitted, working[left.ID].paths)
+				pair.RightPaths = unionPaths(rightCommitted, working[right.ID].paths)
 			}
 			pairs = append(pairs, pair)
 		}
