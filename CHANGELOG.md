@@ -30,6 +30,7 @@ leave out details they would never look for.
 - **Copilot in VS Code and Devin on Mac** now find Ambio. Setups from earlier versions move over by themselves.
 - **On Linux, agents can start Ambio while it is closed** when you use the AppImage.
 - **Nothing about your computer goes into shared project settings** when you add Ambio to Cursor, Copilot or Antigravity.
+- **Less work while agents edit.** Adding a file or renaming a function no longer makes Ambio read the whole project again, so large projects stay quick and use far less CPU.
 
 ## [0.2.4] - 2026-12-24
 
