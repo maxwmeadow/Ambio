@@ -305,6 +305,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `memory-spec-late-layout-notice` `memory.spec.ts` can fail on Linux (three tries in one run on 2026-12-24, passed in the next): the stand-in archd answers `/api/layout/batch` with `[]`, and the "Could not save the map layout" notice can arrive after the test dismissed the first one and cover Back to Memory. The stand-in should answer layout saves properly. (2026-12-24)
 - ⬜ `muse-test-cleanup-windows` `electron/museTurns.test.mjs` "Muse's skills are listed from a session it does not keep" fails now and then on Max’s PC (three of four runs): its cleanup gets EPERM deleting the test's temp folder. (2026-12-24)
 - ⬜ `default-packing-random-order` Where a map has no saved layout, equal-size boxes are packed in the order of their random ids (`packing.ts`), so the same project mapped twice looks different. Ordering by name would be steadier, but must not move boxes on existing maps. (2026-12-24)
 - ⬜ `e2e-inbox-worker-crash` Once in five runs of `inbox.spec.ts` on Windows, the Playwright worker exited with 0xC0000409 as "long pasted text..." began; it passed alone and in every later run. Find the cause if it returns. (2026-12-24)
