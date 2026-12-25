@@ -28,12 +28,12 @@ import { mono, usePalette, type Palette } from './theme'
  * (`image.read`). A video shows as a card: it plays on the computer and no
  * video data comes to the phone.
  */
-export const Markdown = memo(function Markdown({ text, rootPath, size = 'body', files, images, marks, selectable = true }: { marks?: Marks; selectable?: boolean; text: string; rootPath?: string; size?: 'body' | 'small'; files?: FileLinks; images?: ReplyImages }) {
+export const Markdown = memo(function Markdown({ text, rootPath, size = 'body', files, images, marks, selectable = true }: { marks?: Marks; selectable?: boolean; text: string; rootPath?: string; size?: 'body' | 'work' | 'small'; files?: FileLinks; images?: ReplyImages }) {
   const palette = usePalette()
   const paths = files?.paths
   const tree = useMemo(() => parse(text, rootPath, paths), [text, rootPath, paths])
   const found = useMemo(() => marks && markTree(tree, marks.query), [tree, marks?.query])
-  const base: TextStyle = size === 'body' ? { fontSize: 17, lineHeight: 24 } : { fontSize: 14, lineHeight: 20 }
+  const base: TextStyle = size === 'body' ? { fontSize: 17, lineHeight: 24 } : size === 'work' ? { fontSize: 15.5, lineHeight: 22 } : { fontSize: 14, lineHeight: 20 }
   const context: Context = { palette, selectable, base: { ...base, color: palette.ink }, rootPath, files, images, ...(found ? { marks: found, at: marks?.at, start: startOf(found, marks?.at) } : {}) }
   return <View style={styles.root}>{tree.children.map((node, index) => block(node, `${index}`, context))}</View>
 })

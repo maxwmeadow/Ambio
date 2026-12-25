@@ -2500,11 +2500,12 @@ without an answer. Its reason is the run's `failure` (`AgentFailure`), which the
 every failed or launch-failed run (`failureFrom`), else the agent's last error; a run's `detail` is a
 status note and is not shown as a reason.
 
-On the phone, `src/shared/remote/activity.ts` groups consecutive successful reads by the same
-agent and selects three recent steps, keeping a running or waiting operation visible.
-`TurnActivity` puts the animated Lookout beside the clock while the agent works. Rows
-expand inline. When the reply arrives, the clock stays in place and opens the full
-activity history. The phone derives this view from the turn without extra relay events.
+The phone's `TurnActivity` shows the same disclosure as the desktop, from the same `activityBlocks`,
+`stepGroup`, `stepView` and `workSummary`: open under "Working…" with thinking and updates inline and
+adjacent tools grouped, then folded to "Worked for …" above the answer. A turn without an answer stays
+open. The clock and the animated Lookout sit in the heading only while it works. `currentActivity`
+(`src/shared/remote/activity.ts`) words the step under way for the inbox and the Live Activity. The phone
+derives all of it from the turn without extra relay events.
 
 On desktop, work items stream into the reply card while the agent works, then fold into a "Worked for …"
 disclosure (with usage and the run's output) above the answer. The same timeline

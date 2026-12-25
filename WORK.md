@@ -678,6 +678,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-24 `phone-working-section` The phone shows a turn's work in the desktop's working section: open with thinking and grouped tool calls, folded above the answer. Rendered off-screen in both themes; not yet tried on an iPhone. (`main`)
 - 2026-12-24 `phone-chats-current` Phone chats prove they are current: every subscription must be answered, the list carries revs, routes race, network changes are checked, old copies say so, and slow catch-ups reach the computer's log. Not yet tried on an iPhone. (`main`)
 - 2026-12-24 `sessions-with-teams` The `sessions` tool's start takes a saved team, with every member's access capped at the starter's. Covered by engine tests; not yet tried with a live agent. (`main`)
 - 2026-12-24 `phone-notifications` Built encrypted phone notifications (computer, relay, notification extension, settings screen) and the automatic Live Activity. Tested on the computer and relay sides; the Swift extension has not been compiled and nothing was tried on a phone. (`main`)
