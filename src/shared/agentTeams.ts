@@ -246,6 +246,15 @@ export function teamClientIds(team: AgentTeam, usable: (member: TeamMember) => b
 }
 
 /** Every client that may work in a team, backups included. */
+const ROLE_VERBS: Record<string, string> = { executor: 'builds', reviewer: 'reviews', researcher: 'researches' }
+
+/** "Opus plans, Gemini builds": a name from the lead and the first role, offered until the person types their own. */
+export function suggestedTeamName(lead: TeamMember, role: { id: string; name: string; member?: TeamMember } | undefined, who: (member: TeamMember) => string): string {
+  const preset = DEFAULT_ROLES.some(item => item.id === role?.id && item.name === role.name)
+  const helper = role?.member ? `, ${who(role.member)} ${preset ? ROLE_VERBS[role.id] : 'helps'}` : ''
+  return `${who(lead)} plans${helper}`.slice(0, TEAM_LIMITS.name)
+}
+
 export const teamClients = (team: AgentTeam): string[] => [...new Set([...team.lead, ...team.roles.flatMap(role => role.candidates)].map(member => member.client))]
 
 /** The team session whose tasks were handed out in a conversation, whether or not a team still leads it. */
@@ -268,6 +277,9 @@ export const isTeamWake = (text: string | undefined) => !!text && TEAM_WAKE_OPEN
 
 /** A task still working or waiting for a reset: pinned below the conversation until it finishes. */
 export const taskPending = (task: TeamTask) => task.state === 'starting' || task.state === 'working' || task.state === 'waiting-reset'
+
+/** Why one agent cannot take a conversation back yet. */
+export const TEAM_WORKING = 'This team is still working. Wait for its tasks to finish, or stop them, then choose one agent.'
 
 /** When a task finished: its last attempt's end, else its last change. */
 export const taskFinishedAt = (task: TeamTask) => task.attempts.at(-1)?.endedAt ?? task.updatedAt

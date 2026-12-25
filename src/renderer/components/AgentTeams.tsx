@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CLI_CLIENTS, type DeliveryHost, type ModelOption } from '../../shared/agentDelivery'
 import { chatModelOptions, type ChatProvider } from '../../shared/agentChat'
 import {
-  AMBIO_CHAT_CLIENT, DEFAULT_ROLES, TEAM_LIMITS, newTeam, teamClients,
+  AMBIO_CHAT_CLIENT, DEFAULT_ROLES, suggestedTeamName, TEAM_LIMITS, newTeam, teamClients,
   type AgentTeam, type TeamMember, type TeamRole, type TeamSession,
 } from '../../shared/agentTeams'
 import { refreshAgentModelCatalog, useAgentModelCatalogs } from '../store/agentModelCatalog'
@@ -178,15 +178,9 @@ function MemberCard({ role, members, clients, label }: {
   </div>
 }
 
-const ROLE_VERBS: Record<string, string> = { executor: 'builds', reviewer: 'reviews', researcher: 'researches' }
-
-/** "Opus plans, Gemini builds": a name from the lead and the first role, offered until the person types their own. */
-function suggestedName(team: AgentTeam, who: (member: TeamMember) => string): string {
-  const role = team.roles[0]
-  const preset = DEFAULT_ROLES.find(item => item.id === role?.id && item.name === role.name)
-  const helper = role?.candidates[0] ? `, ${who(role.candidates[0])} ${preset ? ROLE_VERBS[preset.id] : 'helps'}` : ''
-  return `${who(team.lead[0])} plans${helper}`
-}
+/** The name Ambio offers for a team (suggestedTeamName), from its lead and first role. */
+const suggestedName = (team: AgentTeam, who: (member: TeamMember) => string) =>
+  suggestedTeamName(team.lead[0], team.roles[0] && { ...team.roles[0], member: team.roles[0].candidates[0] }, who)
 
 function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
   team: AgentTeam; clients: TeamClients; onDone: () => void; onChange: (team: AgentTeam) => void; onSetUp?: (client: string) => void
@@ -202,9 +196,9 @@ function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
     const model = member.model && models.options(member).find(item => item.id === member.model)
     return model ? model.label : member.client === AMBIO_CHAT_CLIENT ? clients.connectionName(member.connection ?? '') : clients.clientName(member.client)
   }
-  const suggestion = suggestedName(edited, who).slice(0, TEAM_LIMITS.name)
+  const suggestion = suggestedName(edited, who)
   // A name Ambio suggested goes on following the lineup; one the person typed is theirs.
-  const follows = !renamed && !!initial.name && initial.name === suggestedName(initial, who).slice(0, TEAM_LIMITS.name)
+  const follows = !renamed && !!initial.name && initial.name === suggestedName(initial, who)
   const team = follows ? { ...edited, name: suggestion } : edited
   useEffect(() => { onChange(team) }, [edited, team.name])
   const update = (patch: Partial<AgentTeam>) => { setTeam(current => ({ ...current, ...patch })); setError('') }

@@ -9,7 +9,7 @@ import { AgentScreen } from './agentScreen'
 import type { ScreenReply } from '../src/shared/agentScreen'
 import { AgentQuestions } from './agentQuestions'
 import { requestTitle } from '../src/shared/agentSessions'
-import { AMBIO_CHAT_CLIENT, teamClientIds, teamClients, teamLead, type TeamMember, type TeamSession, type AgentTeam } from '../src/shared/agentTeams'
+import { AMBIO_CHAT_CLIENT, taskPending, teamClientIds, teamClients, teamLead, type TeamMember, type TeamSession, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
 import { memoryClientName, type MemoryView } from '../src/shared/memory'
@@ -2956,9 +2956,10 @@ function setupIPC(): void {
     }
   }
   /** The team that leads a conversation, as paired devices are told. */
-  const conversationTeam = ({ team, lead }: TeamSession): ConversationTeam => ({
+  const conversationTeam = ({ team, lead, tasks }: TeamSession): ConversationTeam => ({
     id: team.id, name: team.name || 'Team', lead: memberName(lead.member),
     roles: team.roles.map(role => role.name), clients: teamClientIds(team),
+    working: tasks.some(taskPending),
   })
   const teamMemberAvailable = (member: TeamMember) => member.client === AMBIO_CHAT_CLIENT
     ? chatProviders.list().some(item => item.id === member.connection)
@@ -3356,10 +3357,11 @@ function setupIPC(): void {
     chat: agentChat!,
     // As the desktop's chat:send: a conversation sent to a team leads it from that message on.
     chatLead: (workspaceId, chatId, teamId, teamAccess) => { teamEngine?.bindLead(workspaceId, `chat:${chatId}`, teamId, { memberAccess: teamAccess }) },
+    chatLeave: (workspaceId, chatId) => { teamEngine?.leave(workspaceId, `chat:${chatId}`) },
     teams: {
       list: () => (teamEngine?.list() ?? []).map(teamOffer),
       get: id => teamEngine?.list().find(team => team.id === id),
-      save: team => teamOffer(teamEngine!.save(team)),
+      save: (team, access) => teamOffer(teamEngine!.save(team, access)),
       session: (workspaceId, conversationId) => {
         const session = teamEngine?.snapshot(workspaceId).find(item => item.lead.threadId === conversationId)
         if (!session) return undefined
@@ -3381,7 +3383,7 @@ function setupIPC(): void {
         if (!found || found.task) return undefined
         const { team, lead } = found.session
         const own = isAgentAccess(lead.access) ? { [lead.member.client]: lead.access } : {}
-        return { id: team.id, lead: lead.member, access: { ...own, ...memberAccess(lead.memberAccess) } }
+        return { id: team.id, lead: lead.member, clients: teamClientIds(team), working: teamEngine!.working(found.session), access: { ...own, ...memberAccess(lead.memberAccess) } }
       },
       stop: (sessionId, taskId) => teamEngine!.cancel(sessionId, taskId),
       leads: workspaceId => (teamEngine?.snapshot(workspaceId) ?? []).map(session => ({

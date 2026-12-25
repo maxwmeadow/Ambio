@@ -59,6 +59,8 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
   chatSending?: (chatId?: string) => void
   /** A chat another device started with a team leads it (ChatEngineOptions.lead). */
   chatLead?: ChatEngineOptions['lead']
+  /** One agent takes a chat back from its team (ChatEngineOptions.leave). */
+  chatLeave?: ChatEngineOptions['leave']
 }
 
 /** Each effect goes to the engine that runs its conversation: AgentChat for `chat:` conversations, the delivery runner otherwise. */
@@ -102,7 +104,7 @@ export class HostRuntime {
     this.store = new HostStore(path.join(options.directory, 'host.sqlite'))
     this.service = new ConversationService(this.store)
     this.engine = new DeliveryEngine(this.service, options)
-    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.team ? { team: options.team } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}), ...(options.chatLead ? { lead: options.chatLead } : {}) }) : undefined
+    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.team ? { team: options.team } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}), ...(options.chatLead ? { lead: options.chatLead } : {}), ...(options.chatLeave ? { leave: options.chatLeave } : {}) }) : undefined
     this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
     this.searchIndex = new SearchIndex(path.join(options.directory, 'search.sqlite'))
     this.indexer = new ConversationIndexer(this.searchIndex, this.service, { archd: options.archd, runs: options.runs, ...(options.chat ? { chat: options.chat } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.title ? { title: options.title } : {}) })

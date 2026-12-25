@@ -39,6 +39,8 @@ export type HostCommand =
     fromQueue?: string
     /** This team leads the conversation from this message on (docs/AGENT_TEAMS_PLAN.md); `client` is its lead's. */
     team?: string
+    /** One agent takes the conversation back from its team, from this message on. */
+    leaveTeam?: true
     /** Each team member's level, by its team client id. */
     teamAccess?: Record<string, AgentAccess>
     /** Ambio chat: the connection to start on when no model names one. */
@@ -184,8 +186,8 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
       if (state && state.summary.workspaceId !== command.workspaceId) return refuse('invalid', 'The conversation belongs to another project')
       if (state && state.summary.status !== 'idle') return refuse('conflict', 'A turn is already under way in this conversation', 'conflict')
       if (command.fromQueue && !state?.summary.queued?.some(item => item.id === command.fromQueue)) return refuse('conflict', 'That message has left the queue', 'conflict')
-      // A team's lead takes the conversation over from the agent it was with.
-      if (state && state.summary.client !== command.client && !command.team) return refuse('invalid', 'A conversation continues with the agent it started with')
+      // A team's lead takes the conversation over from the agent it was with, and one agent takes it back.
+      if (state && state.summary.client !== command.client && !command.team && !command.leaveTeam) return refuse('invalid', 'A conversation continues with the agent it started with')
       // Ambio chat sends through AgentChat: RemoteCommands hands it to the chat engine, never here.
       if (command.client === CHAT_DELIVERY) return refuse('unavailable', 'Ambio chat sends through its own engine')
       const conversationId = state?.summary.id ?? ctx.newId('conv')
@@ -213,7 +215,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
         model: command.model, thinking: command.thinking, access: command.access, where: command.where,
         ...(command.attachments?.length ? { attachments: command.attachments } : {}),
         ...(command.command ? { command: command.command } : {}),
-        ...(command.team ? { team: command.team, teamAccess: command.teamAccess ?? {} } : {}),
+        ...(command.team ? { team: command.team, teamAccess: command.teamAccess ?? {} } : command.leaveTeam ? { leaveTeam: true } : {}),
       }
       return {
         conversationId, changes,

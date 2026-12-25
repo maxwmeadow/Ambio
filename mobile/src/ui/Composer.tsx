@@ -57,7 +57,7 @@ function SettingSwitch({ icon, label, detail, value, onChange }: { icon: IconNam
  * from it too.
  */
 export function Composer({
-  inputRef, agents, choice, onChange, onAgent, continues, text, onText, onSend, working, onStop, onSteer, onQueue, busy, disabled, placeholder, isNew, accessNote, attachments, commands, beside
+  inputRef, agents, choice, onChange, onAgent, continues, waits, text, onText, onSend, working, onStop, onSteer, onQueue, busy, disabled, placeholder, isNew, accessNote, attachments, commands, beside
 }: {
   inputRef?: React.Ref<TextInputInstance>
   agents: AgentRouteView[]
@@ -67,6 +67,7 @@ export function Composer({
   onAgent: (next: TurnChoice) => void
   /** In an open conversation, whether an agent can go on with it; choosing any other starts a new conversation. */
   continues?: (agent: AgentRouteView) => boolean
+  waits?: (agent: AgentRouteView) => boolean
   text: string
   onText: (text: string) => void
   onSend: (choice: TurnChoice) => void
@@ -210,7 +211,7 @@ export function Composer({
       )}
 
       {open === 'model' && choice && (
-        <AgentPicker agents={agents} choice={choice} continues={continues} onApply={onAgent} onClose={() => setOpen(undefined)} />
+        <AgentPicker agents={agents} choice={choice} continues={continues} waits={waits} onApply={onAgent} onClose={() => setOpen(undefined)} />
       )}
 
       <Sheet title={agent ? `What may ${agent.label} do without asking?` : 'Access'} note={fixed?.detail ?? accessNote} open={open === 'access'} onClose={() => { setOpen(undefined); setSendAfterAccess(false) }}>

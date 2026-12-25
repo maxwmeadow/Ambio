@@ -30,8 +30,8 @@ import type { ChatEngine } from '../engines/chatEngine.ts'
 import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
 import { createHash } from 'node:crypto'
 import { chatRouteModel } from '../../src/shared/agentChat.ts'
-import { AMBIO_CHAT_CLIENT, canTakeOver, isTeamChoice, teamIdOf, type AgentTeam, type TeamMember } from '../../src/shared/agentTeams.ts'
-import { conversationSeat, teamForEditing, teamFromDraft, type TeamDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
+import { AMBIO_CHAT_CLIENT, canTakeOver, isTeamChoice, TEAM_WORKING, teamClientIds, teamClients, teamIdOf, type AgentTeam, type TeamMember } from '../../src/shared/agentTeams.ts'
+import { conversationSeat, takesBack, teamForEditing, teamFromDraft, type TeamDraft, type TeamStateView } from '../../src/shared/remote/teams.ts'
 import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
 import type { BackgroundTask } from '../../src/shared/backgroundTasks.ts'
 import type { AgentTodoList } from '../../src/shared/agentTodos.ts'
@@ -118,15 +118,30 @@ export interface ComputerReads {
     /** The team a conversation (by its desktop id) leads. */
     session(workspaceId: string, conversationId: string): TeamStateView | undefined
     /** The team that leads a conversation (by its host id), with who leads it now and the levels its members were given. */
-    leading?(workspaceId: string, conversationId: string): { id: string; lead: TeamMember; access: Record<string, AgentAccess> } | undefined
+    leading?(workspaceId: string, conversationId: string): LeadingTeam | undefined
     stop(sessionId: string, taskId: string): Promise<unknown>
     /** Every lead conversation in a project, with its tasks' conversations (desktop ids). */
     leads(workspaceId: string): Array<{ conversationId: string; tasks: string[] }>
     /** A saved team in full, to change it from another device. */
     get?(id: string): AgentTeam | undefined
-    /** Saves a new or changed team, checked as the desktop's editor checks it; throws why it cannot be saved. */
-    save?(team: AgentTeam): TeamOffer
+    /**
+     * Saves a new or changed team, checked as the desktop's editor checks it; throws why it cannot be saved.
+     * `access`: the level each member would run at from this device, for one new to an open conversation.
+     */
+    save?(team: AgentTeam, access?: Record<string, AgentAccess>): TeamOffer
   }
+}
+
+/** The team that leads a conversation now. */
+export interface LeadingTeam {
+  id: string
+  lead: TeamMember
+  /** Every member's team client id. */
+  clients: string[]
+  /** Tasks under way, so no single agent can take the conversation back. */
+  working: boolean
+  /** The levels its members were given. */
+  access: Record<string, AgentAccess>
 }
 
 /** A saved team as the computer offers it now. */
@@ -529,8 +544,12 @@ export class RemoteCommands {
           if (saved && saved.updatedAt !== draft?.updatedAt) return refused('conflict', 'This team changed on the computer. Go back and open it again.')
           const team = teamFromDraft(input.team, saved)
           if (typeof team === 'string') return refused('invalid', team)
+          // Its open conversations follow the change, so it may not bring in more than this device may start.
+          const ceiling = this.grantsFor(principal)?.ceiling
+          const before = saved && teamClients(saved)
+          if (before && !this.teamLevels(teamClients(team).filter(client => !before.includes(client)), ceiling)) return refused('ceiling', 'One of these agents can do more than this device allows. Choose another, or raise the limit on the computer, in Settings, Devices.')
           try {
-            const offer = teams.save(team)
+            const offer = teams.save(team, this.teamLevels(teamClientIds(team), ceiling)?.teamAccess)
             this.record(principal, operation, undefined, undefined, `team:${offer.id}`, 'accepted')
             // Whether this device can start it: a lead that runs now, every member within its limit (as routes.list).
             const startable = !!offer.lead && !!this.teamLevels(offer.clients, this.grantsFor(principal)?.ceiling)
@@ -641,6 +660,7 @@ export class RemoteCommands {
         }
         case 'send': {
           const command = this.sendCommand(principal, input as unknown as SendArgs)
+          if (command.leaveTeam && this.leadingTeam(command.conversationId)?.working) return refused('conflict', TEAM_WORKING)
           if (command.client === CHAT_DELIVERY) return this.chatSend(principal, requestId, command)
           return this.command(principal, requestId, command, command.workspaceId, command.effective)
         }
@@ -657,14 +677,14 @@ export class RemoteCommands {
           if (!conversationId) throw new InvalidInput('conversationId names the conversation to queue in')
           const summary = this.service.store.summary(conversationId)
           if (!summary) return refused('not-found', 'No such conversation')
-          if (summary.client !== send.client && !send.team) throw new InvalidInput('A conversation continues with the agent it started with')
+          if (summary.client !== send.client && !send.team && !send.leaveTeam) throw new InvalidInput('A conversation continues with the agent it started with')
           const queued = this.command(principal, requestId, {
             op: 'queue', conversationId, text: send.text, ...(send.plan ? { plan: true } : {}),
             ...(send.attachments?.length ? { attachments: send.attachments.map(({ kind, label }) => ({ kind: kind === 'image' ? 'image' as const : 'file' as const, label })) } : {}),
           }, summary.workspaceId, send.effective)
           // What the turn will need, paths included, stays on the computer.
           const queueId = queued.ok ? (queued.result as { queueId?: string } | undefined)?.queueId : undefined
-          if (queueId) this.service.store.setMeta(queueKey(queueId), JSON.stringify(send))
+          if (queueId) this.service.store.setMeta(queueKey(queueId), JSON.stringify({ ...send, ...(send.team && this.leadingTeam(conversationId)?.id !== send.team ? { joinsTeam: true } : {}) } satisfies KeptSend))
           return queued
         }
         case 'unqueue': {
@@ -803,24 +823,42 @@ export class RemoteCommands {
 
   /**
    * A message to a team goes to its lead, with the team and each member's
-   * level. It starts a conversation, takes over one that a single agent had,
-   * or continues the one the team already leads.
+   * level. It starts a conversation, takes over one that a single agent or
+   * (when `leaves`) another team had, or continues the one the team already leads.
    */
-  private teamCommand(principal: Principal, command: Extract<HostCommand, { op: 'send' }>): Extract<HostCommand, { op: 'send' }> {
+  private teamCommand(principal: Principal, command: Extract<HostCommand, { op: 'send' }>, leaves: boolean): Extract<HostCommand, { op: 'send' }> {
     const id = teamIdOf(command.client)
     const ceiling = this.grantsFor(principal)?.ceiling
     const summary = command.conversationId === undefined ? undefined : this.service.store.summary(command.conversationId)
-    const leading = summary && this.computer.teams?.leading?.(summary.workspaceId, summary.id)
-    // The team was frozen as it took over: it goes on even if it was changed or deleted since.
-    if (leading) {
-      if (leading.id !== id) throw new InvalidInput('Another team leads this conversation; start a new one to use this team')
-      return this.toLead(command, id, leading.lead, this.teamLevels([leading.lead.client], ceiling, leading.access))
-    }
+    const leading = this.leadingTeam(command.conversationId)
+    // The team that leads it goes on, even if it was deleted since.
+    if (leading?.id === id) return this.toLeading(principal, command, leading)
+    // Only a person choosing it moves a conversation to another team: a device that has not heard who leads now does not.
+    if (leading && !leaves) throw new InvalidInput('Another team leads this conversation now. Choose the team again to use it')
     const team = this.computer.teams?.list().find(item => item.id === id)
     if (!team) throw new InvalidInput('That team is not on this computer any more')
     if (!team.lead) throw new InvalidInput(`None of ${team.name}’s leads can run on the computer now`)
     if (summary && !canTakeOver(team.lead, this.seatOf(summary))) throw new InvalidInput(`${team.name}’s lead cannot continue this conversation; start a new one with the team`)
     return this.toLead(command, id, team.lead, this.teamLevels(team.clients, ceiling))
+  }
+
+  private leadingTeam(conversationId: string | undefined): LeadingTeam | undefined {
+    const summary = conversationId === undefined ? undefined : this.service.store.summary(conversationId)
+    return summary && this.computer.teams?.leading?.(summary.workspaceId, summary.id)
+  }
+
+  /** To the lead of the team a conversation already has. A member an edit just added gets its level here, within the device's limit. */
+  private toLeading(principal: Principal, command: Extract<HostCommand, { op: 'send' }>, leading: LeadingTeam) {
+    const added = leading.clients.filter(client => !leading.access[client] && Object.keys(route(client === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : client)?.levels ?? {}).length)
+    return this.toLead(command, leading.id, leading.lead, this.teamLevels([...new Set([leading.lead.client, ...added])], this.grantsFor(principal)?.ceiling, leading.access))
+  }
+
+  /** One agent takes the conversation back from the team that leads it. */
+  private leaveTeam(command: Extract<HostCommand, { op: 'send' }>): Extract<HostCommand, { op: 'send' }> {
+    const summary = command.conversationId === undefined ? undefined : this.service.store.summary(command.conversationId)
+    if (!summary || !this.leadingTeam(summary.id)) return command
+    if (!takesBack(command.client, summary.client)) throw new InvalidInput(`${clientLabel(command.client)} cannot continue this conversation; start a new one with it`)
+    return { ...command, leaveTeam: true }
   }
 
   private toLead(command: Extract<HostCommand, { op: 'send' }>, team: string, lead: TeamMember, levels: { teamAccess: Record<string, AgentAccess>; effective: EffectiveCapability } | undefined): Extract<HostCommand, { op: 'send' }> {
@@ -911,7 +949,8 @@ export class RemoteCommands {
       ...(send.where !== undefined ? { where: oneOf(send.where, ['here', 'worktree'] as const, 'where') } : {}),
       effective: effectiveCapability(text(send.client, 'client'), send.access),
     } as Extract<HostCommand, { op: 'send' }>
-    const resolved = isTeamChoice(command.client) ? this.teamCommand(principal, command) : command
+    const leaves = send.leaveTeam !== undefined && flag(send.leaveTeam, 'leaveTeam')
+    const resolved = isTeamChoice(command.client) ? this.teamCommand(principal, command, leaves) : leaves ? this.leaveTeam(command) : command
     // A command belongs to the agent that runs it: a team's is its lead's.
     return send.command === undefined ? resolved : { ...resolved, command: this.commandFor(workspaceId, resolved.client, send.command) }
   }
@@ -920,7 +959,8 @@ export class RemoteCommands {
   private sendQueued(principal: Principal, requestId: string, conversationId: string, queueId: string): RemoteResult | Promise<RemoteResult> {
     const kept = this.service.store.meta(queueKey(queueId))
     if (!kept) return refused('not-found', 'This message can no longer be sent from the queue; write it again')
-    const send = JSON.parse(kept) as Extract<HostCommand, { op: 'send' }>
+    const send = this.asItStands(principal, { ...JSON.parse(kept) as KeptSend, conversationId })
+    if (send.leaveTeam && this.leadingTeam(conversationId)?.working) return refused('conflict', TEAM_WORKING)
     if (send.client === CHAT_DELIVERY) {
       // AgentChat sends it; the queue lets go of it once it went.
       return this.chatSend(principal, requestId, { ...send, conversationId }).then(sent => {
@@ -975,7 +1015,7 @@ export class RemoteCommands {
           ...(send.conversationId ? { conversationId: send.conversationId } : {}),
           ...(choice ? { providerId: choice.providerId, ...(send.model ? { model: choice.model } : {}) } : {}),
           ...(send.plan ? { plan: true } : {}), ...(send.thinking ? { thinking: send.thinking } : {}),
-          ...(send.team ? { team: send.team, teamAccess: send.teamAccess ?? {} } : {}),
+          ...(send.team ? { team: send.team, teamAccess: send.teamAccess ?? {} } : send.leaveTeam ? { leaveTeam: true as const } : {}),
         })
         this.record(principal, 'send', workspaceId, conversationId, undefined, 'accepted')
         return { ok: true, result: { conversationId } }
@@ -1007,6 +1047,27 @@ export class RemoteCommands {
     if (summary.lastOutcome !== 'completed') return hold('The last turn did not finish, so this waits for you to send it')
     const sent = await this.sendQueued(first.by, `queue:${first.id}`, conversationId, first.id)
     if (!sent.ok) hold(sent.error.message)
+  }
+
+  /**
+   * A queued message as its conversation stands now. The person's own change of
+   * team or agent is kept; any other goes to whoever has the conversation when
+   * it is sent, since a team may have been edited, replaced or left meanwhile.
+   */
+  private asItStands(principal: Principal, { joinsTeam, ...send }: KeptSend): Extract<HostCommand, { op: 'send' }> {
+    const leading = this.leadingTeam(send.conversationId)
+    if (!leading) {
+      const { leaveTeam: _leave, ...rest } = send
+      if (!rest.team || joinsTeam) return rest
+      const { team: _team, teamAccess: _teamAccess, connection: _connection, ...own } = rest
+      const client = this.service.store.summary(send.conversationId!)?.client ?? own.client
+      if (client === own.client) return own
+      const { model: _model, thinking: _thinking, access: _access, command: _command, ...plain } = own
+      const access = this.teamLevels([client], this.grantsFor(principal)?.ceiling)?.teamAccess[client]
+      return { ...plain, client, ...(access ? { access } : {}), effective: effectiveCapability(client, access) }
+    }
+    if (joinsTeam || send.leaveTeam || (send.command && send.client !== leading.lead.client)) return send
+    return this.toLeading(principal, send, leading)
   }
 
   private turnCapability(summary: ConversationSummary) {
@@ -1052,6 +1113,9 @@ function receiptId(key: string): string {
   const hex = createHash('sha256').update(key).digest('hex')
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
 }
+
+/** A queued message's turn. `joinsTeam`: the person chose this team for the conversation with it. */
+type KeptSend = Extract<HostCommand, { op: 'send' }> & { joinsTeam?: boolean }
 
 /** Where a queued message's turn is kept until it is sent. */
 const queueKey = (queueId: string) => `queue:${queueId}`

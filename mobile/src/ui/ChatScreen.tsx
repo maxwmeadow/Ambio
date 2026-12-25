@@ -51,7 +51,7 @@ import { BackgroundTasksButton, taskEndWords, useBackgroundTasks } from './Backg
 import { ContextGauge } from './ContextGauge'
 import { isTaskWake, taskRunning } from '@shared/backgroundTasks.ts'
 import { TeamTasks } from './TeamTasks'
-import { agentsFor, continuesConversation, runClient } from '@shared/remote/teams.ts'
+import { agentsFor, continuesConversation, leavesTeam, runClient, waitsForTeam } from '@shared/remote/teams.ts'
 import { type, usePalette } from './theme'
 
 type InitialModel = Pick<TurnChoice, 'model' | 'thinking'>
@@ -190,11 +190,13 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     if (first && last) setFirst(undefined)
   }, [first, last])
   const agents = useMemo(() => agentsFor(offered, state?.summary), [offered, state?.summary.client, state?.summary.team])
-  // The team chosen for this conversation, until the computer says it leads it.
+  // The team or agent chosen for this conversation, until the computer says it has it.
   const [joining, setJoining] = useState<string>()
-  const taking = state?.summary.team ? undefined : agents.find(item => item.client === joining)
-  const agent = isNew ? startingAgent(agents, preferences, draftClient)
-    : agents.find(item => item.client === (state?.summary.team ? `team:${state.summary.team.id}` : taking?.client ?? state?.summary.client ?? first?.client))
+  const has = state?.summary.team ? `team:${state.summary.team.id}` : state?.summary.client ?? first?.client
+  const taking = agents.find(item => item.client === joining)
+  const agent = isNew ? startingAgent(agents, preferences, draftClient) : taking ?? agents.find(item => item.client === has)
+  // It has it now, so a later change on the computer shows here too.
+  useEffect(() => { if (state && joining === has) setJoining(undefined) }, [!!state, joining, has])
   const client = isNew ? agent?.client : state?.summary.client ?? first?.client
   const commandClient = agent && runClient(agent, state?.summary)
   const { choice, change, setOwn } = useTurnChoice(agent, isNew ? undefined : last,
@@ -291,7 +293,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     }
     if (isNew || same || (state && continuesConversation(target, { ...state.summary, model: last?.model }))) {
       if (isNew) setDraftClient(next.client)
-      else if (!same) setJoining(target.team ? next.client : undefined)
+      else if (!same) setJoining(next.client === has ? undefined : next.client)
       setOwn(next)
       return
     }
@@ -323,7 +325,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
       workspaceId, text: body, client: sending.client, plan,
       ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
       ...(command ? { command } : {}),
-      ...(conversationId ? { conversationId } : {}),
+      ...(conversationId ? { conversationId } : {}), ...(!isNew && leavesTeam(sending.client, state?.summary) ? { leaveTeam: true } : {}),
       ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}), ...(isNew && where ? { where } : {}),
     })
     if (!result) {
@@ -355,6 +357,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     tap()
     const result = await run('queue', {
       workspaceId, conversationId, text: outgoing, client: sending.client, plan,
+      ...(leavesTeam(sending.client, state?.summary) ? { leaveTeam: true } : {}),
       ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
       ...(command ? { command } : {}),
       ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}),
@@ -522,7 +525,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               : loading || (loadingAgents && !opening) ? <ChatSkeleton composer />
               : !isNew && !opening && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
               : (
-                <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} continues={isNew || !state ? undefined : item => continuesConversation(item, { ...state.summary, model: last?.model })}
+                <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} continues={isNew || !state ? undefined : item => continuesConversation(item, { ...state.summary, model: last?.model })} waits={item => waitsForTeam(item.client, state?.summary)}
                   text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
                   working={working} onSteer={outgoing.length <= MESSAGE_LIMIT ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || phase === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
                   busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}

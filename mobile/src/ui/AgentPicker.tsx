@@ -13,11 +13,13 @@ import { useTeamMaker } from './TeamMaker'
 import { type, usePalette } from './theme'
 
 /** Browsing never changes a draft or starts a chat. Only the bottom action commits the choice. */
-export function AgentPicker({ agents, choice, continues, onApply, onClose }: {
+export function AgentPicker({ agents, choice, continues, waits, onApply, onClose }: {
   agents: AgentRouteView[]
   choice: TurnChoice
   /** In an open conversation, whether an agent can go on with it; any other starts a new one. */
   continues?: (agent: AgentRouteView) => boolean
+  /** Whether an agent cannot take the conversation yet, while its team works. */
+  waits?: (agent: AgentRouteView) => boolean
   onApply: (next: TurnChoice) => void
   onClose: () => void
 }) {
@@ -72,6 +74,7 @@ export function AgentPicker({ agents, choice, continues, onApply, onClose }: {
   const selected = agent.models.find(item => item.id === draft.model)
   const levels = selected?.thinkingLevels ?? []
   const startsNew = !!continues && !continues(agent)
+  const waiting = !startsNew && !!waits?.(agent)
   const searching = query !== undefined
   const compact = height < 480 || fontScale > 1.55
   const filter = query?.trim().toLowerCase() ?? ''
@@ -163,9 +166,10 @@ export function AgentPicker({ agents, choice, continues, onApply, onClose }: {
   const footer = !searching && (!showTeams || team) && (
     <View style={[styles.footer, { borderColor: palette.line }]}>
       {!compact && effortPicker}
-      <Pressable accessibilityRole="button" onPress={apply}
+      {waiting && <Text style={[type.small, { color: palette.muted }]}>Its team is still working. Choose one agent when its tasks have finished, or stop them.</Text>}
+      <Pressable accessibilityRole="button" onPress={apply} disabled={waiting} accessibilityState={{ disabled: waiting }}
         accessibilityLabel={startsNew ? `Start a new chat with ${agent.label} in this project` : team ? `Use ${agent.label}` : 'Done'}
-        style={({ pressed }) => [styles.apply, { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }]}>
+        style={({ pressed }) => [styles.apply, { backgroundColor: palette.accent, opacity: waiting ? 0.4 : pressed ? 0.8 : 1 }]}>
         <Text numberOfLines={1} style={[type.heading, { color: palette.onAccent }]}>
           {startsNew ? 'Start new chat' : team ? 'Use this team' : 'Done'}
         </Text>

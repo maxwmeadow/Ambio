@@ -3,7 +3,7 @@ import http from 'node:http'
 import { join } from 'node:path'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { TEAM_WAKE_OPENERS,
-  AMBIO_CHAT_CLIENT, canTakeOver, sameMember, sessionIn, sessionLedBy, taskPending, teamClients, validateTeam,
+  AMBIO_CHAT_CLIENT, canTakeOver, sameMember, sessionIn, sessionLedBy, TEAM_WORKING, taskPending, teamClients, validateTeam,
   type AgentTeam, type TeamAttempt, type TeamMember, type TeamResult, type TeamSession, type TeamTask,
 } from '../src/shared/agentTeams.ts'
 import { AGENT_ACCESS, isAgentAccess, type AgentAccess } from '../src/shared/agentDelivery.ts'
@@ -201,11 +201,16 @@ export class TeamEngine {
     return session
   }
 
+  /** Tasks under way, or results about to be given to the lead. */
+  working(session: TeamSession): boolean {
+    return session.tasks.some(taskPending) || this.wakeTimers.has(session.id)
+  }
+
   /** One agent takes the conversation back from its team, from its next turn on. The tasks stay to be read. */
   leave(workspaceId: string, threadId: string) {
     const session = sessionLedBy(this.sessionsOf(workspaceId), threadId)
     if (!session) return
-    if (session.tasks.some(taskPending) || this.wakeTimers.has(session.id)) throw new Error('This team is still working. Wait for its tasks to finish, or stop them, then choose one agent.')
+    if (this.working(session)) throw new Error(TEAM_WORKING)
     session.left = { tell: threadId.startsWith('chat:') ? [] : [...new Set([session.lead.member, ...(session.lead.previous ?? []).map(item => item.member)].map(member => member.client))] }
     delete session.lead.briefPending
     // A task stopped before it finished has a result nobody is waiting for.

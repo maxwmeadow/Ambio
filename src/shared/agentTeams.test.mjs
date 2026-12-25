@@ -105,3 +105,12 @@ test('a team takes over an open conversation when its lead can continue it', () 
   assert.equal(canTakeOver({ client: 'ambio-chat', connection: 'a' }, { client: 'ambio-chat', connection: 'b' }), false)
   assert.equal(canTakeOver({ client: 'ambio-chat', connection: 'a' }, { client: 'ambio-chat' }), false)
 })
+
+test('a team is named from its lead and first role', async () => {
+  const { suggestedTeamName, TEAM_LIMITS } = await import('./agentTeams.ts')
+  const who = member => member.model ?? member.client
+  assert.equal(suggestedTeamName({ client: 'claude-code', model: 'Opus' }, { id: 'executor', name: 'Executor', member: { client: 'codex' } }, who), 'Opus plans, codex builds')
+  assert.equal(suggestedTeamName({ client: 'codex' }, { id: 'role-2', name: 'Docs', member: { client: 'grok' } }, who), 'codex plans, grok helps')
+  assert.equal(suggestedTeamName({ client: 'codex' }, undefined, who), 'codex plans')
+  assert.equal(suggestedTeamName({ client: 'x'.repeat(500) }, undefined, who).length, TEAM_LIMITS.name)
+})

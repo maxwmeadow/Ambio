@@ -388,16 +388,17 @@ test('a team led by Ambio chat starts on its connection and leads the team from 
   const store = new HostStore(':memory:')
   const service = new ConversationService(store, { now: () => NOW })
   const c = chat()
-  const led = []
-  const engine = new ChatEngine(service, { chat: c.source, now: () => NOW, lead: (...args) => led.push([...args, c.calls.length]) })
+  const led = [], left = []
+  const engine = new ChatEngine(service, { chat: c.source, now: () => NOW, lead: (...args) => led.push([...args, c.calls.length]), leave: (...args) => left.push(args) })
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-chat-'))
   t.after(() => { store.close(); fs.rmSync(dir, { recursive: true, force: true }) })
   const device = { kind: 'device', deviceId: 'dev1', name: 'Phone' }
   const grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }
+  let leading
   const team = { id: 't1', name: 'Thinkers', lead: { client: 'ambio-chat', connection: 'local' }, leadName: 'Ambio chat (Local)', roles: ['Researcher'], clients: ['ambio-chat'] }
   const remote = new RemoteCommands(service, new AuditLog(dir), principal => (principal.kind === 'device' ? grants : undefined), {
     chat: engine, models: async () => [{ id: 'openai::gpt-5', label: 'gpt-5' }],
-    teams: { list: () => [team], session: () => undefined, stop: async () => {} },
+    teams: { list: () => [team], leading: () => leading, session: () => undefined, stop: async () => {} },
   })
   const sent = await remote.run(device, 'r1', 'send', { workspaceId: 'ws1', text: 'Look into it', client: 'team:t1' })
   assert.equal(sent.ok, true, JSON.stringify(sent))
@@ -405,4 +406,11 @@ test('a team led by Ambio chat starts on its connection and leads the team from 
   assert.deepEqual(c.calls[0], ['create', 'ws1', 'local', undefined])
   assert.deepEqual(led, [['ws1', 'new1', 't1', {}, 1]])
   assert.equal(c.calls[1][0], 'send')
+
+  // Ambio chat alone takes it back, before the message goes.
+  leading = { id: 't1', lead: team.lead, clients: ['ambio-chat'], working: false, access: {} }
+  service.reportAll([{ kind: 'engine.ended', conversationId: sent.result.conversationId, turnId: store.summary(sent.result.conversationId).activeTurnId, outcome: 'completed' }])
+  const alone = await remote.run(device, 'r2', 'send', { workspaceId: 'ws1', conversationId: sent.result.conversationId, text: 'On your own', client: '@chat', leaveTeam: true })
+  assert.equal(alone.ok, true, JSON.stringify(alone))
+  assert.deepEqual(left, [['ws1', 'new1']])
 })

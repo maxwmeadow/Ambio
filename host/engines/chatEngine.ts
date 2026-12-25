@@ -59,6 +59,8 @@ export interface ChatEngineOptions {
   sending?: (chatId?: string) => void
   /** Another device sent a message with a team: the conversation leads it from that message on, as the desktop's chat:send binds it. */
   lead?: (workspaceId: string, chatId: string, teamId: string, teamAccess: Record<string, AgentAccess>) => void
+  /** Another device took the conversation back from its team, for Ambio chat alone. Throws while the team works. */
+  leave?: (workspaceId: string, chatId: string) => void
 }
 
 const WORKING: ReadonlySet<ChatConversation['state']> = new Set(['working', 'waiting'])
@@ -152,7 +154,7 @@ export class ChatEngine {
   async send(by: Principal, input: {
     workspaceId: string; conversationId?: string; providerId?: string
     text: string; plan?: boolean; model?: string; thinking?: string; requestId: string
-    team?: string; teamAccess?: Record<string, AgentAccess>
+    team?: string; teamAccess?: Record<string, AgentAccess>; leaveTeam?: true
   }): Promise<{ conversationId: string }> {
     const { chat } = this.options
     if (!chat.create || !chat.send) throw new Error('This computer cannot send Ambio chat messages from other devices')
@@ -168,6 +170,7 @@ export class ChatEngine {
       chatId = (await chat.create(input.workspaceId, input.providerId, input.model)).id
     }
     if (input.team) this.options.lead?.(input.workspaceId, chatId, input.team, input.teamAccess ?? {})
+    else if (input.leaveTeam) this.options.leave?.(input.workspaceId, chatId)
     this.senders.set(chatId, by)
     try {
       await chat.send({

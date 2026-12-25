@@ -855,7 +855,14 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   message (`briefPending: 'changed'`). A client new to the conversation runs at the
   person's level for it, never above the most the conversation already had
   (`learnAccess`). One agent chosen instead ends the lead (`leave`,
-  `TeamSession.left`), and the client that led is told so once.
+  `TeamSession.left`), and the client that led is told so once. A phone does the
+  same with `send`/`queue` and `leaveTeam: true`, which marks the person's own
+  choice; without it a device cannot move a conversation off its team. The host
+  tells devices whether tasks are under way (`ConversationTeam.working`; absent
+  from an older computer, whose conversations stay with their team). A queued
+  message goes to whoever has the conversation when it is sent (`asItStands`),
+  unless it carries that choice. A device's edit may not add an agent beyond its
+  limit to a saved team, since open conversations follow it.
 - **Tool**: `team` (roles, delegate, status, send, cancel) is listed only by a
   lead's Ambio server. `TeamEndpoint` is loopback HTTP: a CLI lead's server
   gets a token for its session (`AMBIO_TEAM_URL`/`AMBIO_TEAM_TOKEN`, set by

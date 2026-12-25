@@ -546,13 +546,13 @@ test('a team takes over an open conversation, and later messages go to whoever l
   finish(first.conversationId, taken.result.turnId)
 
   // The saved team is gone and its backup leads now: the conversation goes on with the team as it was, at the level it was given.
-  leading = { id: 't1', lead: { client: 'codex', model: 'gpt' }, access: { codex: 'confirm' } }
+  leading = { id: 't1', lead: { client: 'codex', model: 'gpt' }, clients: ['codex'], working: false, access: { codex: 'confirm' } }
   team.id = 'other'
   const more = await remote.run(phone, 'r3', 'send', { workspaceId: 'ws1', conversationId: first.conversationId, text: 'More', client: 'team:t1' })
   assert.equal(more.ok, true, JSON.stringify(more))
   assert.deepEqual({ client: effectOf(more.result.turnId).client, model: effectOf(more.result.turnId).model, access: effectOf(more.result.turnId).access }, { client: 'codex', model: 'gpt', access: 'confirm' })
   finish(first.conversationId, more.result.turnId)
-  // One conversation, one team.
+  // Only the person's own choice changes the team.
   assert.equal((await remote.run(phone, 'r4', 'send', { workspaceId: 'ws1', conversationId: first.conversationId, text: 'Swap', client: 'team:other' })).error.code, 'invalid')
 
   // The computer hands it back to one agent: the phone is told no team leads it.
@@ -564,6 +564,73 @@ test('a team takes over an open conversation, and later messages go to whoever l
   team.lead = { client: 'ambio-chat', connection: 'openrouter' }
   const refusal = await remote.run(phone, 'r5', 'send', { workspaceId: 'ws1', conversationId: first.conversationId, text: 'Swap', client: 'team:other' })
   assert.match(refusal.error.message, /cannot continue this conversation/)
+})
+
+test('a phone moves a team\'s conversation to another team or one agent, and queued messages go to whoever has it', async t => {
+  const other = { id: 't2', name: 'Fixers', lead: { client: 'codex', model: 'gpt' }, leadName: 'Codex', roles: [], clients: ['codex'] }
+  const t1 = { id: 't1', lead: { client: 'claude-code', model: 'opus' }, clients: ['claude-code'], working: false, access: { 'claude-code': 'auto' } }
+  const t2 = { id: 't2', lead: { client: 'codex', model: 'gpt' }, clients: ['codex'], working: false, access: { codex: 'confirm' } }
+  let leading
+  const { remote, store, service, current } = setup(t, undefined, { teams: { list: () => [other], leading: () => leading, session: () => undefined, stop: async () => {}, leads: () => [] } })
+  current.grants = { ...current.grants, ceiling: 'commands' }
+  let request = 0
+  const ask = (op, input) => remote.run(phone, `m${++request}`, op, { workspaceId: 'ws1', ...input })
+  const { conversationId, turnId } = (await ask('send', { text: 'Look', client: 'claude-code', access: 'auto' })).result
+  const finish = turn => service.report({ kind: 'engine.ended', conversationId, turnId: turn, outcome: 'completed', answer: 'Done' })
+  const effectOf = turn => store.effects().find(item => item.kind === 'save-work-order' && item.input.turnId === turn).input
+  finish(turnId)
+  leading = t1
+
+  // An agent an edit just added runs at this device's level for it.
+  leading = { ...t1, clients: ['claude-code', 'codex'] }
+  const grown = await ask('send', { conversationId, text: 'Go on', client: 'team:t1' })
+  assert.deepEqual(effectOf(grown.result.turnId).teamAccess, { 'claude-code': 'auto', codex: 'confirm' })
+  finish(grown.result.turnId)
+
+  // Another team, chosen; without the choice the conversation stays.
+  assert.equal((await ask('send', { conversationId, text: 'Swap', client: 'team:t2' })).ok, false)
+  const swapped = await ask('send', { conversationId, text: 'Swap', client: 'team:t2', leaveTeam: true })
+  assert.equal(swapped.ok, true, JSON.stringify(swapped))
+  assert.equal(effectOf(swapped.result.turnId).team, 't2')
+  assert.equal(effectOf(swapped.result.turnId).client, 'codex')
+  leading = { ...t2, working: true }
+
+  // One agent waits for the tasks, and Ambio chat cannot continue another agent's conversation.
+  finish(swapped.result.turnId)
+  const early = await ask('send', { conversationId, text: 'Alone', client: 'claude-code', access: 'edits', leaveTeam: true })
+  assert.equal(early.error.code, 'conflict')
+  assert.match(early.error.message, /still working/)
+  leading = t2
+  assert.match((await ask('send', { conversationId, text: 'Alone', client: '@chat', leaveTeam: true })).error.message, /cannot continue/)
+  const alone = await ask('send', { conversationId, text: 'Alone', client: 'claude-code', access: 'edits', leaveTeam: true })
+  assert.equal(alone.ok, true, JSON.stringify(alone))
+  assert.equal(effectOf(alone.result.turnId).leaveTeam, true)
+  assert.equal(effectOf(alone.result.turnId).team, undefined)
+  assert.equal(store.summary(conversationId).client, 'claude-code')
+
+  // Queued to a team; by the time it is sent, another team leads.
+  const queue = async (input, change) => {
+    service.report({ kind: 'engine.started', conversationId, turnId: store.summary(conversationId).activeTurnId })
+    const queued = await ask('queue', { conversationId, text: 'Next', ...input })
+    assert.equal(queued.ok, true, JSON.stringify(queued))
+    change()
+    finish(store.summary(conversationId).activeTurnId)
+    // Sent as the turn ended, or by hand here.
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const { queueId } = queued.result
+    if (store.summary(conversationId).status === 'idle') assert.equal((await ask('queue.send', { conversationId, queueId })).ok, true)
+    return effectOf(store.summary(conversationId).activeTurnId)
+  }
+  leading = t1
+  const moved = await queue({ client: 'team:t1' }, () => { leading = t2 })
+  assert.deepEqual([moved.team, moved.client, moved.model], ['t2', 'codex', 'gpt'])
+  // The team was left on the computer: the message does not bring it back.
+  const left = await queue({ client: 'team:t2' }, () => { leading = undefined })
+  assert.deepEqual([left.team, left.client], [undefined, 'codex'])
+  // The person's own change of team is kept.
+  leading = t1
+  const chosen = await queue({ client: 'team:t2', leaveTeam: true }, () => {})
+  assert.equal(chosen.team, 't2')
 })
 
 test('a phone makes a team: read from its draft, checked and saved by the computer, then offered', async t => {
@@ -661,6 +728,8 @@ test('a phone changes a saved team, and what it does not show stays as it was', 
 
   // Changed since it was opened, gone, beyond this phone's limit, or without the grant: nothing is saved.
   assert.equal((await remote.run(phone, 'e3', 'team.save', { team: change })).error.code, 'conflict')
+  // Conversations follow the change, so it brings in no agent beyond this phone's limit.
+  assert.equal((await remote.run(phone, 'e3b', 'team.save', { team: { ...change, updatedAt: 6, lead: { client: 'codex' } } })).error.code, 'ceiling')
   assert.equal((await remote.run(phone, 'e4', 'team.get', { teamId: 'gone' })).error.code, 'not-found')
   assert.equal((await remote.run(phone, 'e5', 'team.save', { team: { ...change, id: 'gone' } })).error.code, 'not-found')
   clients = ['claude-code', 'codex']

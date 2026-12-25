@@ -131,7 +131,7 @@ export interface QueuedMessage {
 }
 
 /** Where a conversation stands, for lists and the attention feed. */
-/** The team that leads a conversation, frozen when it took over (docs/AGENT_TEAMS_PLAN.md §8). */
+/** The team that leads a conversation, as last saved (docs/AGENT_TEAMS_PLAN.md §8). */
 export interface ConversationTeam {
   id: string
   name: string
@@ -140,6 +140,12 @@ export interface ConversationTeam {
   roles: string[]
   /** Every member's team client id, lead first. */
   clients: string[]
+  /**
+   * Whether its tasks are under way, when no single agent can take the
+   * conversation back. Absent from a computer on an older Ambio, where the
+   * conversation stays with its team.
+   */
+  working?: boolean
 }
 
 export interface ConversationSummary {

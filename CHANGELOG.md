@@ -13,7 +13,7 @@ leave out details they would never look for.
 
 ### New
 
-- **Switch agents in a team's conversation.** Choose another team or a single agent from the message box, without starting over. A single agent can take over once the team's tasks have finished.
+- **Switch agents in a team's conversation.** Choose another team or a single agent from the message box, on the desktop or your phone, without starting over. A single agent can take over once the team's tasks have finished.
 
 ### Fixed
 

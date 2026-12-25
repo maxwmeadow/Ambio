@@ -8,7 +8,7 @@
  */
 import { useState, type ReactNode } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
-import { AMBIO_CHAT_CLIENT, DEFAULT_ROLES, TEAM_LIMITS, type TeamMember } from '@shared/agentTeams.ts'
+import { AMBIO_CHAT_CLIENT, DEFAULT_ROLES, suggestedTeamName, TEAM_LIMITS, type TeamMember } from '@shared/agentTeams.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import type { TeamDraft, TeamEdit } from '@shared/remote/teams.ts'
 import { useConnection } from '../remote/connection'
@@ -31,6 +31,7 @@ export function useTeamMaker({ agents, onMade }: { agents: AgentRouteView[]; onM
   const members = agents.filter(item => !item.team && item.client !== AMBIO_CHAT_CLIENT)
   const first = members[0]?.client ?? ''
   const [name, setName] = useState('')
+  const [renamed, setRenamed] = useState(false)
   const [lead, setLead] = useState<TeamMember>({ client: first })
   const [roles, setRoles] = useState<Role[]>(() => suggested(first))
   const [tasks, setTasks] = useState(3)
@@ -49,6 +50,7 @@ export function useTeamMaker({ agents, onMade }: { agents: AgentRouteView[]; onM
     const others = suggestions.filter(role => !team?.roles.some(item => item.id === role.id || item.name.toLowerCase() === role.name.toLowerCase()))
     setEditing(team)
     setName(team?.name ?? '')
+    setRenamed(false)
     setLead(team?.lead ?? { client: first })
     setRoles(team ? [...team.roles.map(role => ({ ...role, on: true })), ...others.map(role => ({ ...role, on: false }))] : suggestions)
     setTasks(team?.maxChildren ?? 3)
@@ -60,14 +62,21 @@ export function useTeamMaker({ agents, onMade }: { agents: AgentRouteView[]; onM
     members.find(item => item.client === id)?.label.replace(/ CLI$/, '') ?? agentName(id),
     model && (modelsOf(id).find(item => item.id === model)?.label ?? model),
   ].filter(Boolean).join(', ')
-  const ready = !!name.trim() && !!lead.client && roles.some(role => role.on)
+  // Named as the computer's editor names one, so it recognizes a name Ambio suggested, there or here.
+  const nameFrom = (from: TeamMember, role?: { id: string; name: string; member: TeamMember }) => suggestedTeamName(from, role, ({ client: id, model }) =>
+    modelsOf(id).find(item => item.id === model)?.label ?? agents.find(item => item.client === id)?.label ?? agentName(id))
+  const suggestion = nameFrom(lead, roles.find(role => role.on))
+  // A suggested name goes on following the lineup; one the person typed is theirs.
+  const follows = !renamed && !!editing && editing.name === nameFrom(editing.lead, editing.roles[0])
+  const shownName = follows ? suggestion : name
+  const ready = !!lead.client && roles.some(role => role.on)
   const save = async () => {
     if (!client || !ready || saving) return
     tap()
     setSaving(true)
     setError('')
     const team: TeamDraft = {
-      ...(editing ? { id: editing.id, updatedAt: editing.updatedAt } : {}), name: name.trim(), lead,
+      ...(editing ? { id: editing.id, updatedAt: editing.updatedAt } : {}), name: shownName.trim() || suggestion, lead,
       roles: roles.filter(role => role.on).map(role => ({ id: role.id, name: role.name, member: role.member })),
       maxChildren: tasks, isolation: worktree ? 'worktree' : 'shared',
     }
@@ -138,9 +147,9 @@ export function useTeamMaker({ agents, onMade }: { agents: AgentRouteView[]; onM
     <Text style={[type.body, styles.none, { color: palette.muted }]}>No agents on this computer can join a team.</Text>
   ) : (
     <View style={styles.form}>
-      <TextInput value={name} onChangeText={setName} placeholder="Team name" placeholderTextColor={palette.faint}
+      <TextInput value={shownName} onChangeText={next => { setRenamed(true); setName(next) }} placeholder={suggestion} placeholderTextColor={palette.faint}
         maxLength={TEAM_LIMITS.name} autoFocus={!editing} returnKeyType="done" accessibilityLabel="Team name"
-        style={[type.body, styles.name, { color: palette.ink, backgroundColor: palette.surface, borderColor: name.trim() ? palette.accent : palette.line }]} />
+        style={[type.body, styles.name, { color: palette.ink, backgroundColor: palette.surface, borderColor: shownName.trim() ? palette.accent : palette.line }]} />
 
       <Text style={[styles.caption, { color: palette.ink }]}>Who works on it</Text>
       <View style={styles.group}>

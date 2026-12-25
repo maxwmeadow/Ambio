@@ -19,8 +19,8 @@ export function conversationSeat(client: string, model?: string): ConversationSe
 
 /**
  * The agents to choose from in a conversation. The team that leads it is
- * listed as it was when it took over, even if it was changed or deleted since,
- * and takes a message while it works whenever its lead does.
+ * listed as it leads now, even if it was deleted since, and takes a message
+ * while it works whenever its lead does.
  */
 export function agentsFor(agents: AgentRouteView[], conversation?: { client: string; team?: ConversationTeam | null }): AgentRouteView[] {
   const team = conversation?.team
@@ -36,19 +36,35 @@ export function agentsFor(agents: AgentRouteView[], conversation?: { client: str
 
 /**
  * Whether choosing this agent goes on with an open conversation; any other
- * starts a new one. A single agent's conversation can be taken over by a team
- * whose lead can continue it; a team's stays with the team.
+ * starts a new one. A team whose lead can continue it takes it over from one
+ * agent or from another team, and one agent can take it back from a team
+ * (`leavesTeam`), unless the computer's Ambio is too old for that.
  */
 export function continuesConversation(choice: AgentRouteView, conversation: { client: string; model?: string; team?: ConversationTeam | null }): boolean {
-  if (conversation.team) return choice.client === TEAM_PREFIX + conversation.team.id
-  if (!isTeamChoice(choice.client)) return choice.client === conversation.client
-  return !!choice.team?.leadSeat && canTakeOver(choice.team.leadSeat, conversationSeat(conversation.client, conversation.model))
+  const { team } = conversation
+  if (team && choice.client === TEAM_PREFIX + team.id) return true
+  if (team && team.working === undefined) return false
+  if (isTeamChoice(choice.client)) return !!choice.team?.leadSeat && canTakeOver(choice.team.leadSeat, conversationSeat(conversation.client, conversation.model))
+  return team ? takesBack(choice.client, conversation.client) : choice.client === conversation.client
+}
+
+/** Whether one agent can go on with a conversation a team led: agents Ambio runs hand it to each other; Ambio chat keeps its own. */
+export const takesBack = (client: string, current: string) => (client === CHAT_DELIVERY) === (current === CHAT_DELIVERY)
+
+/** Whether choosing this agent takes the conversation from the team that leads it, for another team or one agent. */
+export function leavesTeam(choice: string, conversation?: { team?: ConversationTeam | null }): boolean {
+  return !!conversation?.team && choice !== TEAM_PREFIX + conversation.team.id
+}
+
+/** One agent has to wait until the team's tasks have ended; another team need not. */
+export function waitsForTeam(choice: string, conversation?: { team?: ConversationTeam | null }): boolean {
+  return leavesTeam(choice, conversation) && !isTeamChoice(choice) && !!conversation?.team?.working
 }
 
 /** The agent whose commands and turns a choice stands for: a team's are its lead's. */
 export function runClient(choice: AgentRouteView, conversation?: { client: string; team?: ConversationTeam | null }): string {
   if (!isTeamChoice(choice.client)) return choice.client
-  if (conversation?.team) return conversation.client
+  if (conversation?.team && choice.client === TEAM_PREFIX + conversation.team.id) return conversation.client
   const lead = choice.team?.leadSeat?.client
   return lead === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : lead ?? choice.client
 }
