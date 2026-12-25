@@ -106,19 +106,23 @@ function Details({ row, palette, rootPath, images, marks }: { marks?: Marks; row
   </View>
 }
 
-function Step({ row, last, palette, rootPath, images, live, running, marks, here }: {
+function Step({ row, last, palette, rootPath, images, live, running, still, marks, here }: {
   marks?: Marks
   /** The current match is in this row. */
   here?: boolean
   row: ActivityRow; last: boolean; palette: Palette; images?: ReplyImages; rootPath?: string; live: boolean
   /** Its command still runs in the background. */
   running?: boolean
+  /** Kept from before: whether it still runs is not known. */
+  still?: boolean
 }) {
   const [open, setOpen] = useState(false)
   useEffect(() => { if (here) setOpen(true) }, [here])
-  const active = row.state === 'live' || !!running
+  const active = (row.state === 'live' || !!running) && !still
   const failed = row.state === 'failed'
-  const icon = failed ? 'close' : row.state === 'waiting' ? 'later' : row.state === 'interrupted' ? 'stop' : 'check'
+  const unknown = !!still && row.state === 'live'
+  const label = unknown ? row.steps[0]?.name ?? 'Thinking' : row.label
+  const icon = failed ? 'close' : row.state === 'waiting' || unknown ? 'later' : row.state === 'interrupted' ? 'stop' : 'check'
   const color = failed ? palette.danger : active ? palette.ink : palette.muted
   return <Motion.View layout={live ? move : undefined} entering={live ? appear : undefined}>
     {!last && <View style={[styles.line, { backgroundColor: palette.line }]} />}
@@ -127,7 +131,7 @@ function Step({ row, last, palette, rootPath, images, live, running, marks, here
       <View style={styles.indicator}>
         {active ? <LiveDot color={palette.accent} /> : <Icon name={icon} color={failed ? palette.danger : palette.accent} size={15} />}
       </View>
-      <Text numberOfLines={1} style={[styles.label, { color, fontWeight: active ? '600' : '400' }]}>{row.label}</Text>
+      <Text numberOfLines={1} style={[styles.label, { color, fontWeight: active ? '600' : '400' }]}>{label}</Text>
       <Icon name={open ? 'down' : 'next'} size={12} color={palette.muted} />
     </Pressable>
     {open && <MatchPlace at={here ? row.key : undefined}><Details row={row} palette={palette} rootPath={rootPath} images={images} marks={marks} /></MatchPlace>}
@@ -147,9 +151,11 @@ interface Props {
   onMenu?: () => void
   /** What this turn left running after its reply: it says so, and the steps that started them stay live. */
   background?: { count: number; steps: ReadonlySet<string> }
+  /** What this phone kept of a turn that had not ended: nothing in it moves until the computer says how it stands. */
+  old?: boolean
 }
 
-export function TurnActivity({ client, start, end, rootPath, images, work, waiting, onMenu, background, marks }: Props) {
+export function TurnActivity({ client, start, end, rootPath, images, work, waiting, onMenu, background, marks, old }: Props) {
   const palette = usePalette()
   const working = end === undefined
   const phase = waiting ? 'waiting' : working ? 'running' : 'finished'
@@ -168,7 +174,7 @@ export function TurnActivity({ client, start, end, rootPath, images, work, waiti
       <AgentMark client={client} />
       <Text numberOfLines={1} accessibilityActions={onMenu ? [{ name: 'actions', label: 'Reply actions' }] : undefined}
         onAccessibilityAction={onMenu} style={[styles.name, { color: palette.ink }]}>{agentName(client)}</Text>
-      {start !== undefined && <Pressable disabled={!canOpen} style={styles.timer}
+      {start !== undefined && !(working && old) && <Pressable disabled={!canOpen} style={styles.timer}
         accessibilityRole={canOpen ? 'button' : 'text'} accessibilityState={canOpen ? { expanded } : undefined}
         accessibilityHint={canOpen ? 'Toggle activity details' : undefined}
         onPress={() => { tick(); setExpandedFor(expanded ? undefined : phase) }}>
@@ -176,7 +182,7 @@ export function TurnActivity({ client, start, end, rootPath, images, work, waiti
         <Clock start={start} end={end} color={palette.muted} />
         {canOpen && (waiting || !working || expanded) && <Icon name={expanded ? 'down' : 'next'} color={palette.muted} size={11} />}
       </Pressable>}
-      {working && !waiting && <Lookout />}
+      {working && !waiting && !old && <Lookout />}
     </View>
     {!working && !!background?.count && (
       <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityHint="Toggle activity details"
@@ -185,9 +191,9 @@ export function TurnActivity({ client, start, end, rootPath, images, work, waiti
         <Text style={[styles.label, { color: palette.ink }]}>{background.count === 1 ? '1 background task running' : `${background.count} background tasks running`}</Text>
       </Pressable>
     )}
-    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} images={images} live={working}
+    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} images={images} live={working && !old} still={old}
       running={!working && !!background?.steps.has(row.key)} here={wanted === row.key} marks={wanted === row.key ? { query: marks!.query, at: 0 } : marks && findMatches(rowText(row), marks.query).length ? { query: marks.query } : undefined} />)}
-    {working && !waiting && !rows.length && <Text style={[styles.starting, { color: palette.muted }]}>{start === undefined ? 'Sending…' : 'Starting…'}</Text>}
+    {working && !waiting && !old && !rows.length && <Text style={[styles.starting, { color: palette.muted }]}>{start === undefined ? 'Sending…' : 'Starting…'}</Text>}
   </View>
 }
 

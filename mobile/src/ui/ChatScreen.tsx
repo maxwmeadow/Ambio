@@ -36,6 +36,8 @@ import { AttentionCard } from './AttentionCard'
 import { ChatSkeleton } from './ChatSkeleton'
 import { NavigationBar, type MenuAction } from './NavigationBar'
 import { Composer } from './Composer'
+import { CatchingUp, useLasting } from './CatchingUp'
+import { catchingUp } from '@shared/remote/client/remoteClient.ts'
 import { ConnectionBanner } from './ConnectionBanner'
 import { Icon } from './Icon'
 import { ProjectPicker } from './ProjectPicker'
@@ -115,7 +117,12 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const sendingFirst = !!first && !conversationId
   const requestedProject = draftProject ?? projects[0]?.id
   const workspaceId = conversationId ? created?.workspaceId ?? initialWorkspace ?? '' : projects.find(item => item.id === requestedProject)?.id ?? ''
-  const { state, stale } = useConversation(workspaceId, conversationId ?? '')
+  const view = useConversation(workspaceId, conversationId ?? '')
+  const { state, stale, refused } = view
+  // The list may already know more than what this phone kept, such as that the turn has ended.
+  const phase = view.listed?.status ?? state?.summary.status
+  const behind = !!state && catchingUp(view)
+  const updating = useLasting(behind)
   const draft = useDraft(paired?.host.id ?? '', workspaceId, conversationId,
     fork && { id: fork.source + ':' + messageKey(fork.point), initial: fork.initial })
   const { text, setText, reply, file: attachedFile } = draft
@@ -195,7 +202,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const attachments = useDraftAttachments(workspaceId)
   const commands = useRead<AgentCommandView[]>('commands.list', { workspaceId, client: commandClient, ...(conversationId ? { conversationId } : {}) },
     `${workspaceId}:${commandClient}:${conversationId ?? ''}`, !!workspaceId && !!commandClient && !!paired?.grants.converse)
-  const working = !!opening || (!!state && state.summary.status !== 'idle')
+  const working = !!opening || (!!state && phase !== 'idle')
   const online = status.kind === 'online'
   // Past the relay allowance: reading, stopping and deciding still work; new messages wait.
   const paused = status.kind === 'online' ? status.paused : undefined
@@ -435,10 +442,11 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             contentContainerStyle={styles.content}>
             <View ref={transcript.origin} collapsable={false} style={styles.top} />
             <ConnectionBanner reach={reach} stale={!!state && stale} />
+            {!!refused && <Text accessibilityRole="alert" style={[type.small, { color: palette.muted }]}>{refused.message}</Text>}
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
             {state && <RevealMatch.Provider value={transcript.reveal}>
-              {turns.map(turn => <TurnView key={turn.id} turn={turn} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
+              {turns.map(turn => <TurnView key={turn.id} turn={turn} old={!turn.ended && (updating || (behind && phase === 'idle'))} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => !item.pinned && (item.kind === 'permission' || item.kind === 'question'))}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
@@ -468,6 +476,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
           </ScrollView>
           {/* What scrolls under the header fades out instead of being cut off. */}
           <View pointerEvents="none" style={[styles.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${paper}, ${paper}cc 35%, ${paper}00)` }]} />
+          {updating && !matches.total && <CatchingUp reach={reach} />}
           {matches.total > 0 && <MatchStepper index={matches.index} total={matches.total} step={matches.step} onClose={matches.close} />}
           {transcript.away && <Pressable accessibilityRole="button" accessibilityLabel="Jump to latest" onPress={() => { tap(); transcript.latest() }}
             style={({ pressed }) => [styles.latest, { borderColor: palette.line, backgroundColor: pressed ? palette.accentSoft : palette.raised }]}>
@@ -486,7 +495,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
           : <>
             {!isNew && canConverse && (
               <QueuedMessages queued={queued} busy={busy || !online}
-                canSendNow={item => !working || (!!agent?.canSteer && !item.attachments?.length && state?.summary.status === 'running')}
+                canSendNow={item => !working || (!!agent?.canSteer && !item.attachments?.length && phase === 'running')}
                 onSendNow={item => { tap(); void run('queue.send', { conversationId, queueId: item.id }) }}
                 onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
             )}
@@ -515,7 +524,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               : (
                 <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} continues={isNew || !state ? undefined : item => continuesConversation(item, { ...state.summary, model: last?.model })}
                   text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
-                  working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || state?.summary.status === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
+                  working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || phase === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
                   busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}
                   placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
                   accessNote={agent ? accessNote(agent, preferences) : undefined}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { RemoteClient } from './remoteClient.ts'
+import { RemoteClient, catchingUp } from './remoteClient.ts'
 
 const host = { key: 'desktop-key', id: 'pc' }
 const stream = { kind: 'conversation', workspaceId: 'ws', conversationId: 'c' }
@@ -9,7 +9,7 @@ const update = rev => ({ t: 'change', stream, rev, change: {
   rev, conversationId: 'c', at: rev, change: { kind: 'conversation.updated', patch: { title: String(rev) } },
 } })
 
-function fixture(options = {}) {
+function fixture({ routes = ['ws://host'], ...options } = {}) {
   const timers = new Map()
   let now = 0, id = 0
   const sockets = []
@@ -27,7 +27,7 @@ function fixture(options = {}) {
     setTimeout(fn, delay) { const key = id++; timers.set(key, { at: now + delay, fn }); return key },
     clearTimeout(key) { timers.delete(key) },
     ...options,
-  }, { host, routes: ['ws://host'], deviceId: 'phone' })
+  }, { host, routes, deviceId: 'phone' })
   const tick = ms => {
     const end = now + ms
     for (;;) {
@@ -154,4 +154,180 @@ test('refreshing a silent feed recovers before the refresh timeout', async () =>
   sockets[1].receive({ t: 'snapshot', stream: { kind: 'feed' }, state: { conversations: [] } })
   await refreshed
   assert.equal(client.connection.kind, 'online')
+})
+
+const subs = socket => socket.sent.filter(frame => frame.t === 'sub' && frame.stream.kind === 'conversation')
+const feedOf = (rev, status) => ({ t: 'snapshot', stream: { kind: 'feed' }, rev: 0, state: { conversations: [{ id: 'c', workspaceId: 'ws', rev, status }] } })
+/** Follows the conversation from what the phone kept; returns its views. */
+const follow = (client, cached = 7) => {
+  const views = []
+  client.followConversation('ws', 'c', view => views.push(view), snapshot(cached).state)
+  return views
+}
+
+test('a conversation nobody answers for is asked for again, less and less often, without dropping a working connection', () => {
+  const { client, sockets, first, tick, timers } = fixture()
+  first.send = data => { const frame = JSON.parse(data); first.sent.push(frame); if (frame.t === 'ping') first.receive({ t: 'pong', at: frame.at }) }
+  first.welcome()
+  const views = follow(client)
+  tick(3000)
+  assert.equal(subs(first).length, 2)
+  assert.equal(subs(first)[1].afterRev, 7, 'from its cursor')
+  tick(120_000)
+  assert.ok(subs(first).length <= 7, 'it backs off')
+  assert.equal(sockets.length, 1)
+  first.receive({ t: 'current', stream, rev: 7 })
+  assert.equal(views.at(-1).stale, false)
+  const asked = subs(first).length
+  tick(120_000)
+  assert.equal(subs(first).length, asked, 'answered: not asked again')
+  client.close()
+  assert.equal(timers.size, 0)
+})
+
+test('a slow answer that keeps arriving is waited for', () => {
+  const { client, first, tick } = fixture()
+  first.welcome()
+  const views = follow(client)
+  for (let rev = 8; rev < 20; rev++) { tick(1000); first.receive(update(rev)) }
+  assert.equal(subs(first).length, 1)
+  first.receive({ t: 'current', stream, rev: 19 })
+  assert.equal(views.at(-1).state.rev, 19)
+})
+
+test('opening a conversation on a quiet connection that died finds out in seconds', () => {
+  const { client, sockets, first, tick } = fixture()
+  first.welcome()
+  tick(5000)
+  const views = follow(client)
+  tick(3000)
+  assert.equal(sockets.length, 2)
+  sockets[1].welcome()
+  sockets[1].receive(snapshot(9))
+  assert.equal(views.at(-1).stale, false)
+})
+
+test('a stream the computer dropped for falling behind is taken up again', () => {
+  const { client, first, tick } = fixture()
+  client.followFeed(() => {})
+  first.welcome()
+  first.receive(feedOf(7, 'running'))
+  const views = follow(client)
+  first.receive({ t: 'current', stream, rev: 7 })
+  first.receive({ t: 'reset', stream, reason: 'budget' })
+  first.receive({ t: 'reset', stream: { kind: 'feed' }, reason: 'budget' })
+  assert.equal(views.at(-1).stale, true)
+  const before = first.sent.length
+  tick(1000)
+  assert.deepEqual(first.sent.slice(before).filter(frame => frame.t === 'sub').map(frame => frame.stream.kind).sort(), ['conversation', 'feed'])
+  first.receive(update(8))
+  first.receive({ t: 'current', stream, rev: 8 })
+  assert.equal(views.at(-1).state.rev, 8)
+  assert.equal(views.at(-1).stale, false)
+})
+
+test('a refused conversation says so and is not asked for again until the next connection', () => {
+  const { client, sockets, first, tick } = fixture()
+  first.welcome()
+  const views = follow(client)
+  first.receive({ t: 'error', stream, error: { code: 'not-found', message: 'No such conversation' } })
+  assert.equal(views.at(-1).refused.code, 'not-found')
+  assert.equal(catchingUp(views.at(-1)), false)
+  tick(10_000)
+  assert.equal(subs(first).length, 1)
+  first.close(1006)
+  assert.equal(views.at(-1).refused, undefined)
+  tick(250)
+  sockets[1].welcome()
+  assert.equal(subs(sockets[1]).length, 1)
+})
+
+test('the list shows that a conversation is behind, what it is doing now, and that it must catch up', () => {
+  const { client, first, tick } = fixture()
+  client.followFeed(() => {})
+  first.welcome()
+  const views = follow(client)
+  first.receive(feedOf(9, 'idle'))
+  assert.equal(views.at(-1).listed.status, 'idle', 'before its own answer')
+  first.receive({ t: 'current', stream, rev: 7 })
+  assert.equal(catchingUp(views.at(-1)), true, 'an answer older than the list is not all of it')
+  tick(3000)
+  assert.equal(subs(first).length, 2)
+  first.receive(update(8)); first.receive(update(9))
+  assert.equal(views.at(-1).listed, undefined)
+  assert.equal(catchingUp(views.at(-1)), false)
+  // While it follows normally, a list change that comes with its own asks for nothing.
+  const asked = first.sent.length
+  first.receive(update(10))
+  first.receive({ t: 'change', stream: { kind: 'feed' }, rev: 1, change: { kind: 'conversation', summary: { id: 'c', workspaceId: 'ws', rev: 10, status: 'running' } } })
+  assert.equal(catchingUp(views.at(-1)), false)
+  tick(3000)
+  assert.equal(first.sent.length, asked)
+})
+
+test('a pong queued behind other frames does not cost a working connection', () => {
+  const { client, sockets, first, tick } = fixture()
+  first.welcome()
+  client.probe()
+  const { at } = first.sent.at(-1)
+  for (let i = 0; i < 6; i++) { tick(1000); first.receive(feedOf(i, 'idle')) }
+  first.receive({ t: 'pong', at })
+  tick(10_000)
+  assert.equal(sockets.length, 1)
+  assert.equal(client.connection.kind, 'online')
+})
+
+test('a route that hangs holds nothing up; the last that answered goes first', () => {
+  const { client, sockets, tick, timers } = fixture({ routes: ['ws://a', 'ws://b', 'ws://c'] })
+  tick(2000)
+  assert.deepEqual(sockets.map(socket => socket.route), ['ws://a', 'ws://b', 'ws://c'])
+  sockets[1].welcome()
+  assert.equal(client.connection.route, 'ws://b')
+  assert.deepEqual(sockets.map(socket => socket.readyState), [3, 1, 3], 'the others stop')
+  tick(20_000)
+  assert.equal(sockets[1].readyState, 1, 'its trial is over')
+  sockets[1].close(1006)
+  tick(50)
+  assert.equal(sockets[3].route, 'ws://b')
+  // A route that fails at once hands over at once.
+  sockets[3].close(1006)
+  assert.equal(sockets[4].route, 'ws://c')
+  sockets[4].welcome()
+  assert.equal(client.connection.route, 'ws://c')
+  client.close()
+  assert.equal(timers.size, 0)
+})
+
+test('another network is checked at once, starting from the first route', () => {
+  const { client, sockets, tick } = fixture({ routes: ['ws://a', 'ws://b'] })
+  sockets[0].close(1006)
+  sockets[1].welcome()
+  client.networkChanged()
+  tick(3000)
+  assert.equal(sockets[2].route, 'ws://a')
+  client.networkChanged()
+  assert.equal(sockets[2].readyState, 3, 'a try on the old network is given up')
+  assert.equal(sockets[3].route, 'ws://a')
+})
+
+test('a slow catch-up is reported once, counted from when the person came back', () => {
+  const { client, first, sockets, tick } = fixture()
+  first.welcome()
+  const views = follow(client)
+  first.receive({ t: 'current', stream, rev: 7 })
+  first.close(1006)
+  tick(50)
+  tick(3_600_000 - 50)
+  client.resumed()
+  sockets.at(-1).welcome()
+  tick(2000)
+  tick(2000)
+  sockets.at(-1).receive(snapshot(9))
+  assert.equal(views.at(-1).stale, false)
+  const reports = sockets.at(-1).sent.filter(frame => frame.op === 'connection.report')
+  assert.equal(reports.length, 1)
+  assert.equal(reports[0].args.waitedMs, 4000)
+  assert.deepEqual(reports[0].args.trail.at(-1), [4000, 'current'])
+  assert.ok(!JSON.stringify(reports[0].args).includes('ws'))
+  client.close()
 })

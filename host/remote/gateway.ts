@@ -276,7 +276,12 @@ export class RemoteGateway {
     const helloTimer = setTimeout(() => { if (!connection.nonce) socket.close(4000, 'No hello') }, HELLO_TIMEOUT_MS)
     socket.on('pong', () => { connection.alive = true })
     socket.on('limited', () => { if (connection.principal) this.limit(connection) })
-    socket.on('close', () => { clearTimeout(helloTimer); this.connections.delete(connection) })
+    const since = this.now()
+    socket.on('close', () => {
+      clearTimeout(helloTimer)
+      this.connections.delete(connection)
+      if (connection.deviceId) console.info(`[remote] a phone disconnected (${relayed ? 'relay' : 'direct'}) after ${Math.round((this.now() - since) / 1000)} s`)
+    })
     socket.on('error', () => socket.close())
     socket.on('message', (data, isBinary) => {
       if (isBinary) return this.fail(connection, 'invalid', 'Frames are JSON text')
@@ -422,6 +427,7 @@ export class RemoteGateway {
     const grants = this.grantsView(device.grants)
     connection.grants = JSON.stringify(grants)
     this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants, capabilities: ['conversations', 'decisions', 'resume'], routes: this.routes })
+    console.info(`[remote] a phone connected (${connection.relayed ? 'relay' : 'direct'})`)
     if (connection.socket.limited) this.limit(connection)
   }
 
@@ -469,6 +475,7 @@ export class RemoteGateway {
       return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'allowance-used', message: 'This month’s relay is used up, so this phone can only follow the turn under way. At home or over Tailscale, everything works.' } })
     }
     const answer = (result: RemoteResult) => this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
+    if (frame.op === 'connection.report') return answer(logReport(frame.args))
     // Like a stream subscription, tied to this authenticated device. Never put
     // push tokens or per-activity keys into command receipts or audit logs.
     if (frame.op === 'activity.watch') {
@@ -500,7 +507,7 @@ export class RemoteGateway {
       connection.subscriptions.set('feed', { stream, feedRev: 0 })
       return this.send(connection, { t: 'snapshot', stream, rev: 0, state: { conversations } })
     }
-    if (!this.carries(connection, String(stream.conversationId))) return this.send(connection, { t: 'error', error: { code: 'allowance-used', message: 'This month’s relay is used up.' } })
+    if (!this.carries(connection, String(stream.conversationId))) return this.send(connection, { t: 'error', stream, error: { code: 'allowance-used', message: 'This month’s relay is used up.' } })
     // An old conversation is read back first, then opened like any other.
     const recall = this.options.commands.recall(connection.principal!, String(stream.conversationId))
     if (recall) {
@@ -512,7 +519,7 @@ export class RemoteGateway {
 
   private openStream(connection: Connection, stream: Extract<StreamRef, { kind: 'conversation' }>, afterRev?: number) {
     const opened = this.options.commands.open(connection.principal!, String(stream.conversationId), afterRev)
-    if (!opened.ok) return this.send(connection, { t: 'error', error: opened.error })
+    if (!opened.ok) return this.send(connection, { t: 'error', stream, error: opened.error })
     const result = opened.result as OpenResult
     connection.subscriptions.set(streamKey(stream), { stream, feedRev: 0 })
     if (result.kind === 'snapshot') {
@@ -646,6 +653,22 @@ export class RemoteGateway {
       connection.socket.ping()
     }
   }
+}
+
+/**
+ * A phone that showed a conversation out of date for a while says what its
+ * connection went through (RemoteClient.report). Only times and these words
+ * reach the log.
+ */
+function logReport(args: unknown): RemoteResult {
+  const { waitedMs, trail } = (args ?? {}) as { waitedMs?: unknown; trail?: unknown }
+  const steps = Array.isArray(trail) ? trail.slice(0, 40) : []
+  if (!Number.isFinite(waitedMs) || !steps.every(step => Array.isArray(step) && Number.isFinite(step[0]) && typeof step[1] === 'string' && /^[a-z0-9-]{1,24}$/.test(step[1]))) {
+    return { ok: false, error: { code: 'invalid', message: 'Malformed report' } }
+  }
+  const seconds = (ms: number) => (ms / 1000).toFixed(1)
+  console.info(`[remote] a phone showed an old conversation for ${seconds(waitedMs as number)} s: ${(steps as [number, string][]).map(([at, what]) => `${seconds(at)} ${what}`).join(', ')}`)
+  return { ok: true, result: {} }
 }
 
 function listen(host: string, port: number): Promise<WebSocketServer> {

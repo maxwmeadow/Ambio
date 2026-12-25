@@ -10,8 +10,13 @@
  * - on foreground or a network change, `probe()` the connection; a socket
  *   that died while the phone was suspended gives no close event, so a probe
  *   that gets no answer replaces it;
+ * - connecting tries its routes a moment apart and keeps the first that
+ *   answers: an address that hangs never holds up one that works;
  * - connection health and data freshness are separate: a followed stream
  *   keeps its last state and cursor while offline and is marked stale;
+ * - being online proves nothing about a stream: each one asked for must be
+ *   answered, and is asked for again until it is. The feed carries each
+ *   conversation's rev, so one that fell behind is noticed and catches up;
  * - reconnecting never resends a command. A command interrupted by a lost
  *   connection fails with `unavailable` and its request id; sending it again
  *   with the same id is safe (the host keeps a receipt per id).
@@ -54,6 +59,8 @@ export interface WebSocketLike {
   onclose: ((event: { code?: number; reason?: string }) => void) | null
   onerror: ((event: unknown) => void) | null
   onmessage: ((event: { data: unknown }) => void) | null
+  /** Part of a large frame arrived: the connection works, though there is nothing to read yet. */
+  onactivity?: (() => void) | null
 }
 
 /** A host this device is paired with: what it pinned and how to reach it. */
@@ -83,10 +90,34 @@ export class RemoteError extends Error {
   }
 }
 
-export interface ConversationView { state?: ConversationState; stale: boolean }
+export interface ConversationView {
+  state?: ConversationState
+  stale: boolean
+  /** What the list says of it, while that is newer than `state`. */
+  listed?: ConversationSummary
+  /** The computer will not show it: it is gone, or this device may not see it. */
+  refused?: { code: ErrorCode; message: string }
+}
+/** Whether what is shown may be out of date and is being brought up to date. */
+export const catchingUp = (view: ConversationView) => !view.refused && (view.stale || !!view.listed)
 export interface FeedView { conversations: ConversationSummary[]; stale: boolean }
 
-interface Follower<T> { repairing?: boolean; stream: StreamRef; view: T; listeners: Set<(view: T) => void> }
+interface Follower<T> {
+  repairing?: boolean
+  stream: StreamRef
+  view: T
+  listeners: Set<(view: T) => void>
+  /** Waiting for the host to bring it up to date: when it is asked again, how often it was, and when it last heard. */
+  timer?: unknown
+  asks: number
+  heardAt: number
+  /** Since when the person has been looking at something old. */
+  since: number
+}
+type AnyFollower = Follower<ConversationView> | Follower<FeedView>
+
+/** Routes being tried at once; the first to answer becomes the connection. */
+interface Race { queue: string[]; trying: Map<WebSocketLike, unknown>; next?: unknown }
 
 const OPEN = 1
 const BACKOFF_MIN_MS = 500
@@ -97,6 +128,19 @@ const PROBE_MS = 3_000
 const REQUEST_TIMEOUT_MS = 30_000
 /** A route that has not answered by then is given up for the next: an address only Tailscale reaches can hang on cellular. */
 const CONNECT_TIMEOUT_MS = 8_000
+/** How long a route is tried alone before the next is tried beside it. */
+const HEAD_START_MS = 1_000
+/** A stream the host has said nothing about for this long is asked for again; twice as long each time. */
+const ANSWER_MS = 3_000
+const ANSWER_MAX_MS = 60_000
+/** After the host dropped a stream because this device fell behind. */
+const DRAIN_MS = 1_000
+/** Opening a conversation checks a connection that has been quiet this long. */
+const QUIET_MS = 2_000
+/** A conversation that was old for this long is reported to the computer's log, at most this often. */
+const SLOW_MS = 3_000
+const REPORT_EVERY_MS = 30_000
+const TRAIL = 40
 
 /** What a device learned about a host while connected, to keep with its pairing. */
 export interface PairingUpdate { noiseKey?: string; routes?: string[] }
@@ -166,8 +210,7 @@ export class RemoteClient {
   private readonly paired: PairedHost
   private readonly learnedListeners = new Set<(update: PairingUpdate) => void>()
   private connectTimer?: unknown
-  /** Routes tried since the last success or backoff: the next is tried at once until all have been. */
-  private triedThisRound = 0
+  private race?: Race
   /** Why the relay last refused, until a connection succeeds. */
   private relayProblem: { code: ErrorCode; message: string } | undefined
   private socket?: WebSocketLike
@@ -183,6 +226,11 @@ export class RemoteClient {
   private probeTimer?: unknown
   private probeAt?: number
   private lastReceived = 0
+  /** Like lastReceived, without pongs: an old pong says nothing about the connection now. */
+  private lastData = 0
+  /** What the connection went through lately, to explain a slow catch-up. */
+  private trail: { at: number; what: string }[] = []
+  private reportedAt = -REPORT_EVERY_MS
   private startedAt = 0
   private routeIndex = 0
   /** The host continues a stream from a reader's rev and says when it is current: what was kept can be resumed. */
@@ -234,6 +282,7 @@ export class RemoteClient {
     this.closed = true
     this.finishRefresh?.()
     this.stopTimers()
+    this.endRace()
     const socket = this.socket
     this.socket = undefined
     try { socket?.close(1000, 'Closed') } catch { /* already closed */ }
@@ -264,21 +313,60 @@ export class RemoteClient {
     const now = this.now()
     // A burst of foreground/refresh events must not restart a healthy handshake
     // or keep extending the deadline of a ping that will never return.
-    if (this.socket && this.status.kind === 'connecting' && now - this.startedAt < CONNECT_TIMEOUT_MS) return
+    if ((this.socket || this.race) && this.status.kind === 'connecting' && now - this.startedAt < CONNECT_TIMEOUT_MS) return
     if (!this.socket || this.socket.readyState !== OPEN || this.status.kind !== 'online') {
       this.reconnectNow()
       return
     }
     if (this.probeAt !== undefined) {
-      if (now - this.probeAt >= PROBE_MS) this.reconnectNow()
+      if (this.silent(this.probeAt)) this.reconnectNow()
       return
     }
-    const socket = this.socket
     this.probeAt = now
-    this.probeTimer = this.setTimer(() => {
-      if (this.socket === socket && this.probeAt === now) this.reconnectNow()
-    }, PROBE_MS)
+    this.note('check')
+    this.awaitPong(this.socket, now)
     this.sendFrame({ t: 'ping', at: now })
+  }
+
+  /** Nothing has arrived for too long since a ping. A pong queued behind other frames is only late. */
+  private silent(at: number) { return this.now() - Math.max(at, this.lastData) >= PROBE_MS }
+
+  private awaitPong(socket: WebSocketLike, at: number) {
+    this.probeTimer = this.setTimer(() => {
+      if (this.socket !== socket || this.probeAt !== at) return
+      if (this.silent(at)) this.reconnectNow()
+      else this.awaitPong(socket, at)
+    }, Math.max(at, this.lastData) + PROBE_MS - this.now())
+  }
+
+  /** The person came back to the app: what they see is checked, and only now does a wait count. */
+  resumed() {
+    this.note('resumed')
+    for (const follower of this.conversations.values()) follower.since = this.now()
+    this.probe()
+  }
+
+  /** The phone is on another network. Its connection may be dead without a word, and a direct route may be back. */
+  networkChanged() {
+    if (this.closed) return
+    this.note('network')
+    this.routeIndex = 0
+    if (this.status.kind === 'online') this.probe()
+    else this.reconnectNow()
+  }
+
+  private note(what: string) {
+    this.trail.push({ at: this.now(), what })
+    if (this.trail.length > TRAIL) this.trail.shift()
+  }
+
+  /** Tells the computer's log how a conversation came to be old for so long. Never what it says or which it is. */
+  private report(since: number) {
+    const now = this.now()
+    if (now - since < SLOW_MS || now - this.reportedAt < REPORT_EVERY_MS || this.status.kind !== 'online') return
+    this.reportedAt = now
+    const trail = this.trail.filter(item => item.at >= since - ANSWER_MS).map(item => [item.at - since, item.what])
+    this.request('connection.report', { waitedMs: now - since, trail }).catch(() => { /* an older computer keeps no such log */ })
   }
 
   /**
@@ -314,9 +402,16 @@ export class RemoteClient {
   followConversation(workspaceId: string, conversationId: string, listener: (view: ConversationView) => void, cached?: ConversationState): () => void {
     let follower = this.conversations.get(conversationId)
     if (!follower) {
-      follower = { stream: { kind: 'conversation', workspaceId, conversationId }, view: cached ? { state: cached, stale: true } : { stale: true }, listeners: new Set() }
+      follower = { stream: { kind: 'conversation', workspaceId, conversationId }, view: cached ? { state: cached, stale: true } : { stale: true }, listeners: new Set(), asks: 0, heardAt: 0, since: this.now() }
       this.conversations.set(conversationId, follower)
-      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: follower.stream, ...this.cursor(follower.view) })
+      this.note('open')
+      const listed = this.feed && !this.feed.view.stale ? this.feedSummary(workspaceId, conversationId) : undefined
+      if (listed) this.compare(follower, listed)
+      if (this.status.kind === 'online') {
+        this.ask(follower)
+        // Asking over a connection that died says nothing: find out now, not when the answer is overdue.
+        if (this.now() - this.lastReceived >= QUIET_MS) this.probe()
+      }
     }
     follower.listeners.add(listener)
     listener(follower.view)
@@ -324,7 +419,9 @@ export class RemoteClient {
     return () => {
       current.listeners.delete(listener)
       if (current.listeners.size) return
+      if (this.conversations.get(conversationId) !== current) return
       this.conversations.delete(conversationId)
+      this.settle(current)
       if (this.status.kind === 'online') this.sendFrame({ t: 'unsub', stream: current.stream })
     }
   }
@@ -334,7 +431,7 @@ export class RemoteClient {
   refreshFeed(): Promise<void> {
     this.finishRefresh?.()
     if (!this.feed || this.closed) return Promise.resolve()
-    const stream = this.feed.stream
+    const feed = this.feed
     return new Promise(resolve => {
       const done = () => {
         this.clearTimer(timer)
@@ -343,7 +440,7 @@ export class RemoteClient {
       }
       const timer = this.setTimer(done, 8000)
       this.finishRefresh = done
-      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream })
+      if (this.status.kind === 'online') this.ask(feed)
       this.probe() // Also recover a half-open socket while pull-to-refresh is visible.
     })
   }
@@ -352,8 +449,8 @@ export class RemoteClient {
   /** `cached`: the list this device kept from before, shown (stale) until the host sends its own. */
   followFeed(listener: (view: FeedView) => void, cached: ConversationSummary[] = []): () => void {
     if (!this.feed) {
-      this.feed = { stream: { kind: 'feed' }, view: { conversations: cached, stale: true }, listeners: new Set() }
-      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: this.feed.stream })
+      this.feed = { stream: { kind: 'feed' }, view: { conversations: cached, stale: true }, listeners: new Set(), asks: 0, heardAt: 0, since: this.now() }
+      if (this.status.kind === 'online') this.ask(this.feed)
     }
     const feed = this.feed
     feed.listeners.add(listener)
@@ -362,6 +459,7 @@ export class RemoteClient {
       feed.listeners.delete(listener)
       if (feed.listeners.size) return
       this.finishRefresh?.()
+      this.settle(feed)
       this.feed = undefined
       if (this.status.kind === 'online') this.sendFrame({ t: 'unsub', stream: feed.stream })
     }
@@ -377,11 +475,26 @@ export class RemoteClient {
     if (this.closed) return
     const routes = this.usableRoutes()
     if (!routes.length) return this.scheduleRetry()
-    const route = routes[this.routeIndex % routes.length]!
+    // The one that last answered first, then the others beside it.
+    const first = this.routeIndex % routes.length
+    const race: Race = { queue: [...routes.slice(first), ...routes.slice(0, first)], trying: new Map() }
+    this.race = race
     this.startedAt = this.now()
-    this.triedThisRound++
     this.attempt++
     this.setStatus({ kind: 'connecting', attempt: this.attempt })
+    this.tryNext(race)
+  }
+
+  /** Tries the next route beside those still trying. */
+  private tryNext(race: Race): void {
+    if (this.race !== race) return
+    if (race.next !== undefined) this.clearTimer(race.next)
+    race.next = undefined
+    const route = race.queue.shift()
+    if (route === undefined) {
+      if (!race.trying.size) { this.race = undefined; this.lost() }
+      return
+    }
     let socket: WebSocketLike
     try {
       const raw = new this.platform.WebSocket(this.platform.routeUrl?.(route) ?? route)
@@ -389,9 +502,37 @@ export class RemoteClient {
       socket = this.paired.noiseKey && noise
         ? new SecureSocket(raw, { crypto: noise.crypto, s: noise.keyPair, pattern: 'IK', remoteKey: fromBase64url(this.paired.noiseKey) })
         : raw
-    } catch { return this.lost() }
+    } catch { return this.tryNext(race) }
+    this.note(isRelayRoute(route) ? 'try-relay' : 'try-direct')
+    race.trying.set(socket, this.setTimer(() => {
+      this.outOfRace(race, socket)
+      try { socket.close(4000, 'No answer') } catch { /* gone */ }
+    }, CONNECT_TIMEOUT_MS))
+    if (race.queue.length) race.next = this.setTimer(() => this.tryNext(race), HEAD_START_MS)
+    socket.onopen = () => { if (this.race === race) this.won(race, socket, route) }
+    socket.onerror = () => { /* the close event follows */ }
+    socket.onclose = event => this.outOfRace(race, socket, event.code, event.reason)
+    socket.onactivity = () => { if (this.socket === socket) this.lastReceived = this.lastData = this.now() }
+    socket.onmessage = event => {
+      if (this.closed || (this.socket !== socket && !(this.race === race && race.trying.has(socket)))) return
+      void this.receive(socket, route, event.data).catch(() => {
+        if (this.socket === socket) this.disconnect(socket)
+      })
+    }
+  }
+
+  /** A route answered, and end to end that proves it is the computer: the others stop trying. */
+  private won(race: Race, socket: WebSocketLike, route: string) {
+    this.clearTimer(race.trying.get(socket))
+    race.trying.delete(socket)
+    this.endRace()
     this.socket = socket
-    if (this.connectTimer) this.clearTimer(this.connectTimer)
+    this.routeIndex = Math.max(0, this.usableRoutes().indexOf(route))
+    socket.onclose = event => {
+      if (this.socket !== socket) return
+      this.socket = undefined
+      this.lost(event.code, event.reason)
+    }
     this.connectTimer = this.setTimer(() => {
       if (this.socket !== socket || this.status.kind === 'online') return
       this.socket = undefined
@@ -399,20 +540,29 @@ export class RemoteClient {
       try { socket.close(4000, 'No answer') } catch { /* gone */ }
       this.lost()
     }, CONNECT_TIMEOUT_MS)
-    socket.onopen = () => {
-      if (this.socket === socket) this.sendFrame({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] })
-    }
-    socket.onerror = () => { /* the close event follows */ }
-    socket.onclose = event => {
-      if (this.socket !== socket) return
-      this.socket = undefined
-      this.lost(event.code, event.reason)
-    }
-    socket.onmessage = event => {
-      if (this.socket !== socket || this.closed) return
-      void this.receive(socket, route, event.data).catch(() => {
-        if (this.socket === socket) this.disconnect(socket)
-      })
+    this.sendFrame({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] })
+  }
+
+  /** A route failed; the next need not wait for its turn. */
+  private outOfRace(race: Race, socket: WebSocketLike, code?: number, reason?: string) {
+    if (this.race !== race || !race.trying.has(socket)) return
+    this.clearTimer(race.trying.get(socket))
+    race.trying.delete(socket)
+    socket.onclose = null
+    if (code === 4001 || code === 4003) return this.lost(code, reason)
+    this.noteRefusal(code, reason)
+    this.tryNext(race)
+  }
+
+  private endRace() {
+    const race = this.race
+    this.race = undefined
+    if (!race) return
+    if (race.next !== undefined) this.clearTimer(race.next)
+    for (const [socket, timer] of race.trying) {
+      this.clearTimer(timer)
+      socket.onclose = null
+      try { socket.close(1000, 'Another route answered') } catch { /* gone */ }
     }
   }
 
@@ -420,6 +570,7 @@ export class RemoteClient {
     const frame = parse(data)
     if (!frame) return
     this.lastReceived = this.now()
+    if (frame.t !== 'pong') this.lastData = this.lastReceived
     switch (frame.t) {
       case 'challenge': {
         // Whatever route answered, it must be the host this device pinned.
@@ -435,8 +586,9 @@ export class RemoteClient {
       }
       case 'welcome': {
         if (this.connectTimer) this.clearTimer(this.connectTimer)
-        this.triedThisRound = 0
+        this.connectTimer = undefined
         this.relayProblem = undefined
+        this.note(isRelayRoute(route) ? 'online-relay' : 'online-direct')
         const update: PairingUpdate = {}
         if (!this.paired.noiseKey && typeof frame.host.noise === 'string' && /^[A-Za-z0-9_-]{43}$/.test(frame.host.noise)) {
           this.paired.noiseKey = update.noiseKey = frame.host.noise
@@ -452,8 +604,10 @@ export class RemoteClient {
         this.setStatus({ kind: 'online', route, grants: frame.grants })
         this.stableTimer = this.setTimer(() => { this.attempt = 0 }, STABLE_MS)
         // Resume every followed stream from its cursor.
-        if (this.feed) this.sendFrame({ t: 'sub', stream: this.feed.stream })
-        for (const follower of this.conversations.values()) this.sendFrame({ t: 'sub', stream: follower.stream, ...this.cursor(follower.view) })
+        for (const follower of this.followers()) {
+          follower.asks = 0
+          this.ask(follower)
+        }
         return
       }
       case 'res': {
@@ -472,11 +626,10 @@ export class RemoteClient {
       case 'current': {
         if (frame.stream?.kind !== 'conversation') return
         const follower = this.conversations.get(frame.stream.conversationId)
-        if (!follower || follower.repairing || !follower.view.stale) return
-        if (!follower.view.state || follower.view.state.rev !== frame.rev) return this.repair(follower)
-        follower.view = { ...follower.view, stale: false }
-        for (const listener of follower.listeners) listener(follower.view)
-        return
+        if (!follower || follower.repairing) return
+        if (!follower.view.state || follower.view.state.rev < frame.rev) return this.repair(follower)
+        if (!follower.view.stale && !follower.view.listed) return this.settle(follower)
+        return this.current(follower, follower.view.state)
       }
       case 'grants':
         if (this.status.kind === 'online') this.setStatus({ ...this.status, grants: frame.grants })
@@ -500,7 +653,13 @@ export class RemoteClient {
           try { socket.close(4001, 'Pairing refused') } catch { /* already closed */ }
           this.lost(4001, frame.error.message)
         } else if (this.status.kind === 'online') {
-          // A refused subscription; the stream stays stale.
+          const follower = frame.stream?.kind === 'conversation' ? this.conversations.get(frame.stream.conversationId) : undefined
+          if (!follower) return
+          // It will say the same however often it is asked; the next connection asks again.
+          this.note('refused')
+          this.settle(follower)
+          follower.view = { ...follower.view, stale: true, refused: frame.error }
+          this.publish(follower)
         } else {
           this.setStatus({ kind: 'offline', error: frame.error })
         }
@@ -514,53 +673,141 @@ export class RemoteClient {
     if (frame.stream.kind === 'feed') {
       const feed = this.feed
       if (!feed) return
-      if (frame.t === 'snapshot') feed.view = { conversations: (frame.state as FeedState).conversations, stale: false }
-      else if (frame.t === 'change') {
-        const { summary } = frame.change as FeedChange
-        feed.view = { conversations: [summary, ...feed.view.conversations.filter(item => item.id !== summary.id)], stale: false }
-      } else return
-      for (const listener of feed.listeners) listener(feed.view)
+      if (frame.t === 'reset') return this.dropped(feed)
+      const listed = frame.t === 'snapshot' ? (frame.state as FeedState).conversations : [(frame.change as FeedChange).summary]
+      if (frame.t === 'snapshot') {
+        feed.view = { conversations: listed, stale: false }
+        this.settle(feed)
+      } else {
+        // One change is not the whole list: a list still waiting for its snapshot stays old.
+        const [summary] = listed
+        feed.view = { ...feed.view, conversations: [summary!, ...feed.view.conversations.filter(item => item.id !== summary!.id)] }
+      }
+      this.publish(feed)
+      if (this.conversations.size) for (const summary of listed) {
+        const follower = this.conversations.get(summary.id)
+        if (follower && this.compare(follower, summary)) this.publish(follower)
+      }
       if (frame.t === 'snapshot') this.finishRefresh?.()
       return
     }
     const follower = this.conversations.get(frame.stream.conversationId)
     if (!follower) return
+    follower.heardAt = this.now()
     if (frame.t === 'reset') {
+      if (frame.reason === 'budget') return this.dropped(follower)
       // The host could not continue from the cursor; a snapshot follows.
       follower.repairing = true
       follower.view = { ...follower.view, stale: true }
-    } else if (frame.t === 'snapshot') {
-      follower.repairing = false
-      follower.view = { state: frame.state as ConversationState, stale: false }
-    } else {
-      if (follower.repairing) return
-      try {
-        const state = applyChange(follower.view.state, frame.change as CommittedChange)
-        if (state === follower.view.state) return
-        // A cursor replay ends with 'current'. Publish it once, never mark
-        // the first partial answer as read or cache every intermediate rev.
-        const replay = this.resumes && follower.view.stale && !!follower.view.state
-        follower.view = { state, stale: replay }
-        if (replay) return
-      } catch {
-        return this.repair(follower)
-      }
+      return this.publish(follower)
     }
-    for (const listener of follower.listeners) listener(follower.view)
+    if (frame.t === 'snapshot') {
+      follower.repairing = false
+      return this.current(follower, frame.state as ConversationState)
+    }
+    if (follower.repairing) return
+    let state: ConversationState | undefined
+    try { state = applyChange(follower.view.state, frame.change as CommittedChange) } catch { return this.repair(follower) }
+    if (!state || state === follower.view.state) return
+    // A cursor replay ends with 'current'. Publish it once, never mark
+    // the first partial answer as read or cache every intermediate rev.
+    if (this.resumes && follower.view.stale && follower.view.state) follower.view = { ...follower.view, state }
+    else this.current(follower, state)
+  }
+
+  /** What the host just said of a conversation is all there is, unless the list already knows more. */
+  private current(follower: Follower<ConversationView>, state: ConversationState) {
+    const { listed } = follower.view
+    const behind = !!listed && (listed.rev ?? 0) > state.rev
+    follower.view = { state, stale: false, ...(behind ? { listed } : {}) }
+    if (!behind) {
+      if (follower.timer !== undefined) {
+        this.note('current')
+        this.report(follower.since)
+      }
+      this.settle(follower)
+    }
+    this.publish(follower)
+  }
+
+  /** Notes that the list is ahead of a conversation, which then has a moment to catch up before it is asked for again. */
+  private compare(follower: Follower<ConversationView>, listed: ConversationSummary): boolean {
+    const { state } = follower.view
+    if (!state || !listed.rev || listed.rev <= state.rev || listed.rev <= (follower.view.listed?.rev ?? 0)) return false
+    follower.view = { ...follower.view, listed }
+    if (follower.timer === undefined && !follower.view.stale) {
+      this.note('behind')
+      follower.since = this.now()
+      this.awaitAnswer(follower)
+    }
+    return true
+  }
+
+  private publish(follower: AnyFollower) {
+    for (const listener of follower.listeners as Set<(view: AnyFollower['view']) => void>) listener(follower.view)
+  }
+
+  private followers(): AnyFollower[] { return [...(this.feed ? [this.feed] : []), ...this.conversations.values()] }
+
+  /** Asks the host for a stream, from its cursor where it can continue, and again until it answers. */
+  private ask(follower: AnyFollower) {
+    this.sendFrame({ t: 'sub', stream: follower.stream, ...('conversations' in follower.view || follower.repairing ? {} : this.cursor(follower.view)) })
+    this.awaitAnswer(follower)
+  }
+
+  private awaitAnswer(follower: AnyFollower, wait = Math.min(ANSWER_MAX_MS, ANSWER_MS * 2 ** Math.min(follower.asks, 10))) {
+    if (follower.timer !== undefined) this.clearTimer(follower.timer)
+    const from = this.now()
+    follower.timer = this.setTimer(() => {
+      follower.timer = undefined
+      // A new connection asks for everything itself.
+      if (this.status.kind !== 'online') return
+      // Still arriving, on a slow connection.
+      if (follower.heardAt > from) return this.awaitAnswer(follower)
+      follower.asks++
+      this.note('ask-again')
+      this.probe()
+      if (this.connection.kind === 'online') this.ask(follower)
+    }, wait)
+  }
+
+  private settle(follower: AnyFollower) {
+    if (follower.timer !== undefined) this.clearTimer(follower.timer)
+    follower.timer = undefined
+    follower.asks = 0
+  }
+
+  /** The host dropped a stream because this device fell too far behind: asked for again once the rest has arrived. */
+  private dropped(follower: AnyFollower) {
+    this.note('dropped')
+    follower.repairing = false
+    if (!follower.view.stale) {
+      follower.since = this.now()
+      follower.view = { ...follower.view, stale: true }
+      this.publish(follower)
+    }
+    this.awaitAnswer(follower, DRAIN_MS)
   }
 
   /** Ignore the rest of a broken replay until one authoritative snapshot. */
   private repair(follower: Follower<ConversationView>) {
+    this.note('repair')
     follower.repairing = true
     if (!follower.view.stale) {
+      follower.since = this.now()
       follower.view = { ...follower.view, stale: true }
-      for (const listener of follower.listeners) listener(follower.view)
+      this.publish(follower)
     }
-    this.sendFrame({ t: 'sub', stream: follower.stream })
+    this.ask(follower)
   }
 
   private lost(code?: number, reason?: string) {
+    this.note(`lost-${code ?? 0}`)
     this.stopTimers()
+    this.endRace()
+    // One that answered but could not sign in goes after the others next time.
+    const dropped = this.status.kind === 'online'
+    if (!dropped) this.routeIndex++
     this.failPending('The connection to the computer was lost')
     this.markStale()
     if (code === 4001 || code === 4003) {
@@ -569,12 +816,9 @@ export class RemoteClient {
       this.setStatus({ kind: 'unpaired', message: reason || 'This device is no longer paired. Pair it again.' })
       return
     }
-    this.routeIndex++
-    // The hosted relay said why it refused: keep the reason for the person while trying the other routes.
-    const refusal = relayRefusal(code)
-    if (refusal) this.relayProblem = { code: refusal, message: reason || 'The relay refused the connection' }
-    // Another route not yet tried this round (cellular after Tailscale, say): try it now.
-    if (this.triedThisRound < this.usableRoutes().length) {
+    this.noteRefusal(code, reason)
+    // A connection that held is replaced at once; one that keeps dropping waits longer each time.
+    if (dropped && this.attempt <= 1) {
       this.setStatus({ kind: 'connecting', attempt: this.attempt })
       this.retryTimer = this.setTimer(() => this.open(), 50)
       return
@@ -582,9 +826,17 @@ export class RemoteClient {
     this.scheduleRetry()
   }
 
+  /** The hosted relay said why it refused: kept for the person while the other routes are tried. */
+  private noteRefusal(code?: number, reason?: string) {
+    const refusal = relayRefusal(code)
+    if (refusal) this.relayProblem = { code: refusal, message: reason || 'The relay refused the connection' }
+  }
+
   private reconnectNow() {
     if (this.closed) return
+    this.note('reconnect')
     this.stopTimers()
+    this.endRace()
     const socket = this.socket
     this.socket = undefined
     if (socket) { socket.onclose = null; try { socket.close(4000, 'Probe failed') } catch { /* already gone */ } }
@@ -595,7 +847,6 @@ export class RemoteClient {
 
   private scheduleRetry() {
     if (this.closed) return
-    this.triedThisRound = 0
     // Paused relay: the computer is there, but nothing will cross until the reset. Look in now and then, to keep showing it is online.
     const ceiling = this.relayProblem?.code === 'relay-paused' ? PAUSED_RETRY_MS : Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(this.attempt, 10))
     const delay = Math.round(ceiling / 2 + (this.platform.random ?? Math.random)() * (ceiling / 2))
@@ -613,12 +864,14 @@ export class RemoteClient {
   }
 
   private markStale() {
-    if (this.feed && !this.feed.view.stale) { this.feed.view = { ...this.feed.view, stale: true }; for (const listener of this.feed.listeners) listener(this.feed.view) }
-    for (const follower of this.conversations.values()) {
+    for (const follower of this.followers()) {
+      this.settle(follower)
       follower.repairing = false
-      if (follower.view.stale) continue
-      follower.view = { ...follower.view, stale: true }
-      for (const listener of follower.listeners) listener(follower.view)
+      if (follower.view.stale && !('refused' in follower.view)) continue
+      if (!follower.view.stale) follower.since = this.now()
+      const { refused: _, ...view } = follower.view as ConversationView
+      follower.view = { ...view, stale: true } as AnyFollower['view']
+      this.publish(follower)
     }
   }
 

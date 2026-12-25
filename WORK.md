@@ -681,6 +681,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-24 `phone-chats-current` Phone chats prove they are current: every subscription must be answered, the list carries revs, routes race, network changes are checked, old copies say so, and slow catch-ups reach the computer's log. Not yet tried on an iPhone. (`main`)
 - 2026-12-24 `sessions-with-teams` The `sessions` tool's start takes a saved team, with every member's access capped at the starter's. Covered by engine tests; not yet tried with a live agent. (`main`)
 - 2026-12-24 `phone-notifications` Built encrypted phone notifications (computer, relay, notification extension, settings screen) and the automatic Live Activity. Tested on the computer and relay sides; the Swift extension has not been compiled and nothing was tried on a phone. (`main`)
 - 2026-12-24 `phone-side-scroll` Wide tables and code in replies scroll sideways on the iPhone. iOS blocks a scroll view while any view around it is the JS responder, and the message's long-press button took every touch; the content now takes its own inside the scroll view (`SideScroll.tsx`) and hands long presses on. The earlier fix covered only swipe to reply. Checked who holds the touch in a browser, not on a phone. (`main`)

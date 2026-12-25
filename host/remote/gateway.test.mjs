@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test, { after } from 'node:test'
-import { WebSocket as WsClient } from 'ws'
+import { WebSocket as WsClient, WebSocketServer } from 'ws'
 import { HostStore } from '../store/hostStore.ts'
 import { ConversationService } from '../conversations/conversationService.ts'
 import { EffectWorker } from '../effects/effectWorker.ts'
@@ -15,6 +15,7 @@ import { RemoteCommands } from './commands.ts'
 import { DeviceRegistry } from './devices.ts'
 import { HostIdentity } from './identity.ts'
 import { RemoteGateway } from './gateway.ts'
+import { RelayLink } from './relayLink.ts'
 import { tailscaleAddresses } from './tailscale.ts'
 import { RemoteClient, pairWithHost } from '../../src/shared/remote/client/remoteClient.ts'
 import { parsePairingUrl } from '../../src/shared/remote/protocol.ts'
@@ -451,4 +452,35 @@ test('a phone falls through a dead direct route to the relay at once, and learns
   await waitFor(() => away.connection.kind === 'online', 'online through the relay', 5000)
   assert.equal(away.connection.route, gateway.routes.at(-1))
   assert.ok(Date.now() - started < 3000)
+})
+
+test('the list carries each conversation’s rev, a refused one is named, and a slow catch-up reaches the log as times and words only', async t => {
+  const host = await startHost(t)
+  const { client } = await pairedClient(t, host)
+  const { conversationId } = await client.request('send', { workspaceId: 'ws1', text: 'Work', client: 'claude-code', access: 'edits' })
+  await host.worker.drain()
+  let feed, gone
+  client.followFeed(view => { feed = view })
+  await waitFor(() => feed.conversations[0]?.rev === host.store.rev(conversationId), 'its rev')
+  client.followConversation('ws1', 'nothing-here', view => { gone = view })
+  await waitFor(() => gone.refused?.code === 'not-found', 'the refusal')
+  const said = []
+  t.mock.method(console, 'info', (...args) => said.push(args.join(' ')))
+  await client.request('connection.report', { waitedMs: 6100, trail: [[-20, 'open'], [3000, 'ask-again'], [6100, 'current']] })
+  assert.deepEqual(said, ['[remote] a phone showed an old conversation for 6.1 s: -0.0 open, 3.0 ask-again, 6.1 current'])
+  await assert.rejects(client.request('connection.report', { waitedMs: 1, trail: [[0, 'my secret\nline']] }), { code: 'invalid' })
+  assert.equal(said.length, 1)
+})
+
+test('a relay link that stops answering is replaced', async t => {
+  const relay = new WebSocketServer({ host: '127.0.0.1', port: 0, autoPong: false })
+  t.after(() => relay.close())
+  await new Promise(resolve => relay.once('listening', resolve))
+  let links = 0
+  relay.on('connection', () => { links++ })
+  const host = await startHost(t)
+  const link = new RelayLink({ url: `ws://127.0.0.1:${relay.address().port}`, identity: host.identity, accept() {}, pingMs: 30 })
+  t.after(() => link.stop())
+  link.start()
+  await waitFor(() => links === 2, 'a second link', 5000)
 })

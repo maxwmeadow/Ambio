@@ -160,6 +160,8 @@ export interface ConversationSummary {
   lastEndedAt?: number
   /** For the reader a list is for: the last turn ended after they last looked. Lists only. */
   unread?: boolean
+  /** Its last change, so a reader of it can tell that it missed some. Lists only. */
+  rev?: number
   /** Permission requests and questions waiting on a person. */
   waiting?: number
   /** How many of those the agent carries on without (Attention.pinned). */

@@ -12,6 +12,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AppState } from 'react-native'
+import * as Network from 'expo-network'
 import * as SecureStore from 'expo-secure-store'
 import Constants from 'expo-constants'
 import {
@@ -177,13 +178,22 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
       if (state === 'active') {
         // One that had stopped answering is tried again now, and says so.
         if (next.connection.kind !== 'online') tracker.retry()
-        next.probe()
+        next.resumed()
       }
       else if (state === 'background') flushKept(hostId)
     })
+    let network: string | undefined
+    void Network.getNetworkStateAsync().then(state => { network ??= state.type }, () => {})
+    const switched = Network.addNetworkStateListener(({ type, isConnected }) => {
+      // Without a network there is nothing to try; the next one is told as a change.
+      if (!isConnected) { network = 'none'; return }
+      const changed = network !== undefined && network !== type
+      network = type
+      if (changed && AppState.currentState === 'active') next.networkChanged()
+    })
     return () => {
       clearInterval(heartbeat)
-      foreground.remove(); tracker.close(); off(); offKey(); next.close()
+      switched.remove(); foreground.remove(); tracker.close(); off(); offKey(); next.close()
       setClient(undefined); opened(hostId, undefined)
       if (wasOnline) touch(hostId, { lastSeen: Date.now() })
       report(hostId, () => EMPTY_HOST)
@@ -395,7 +405,7 @@ export function useConversation(workspaceId: string, conversationId: string): Co
         if (next.state && !next.stale) keepConversation(hostId, conversationId, next.state)
         // Fold every update, but render at most once per frame while work
         // streams. Staleness and attention must still be visible immediately.
-        if (!next.stale && next.state?.summary.status === 'running' && !next.state.attention.length) {
+        if (!next.stale && !next.listed && next.state?.summary.status === 'running' && !next.state.attention.length) {
           if (paint === undefined) paint = requestAnimationFrame(publish)
         } else {
           if (paint !== undefined) cancelAnimationFrame(paint)

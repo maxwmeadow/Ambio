@@ -1326,6 +1326,25 @@ A gap requests one snapshot. A running chat without pending questions renders
 at most once per frame. Its newest pending cache write can be read immediately.
 Writes for a given file are serialized and backgrounding flushes queued writes.
 
+Being connected says nothing about a stream, so each one proves it is current:
+
+- A subscription not answered in three seconds is asked for again, less and
+  less often, with a check of the connection. One the gateway refuses is named
+  in its `error` frame (`stream`) and waits for the next connection. One
+  dropped for falling behind (`reset`, reason `budget`) is taken up again.
+- List summaries carry `rev`. A conversation behind its summary has `listed`
+  in its view, whose status the chat shows, and asks again if it stays behind.
+- Connecting tries routes a second apart and keeps the first whose Noise
+  handshake completes. Data that keeps arriving counts as alive while a pong
+  is due. `expo-network` reports a changed network, which is checked at once.
+- `catchingUp(view)` is what the chat shows as Updating after 0.4 seconds
+  (`mobile/src/ui/CatchingUp.tsx`); an unfinished turn then stands still.
+- A conversation that was old for three seconds is reported once it is current
+  (`connection.report`): times and fixed words, written to `main.log` with the
+  phones' connects and disconnects. It never names the conversation.
+
+The computer replaces its relay link when a ping goes unanswered until the next.
+
 On Windows and macOS, Settings → Devices also offers *Keep this computer
 awake*, off by default and saved in the host store. Electron main holds a
 `prevent-app-suspension` blocker while the option is on, the gateway is

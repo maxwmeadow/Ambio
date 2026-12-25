@@ -83,6 +83,8 @@ export interface RelayLinkOptions {
   onState?(state: RelayState): void
   /** A push token nothing receives any more. */
   onGone?(token: string): void
+  /** How often the link is checked. */
+  pingMs?: number
 }
 
 export class RelayLink {
@@ -135,6 +137,8 @@ export class RelayLink {
     const socket = new WebSocket(token ? `${this.url}?token=${encodeURIComponent(token)}` : this.url, { perMessageDeflate: false, handshakeTimeout: 15_000 })
     this.socket = socket
     let ready = false
+    let answered = true
+    socket.on('pong', () => { answered = true })
     socket.on('message', (data, isBinary) => {
       if (isBinary || this.socket !== socket) return
       let frame: RelayToHost
@@ -177,8 +181,15 @@ export class RelayLink {
       this.retry.unref?.()
     })
     socket.on('open', () => {
-      // Keeps proxies and the relay from dropping an idle link.
-      this.pinger = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.ping() }, PING_MS)
+      // Keeps proxies and the relay from dropping an idle link, and finds one
+      // that died without a close: after sleep or a network change the relay
+      // would go on sending phones to a computer that hears nothing.
+      this.pinger = setInterval(() => {
+        if (socket.readyState !== WebSocket.OPEN) return
+        if (!answered) return socket.terminate()
+        answered = false
+        socket.ping()
+      }, this.options.pingMs ?? PING_MS)
       this.pinger.unref?.()
     })
   }

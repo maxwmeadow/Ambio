@@ -30,6 +30,7 @@ export class SecureSocket implements WebSocketLike {
   onclose: ((event: { code?: number; reason?: string }) => void) | null = null
   onerror: ((event: unknown) => void) | null = null
   onmessage: ((event: { data: unknown }) => void) | null = null
+  onactivity: (() => void) | null = null
   private readonly inner: WebSocketLike
   private readonly options: SecureSocketOptions
   private transport: NoiseTransport | undefined
@@ -80,6 +81,7 @@ export class SecureSocket implements WebSocketLike {
       if (!this.unsealer) return this.fail('The computer sent a sealed frame too early')
       const text = this.unsealer.open(frame)
       if (text !== undefined) this.onmessage?.({ data: text })
+      else this.onactivity?.()
     } catch (error) {
       this.fail(error instanceof NoiseError ? 'The secure session broke' : 'The computer sent something unreadable')
     }

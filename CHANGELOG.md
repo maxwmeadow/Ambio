@@ -20,6 +20,7 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **Chats on the phone catch up in seconds** after you reopen the app or change networks, and say Updating instead of showing old work as still running.
 - **See what the phone is connecting to.** Each computer spins while it connects, then lights up or turns red, in about ten seconds at most.
 - **Conversations fade out under the header** on the phone instead of being cut off.
 - **Wide tables and code scroll sideways** in replies on the phone. The fix in 0.2.2 didn’t work.

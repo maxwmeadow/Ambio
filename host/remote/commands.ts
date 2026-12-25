@@ -879,7 +879,7 @@ export class RemoteCommands {
       const unread = !!ended && summary.status === 'idle' && ended > Math.max(floor, seen.get(summary.id) ?? 0)
       const teamWaiting = tasksOf(summary).reduce((sum, task) => sum + (this.service.store.summary(task)?.waiting ?? 0), 0)
       const parentId = this.computer.startedBy?.(summary.workspaceId, summary.id)
-      return unread || teamWaiting || parentId ? { ...summary, ...(unread ? { unread } : {}), ...(teamWaiting ? { teamWaiting } : {}), ...(parentId ? { parentId } : {}) } : summary
+      return { ...summary, rev: this.service.store.rev(summary.id), ...(unread ? { unread } : {}), ...(teamWaiting ? { teamWaiting } : {}), ...(parentId ? { parentId } : {}) }
     })
   }
 

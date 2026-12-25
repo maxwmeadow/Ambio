@@ -97,7 +97,8 @@ export type HostFrame =
   | { t: 'reset'; stream: StreamRef; reason: 'cursor-expired' | 'gap' | 'budget' }
   /** After the changes a `sub` with `afterRev` asked for (none, when nothing changed): the reader is now at `rev`. Hosts with the 'resume' capability send it. */
   | { t: 'current'; stream: StreamRef; rev: number }
-  | { t: 'error'; error: { code: ErrorCode; message: string } }
+  /** `stream`: the subscription it refuses. */
+  | { t: 'error'; error: { code: ErrorCode; message: string }; stream?: StreamRef }
   | { t: 'pong'; at: number }
   /**
    * What this connection may do. `paused`: the Ambio account's relay allowance

@@ -104,11 +104,13 @@ function NewMarker() {
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, saved, savedActions, marks, compacting }: {
+export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, saved, savedActions, marks, compacting, old }: {
   /** The words a search lights up in this turn. */
   marks?: TurnMarks
   /** The agent is summarizing the conversation to free its context. */
   compacting?: boolean
+  /** This phone's copy of a turn that may have ended since: shown still, not as work under way. */
+  old?: boolean
   actions: MessageActions
   record: (id: string, y: number) => void
   turn: TurnState
@@ -179,7 +181,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
         </View>
       ))}
       <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} rootPath={turn.rootPath} images={images}
-        work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} marks={marks} />
+        work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} marks={marks} old={old} />
       {/* What the person answered mid-turn, and what the agent said on hearing it. */}
       {answeredInTurn(items, answer).map(({ answer: entry, said }) => <View key={entry.id} style={{ gap: 8 }}>
         <AnswerRecord answer={entry} agent={agentName(turn.route.client)} />
