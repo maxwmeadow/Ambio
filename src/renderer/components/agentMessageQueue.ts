@@ -16,11 +16,13 @@ export interface ChatTurnDraft {
   thinking?: string
   /** This team leads the conversation from this message on. */
   team?: string
+  /** Ambio chat alone takes the conversation back from its team with this message. */
+  leaveTeam?: true
   /** Each team member's own access level, by client. */
   teamAccess?: Record<string, AgentAccess>
 }
 
-export interface DeliveryTurnDraft extends Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command' | 'team' | 'teamAccess'> {
+export interface DeliveryTurnDraft extends Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command' | 'team' | 'teamAccess' | 'leaveTeam'> {
   id: string
   note: string
   selection: string[]

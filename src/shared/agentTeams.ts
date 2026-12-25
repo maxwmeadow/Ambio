@@ -164,6 +164,8 @@ export interface TeamTask {
   title: string
   brief: string
   sheetId?: string
+  /** Its role as it was handed out, kept once the conversation's team changes: `attempts` count into these candidates. */
+  agents?: Pick<TeamRole, 'purpose' | 'candidates'>
   isolation: 'shared' | 'worktree'
   state: TeamTaskState
   attempts: TeamAttempt[]
@@ -181,8 +183,14 @@ export interface TeamTask {
 export interface TeamSession {
   id: string
   workspaceId: string
-  /** A frozen copy: editing the team later never changes a running conversation. */
+  /** The team as last saved: an edit reaches its conversations. A deleted team stays as it was. */
   team: AgentTeam
+  /**
+   * Set once a single agent took the conversation back: nobody leads it, and its
+   * tasks stay to be read. `tell` names the clients whose own sessions still
+   * believe they lead.
+   */
+  left?: { tell: string[] }
   lead: {
     /** The lead's conversation: an archd thread, or `chat:<id>`. */
     threadId: string
@@ -192,8 +200,8 @@ export interface TeamSession {
     access?: string
     /** Each member's own access level, by client, as the person set it for that agent (D3). */
     memberAccess?: Record<string, string>
-    /** Set until a turn carries the team's brief: a conversation that was under way continues a session that has not read it. Ambio chat is given it with every message. */
-    briefPending?: true
+    /** Set until a turn carries the team's brief: a conversation that was under way continues a session that has not read it. Ambio chat is given it with every message. 'changed': its session may know an earlier brief. */
+    briefPending?: true | 'changed'
     /** Earlier leads, when one ran out and a backup took over. */
     previous?: Array<{ member: TeamMember; failure?: import('./agentFailure').AgentFailure; at: number }>
   }
@@ -240,10 +248,19 @@ export function teamClientIds(team: AgentTeam, usable: (member: TeamMember) => b
 /** Every client that may work in a team, backups included. */
 export const teamClients = (team: AgentTeam): string[] => [...new Set([...team.lead, ...team.roles.flatMap(role => role.candidates)].map(member => member.client))]
 
-/** The team session a conversation leads, if any. */
-export function sessionLedBy(sessions: readonly TeamSession[], threadId: string | null | undefined): TeamSession | undefined {
+/** The team session whose tasks were handed out in a conversation, whether or not a team still leads it. */
+export function sessionIn(sessions: readonly TeamSession[], threadId: string | null | undefined): TeamSession | undefined {
   return threadId ? sessions.find(session => session.lead.threadId === threadId) : undefined
 }
+
+/** The team session a conversation leads, if any. */
+export function sessionLedBy(sessions: readonly TeamSession[], threadId: string | null | undefined): TeamSession | undefined {
+  const session = sessionIn(sessions, threadId)
+  return session?.left ? undefined : session
+}
+
+export const sameMember = (a: TeamMember | undefined, b: TeamMember | undefined): boolean =>
+  !!a && !!b && a.client === b.client && a.connection === b.connection && a.model === b.model && a.thinking === b.thinking
 
 /** How a wake message (the lead being given its team's results) starts, so the view leaves it out: its results show in their task rows. */
 export const TEAM_WAKE_OPENERS = ['Results from your team.', 'An update from your team.'] as const

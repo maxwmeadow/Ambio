@@ -78,8 +78,8 @@ export type EngineReport =
   | { kind: 'engine.attention'; conversationId: string; attention: Attention }
   /** The conversation's name, as the desktop keeps it. */
   | { kind: 'engine.titled'; conversationId: string; title: string }
-  /** A team leads the conversation, as the computer's team engine keeps it. */
-  | { kind: 'engine.teamed'; conversationId: string; team: ConversationTeam }
+  /** The team that leads the conversation, as the computer's team engine keeps it; null once one agent took it back. */
+  | { kind: 'engine.teamed'; conversationId: string; team: ConversationTeam | null }
   /** How full the agent's context window is. */
   | { kind: 'engine.context'; conversationId: string; context: ContextReading }
   | { kind: 'engine.attention-closed'; conversationId: string; attentionId: string; outcome: 'allowed' | 'denied' | 'answered' | 'expired' | 'cancelled' }
@@ -311,7 +311,7 @@ function reportDecision(state: DecisionState | undefined, report: EngineReport, 
     case 'engine.titled':
       return { changes: summary.title === report.title ? [] : [{ kind: 'conversation.updated', patch: { title: report.title } }], effects: [] }
     case 'engine.teamed':
-      return { changes: JSON.stringify(summary.team) === JSON.stringify(report.team) ? [] : [{ kind: 'conversation.updated', patch: { team: report.team } }], effects: [] }
+      return { changes: JSON.stringify(summary.team ?? null) === JSON.stringify(report.team) ? [] : [{ kind: 'conversation.updated', patch: { team: report.team } }], effects: [] }
     case 'engine.context':
       return { changes: JSON.stringify(summary.context) === JSON.stringify(report.context) ? [] : [{ kind: 'conversation.updated', patch: { context: report.context } }], effects: [] }
     case 'engine.attention':

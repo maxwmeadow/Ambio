@@ -320,7 +320,7 @@ contextBridge.exposeInMainWorld('ambio', {
     return () => { ipcRenderer.removeListener('resume:changed', listener) }
   },
   listTeams: (): Promise<AgentTeam[]> => ipcRenderer.invoke('teams:list'),
-  saveTeam: (team: AgentTeam): Promise<AgentTeam> => ipcRenderer.invoke('teams:save', team),
+  saveTeam: (team: AgentTeam, memberAccess?: DeliveryRequest['teamAccess']): Promise<AgentTeam> => ipcRenderer.invoke('teams:save', team, memberAccess),
   removeTeam: (id: string): Promise<void> => ipcRenderer.invoke('teams:remove', id),
   onTeamsChanged: (callback: (teams: AgentTeam[]) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, teams: AgentTeam[]) => callback(teams)
@@ -771,7 +771,7 @@ declare global {
       cancelResume: (id: string) => Promise<void>
       onResumeChanged: (callback: (state: ResumeState) => void) => () => void
       listTeams: () => Promise<AgentTeam[]>
-      saveTeam: (team: AgentTeam) => Promise<AgentTeam>
+      saveTeam: (team: AgentTeam, memberAccess?: DeliveryRequest['teamAccess']) => Promise<AgentTeam>
       removeTeam: (id: string) => Promise<void>
       onTeamsChanged: (callback: (teams: AgentTeam[]) => void) => () => void
       teamSessions: (workspaceId: string) => Promise<TeamSession[]>

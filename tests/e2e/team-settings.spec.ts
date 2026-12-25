@@ -182,6 +182,23 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     expect(stored.roles[0].candidates[1].connection).toBeTruthy()
     expect(stored).toMatchObject({ maxChildren: 2, isolation: 'worktree', leadInstructions: leadMessage })
 
+    // A suggested name follows the lineup when the team is edited; a typed one stays.
+    const nameSaved = () => JSON.parse(fs.readFileSync(path.join(home, '.ambio', 'teams.json'), 'utf8')).teams[0].name as string
+    await saved.getByRole('button', { name: /^Edit / }).click()
+    await model.click()
+    await models.getByRole('option').first().click()
+    await expect(name).toHaveValue(/^Claude Code CLI plans/)
+    await settings.getByRole('button', { name: 'Save team' }).click()
+    await expect.poll(nameSaved).toMatch(/^Claude Code CLI plans/)
+    await saved.getByRole('button', { name: /^Edit / }).click()
+    await name.fill('Mine')
+    await model.click()
+    await models.getByRole('option').nth(1).click()
+    await expect(name).toHaveValue('Mine')
+    await name.fill(stored.name)
+    await settings.getByRole('button', { name: 'Save team' }).click()
+    await expect.poll(nameSaved).toBe(stored.name)
+
     // Deleting asks in Ambio's own dialog.
     await saved.getByRole('button', { name: /^Edit / }).click()
     await lineup.getByText('Edit lead message', { exact: true }).click()

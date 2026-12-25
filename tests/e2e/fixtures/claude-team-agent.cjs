@@ -51,6 +51,11 @@ async function turn(prompt) {
     say(status === 200 ? 'I handed the widget to the executor.' : `The team did not take the task (${status}).`)
     return done()
   }
+  if (prompt.includes('You no longer lead an Ambio team')) {
+    log(`working alone (endpoint ${team ? 'given' : 'missing'}, ${arg('--resume') ? 'session continued' : 'new session'})`)
+    say('Finished it myself.')
+    return done('Finished it myself.')
+  }
   if (model === 'tired') {
     log('executor out of usage')
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Math.floor(Date.now() / 1000) + 3600, rateLimitType: 'five_hour' } })

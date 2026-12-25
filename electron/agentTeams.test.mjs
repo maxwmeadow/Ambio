@@ -328,3 +328,82 @@ test('a lead is owed the brief until a turn carries it, across restarts', async 
   // Ambio chat is given it with every message.
   assert.equal(f.engine.bindLead('ws', 'chat:one', team.id).lead.briefPending, undefined)
 })
+
+test('editing a team reaches its conversations, and tasks under way keep their agents', async t => {
+  const f = fixture(t)
+  const team = f.engine.save(teamInput())
+  const session = f.engine.bindLead('ws', 'lead', team.id, { access: 'auto', memberAccess: { 'claude-code': 'auto', 'antigravity-cli': 'edits' } })
+  f.engine.briefed(session)
+  await f.engine.delegate(session.id, { role: 'executor', task: 'Build it' })
+  const task = session.tasks[0]
+
+  // The role it was given is gone, and Codex is new here: at the person's level, but no more than this conversation had.
+  const edited = f.engine.save({ ...team, name: 'Two', roles: [{ id: 'builder', name: 'Builder', purpose: 'Builds.', candidates: [member('codex')] }] }, { codex: 'full', 'claude-code': 'full' })
+  assert.equal(session.team.name, 'Two')
+  assert.deepEqual(f.engine.roles(session.id).roles.map(role => role.id), ['builder'])
+  assert.equal(session.lead.briefPending, 'changed')
+  assert.match(f.engine.leadBrief(session), /has changed\. This replaces/)
+  assert.deepEqual(session.lead.memberAccess, { 'claude-code': 'auto', 'antigravity-cli': 'edits', codex: 'auto' })
+  assert.deepEqual(session.lead.member, member('claude-code', 'opus'))
+  // Its first agent runs out: the backup it was handed out with takes over.
+  await f.end(task.attempts[0].threadId, { state: 'failed', failure: usage })
+  assert.equal(f.turns.at(-1).member.client, 'codex')
+  assert.equal(task.state, 'working')
+
+  // A new lead leads from the next turn; an edit elsewhere leaves a lead alone.
+  f.engine.save({ ...edited, lead: [member('codex', 'new'), member('claude-code', 'opus')] })
+  assert.deepEqual(session.lead.member, member('codex', 'new'))
+  // An Ambio chat lead cannot go on with it, so whoever leads does.
+  f.engine.save({ ...edited, lead: [{ client: 'ambio-chat', connection: 'x' }] })
+  assert.deepEqual(session.lead.member, member('codex', 'new'))
+  f.engine.remove(team.id)
+  assert.equal(session.team.name, 'Two')
+})
+
+test('a backup that took the lead keeps it through an edit elsewhere on the team', async t => {
+  const f = fixture(t)
+  const team = f.engine.save(teamInput())
+  const session = f.engine.bindLead('ws', 'lead', team.id)
+  await f.end('lead', { state: 'failed', failure: usage })
+  assert.equal(session.lead.member.client, 'codex')
+  f.engine.save({ ...team, maxChildren: 1 })
+  assert.equal(session.lead.member.client, 'codex')
+  assert.equal(session.team.maxChildren, 1)
+})
+
+test('a team edited while its project was closed is followed once it opens', async t => {
+  const f = fixture(t)
+  const team = f.engine.save(teamInput())
+  f.engine.bindLead('ws', 'lead', team.id)
+  const host = { available: () => true, now: () => Date.now() + 1000 }
+  new TeamEngine(f.dir, host, () => CLIENTS).save({ ...team, name: 'Later' })
+  assert.equal(new TeamEngine(f.dir, host, () => CLIENTS).sessionsOf('ws')[0].team.name, 'Later')
+})
+
+test('a conversation moves to another team, or back to one agent once its tasks end', async t => {
+  const f = fixture(t)
+  const one = f.engine.save(teamInput()), two = f.engine.save(teamInput({ name: 'Two', lead: [member('codex', 'x')] }))
+  const session = f.engine.bindLead('ws', 'lead', one.id, { access: 'full' })
+  f.engine.briefed(session)
+  await f.engine.delegate(session.id, { role: 'executor', task: 'Build it' })
+  assert.throws(() => f.engine.leave('ws', 'lead'), /still working/)
+
+  assert.equal(f.engine.bindLead('ws', 'lead', two.id, { access: 'confirm', memberAccess: { codex: 'confirm' } }), session)
+  assert.deepEqual([session.team.name, session.lead.member.client, session.lead.access, session.tasks.length, session.lead.briefPending], ['Two', 'codex', 'confirm', 1, 'changed'])
+  const chat = f.engine.save(teamInput({ lead: [{ client: 'ambio-chat', connection: 'x' }] }))
+  assert.throws(() => f.engine.bindLead('ws', 'lead', chat.id), /can continue this conversation/)
+  assert.equal(session.team.name, 'Two')
+
+  await f.engine.cancel(session.id, session.tasks[0].id)
+  f.engine.leave('ws', 'lead')
+  assert.equal(f.engine.ofThread('ws', 'lead'), undefined)
+  await assert.rejects(f.engine.delegate(session.id, { role: 'executor', task: 'More' }), /took this conversation back/)
+  // The client that led hears it once; another never believed it led.
+  assert.equal(f.engine.leftNote('ws', 'lead', 'claude-code'), '')
+  assert.match(f.engine.leftNote('ws', 'lead', 'codex'), /no longer lead/)
+  f.engine.toldLeft('ws', 'lead', 'codex')
+  assert.equal(f.engine.leftNote('ws', 'lead', 'codex'), '')
+
+  assert.equal(f.engine.bindLead('ws', 'lead', one.id), session)
+  assert.equal(f.engine.ofThread('ws', 'lead').session.team.name, 'Opus lead')
+})

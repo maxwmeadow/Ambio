@@ -111,6 +111,8 @@ export interface ChatSnapshot {
 export interface ChatSendInput { conversationId: string; text: string; plan?: boolean; model?: string; thinking?: string; requestId?: string; command?: string
   /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
   team?: string
+  /** The composer chose Ambio chat alone in a conversation a team leads: the team leads it no more. */
+  leaveTeam?: true
   /** Each team member's own access level, by client, as the person set it for that agent. */
   teamAccess?: Record<string, import('./agentDelivery').AgentAccess> }
 

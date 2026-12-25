@@ -1670,6 +1670,8 @@ function setupIPC(): void {
     if (typeof input?.team === 'string' && input.team) {
       const conversation = agentChat!.cached(input.conversationId).conversation
       teamEngine?.bindLead(conversation.workspaceId, `chat:${conversation.id}`, input.team, { memberAccess: memberAccess(input.teamAccess) })
+    } else if (input?.leaveTeam === true) {
+      teamEngine?.leave(agentChat!.cached(input.conversationId).conversation.workspaceId, `chat:${input.conversationId}`)
     }
     return agentChat!.send(input)
   })
@@ -2691,6 +2693,7 @@ function setupIPC(): void {
       if (!origin.resume && !mapping) resumeScheduler?.cancel(project.id, conversation)
       // A conversation sent to a team leads it from this turn on; a team's own turns carry their link.
       if (request.team && !mapping && !origin.team) teamEngine?.bindLead(project.id, conversation, request.team, { ...(request.access ? { access: request.access } : {}), memberAccess: memberAccess(request.teamAccess) })
+      else if (request.leaveTeam === true && !mapping && !origin.team) teamEngine?.leave(project.id, conversation)
       const teamOf = mapping ? undefined : teamEngine?.ofThread(project.id, conversation)
       const leadSession = teamOf && !teamOf.task ? teamOf.session : undefined
       const teamLink = origin.team ?? (teamOf ? { sessionId: teamOf.session.id, ...(teamOf.task ? { taskId: teamOf.task.id } : {}) } : undefined)
@@ -2732,6 +2735,8 @@ function setupIPC(): void {
       const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined }
       // A lead's fresh session is told it leads a team, as is one the team just took over; any other already knows (AGENT_TEAMS_PLAN §7.4).
       const leadBrief = leadSession ? `${teamEngine!.leadBrief(leadSession)}\n\n` : ''
+      // A session that led a team until the person chose this agent alone still believes it does.
+      const leftNote = resume && !teamOf ? teamEngine?.leftNote(project.id, conversation, request.hostId) : undefined
       let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.
@@ -2774,7 +2779,7 @@ function setupIPC(): void {
       const omitRequest = review || compact || command?.standalone && !command.path
       const title = !command?.standalone
       const freshPrompt = workRequest ? (omitRequest ? '' : `${leadBrief}${directTurnPrompt(workRequest, { withConversation: true, title })}`) : prompt
-      if (workRequest) prompt = resume && freshPrompt ? `${leadSession?.lead.briefPending ? leadBrief : ''}${directTurnPrompt(workRequest, { withConversation: false, title })}` : freshPrompt
+      if (workRequest) prompt = resume && freshPrompt ? `${leadSession?.lead.briefPending ? leadBrief : leftNote ? `${leftNote}\n\n` : ''}${directTurnPrompt(workRequest, { withConversation: false, title })}` : freshPrompt
       // A /plan turn, and Codex's /review, may not change files.
       const readOnly = planTurn || review
       const turn = { readOnly, ...(request.hostId === 'codex' ? { codexMemory: codexMemoryOn() } : {}), messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(sessionsAccess ? { sessions: sessionsAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
@@ -2869,6 +2874,7 @@ function setupIPC(): void {
       if (!['starting', 'running'].includes(run.state)) endHistory(run.state)
       if (run.state === 'launch-failed') await held?.settle(undefined)
       else if (leadSession && freshPrompt && workRequest) teamEngine!.briefed(leadSession)
+      else if (leftNote && freshPrompt && workRequest) teamEngine!.toldLeft(project.id, conversation, request.hostId)
       return { detail: run.detail, run, ...(stepped ? { access: stepped } : {}) }
       } catch (error) {
         void changeHistory.end(project.id, historyId, 'failed')
@@ -3234,7 +3240,7 @@ function setupIPC(): void {
   // Tasks waiting for a usage reset are looked at every minute (AGENT_TEAMS_PLAN §6.3).
   setInterval(() => { void teamEngine?.resumeWaiting().catch(() => {}) }, 60_000).unref()
   ipcMain.handle('teams:list', () => teamEngine!.list())
-  ipcMain.handle('teams:save', (_event, team: AgentTeam) => teamEngine!.save(team))
+  ipcMain.handle('teams:save', (_event, team: AgentTeam, access: unknown) => teamEngine!.save(team, access === undefined ? undefined : memberAccess(access)))
   ipcMain.handle('teams:remove', (_event, id: unknown) => { if (typeof id === 'string') teamEngine!.remove(id) })
   ipcMain.handle('team-sessions:list', (_event, workspaceId: unknown) => typeof workspaceId === 'string' ? teamEngine!.snapshot(workspaceId) : [])
   ipcMain.handle('team-task:cancel', (_event, sessionId: unknown, taskId: unknown) => { if (typeof sessionId !== 'string') throw new Error('Invalid team.'); return teamEngine!.cancel(sessionId, taskId) })

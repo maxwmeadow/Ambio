@@ -148,7 +148,8 @@ export interface ConversationSummary {
   title?: string
   /** The agent its next turn runs on; for a team, its lead's. */
   client: string
-  team?: ConversationTeam
+  /** Null once one agent took the conversation back from its team. */
+  team?: ConversationTeam | null
   /** idle: no turn running. starting: committed, the engine not yet confirmed. */
   status: 'idle' | 'starting' | 'running' | 'stopping'
   /** The turn under way; null once it ends (null, not absent, so a patch can clear it). */

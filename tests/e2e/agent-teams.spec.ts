@@ -186,7 +186,7 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     // The conversation keeps its team: the reply box names it, not the lead's client and model.
     await expect(setup.trigger).toContainText('Opus plans')
     await setup.showRows()
-    await expect(setup.panel).toContainText('Team kept for this conversation')
+    await expect(setup.panel.getByRole('button', { name: 'Client: Opus plans' })).toBeEnabled()
     await expect(setup.panel.getByRole('button', { name: /^Model:/ })).toHaveCount(0)
     await setup.close()
     await page.screenshot({ path: 'test-results/team-conversation.png' })
@@ -231,5 +231,33 @@ test('a conversation with one agent is handed to a team, and stays the same conv
     expect(threads).toHaveLength(2)
     expect(new Set(threads).size).toBe(1)
     expect(fs.readFileSync(journal, 'utf8')).toMatch(/opus lead delegating \(endpoint given, session continued\)/)
+
+    // Editing the team from here reaches this conversation at once.
+    const setup = agentSetup(inbox)
+    await setup.showRows()
+    await setup.panel.getByRole('button', { name: /Edit team/ }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByRole('textbox', { name: 'Team name' }).fill('Opus leads')
+    await settings.getByRole('button', { name: 'Save team' }).click()
+    await settings.getByRole('button', { name: 'Close' }).click()
+    await expect(setup.trigger).toContainText('Opus leads')
+
+    // One agent takes the conversation back; its messages and the team's task stay.
+    await destination.open()
+    await page.screenshot({ path: test.info().outputPath('team-client-menu.png') })
+    await destination.choose('claude-code')
+    await destination.close()
+    await expect(setup.trigger).not.toContainText('Opus leads')
+    await box.fill('Finish it alone.')
+    await box.press('Enter')
+    await expect(inbox.getByText('Finished it myself.').first()).toBeVisible({ timeout: 30_000 })
+    await expect(inbox.getByText('Look at the widget.').first()).toBeVisible()
+    await expect(inbox.getByText('Build the widget', { exact: true }).first()).toBeVisible()
+    await expect(setup.trigger).not.toContainText('Opus leads')
+    expect(fs.readFileSync(journal, 'utf8')).toMatch(/working alone \(endpoint missing, session continued\)/)
+    // And the team can have it again.
+    await destination.open()
+    await expect(destination.group('Teams').filter({ hasText: 'Opus leads' })).toBeEnabled()
+    await expect(destination.group('Teams').filter({ hasText: 'Opus leads' })).not.toContainText('Starts a new conversation')
   })
 })

@@ -830,7 +830,7 @@ lead, while a started session is the person's own, which they open and steer.
 A team (`src/shared/agentTeams.ts`) is a lead and roles, each an ordered list
 of members (client, Ambio chat connection, model, thinking). Saved teams live
 in `~/.ambio/teams.json`; each team conversation is a **team session**
-(`~/.ambio/teams/<workspace>.json`) with a frozen copy of the team, its lead
+(`~/.ambio/teams/<workspace>.json`) with the team as last saved, its lead
 and its tasks, each task with its attempts (who ran it, in which thread, how it
 ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md).
 
@@ -846,7 +846,16 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   role's name and message. The stored `purpose` appears in the lead's brief
   and `team roles` result, and in each worker's initial or continuation
   prompt. The optional `leadInstructions` goes in the brief for the lead and
-  backup leads. Both come from the conversation's saved team snapshot.
+  backup leads. Both come from the team session.
+- **Changing a team** (`adopt`): saving a team updates every session that has it,
+  and one in a closed project when it opens (`follow`); choosing another team in
+  the message box uses the same path. Unfinished and finished tasks keep the role
+  they were handed out with (`TeamTask.agents`). The current lead stays unless the
+  list up to it changed. The lead's session is given the new brief with its next
+  message (`briefPending: 'changed'`). A client new to the conversation runs at the
+  person's level for it, never above the most the conversation already had
+  (`learnAccess`). One agent chosen instead ends the lead (`leave`,
+  `TeamSession.left`), and the client that led is told so once.
 - **Tool**: `team` (roles, delegate, status, send, cancel) is listed only by a
   lead's Ambio server. `TeamEndpoint` is loopback HTTP: a CLI lead's server
   gets a token for its session (`AMBIO_TEAM_URL`/`AMBIO_TEAM_TOKEN`, set by

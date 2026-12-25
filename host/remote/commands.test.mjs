@@ -555,6 +555,10 @@ test('a team takes over an open conversation, and later messages go to whoever l
   // One conversation, one team.
   assert.equal((await remote.run(phone, 'r4', 'send', { workspaceId: 'ws1', conversationId: first.conversationId, text: 'Swap', client: 'team:other' })).error.code, 'invalid')
 
+  // The computer hands it back to one agent: the phone is told no team leads it.
+  service.report({ kind: 'engine.teamed', conversationId: first.conversationId, team: null })
+  assert.equal(store.summary(first.conversationId).team, null)
+
   // An Ambio chat lead cannot continue another agent's conversation.
   leading = undefined
   team.lead = { client: 'ambio-chat', connection: 'openrouter' }

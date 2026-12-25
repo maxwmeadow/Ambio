@@ -126,12 +126,13 @@ export class HostRuntime {
     if (id && title) this.service.report({ kind: 'engine.titled', conversationId: id, title })
   }
 
-  /** A team took a conversation over, or its lead changed (host ids): every client hears who leads it. */
+  /** A team took a conversation over or left it, or changed (host ids): every client hears who leads it. */
   teamed(workspaceId: string, conversationId: string) {
     const summary = this.store.summary(conversationId)
-    const team = summary?.workspaceId === workspaceId ? this.options.team?.(workspaceId, conversationId) : undefined
+    if (summary?.workspaceId !== workspaceId) return
+    const team = this.options.team?.(workspaceId, conversationId) ?? null
     // Learning who leads it is not activity: the conversation keeps its place in the lists.
-    if (team) this.service.reportAll([{ kind: 'engine.teamed', conversationId, team }], summary!.updatedAt)
+    this.service.reportAll([{ kind: 'engine.teamed', conversationId, team }], summary.updatedAt)
   }
 
   /** Conversations in these projects that match, for the desktop. */

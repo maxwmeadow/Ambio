@@ -2,11 +2,12 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CLI_CLIENTS, type DeliveryHost, type ModelOption } from '../../shared/agentDelivery'
 import { chatModelOptions, type ChatProvider } from '../../shared/agentChat'
 import {
-  AMBIO_CHAT_CLIENT, DEFAULT_ROLES, TEAM_LIMITS, newTeam,
+  AMBIO_CHAT_CLIENT, DEFAULT_ROLES, TEAM_LIMITS, newTeam, teamClients,
   type AgentTeam, type TeamMember, type TeamRole, type TeamSession,
 } from '../../shared/agentTeams'
 import { refreshAgentModelCatalog, useAgentModelCatalogs } from '../store/agentModelCatalog'
 import { CHAT_PROVIDERS_CHANGED } from './AgentChatPanel'
+import { rememberedAccess } from './AgentAccess'
 import { ConnectorLogo } from './ConnectorLogo'
 import { DisclosureSummary } from './ui/Chevron'
 import { ConfirmDialog } from './ui/ConfirmDialog'
@@ -190,13 +191,22 @@ function suggestedName(team: AgentTeam, who: (member: TeamMember) => string): st
 function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
   team: AgentTeam; clients: TeamClients; onDone: () => void; onChange: (team: AgentTeam) => void; onSetUp?: (client: string) => void
 }) {
-  const [team, setTeam] = useState(initial)
-  useEffect(() => { onChange(team) }, [team])
+  const [edited, setTeam] = useState(initial)
+  const [renamed, setRenamed] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [newRoleId, setNewRoleId] = useState<string>()
-  const models = useTeamModels([team], clients)
+  const models = useTeamModels([initial, edited], clients)
+  const who = (member: TeamMember) => {
+    const model = member.model && models.options(member).find(item => item.id === member.model)
+    return model ? model.label : member.client === AMBIO_CHAT_CLIENT ? clients.connectionName(member.connection ?? '') : clients.clientName(member.client)
+  }
+  const suggestion = suggestedName(edited, who).slice(0, TEAM_LIMITS.name)
+  // A name Ambio suggested goes on following the lineup; one the person typed is theirs.
+  const follows = !renamed && !!initial.name && initial.name === suggestedName(initial, who).slice(0, TEAM_LIMITS.name)
+  const team = follows ? { ...edited, name: suggestion } : edited
+  useEffect(() => { onChange(team) }, [edited, team.name])
   const update = (patch: Partial<AgentTeam>) => { setTeam(current => ({ ...current, ...patch })); setError('') }
   const setRole = (id: string, patch: Partial<Pick<TeamRole, 'name' | 'purpose' | 'candidates'>>) => {
     update({ roles: team.roles.map(role => role.id === id ? { ...role, ...patch } : role) })
@@ -213,22 +223,19 @@ function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
     update({ roles: [...team.roles, { id, name: '', purpose: '', candidates }] })
     setNewRoleId(id)
   }
-  const who = (member: TeamMember) => {
-    const model = member.model && models.options(member).find(item => item.id === member.model)
-    return model ? model.label : member.client === AMBIO_CHAT_CLIENT ? clients.connectionName(member.connection ?? '') : clients.clientName(member.client)
-  }
-  const suggestion = suggestedName(team, who)
   const unused = DEFAULT_ROLES.filter(role => !team.roles.some(item => item.id === role.id))
   const save = async () => {
     setSaving(true)
-    try { await window.ambio.saveTeam({ ...team, name: team.name.trim() || suggestion.slice(0, TEAM_LIMITS.name) }); onDone() }
+    // Its conversations take the change: anyone new on the team runs there at the level the person set for that agent.
+    const access = Object.fromEntries(teamClients(team).flatMap(client => { const level = rememberedAccess(client); return level ? [[client, level] as const] : [] }))
+    try { await window.ambio.saveTeam({ ...team, name: team.name.trim() || suggestion }, access); onDone() }
     catch (failure) { setError(cleanError(failure)) } finally { setSaving(false) }
   }
   return <section className="ambio-teams__editor" aria-label={team.id ? `Edit ${team.name}` : 'New team'}>
     <SettingsHead title={team.id ? 'Edit team' : 'New team'} />
     <label className="ambio-teams__name">
       <span>Team name</span>
-      <input value={team.name} maxLength={TEAM_LIMITS.name} placeholder={suggestion} autoFocus={!team.id} onChange={event => update({ name: event.target.value })} />
+      <input value={team.name} maxLength={TEAM_LIMITS.name} placeholder={suggestion} autoFocus={!team.id} onChange={event => { setRenamed(true); update({ name: event.target.value }) }} />
     </label>
 
     <ol className="ambio-teams__lineup" aria-label="Who does what">

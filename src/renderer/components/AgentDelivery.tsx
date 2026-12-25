@@ -178,7 +178,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     return () => { active = false; clearTimeout(timer) }
   }, [workspaceId, isOpen, enabled])
   // `place` is the turn's own: only a conversation's first Build can ask for a worktree.
-  const deliver = async (messageId: string, destination = hostId, model?: string, place: 'here' | 'worktree' = 'here', options: { thinking?: string; access?: AgentAccess } & Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command' | 'team' | 'teamAccess'> = {}, reportFailure = false) => {
+  const deliver = async (messageId: string, destination = hostId, model?: string, place: 'here' | 'worktree' = 'here', options: { thinking?: string; access?: AgentAccess } & Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command' | 'team' | 'teamAccess' | 'leaveTeam'> = {}, reportFailure = false) => {
     if (!destination || lock.current) {
       if (reportFailure) throw new Error('Another message is being sent.')
       return
@@ -224,7 +224,7 @@ interface ChatConnectionChoice {
   set: (value: string) => void
 }
 
-export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, connection, onNewConversation, fixed, access, model, modelDisabled, teams = [], teamLead, onEditTeam, beside }: {
+export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, connection, onNewConversation, fixed, access, model, modelDisabled, teams = [], teamWorking = false, teamLead, onEditTeam, beside }: {
   hosts: DeliveryHost[]; hostId: string; onChange: (value: string) => void; disabled: boolean
   /** Controls that sit right after the picker, such as Background tasks. */
   beside?: ReactNode
@@ -232,13 +232,15 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   onEditTeam?: (teamId: string) => void
   /** Saved teams (value `team:<id>`). In an open conversation one takes it over, or says it starts a new one. */
   teams?: AgentChoice[]
+  /** The open conversation's team has tasks under way: one agent can take it back only once they end. */
+  teamWorking?: boolean
   /** The chosen team's lead (a host ID): its guide, access and sign-in stand for the team's. */
   teamLead?: string
   /** Present while composing with Ambio chat, including before setup. */
   connection?: ChatConnectionChoice
   /** Set while another client's conversation is open: a choice that cannot continue it (Ambio chat, some teams) starts a new one. */
   onNewConversation?: () => void
-  /** The agent an open conversation is bound to, shown instead of the picker; teamId when a team leads it. offersTeams: a team may still take it over. */
+  /** The agent an open conversation is bound to, shown instead of the picker; teamId when a team is chosen for it. offersTeams: a team may still take it over. */
   fixed?: { label: string; guideId: string; teamId?: string; clientIds?: string[]; disabled?: boolean; offersTeams?: boolean }
   /** The level the chosen agent's next turn would run at; its guide asks for one while none is chosen. */
   access?: AgentAccessChoice
@@ -264,7 +266,8 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
     if (value === CHAT_DELIVERY || teams.find(item => item.value === value)?.startsNew) onNewConversation?.()
     onChange(value)
   }
-  const choice = (item: DeliveryHost): AgentChoice => ({ value: item.id, label: item.label, disabled: !item.available })
+  const held = teamWorking ? { disabled: true, detail: 'Its team is still working' } : {}
+  const choice = (item: DeliveryHost): AgentChoice => ({ value: item.id, label: item.label, ...held, disabled: !item.available || teamWorking })
   // Agents in other apps are asked in those apps (DECISIONS 2026-11-16); only agents Ambio runs are listed.
   const started = hosts.filter(item => item.route === 'run' && item.available)
   const missing = hosts.filter(item => item.route === 'run' && !item.available)
@@ -272,7 +275,7 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   // choice: changing any of them changes the destination.
   const groups: AgentChoiceGroup[] = [
     { label: 'Teams', items: teams },
-    { label: 'Built into Ambio', items: [{ value: CHAT_DELIVERY, label: 'Ambio chat', detail: onNewConversation ? 'Starts a new conversation' : undefined }] },
+    { label: 'Built into Ambio', items: [{ value: CHAT_DELIVERY, label: 'Ambio chat', ...(onNewConversation ? { detail: 'Starts a new conversation' } : held) }] },
     { label: 'Ambio runs it for you', items: fixed ? [] : started.map(choice) },
     { label: 'Not found on this computer', items: fixed ? [] : missing.map(choice) },
   ].filter(group => group.items.length > 0).map(group => ({ ...group, items: group.items.map(item => ({ ...item, info: !!DESTINATION_GUIDE[guideOf(item.value)] })) }))
@@ -410,7 +413,7 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   value: string; groups: AgentChoiceGroup[]; disabled: boolean
   onEditTeam?: (teamId: string) => void; teamLead?: string
   onChange: (value: string) => void; onInfo: (value: string) => void
-  /** A conversation keeps its client (or team): the client row names it and opens its guide. */
+  /** An Ambio chat conversation keeps its client: with no team to offer, the client row names it and opens its guide. */
   fixed?: { label: string; guideId: string; teamId?: string; clientIds?: string[]; onAbout: () => void; disabled?: boolean; offersTeams?: boolean }
   model?: AgentModelChoice; modelDisabled?: boolean
   connection?: ChatConnectionChoice
@@ -459,7 +462,7 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
         {fixed && !fixed.offersTeams
           ? <button type="button" className="ambio-agent-setup__row" aria-label={`Client: ${fixed.label}`} title="How this client works here. Start a new conversation to use another client." onClick={() => { close(); fixed.onAbout() }}>
             <span className="ambio-agent-setup__label">Client</span>
-            <span className="ambio-agent-setup__value"><span className="ambio-agent-setup__client"><ChoiceLogo clientId={clientLogoId} clientIds={clientLogoIds} className="ambio-agent-setup__logo" size={14} /><strong>{fixed.label}</strong></span><small>{fixed.teamId ? 'Team kept for this conversation' : 'Kept for this conversation'}</small></span>
+            <span className="ambio-agent-setup__value"><span className="ambio-agent-setup__client"><ChoiceLogo clientId={clientLogoId} clientIds={clientLogoIds} className="ambio-agent-setup__logo" size={14} /><strong>{fixed.label}</strong></span><small>Kept for this conversation</small></span>
             <InboxIcon name="info" size={13} />
           </button>
           : <button type="button" className="ambio-agent-setup__row" aria-label={`Client: ${agent}`} disabled={disabled} onClick={() => setView('agents')}>

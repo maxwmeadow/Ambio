@@ -11,6 +11,15 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### New
+
+- **Switch agents in a team's conversation.** Choose another team or a single agent from the message box, without starting over. A single agent can take over once the team's tasks have finished.
+
+### Fixed
+
+- **Team edits reach open conversations.** Change a team and the conversations using it follow from the next message. Tasks already under way keep their agents.
+- **Suggested team names stay current** when you change the team's models. A name you typed stays yours.
+
 ## [0.2.6] - 2026-12-25
 
 ### Fixed

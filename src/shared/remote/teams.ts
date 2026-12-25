@@ -22,7 +22,7 @@ export function conversationSeat(client: string, model?: string): ConversationSe
  * listed as it was when it took over, even if it was changed or deleted since,
  * and takes a message while it works whenever its lead does.
  */
-export function agentsFor(agents: AgentRouteView[], conversation?: { client: string; team?: ConversationTeam }): AgentRouteView[] {
+export function agentsFor(agents: AgentRouteView[], conversation?: { client: string; team?: ConversationTeam | null }): AgentRouteView[] {
   const team = conversation?.team
   if (!team) return agents
   const client = TEAM_PREFIX + team.id
@@ -39,14 +39,14 @@ export function agentsFor(agents: AgentRouteView[], conversation?: { client: str
  * starts a new one. A single agent's conversation can be taken over by a team
  * whose lead can continue it; a team's stays with the team.
  */
-export function continuesConversation(choice: AgentRouteView, conversation: { client: string; model?: string; team?: ConversationTeam }): boolean {
+export function continuesConversation(choice: AgentRouteView, conversation: { client: string; model?: string; team?: ConversationTeam | null }): boolean {
   if (conversation.team) return choice.client === TEAM_PREFIX + conversation.team.id
   if (!isTeamChoice(choice.client)) return choice.client === conversation.client
   return !!choice.team?.leadSeat && canTakeOver(choice.team.leadSeat, conversationSeat(conversation.client, conversation.model))
 }
 
 /** The agent whose commands and turns a choice stands for: a team's are its lead's. */
-export function runClient(choice: AgentRouteView, conversation?: { client: string; team?: ConversationTeam }): string {
+export function runClient(choice: AgentRouteView, conversation?: { client: string; team?: ConversationTeam | null }): string {
   if (!isTeamChoice(choice.client)) return choice.client
   if (conversation?.team) return conversation.client
   const lead = choice.team?.leadSeat?.client

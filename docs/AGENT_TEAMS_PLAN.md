@@ -127,7 +127,7 @@ interface TeamSession {
   id: string                     // 'team-…'
   workspaceId: string
   teamId: string; teamName: string
-  team: AgentTeam                // frozen copy, so editing a preset never changes a running conversation
+  team: AgentTeam                // as last saved: an edit reaches its conversations (DECISIONS 2026-12-25)
   lead: { threadId: string; client: string; candidate: number; chatId?: string }
   tasks: TeamTask[]
   createdAt: number; updatedAt: number
@@ -386,7 +386,10 @@ One conversation shows the lead and every executor:
   conversation to each other, and an Ambio chat conversation goes to a lead on
   the same connection. Any other team says "Starts a new conversation". A
   session the lead continues is given the brief once (`lead.briefPending`).
-  A conversation a team leads stays with it.
+- **Editing a team, or choosing another, reaches a conversation it leads**
+  (DECISIONS 2026-12-25). Tasks already handed out keep the agents they started
+  with. Choosing one agent takes the conversation back once the team's tasks
+  have ended (`leave`); the tasks stay in it to be read.
 - **On the phone** the host tells every client who leads a conversation
   (`ConversationSummary.team`, reported as `engine.teamed` from the team
   engine), so the picker and lists show the team. Messages go to `team:<id>`,

@@ -3,9 +3,10 @@ import http from 'node:http'
 import { join } from 'node:path'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { TEAM_WAKE_OPENERS,
-  AMBIO_CHAT_CLIENT, validateTeam,
+  AMBIO_CHAT_CLIENT, canTakeOver, sameMember, sessionIn, sessionLedBy, taskPending, teamClients, validateTeam,
   type AgentTeam, type TeamAttempt, type TeamMember, type TeamResult, type TeamSession, type TeamTask,
 } from '../src/shared/agentTeams.ts'
+import { AGENT_ACCESS, isAgentAccess, type AgentAccess } from '../src/shared/agentDelivery.ts'
 import { resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
 import type { ClientUsage } from '../src/shared/agentUsage.ts'
 
@@ -68,6 +69,8 @@ export interface EndedTurn {
 
 export class TeamEngine {
   private teams: AgentTeam[] = []
+  /** Each saved team's members' own access levels, by client, as the person had them when saving it. */
+  private access: Record<string, Record<string, string>> = {}
   private sessions = new Map<string, TeamSession[]>()
   private wakeTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly dir: string
@@ -81,6 +84,7 @@ export class TeamEngine {
     try {
       const saved = JSON.parse(fs.readFileSync(join(dir, 'teams.json'), 'utf8'))
       if (Array.isArray(saved?.teams)) this.teams = saved.teams
+      if (saved?.access && typeof saved.access === 'object') this.access = saved.access
     } catch { /* no teams yet */ }
   }
 
@@ -90,25 +94,29 @@ export class TeamEngine {
 
   list(): AgentTeam[] { return this.teams.map(team => structuredClone(team)) }
 
-  save(input: AgentTeam): AgentTeam {
+  /** Conversations with the team work with it as saved from here on. */
+  save(input: AgentTeam, memberAccess?: Record<string, string>): AgentTeam {
     const now = this.now()
     const existing = this.teams.find(team => team.id === input.id)
-    const team: AgentTeam = { ...structuredClone(input), id: existing?.id ?? (input.id || `team-${randomUUID()}`), createdAt: existing?.createdAt ?? now, updatedAt: now, name: input.name.trim() }
+    const team: AgentTeam = { ...structuredClone(input), id: existing?.id ?? (input.id || `team-${randomUUID()}`), createdAt: existing?.createdAt ?? now, updatedAt: Math.max(now, (existing?.updatedAt ?? 0) + 1), name: input.name.trim() }
     const problem = validateTeam(team, this.clients())
     if (problem) throw new Error(problem)
     for (const role of team.roles) role.name = role.name.trim()
     this.teams = existing ? this.teams.map(item => item.id === team.id ? team : item) : [...this.teams, team]
+    if (memberAccess) this.access[team.id] = memberAccess
     this.persistTeams()
+    for (const [workspaceId, sessions] of this.sessions) if (sessions.map(session => this.follow(session)).some(Boolean)) this.persist(workspaceId)
     return structuredClone(team)
   }
 
   remove(id: string) {
     this.teams = this.teams.filter(team => team.id !== id)
+    delete this.access[id]
     this.persistTeams()
   }
 
   private persistTeams() {
-    write(join(this.dir, 'teams.json'), { teams: this.teams })
+    write(join(this.dir, 'teams.json'), { teams: this.teams, access: this.access })
     this.host.teamsChanged?.(this.list())
   }
 
@@ -123,6 +131,8 @@ export class TeamEngine {
       try { sessions = JSON.parse(fs.readFileSync(this.sessionFile(workspaceId), 'utf8')).sessions } catch { sessions = [] }
       sessions = (sessions ?? []).filter(valid)
       this.sessions.set(workspaceId, sessions)
+      // Teams edited while this project was closed.
+      if (sessions.map(session => this.follow(session)).some(Boolean)) this.persist(workspaceId)
     }
     return sessions
   }
@@ -140,7 +150,7 @@ export class TeamEngine {
   /** The session a conversation leads, or the task a conversation does. */
   ofThread(workspaceId: string, threadId: string): { session: TeamSession; task?: TeamTask } | undefined {
     for (const session of this.sessionsOf(workspaceId)) {
-      if (session.lead.threadId === threadId) return { session }
+      if (session.lead.threadId === threadId && !session.left) return { session }
       const task = session.tasks.find(item => item.attempts.some(attempt => attempt.threadId === threadId))
       if (task) return { session, task }
     }
@@ -157,16 +167,29 @@ export class TeamEngine {
 
   /**
    * A conversation leads a team from its next turn on (the composer chose a
-   * team), whether it is new or was under way. The team is frozen into the
-   * session. An existing session is returned as is.
+   * team), whether it is new, was under way with one agent, or had another
+   * team. Led by this team already, it goes on as it is.
    */
   bindLead(workspaceId: string, threadId: string, teamId: string, options: { access?: string; memberAccess?: Record<string, string> } = {}): TeamSession {
-    const existing = this.ofThread(workspaceId, threadId)
-    if (existing && !existing.task) return existing.session
-    if (existing?.task) throw new Error('This conversation is a task in another team.')
+    if (this.ofThread(workspaceId, threadId)?.task) throw new Error('This conversation is a task in another team.')
+    const existing = sessionIn(this.sessionsOf(workspaceId), threadId)
+    if (existing && !existing.left && existing.team.id === teamId) {
+      if (this.learnAccess(existing, options.memberAccess)) this.persist(workspaceId)
+      return existing
+    }
     const team = this.teams.find(item => item.id === teamId)
     if (!team) throw new Error('This team no longer exists. Choose another in the message box.')
     const now = this.now()
+    if (existing) {
+      if (!team.lead.some(member => this.canLead(existing, member))) throw new Error(`None of ${team.name}\u2019s leads can continue this conversation. Start a new one with the team.`)
+      // The person chose this team now, so everyone on it runs at the person's own levels.
+      existing.lead.access = options.access
+      existing.lead.memberAccess = options.memberAccess
+      delete existing.left
+      this.adopt(existing, team, true)
+      this.persist(workspaceId)
+      return existing
+    }
     const candidate = Math.max(0, team.lead.findIndex(member => this.host.available(member)))
     const session: TeamSession = {
       id: `teamsession-${randomUUID()}`, workspaceId, team: structuredClone(team),
@@ -176,6 +199,92 @@ export class TeamEngine {
     this.sessionsOf(workspaceId).push(session)
     this.persist(workspaceId)
     return session
+  }
+
+  /** One agent takes the conversation back from its team, from its next turn on. The tasks stay to be read. */
+  leave(workspaceId: string, threadId: string) {
+    const session = sessionLedBy(this.sessionsOf(workspaceId), threadId)
+    if (!session) return
+    if (session.tasks.some(taskPending) || this.wakeTimers.has(session.id)) throw new Error('This team is still working. Wait for its tasks to finish, or stop them, then choose one agent.')
+    session.left = { tell: threadId.startsWith('chat:') ? [] : [...new Set([session.lead.member, ...(session.lead.previous ?? []).map(item => item.member)].map(member => member.client))] }
+    delete session.lead.briefPending
+    // A task stopped before it finished has a result nobody is waiting for.
+    for (const task of session.tasks) task.delivered = true
+    this.notes.delete(session.id)
+    this.persist(workspaceId)
+  }
+
+  /** What an agent whose own session was told it leads a team hears once it works alone. */
+  leftNote(workspaceId: string, threadId: string, client: string): string {
+    return sessionIn(this.sessionsOf(workspaceId), threadId)?.left?.tell.includes(client)
+      ? 'You no longer lead an Ambio team in this conversation: its roles and the `team` tool are gone. Do the work yourself.' : ''
+  }
+
+  /** The client heard it. */
+  toldLeft(workspaceId: string, threadId: string, client: string) {
+    const left = sessionIn(this.sessionsOf(workspaceId), threadId)?.left
+    if (!left?.tell.includes(client)) return
+    left.tell = left.tell.filter(item => item !== client)
+    this.persist(workspaceId)
+  }
+
+  // ─── A team changing under its conversations ───────────────────────────────
+
+  /** Bring a session to its team as saved now. Returns whether it changed. */
+  private follow(session: TeamSession): boolean {
+    const team = this.teams.find(item => item.id === session.team.id)
+    if (!team || team.updatedAt === session.team.updatedAt) return false
+    this.adopt(session, team, false)
+    return true
+  }
+
+  private canLead(session: TeamSession, member: TeamMember): boolean {
+    return this.host.available(member) && canTakeOver(member, session.lead.member)
+  }
+
+  /**
+   * The session works with `team` from here on. Tasks already handed out keep
+   * the agents they started with. An edit that leaves the current lead and those
+   * before it alone keeps it leading (it may be a backup that took over);
+   * otherwise, and when the team is another one, the first lead that can
+   * continue this conversation does.
+   */
+  private adopt(session: TeamSession, team: AgentTeam, another: boolean) {
+    const before = session.team, lead = session.lead
+    const client = lead.member.client
+    const told = this.leadBrief(session)
+    for (const task of session.tasks) {
+      const role = task.agents ? undefined : before.roles.find(item => item.id === task.role)
+      if (role) task.agents = structuredClone({ purpose: role.purpose, candidates: role.candidates })
+    }
+    session.team = structuredClone(team)
+    session.updatedAt = this.now()
+    const kept = !another && lead.candidate >= 0 && before.lead.slice(0, lead.candidate + 1).every((member, index) => sameMember(member, team.lead[index]))
+    if (!kept) {
+      // None can run just now: the first that could. None fits this conversation: whoever leads goes on, with the list as its backups.
+      const able = team.lead.findIndex(member => this.canLead(session, member))
+      lead.candidate = able >= 0 ? able : team.lead.findIndex(member => canTakeOver(member, lead.member))
+      if (lead.candidate >= 0) lead.member = structuredClone(team.lead[lead.candidate])
+    }
+    this.learnAccess(session, this.access[team.id])
+    if (!lead.threadId.startsWith('chat:') && lead.briefPending !== true && (another || lead.member.client !== client || this.leadBrief(session) !== told)) lead.briefPending = 'changed'
+  }
+
+  /**
+   * Levels for members that had none here, such as one just added: the
+   * person's own for that agent, but never above the most anyone in this
+   * conversation may already do, which an agent or a phone that started it may
+   * have limited.
+   */
+  private learnAccess(session: TeamSession, known: Record<string, string> | undefined): boolean {
+    const lead = session.lead
+    const missing = teamClients(session.team).filter(client => !lead.memberAccess?.[client] && isAgentAccess(known?.[client]))
+    if (!missing.length) return false
+    const levels = AGENT_ACCESS.map(level => level.id)
+    const here = [lead.access, ...Object.values(lead.memberAccess ?? {})].filter(isAgentAccess).map(level => levels.indexOf(level))
+    const most = here.length ? Math.max(...here) : levels.length - 1
+    lead.memberAccess = { ...lead.memberAccess, ...Object.fromEntries(missing.map(client => [client, levels[Math.min(most, levels.indexOf(known![client] as AgentAccess))]])) }
+    return true
   }
 
   /** The lead's conversation moved to another thread (Ambio chat creates its id after the composer sends). */
@@ -205,6 +314,7 @@ export class TeamEngine {
     }).join('\n')
     const instructions = session.team.leadInstructions?.trim()
     return [
+      ...(session.lead.briefPending === 'changed' ? ['Your team in this conversation has changed. This replaces what you were told about it before.'] : []),
       `You lead an Ambio team ("${session.team.name}"). You think, plan and check; your team's agents do the work you hand them.`,
       `Roles, by the id you pass to Ambio's \`team\` tool:\n${roles}`,
       'Hand work to a role with `team` op `delegate` when a role fits it; do small things yourself. For quick exploration in your own client, use your own subagents if you have them.',
@@ -347,7 +457,7 @@ export class TeamEngine {
   }
 
   private async runNext(session: TeamSession, task: TeamTask, from: number): Promise<void> {
-    const role = session.team.roles.find(item => item.id === task.role)!
+    const role = task.agents ?? session.team.roles.find(item => item.id === task.role)!
     const outOfUsage = new Set(task.attempts.filter(attempt => attempt.state === 'out-of-usage').map(attempt => attempt.candidate))
     const choice = await this.pick(session, role.candidates, from, outOfUsage)
     if (!choice || choice.index < 0) {
@@ -358,7 +468,7 @@ export class TeamEngine {
       if (until) task.waitingUntil = until; else delete task.waitingUntil
       if (!choice && !task.attempts.length) {
         task.state = 'failed'
-        task.result = { outcome: 'failed', summary: `None of ${role.name}'s agents can run here now (not installed or not signed in).`, filesChanged: [] }
+        task.result = { outcome: 'failed', summary: `None of ${task.roleName}'s agents can run here now (not installed or not signed in).`, filesChanged: [] }
         task.delivered = false
         this.scheduleWake(session)
       }
@@ -526,7 +636,7 @@ export class TeamEngine {
   /** Hand finished results to the lead: into its running turn, or as a new turn when it is idle. */
   async wake(sessionId: string) {
     const session = this.session(sessionId)
-    if (!session) return
+    if (!session || session.left) return
     const ready = session.tasks.filter(task => task.result && !task.delivered)
     const notes = this.notes.get(sessionId) ?? []
     if (!ready.length && !notes.length) return
@@ -595,6 +705,7 @@ export class TeamEngine {
   private required(sessionId: string): TeamSession {
     const session = this.session(sessionId)
     if (!session) throw new Error('This team conversation is not known to Ambio.')
+    if (session.left) throw new Error('One agent took this conversation back from its team, so it hands out no more work.')
     return session
   }
 

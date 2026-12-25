@@ -240,6 +240,8 @@ export interface DeliveryRequest {
   command?: import('./agentCommands').CommandCall
   /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
   team?: string
+  /** The composer chose one agent in a conversation a team leads: the team leads it no more. */
+  leaveTeam?: true
   /** Each team member's own access level, by client, as the person set it for that agent. */
   teamAccess?: Record<string, AgentAccess>
 }
