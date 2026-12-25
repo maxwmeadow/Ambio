@@ -51,13 +51,25 @@ sessions run in parallel on this repo, each on its own branch.
 Run what covers your change, and read the results before committing:
 
 ```bash
-npx tsc --noEmit                 # types
+npm run typecheck                # types (incremental)
 npm run test:renderer            # renderer, shared, Electron, MCP unit tests
-cd archd-go && go vet ./... && go test ./...   # daemon
+cd archd-go && go vet ./... && go test -count=1 ./...   # daemon
 npm run test:mcp                 # MCP end to end (builds archd)
 npm run test:chat                # Ambio chat's bundled harness, when chat changes
 npm run build                    # the app bundles
 ```
+
+Other agent sessions and the person at the computer share its CPU and memory:
+
+- While iterating, run the tests for what you touched: one Go package
+  (`go test -count=1 ./internal/indexer`), one unit test file (`node --test <file>`),
+  one app spec (`npx playwright test sheet-work`). Run each full suite that
+  covers the change once, at the end.
+- Keep `-count=1` on `go test`. Without it Go looks up every path the tests
+  touched to cache the result, minutes of one core for `internal/api` on
+  Windows after the tests have finished.
+- Run one full suite at a time. Several at once slow each other down and fail
+  tests that wait on a clock, which then have to be run again.
 
 App tests (`npx playwright test`) open real windows. On Windows they run on a
 hidden desktop of their own (`scripts/hiddenDesktop.ts`), so they cannot take

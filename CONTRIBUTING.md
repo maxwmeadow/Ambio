@@ -62,7 +62,7 @@ npm run build:archd
 Run the checks that cover what you changed:
 
 ```bash
-npx tsc --noEmit        # types, everywhere
+npm run typecheck       # types, everywhere
 npm run test:renderer   # renderer, shared, Electron and MCP unit tests
 npm run test:archd      # Go daemon
 npm run test:mcp        # MCP end to end (builds archd)
