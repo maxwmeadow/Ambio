@@ -42,16 +42,22 @@ const clamp = (value: number) => Math.max(0, Math.min(100, Math.round(value * 10
 /**
  * `claude -p "/usage"`: lines such as
  * "Current session: 55% used, resets Nov 12, 4:29am (America/New_York)", with
- * Claude Code's own separator (a middle dot) where this has the comma.
+ * Claude Code's own separator (a middle dot) where this has the first comma.
+ * Versions add fields between those two (2.1.358: "38m of 5h", "day 7 of 7"),
+ * so each field is read by what it says, and an unknown one is passed over.
  */
 export function parseClaudeUsage(text: string): UsageWindow[] {
   const windows: UsageWindow[] = []
   for (const line of text.split(/\r?\n/)) {
-    const found = /^\s*(Current [^:]+):\s*(\d+(?:\.\d+)?)%\s*used(?:\s*\S\s*resets\s+(.+?))?\s*$/i.exec(line)
+    const found = /^\s*(Current [^:]+):\s*(.+)$/i.exec(line)
     if (!found) continue
+    const fields = found[2].split(/\s+[^\w\s()]\s+/).map(field => field.trim())
+    const used = fields.map(field => /^(\d+(?:\.\d+)?)%\s*used$/i.exec(field)?.[1]).find(Boolean)
+    if (!used) continue
+    const resets = fields.map(field => /^resets\s+(.+)$/i.exec(field)?.[1]).find(Boolean)
     const name = found[1].replace(/^Current\s+/i, '')
     const label = /^session$/i.test(name) ? '5-hour session' : name.replace(/^week\b/i, 'Weekly').replace(/\s*\(all models\)/i, '')
-    windows.push({ label, usedPercent: clamp(Number(found[2])), ...(found[3] ? { resetsText: found[3].trim() } : {}) })
+    windows.push({ label, usedPercent: clamp(Number(used)), ...(resets ? { resetsText: resets } : {}) })
   }
   return windows
 }

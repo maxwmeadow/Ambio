@@ -15,7 +15,7 @@ import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsa
 /**
  * Each client's plan limits for /usage, read the way it allows without
  * spending a request (src/shared/agentUsage.ts):
- *  - Claude Code: `claude -p "/usage"` (no turn, $0), checked on 2.1.322.
+ *  - Claude Code: `claude -p "/usage"` (no turn, $0), checked on 2.1.358.
  *  - Antigravity: `agy usage --json` (no turn), checked on 1.5.22.
  *  - Codex: App Server account/rateLimits/read (no turn), checked on 0.162.1.
  *  - Copilot: account.getQuota over its headless connection (no turn), checked on 1.0.129.
@@ -64,9 +64,12 @@ function runOutput(launcher: Launcher, args: string[], timeoutMs = 30_000, extra
 }
 
 async function claudeUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
-  const { stdout } = await runOutput(launcher, ['-p', '/usage'])
+  const { stdout, stderr } = await runOutput(launcher, ['-p', '/usage'])
   const windows = parseClaudeUsage(stdout)
-  return windows.length ? { state: 'read', windows, note: 'From Claude Code’s /usage.' }
+  if (windows.length) return { state: 'read', windows, note: 'From Claude Code’s /usage.' }
+  // What it did say, such as that it is signed out, or limits in words Ambio does not know yet.
+  const text = (stdout.trim() || stderr.trim()).slice(0, 4000)
+  return text ? { state: 'text', windows: [], text, note: 'From Claude Code’s /usage.' }
     : { state: 'error', windows: [], note: 'Claude Code did not report its usage. Is it signed in?' }
 }
 

@@ -1,11 +1,11 @@
-import { ScrollView, StyleSheet } from 'react-native'
+import { ScrollView, StyleSheet, Text } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import { USAGE_WARNING_PERCENT, type ClientUsage, type UsageWindow } from '@shared/agentUsage.ts'
 import type { ResumeEntry } from '@shared/agentResume.ts'
 import { ComputerScope, useConnection, useHostParam, useRead } from '../../remote/connection'
 import { Group, Row } from '../../ui/List'
-import { usePalette } from '../../ui/theme'
+import { type, usePalette } from '../../ui/theme'
 
 const time = (iso: string) => { const at = new Date(iso); return Number.isNaN(at.getTime()) ? undefined : at.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) }
 
@@ -38,6 +38,7 @@ function Usage() {
               <Row key={window.label} label={window.label} detail={resetWords(window)} value={`${Math.round(window.usedPercent)}%`}
                 tone={window.usedPercent >= USAGE_WARNING_PERCENT ? palette.warning : undefined} last={index === item.windows.length - 1} />
             ))
+            : item.text ? <Text selectable style={[type.small, styles.text, { color: palette.ink }]}>{item.text}</Text>
             : <Row label={item.state === 'error' ? 'Could not read its usage' : 'See it on the computer'} last />}
         </Group>
       ))}
@@ -63,4 +64,4 @@ export default function MachineUsage() {
   return <ComputerScope hostId={host}><Usage /></ComputerScope>
 }
 
-const styles = StyleSheet.create({ content: { padding: 16, gap: 24, paddingBottom: 48 } })
+const styles = StyleSheet.create({ content: { padding: 16, gap: 24, paddingBottom: 48 }, text: { paddingHorizontal: 16, paddingVertical: 12 } })

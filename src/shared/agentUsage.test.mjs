@@ -53,6 +53,16 @@ test("Claude Code's /usage reads as its session and weekly windows; the rest of 
     { label: 'Weekly (Fable)', usedPercent: 0, resetsText: 'Nov 14, 4am (America/New_York)' },
   ])
   assert.deepEqual(parseClaudeUsage('Not signed in'), [])
+  // 2.1.358 says how far into each window it is, between the two.
+  assert.deepEqual(parseClaudeUsage([
+    `Current session: 47% used ${DOT} 38m of 5h ${DOT} resets Dec 25, 3pm (America/New_York)`,
+    `Current week (all models): 22% used ${DOT} day 7 of 7 ${DOT} resets Dec 26, 4am (America/New_York)`,
+    'Current week (Opus): 3.5% used',
+  ].join('\r\n')), [
+    { label: '5-hour session', usedPercent: 47, resetsText: 'Dec 25, 3pm (America/New_York)' },
+    { label: 'Weekly', usedPercent: 22, resetsText: 'Dec 26, 4am (America/New_York)' },
+    { label: 'Weekly (Opus)', usedPercent: 3.5 },
+  ])
 })
 
 test("Antigravity's usage reads both `agy usage --json` and legacy stream-json as weekly and 5-hour windows", () => {

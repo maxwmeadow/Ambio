@@ -17,6 +17,7 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **Claude Code's usage limits show again**, on the desktop and your phone, with its latest version.
 - **Team edits reach open conversations.** Change a team and the conversations using it follow from the next message. Tasks already under way keep their agents.
 - **Suggested team names stay current** when you change the team's models. A name you typed stays yours.
 

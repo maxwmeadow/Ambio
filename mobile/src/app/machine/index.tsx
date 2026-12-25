@@ -45,7 +45,7 @@ function MachineScreen() {
   // The agent nearest its limit stands for all of them.
   const windows = (usage.data ?? []).flatMap(item => item.windows.map(window => ({ label: item.label, used: window.usedPercent })))
   const top = windows.reduce<{ label: string; used: number } | undefined>((most, item) => !most || item.used > most.used ? item : most, undefined)
-  const showUsage = !!top || !!waiting.data?.length
+  const showUsage = !!usage.data?.some(item => item.state !== 'none') || !!waiting.data?.length
   const others = links.filter(item => item.paired.host.id !== paired.host.id)
   const usesRelay = paired.routes.some(route => isRelayRoute(route))
 
