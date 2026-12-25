@@ -153,6 +153,7 @@ function Said({ item, context }: { item: WorkItem; context: WorkContext }) {
   return <MatchPlace at={here ? item.key : undefined}>
     {item.kind === 'error' ? <Text selectable style={[styles.said, { color: palette.danger }]}><MarkedText text={errorLine(item.text, rootPath)} marks={marks} /></Text>
       : item.kind === 'sent' ? <View style={[styles.sent, { backgroundColor: palette.surface }]}><Text selectable style={[styles.said, { color: palette.ink }]}><MarkedText text={item.text} marks={marks} /></Text></View>
+        : item.kind === 'compacted' ? <Text style={[styles.quiet, { color: palette.muted }]}>{item.text}</Text>
         : <Markdown size="work" text={item.kind === 'thinking' ? normalizeThinkingText(item.text) : item.text} rootPath={rootPath} images={images} marks={marks} />}
   </MatchPlace>
 }

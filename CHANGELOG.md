@@ -22,6 +22,11 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **Switching maps is much faster in projects with many branches.** It waited behind Ambio's own check of every worktree, which took seconds and grew with each branch. Ambio also uses far less of the computer while such a project is open.
+- **"Compacted the conversation" stays where it happened** in an agent's work, on the desktop and the phone. It used to sit at the bottom of the turn.
+- **"Compacting the conversation" stays up until it is done.** It could vanish partway when the agent had just used a tool.
+- **A folder that becomes a Git repository just as it opens** tracks its branch at once.
+- **The close button in Memory** has its mark in the middle again.
 - **Claude Code's usage limits show again**, on the desktop and your phone, with its latest version.
 - **Team edits reach open conversations.** Change a team and the conversations using it follow from the next message. Tasks already under way keep their agents.
 - **Suggested team names stay current** when you change the team's models. A name you typed stays yours.

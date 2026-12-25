@@ -1041,11 +1041,15 @@ export class DeliveryRunner {
         }
         if (input.codex) this.onRunUpdate?.(run.workspaceId, key)
       }
-      const inContext = (reading: ContextReading) => { run.context = reading; this.save(run) }
+      // Only the host's word ends a compaction: a reading asked for before it began can land during it.
+      let compactingNow = false
+      const inContext = ({ compacting: _, ...reading }: ContextReading) => {
+        run.context = compactingNow ? { ...reading, compacting: true } : reading
+        this.save(run)
+      }
       const compacting = (on: boolean) => {
-        if (!run.context || !!run.context.compacting === on) return
-        const { compacting: _, ...reading } = run.context
-        inContext(on ? { ...reading, compacting: true } : reading)
+        compactingNow = on
+        if (run.context && !!run.context.compacting !== on) inContext(run.context)
       }
       const compacted = ({ id, ...change }: Compaction & { id?: string }) => {
         // The gauge falls at once; the agent's next reading replaces this one, breakdown and all.

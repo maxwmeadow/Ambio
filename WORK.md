@@ -685,6 +685,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-25 `map-switch-speed` Showing another branch waited for the checkouts poll on the same loop. Measured on Max's PC, 230 files: 6 worktrees 1.5-18 s before, 0.13-0.18 s after; 12 worktrees 0.2-0.4 s after. One poll of 7 checkouts went from 219 Git processes (4.4 s, every 2 s) to 8. The poll runs beside the loop, history between commits is remembered (`history_memo.go`), and one snapshot is built at a time. Tests: `branch_switch_speed_test.go`. (`main`)
+- 2026-12-25 `compaction-in-place` A compaction is a line in the turn's work at the moment it happened, desktop and phone, not a note under it (Max). (`main`)
+- 2026-12-25 `git-init-while-opening` A `git init` between the open's read of a folder and the start of its watch is noticed at once, not at the next safety refresh (it failed `TestGitInitInAnOpenFolderStartsBranchTracking` under load). (`main`)
+- 2026-12-25 `compacting-flag` A context reading that lands during a compaction no longer clears "Compacting the conversation…". (`main`)
+- 2026-12-25 `memory-close-mark` The shared panel close button centres its own mark; Memory's left-aligned buttons had moved it. (`main`)
 - 2026-12-25 `no-branches-on-map` Branch tabs, the branch badge and their setting removed from the map (Max); map label, switch notice and merge notices restyled to match the bins. The phone has no map, so nothing changes there. (`main`)
 - 2026-12-25 `claude-usage-2.1.358` Claude Code's usage limits read again: 2.1.358 added a field to each line and the reader dropped them all. Unknown wording now shows as Claude's own words. Read live on 2.1.358. (`main`)
 - 2026-12-25 `team-edits-reach-conversations` A conversation follows its team's edits and can move to another team or back to one agent; suggested team names follow the lineup, on the desktop and the phone (Max). Engine and host tests, and an app test with a stand-in agent; not yet tried with real clients, with an Ambio chat lead in the app, or on a real iPhone (needs a new phone build). (`main`)

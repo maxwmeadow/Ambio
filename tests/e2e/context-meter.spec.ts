@@ -130,11 +130,21 @@ test('the top bar shows how full the context is, and a compaction leaves a note'
     await expect(inbox.getByText('Compacting the conversation…')).toBeVisible({ timeout: 30_000 })
     await expect(gauge).toHaveAccessibleName('Context 78% full')
     fs.writeFileSync(path.join(root, 'compact'), '')
-    await expect(inbox.getByText('Claude Code compacted the conversation: 171K to 22K tokens')).toBeVisible({ timeout: 30_000 })
+    const note = 'Claude Code compacted the conversation: 171K to 22K tokens'
+    await expect(inbox.getByText(note)).toBeVisible({ timeout: 30_000 })
+    // It stays where it happened: between the step before it and the one after.
+    const work = inbox.locator('.ambio-turn__work').last().locator(':scope > li')
+    await expect(work).toHaveText([/before\.ts/, note, /after\.ts/])
+    await page.screenshot({ path: 'test-results/context-meter-compacting-turn.png' })
+    fs.writeFileSync(path.join(root, 'finish'), '')
     await expect(gauge).toHaveAccessibleName('Context 11% full')
     await expect(inbox.getByText('Compacting the conversation…')).toHaveCount(0)
     await expect(inbox.getByText('Shared the backoff helper.').first()).toBeVisible()
     await expect(inbox.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    // Answered, it folds away with the work and is still in its place there.
+    await expect(inbox.getByText(note)).toBeHidden()
+    await inbox.locator('.ambio-turn__fold > summary').last().click()
+    await expect(work).toHaveText([/before\.ts/, note, /after\.ts/])
     await page.screenshot({ path: 'test-results/context-meter-compacted.png' })
 
     // A new conversation has nothing in it.

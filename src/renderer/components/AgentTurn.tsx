@@ -16,7 +16,7 @@ import { SavedNotes } from './MemoryPanel'
 import { activityBlocks, isLiveStep } from '../../shared/agentActivity'
 import { questionAnswers } from '../../shared/agentQuestions'
 import { AnswerRecord } from './PinnedQuestion'
-import { answeredInTurn, compactionNotes, deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import { answeredInTurn, deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
 
@@ -66,7 +66,7 @@ function TimelineEntry({ item, agent, rootPath, working, mapLinks }: { item: Wor
       const answers = questionAnswers(item.text)
       return answers ? <div className="ambio-turn__answered">{answers.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agent} />)}</div> : <p><small>You</small>{item.text}</p>
     }
-    case 'compacted': return <p>{item.text}</p>
+    case 'compacted': return <p className="ambio-inbox__notice">{item.text}</p>
     case 'error': return <p>{errorLine(item.text, rootPath)}</p>
   }
 }
@@ -268,7 +268,6 @@ export function AgentTurnCard({ agent, model, clientId, bare, working, stopped, 
   const showDisclosure = working || still || (hasWork || hasAnswer && answerMode === 'pending') && (hasAnswer || answerMode === 'pending')
   // As a question names it, without how it was started ("Claude Code CLI").
   const heard = clientId ? agentName(clientId) : agent.replace(/ CLI$/, '')
-  const notes = compactionNotes(items)
   const signIn = !working ? items.find(item => item.signIn)?.signIn : undefined
   return <section className={`${bare ? 'ambio-turn ambio-turn--bare' : 'ambio-inbox__reply ambio-turn'}${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
     {!bare && <div className="ambio-inbox__reply-heading">
@@ -292,7 +291,6 @@ export function AgentTurnCard({ agent, model, clientId, bare, working, stopped, 
     {!working && answerMode !== 'pending' && answeredInTurn(items, answer?.text).map(({ answer: given, said }) => <div key={given.id} className="ambio-turn__answered">
       <AnswerRecord answer={given} agent={heard} />{said && <AgentMessageContent text={said} mapLinks={mapLinks} />}
     </div>)}
-    {notes.map((note, index) => <p key={index} className="ambio-inbox__notice">{note}</p>)}
     {working && compacting && <p className="ambio-turn__starting" role="status" data-live="true">Compacting the conversation…</p>}
     {(status || ending) && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended" data-tone={ending?.tone}>{status ?? ending?.text}</p>}
     {(actions || footer && !showDisclosure) && <div className="ambio-turn__footer">{actions}{!showDisclosure && footer}</div>}
@@ -335,7 +333,7 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   const ending = run && !wasStopped ? turnEnding({ agent: label, outcome: run.state, answered: !!reply, failure: run.failure, items, detail: run.detail, resume: plan }) : undefined
   const usage = outOfUsage && <UsageLimitNotice agent={label} failure={outOfUsage} entry={plan} />
   // A turn that only compacted did what it was asked.
-  const compactedOnly = run?.state === 'completed' && compactionNotes(items).length > 0
+  const compactedOnly = run?.state === 'completed' && items.some(item => item.kind === 'compacted')
   const retry = onRetry && !outOfUsage && !compactedOnly && <button type="button" className="ambio-inbox__turn-action" disabled={retryDisabled} onClick={onRetry}>Try again</button>
   const steps = background?.flatMap(task => task.step ? [task.step] : [])
   const still = background?.length ? { count: background.length, steps: new Set(steps) } : undefined

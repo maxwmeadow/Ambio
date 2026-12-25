@@ -1755,6 +1755,16 @@ to API-key billing or another account. Setup and live-account validation:
   file rows to it (`db.MoveRootProjection`, same IDs) and reconciles quietly
   (`indexer.ReconcileRootQuietly`). Removing the focused worktree moves the
   Floor back the same way.
+- **Reading the checkouts** (`api/checkouts.go`, `api/collisions.go`). Every
+  2 s archd reads each checkout's status and uncommitted files. The read runs
+  beside the worktree monitor's loop, one at a time, so a branch switch never
+  waits for it. Checkouts are read four at a time, once per snapshot
+  (`collisionsOf` shares its uncommitted paths with `buildCheckouts`), and
+  callers who ask meanwhile share the one being built (`buildLock`).
+  `checkoutGeneration` keeps a snapshot that began before a change out of the
+  cache. Merge bases, committed diffs and ancestry between full commit IDs are
+  remembered (`gitworktree/history_memo.go`), so the cost grows with the
+  checkouts, not with the pairs of them.
 - **Branch maps** (`db/branch_maps.go`, `db/branch_shadow.go`,
   `api/branch_maps.go`; DECISIONS 2026-11-24): each branch's map is its
   parent's map plus a layer of its own changes, flattened to keys
@@ -2293,8 +2303,8 @@ counts spending. Claude Code is asked (`getContextUsage`) while it works, after 
 compaction and before its process closes; Codex reports its last call against its
 window; ACP agents send `usage_update`; Ambio chat uses its last model call. A
 resumed turn starts from the earlier turn's reading. A client that says nothing
-has no gauge. Compactions by Claude and Codex are `compacted` events, shown as notes
-outside the turn's folded work. The host copies the reading to
+has no gauge. Compactions by Claude and Codex are `compacted` events, shown as
+quiet lines in the turn's work where they happened. The host copies the reading to
 `ConversationSummary.context` (`engine.context`) for the phone.
 
 **Client discovery and executable selection** (`src/shared/agentDelivery.ts`,

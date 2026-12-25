@@ -11,7 +11,7 @@ import type { TurnSavedNotes } from '@shared/memory.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { questionAnswers } from '@shared/agentQuestions.ts'
 import { AnswerRecord } from './InboxQuestion'
-import { answeredInTurn, compactionNotes, remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
+import { answeredInTurn, remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
 import { AgentMark, agentName } from './Artwork'
 import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
@@ -187,7 +187,6 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
         <AnswerRecord answer={entry} agent={agentName(turn.route.client)} />
         {said && !working && <Markdown selectable={false} text={said} rootPath={turn.rootPath} files={files} />}
       </View>)}
-      {compactionNotes(items).map((note, index) => <Text key={index} style={[type.small, { color: palette.muted }]}>{note}</Text>)}
       {compacting && <Text style={[type.small, { color: palette.muted }]}>Compacting the conversation…</Text>}
       {!working && (answer
         ? <Motion.View entering={finishing ? reveal : undefined} onLayout={event => record(messageKey(response), event.nativeEvent.layout.y)}>

@@ -120,7 +120,7 @@ export function turnEnding({ agent, outcome, answered, failure, items, detail, r
 }): TurnEnding | undefined {
   if (answered || !outcome || outcome === 'starting' || outcome === 'running' || outcome === 'stopping') return undefined
   if (outcome === 'stopped') return { tone: 'quiet', text: 'Stopped.' }
-  // A turn that only compacted (/compact) has its note to say so.
+  // A turn that only compacted (/compact) has that in its work to say so.
   if (outcome === 'completed' && items.some(item => item.kind === 'compacted')) return undefined
   if (outcome === 'completed') return { tone: 'quiet', text: `${agent} finished without replying.` }
   if (failure?.class === 'usage_limit') return { tone: 'usage', text: usageLimitWords(agent, failure, resume) }
@@ -149,11 +149,11 @@ function withoutEchoes<T extends WorkItem>(items: T[]): T[] {
 /**
  * The work shown above a turn's answer or ending: without the streamed copy
  * of the answer, without the error its ending already says, and, while it may
- * still become the answer, without trailing prose.
+ * still become the answer, without trailing prose. A compaction stays where it
+ * happened, between the steps before and after it.
  */
 export function turnWork<T extends WorkItem>(items: T[], { answer, ending, settling }: { answer?: string; ending?: TurnEnding; settling: boolean }): T[] {
-  // Compactions are notes beside the work, not steps in it (compactionNotes).
-  const said = withoutEchoes(items).filter(item => item.kind !== 'compacted' && !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
+  const said = withoutEchoes(items).filter(item => !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
   const work = activityBeforeAnswer(said, answer)
   // What the person answered stays outside the folded work too (answeredInTurn).
   return settling ? activityWhileWorking(work) : work.filter(item => item.kind !== 'sent' || !questionAnswers(item.text))
@@ -170,9 +170,6 @@ export function answeredInTurn(items: readonly WorkItem[], answer?: string): { a
     return answers.map((one, at) => ({ answer: one, ...(said && at === answers.length - 1 && said !== answer?.trim() ? { said } : {}) }))
   })
 }
-
-/** Each time the agent compacted during a turn, said outside its folded work. */
-export const compactionNotes = (items: readonly WorkItem[]): string[] => items.filter(item => item.kind === 'compacted').map(item => item.text)
 
 /** "Worked for 3 min, 12 steps": a finished turn's folded work. */
 export function workSummary(work: readonly WorkItem[], startedAt?: number, lastAt?: number): string {

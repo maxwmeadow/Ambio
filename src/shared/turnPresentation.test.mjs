@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { answerMessage } from './agentQuestions.ts'
-import { answeredInTurn, compactionNotes, deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
+import { answeredInTurn, deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
 import { classifyFailure, failureFrom } from './agentFailure.ts'
 
 const agent = 'Claude Code'
@@ -75,11 +75,12 @@ test('the answer is not repeated in the work, and a finished turn sums its work 
   assert.deepEqual(turnWork(items, { settling: true }).map(item => item.kind), ['text', 'tool'])
 })
 
-test('a compaction is a note beside the work, not a step, and is all a /compact turn has to say', () => {
+test('a compaction stays where it happened in the work, is not a step, and is all a /compact turn has to say', () => {
   const compacted = { at: 2, kind: 'compacted', text: 'Claude Code compacted the conversation: 171K to 22K tokens' }
-  const items = deliveryWorkItems([{ at: 1, id: 't', kind: 'tool', text: 'Bash', input: 'npm test', status: 'completed' }, compacted])
-  assert.deepEqual(turnWork(items, { settling: false }).map(item => item.kind), ['tool'])
-  assert.deepEqual(compactionNotes(items), [compacted.text])
+  const items = deliveryWorkItems([{ at: 1, id: 't', kind: 'tool', text: 'Bash', input: 'npm test', status: 'completed' }, compacted,
+    { at: 3, id: 'u', kind: 'tool', text: 'Read', status: 'completed' }, { at: 4, kind: 'text', text: 'Done.' }])
+  for (const during of [{ settling: true }, { answer: 'Done.', settling: false }]) assert.deepEqual(turnWork(items, during).map(item => item.kind), ['tool', 'compacted', 'tool'])
+  assert.equal(workSummary(turnWork(items, { answer: 'Done.', settling: false })), 'Work, 2 steps')
   assert.equal(turnEnding({ outcome: 'completed', items: deliveryWorkItems([compacted]), agent }), undefined)
 })
 

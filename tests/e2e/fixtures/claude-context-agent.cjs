@@ -18,6 +18,11 @@ const context = () => {
   const totalTokens = categories.reduce((sum, row) => sum + row.tokens, 0)
   return { categories: [...categories, { id: 'autocompact_buffer', name: 'Autocompact buffer', tokens: 33_000, color: 'x', kind: 'buffer' }], totalTokens, maxTokens: 200_000, rawMaxTokens: 200_000, percentage: Math.round(totalTokens / 2000), isAutoCompactEnabled: true }
 }
+// One finished step, so the compaction has work on both sides of it.
+const step = (id, file) => {
+  out({ type: 'assistant', session_id: session, message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: file } }] } })
+  out({ type: 'user', session_id: session, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
+}
 const say = text => {
   out({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } })
   out({ type: 'result', subtype: 'success', is_error: false, result: text })
@@ -33,12 +38,18 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   }
   if (message.type !== 'user') return
   if (!resumed) return say('Ported.')
+  step('s1', 'before.ts')
   out({ type: 'system', subtype: 'status', status: 'compacting' })
   const timer = setInterval(() => {
     if (!fs.existsSync('compact')) return
     clearInterval(timer); messages = 0
     out({ type: 'system', subtype: 'status', status: null, compact_result: 'success' })
     out({ type: 'system', subtype: 'compact_boundary', uuid: 'c1', compact_metadata: { trigger: 'auto', pre_tokens: 171_000, post_tokens: 22_000 } })
-    say('Shared the backoff helper.')
+    step('s2', 'after.ts')
+    const ending = setInterval(() => {
+      if (!fs.existsSync('finish')) return
+      clearInterval(ending)
+      say('Shared the backoff helper.')
+    }, 50)
   }, 50)
 }).on('close', () => process.exit(0))
