@@ -11,6 +11,8 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-25
+
 ### Fixed
 
 - **Dictate for as long as you like.** Dictation no longer stops after a minute.
