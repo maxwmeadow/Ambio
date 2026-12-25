@@ -14,7 +14,7 @@ leave out details they would never look for.
 ### Fixed
 
 - **Dictate for as long as you like.** Dictation no longer stops after a minute.
-- **Screenshots in replies show up** when an agent writes a Windows path. Before, only the caption appeared, in brackets.
+- **Screenshots in replies show up** when an agent writes a Windows path or one with spaces. Before, only the caption appeared, in brackets.
 - **Longer messages.** A message can be up to 50,000 characters, about three times as long as before, in any language.
 - **Dictation keeps your words.** It carries on when you minimize Ambio or change conversation, and closing the panel puts what you said in your draft.
 

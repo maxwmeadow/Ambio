@@ -189,22 +189,29 @@ function escapeParagraphAsterisks(paragraph: string): string {
   return result + paragraph.slice(last)
 }
 
-/** Code, which is shown as written, or an image link up to the end of its target. */
-const CODE_OR_IMAGE = /(?:^|\n)[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t]*\1[`~]*(?=\s|$)|$)|(?<!`)(`+)(?!`)[\s\S]*?[^`]\2(?!`)|(!\[(?:[^\]\\]|\\.){0,1000}\]\(\s*)(<[^>\n]*>|[^\s)]+)/g
+/**
+ * Code, which is shown as written, or an image link up to the end of its
+ * target: one in <>, a file name that may hold spaces and paired parentheses,
+ * or anything else without a space.
+ */
+const CODE_OR_IMAGE = /(?:^|\n)[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t]*\1[`~]*(?=\s|$)|$)|(?<!`)(`+)(?!`)[\s\S]*?[^`]\2(?!`)|(!\[(?:[^\]\\]|\\.){0,1000}\]\(\s*)(<[^>\n]*>|(?:[^\n<>()]|\([^\n<>()]{0,300}\)){1,1000}?\.\w{1,5}(?=\s*(?:\s(?:"[^"\n]*"|'[^'\n]*')\s*)?\))|[^\s)]+)/g
 
 /**
- * Image paths written the Windows way, with forward slashes. Markdown reads a
- * backslash before punctuation as an escape (C:\Users\me\.codex loses one) and
- * percent-encodes the rest, so the path has to be put right before it is parsed.
+ * Image paths as Markdown can read them. A backslash before punctuation is an
+ * escape to it (C:\Users\me\.codex loses one) and the others are
+ * percent-encoded, so Windows paths get forward slashes. A target with a space
+ * is no image at all unless it is in <>, so a file named that way is put there.
  */
-export function slashImagePaths(text: string): string {
-  if (!text.includes('\\') || !text.includes('![')) return text
+export function repairImagePaths(text: string): string {
+  if (!text.includes('![')) return text
   return text.replace(CODE_OR_IMAGE, (whole, _fence, _ticks, opening?: string, target?: string) => {
     if (!opening || !target) return whole
-    const path = target.replace(/^</, '')
-    // A web address, or a name with only Markdown's own escapes (my\_chart.png).
-    if (/^(?!file:)[a-z][a-z0-9+.-]+:/i.test(path) || !/\\[a-z0-9.]/i.test(path)) return whole
-    return opening + target.replace(/\\+(?![()<>])/g, '/')
+    let path = target.replace(/^<|>$/g, '')
+    if (/^(?!file:)[a-z][a-z0-9+.-]+:/i.test(path)) return whole
+    // Not a name with only Markdown's own escapes (my\_chart.png).
+    if (/\\[a-z0-9.]/i.test(path)) path = path.replace(/\\+(?![()<>])/g, '/')
+    const bracketed = target.startsWith('<') || /\s/.test(path) && (isImagePath(path) || isVideoPath(path) || isPagePath(path))
+    return opening + (bracketed ? `<${path}>` : path)
   })
 }
 
@@ -230,7 +237,7 @@ export function normalizeAgentText(text: string, projectRoot?: string): string {
     // Not inside a file:// link target, where the full path is the address.
     result = result.replace(new RegExp(`(?<!file:\\/\\/\\/?)${pattern}[\\\\/]`, 'gi'), '')
   }
-  return escapeUnpairedInnerAsterisks(slashImagePaths(result))
+  return escapeUnpairedInnerAsterisks(repairImagePaths(result))
 }
 
 export interface FileLinkTarget {
@@ -295,6 +302,9 @@ export function messageImageSource(src: string | undefined, projectRoot?: string
   return source?.kind === 'file' && !isImagePath(source.path) ? null : source
 }
 
+/** Whether a path names an HTML file, which opens in the Browser panel. */
+const isPagePath = (path: string) => /\.html?$/i.test(path)
+
 /** An image or a video an agent linked in its reply, as the desktop shows them. */
 export type MessageMediaSource = MessageImageSource & { media: 'image' | 'video' | 'page' }
 
@@ -310,7 +320,7 @@ export function messageMediaSource(src: string | undefined, projectRoot?: string
   const named = source.kind === 'file' ? source.path : (() => { try { return new URL(source.url).pathname } catch { return '' } })()
   if (isVideoPath(named)) return { ...source, media: 'video' }
   // An HTML file (a chart or mockup) opens in the Browser panel.
-  if (source.kind === 'file' && /\.html?$/i.test(named)) return { ...source, media: 'page' }
+  if (source.kind === 'file' && isPagePath(named)) return { ...source, media: 'page' }
   return source.kind === 'web' || isImagePath(named) ? { ...source, media: 'image' } : null
 }
 

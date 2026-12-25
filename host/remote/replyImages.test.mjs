@@ -159,4 +159,5 @@ test('the images a reply shows are read the way messageImageSource reads them', 
     'C:/Users/me/proj/docs/a.png', 'C:/Users/me/.codex/generated_images/b one.png', 'C:/Users/me/proj/c.jpg',
   ])
   assert.deepEqual(replyImagePaths('![a](C:\\Users\\me\\proj\\.shots\\a.png)', 'C:/Users/me/proj'), ['C:/Users/me/proj/.shots/a.png'])
+  assert.deepEqual(replyImagePaths('![a](my shots/a b.png)', 'C:/Users/me/proj'), ['C:/Users/me/proj/my shots/a b.png'])
 })

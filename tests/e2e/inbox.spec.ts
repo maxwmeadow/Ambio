@@ -179,8 +179,8 @@ test('images, videos and pages the agent links in its reply show there, and miss
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-reply-image-'))
   const chart = path.join(dir, 'bundle sizes.png')
   fs.copyFileSync(path.resolve('docs/design-explorations/branding/comparison.png'), chart)
-  // Named the way the computer writes it: backslashes on Windows, one before a dot.
-  const shot = path.join(dir, '.shots', 'front.png')
+  // Named the way the computer writes it: backslashes on Windows, one before a dot, and spaces.
+  const shot = path.join(dir, '.my shots', 'rain front.png')
   fs.mkdirSync(path.dirname(shot))
   fs.copyFileSync(chart, shot)
   const clip = path.join(dir, 'repro run.webm')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { architectureLinkTarget, fileLinkTarget, localMediaPath, localMediaUrl, messageImageSource, messageMediaSource, normalizeAgentText, safeMessageUrlFor, slashImagePaths, splitInlineNumberedLists, unshownImageText } from './agentMessageFormat.ts'
+import { architectureLinkTarget, fileLinkTarget, localMediaPath, localMediaUrl, messageImageSource, messageMediaSource, normalizeAgentText, safeMessageUrlFor, repairImagePaths, splitInlineNumberedLists, unshownImageText } from './agentMessageFormat.ts'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown from 'react-markdown'
@@ -70,10 +70,27 @@ test('an image named by a Windows path survives Markdown', () => {
   assert.equal(shown('C:/shots/a.png'), 'C:/shots/a.png')
 })
 
+test('an image path with spaces needs no brackets', () => {
+  const repaired = target => repairImagePaths(`![a](${target})`)
+  assert.equal(repaired('C:\\My Shots\\a b.png'), '![a](<C:/My Shots/a b.png>)')
+  assert.equal(repaired('/home/me/My Shots/a.png "The title"'), '![a](</home/me/My Shots/a.png> "The title")')
+  assert.equal(repaired('C:\\Program Files (x86)\\app\\a.png'), '![a](<C:/Program Files (x86)/app/a.png>)')
+  assert.equal(repaired('C:\\shots(1)\\a.png'), '![a](C:/shots(1)/a.png)')
+  assert.equal(repaired('out/run 2.mp4'), '![a](<out/run 2.mp4>)')
+  assert.equal(repaired('out/mock up.html'), '![a](<out/mock up.html>)')
+  // Each link ends at its own parenthesis.
+  assert.equal(repairImagePaths('![a](my a.png) then (see b.png) ![b](c.png) ![c](d e.png)'), '![a](<my a.png>) then (see b.png) ![b](c.png) ![c](<d e.png>)')
+  for (const text of ['![a](x) and (see b.png)', '![a](not a file.) (b.png)', '![a](<out/a b.png>)', '![a](a.png "T")', '![a](https://x.test/a.png)', '`![a](a b.png)`']) assert.equal(repairImagePaths(text), text)
+  let source
+  const img = ({ src }) => { source = messageImageSource(src); return null }
+  renderToStaticMarkup(createElement(Markdown, { components: { img }, urlTransform: safeMessageUrlFor }, normalizeAgentText('![a](C:\\My Shots (new)\\.x\\a b.png)')))
+  assert.equal(source.path, 'C:/My Shots (new)/.x/a b.png')
+})
+
 test('only image paths outside code get their slashes changed', () => {
   const image = '![a](C:\\x\\a.png)'
-  for (const text of [`Write \`${image}\` here`, `\`\`\`md\n${image}\n\`\`\``, `~~~\n${image}`, 'Run C:\\x\\a.exe', '![a](https://x.test/a\\b.png)']) assert.equal(slashImagePaths(text), text)
-  assert.equal(slashImagePaths(`\`\`\`\n${image}\n\`\`\`\n\`x\` ${image}`), `\`\`\`\n${image}\n\`\`\`\n\`x\` ![a](C:/x/a.png)`)
+  for (const text of [`Write \`${image}\` here`, `\`\`\`md\n${image}\n\`\`\``, `~~~\n${image}`, 'Run C:\\x\\a.exe', '![a](https://x.test/a\\b.png)']) assert.equal(repairImagePaths(text), text)
+  assert.equal(repairImagePaths(`\`\`\`\n${image}\n\`\`\`\n\`x\` ${image}`), `\`\`\`\n${image}\n\`\`\`\n\`x\` ![a](C:/x/a.png)`)
 })
 
 test('an image that cannot be shown is named', () => {
