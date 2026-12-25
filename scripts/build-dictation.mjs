@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync } from 'node:fs'
-import { access, chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { access, chmod, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -79,6 +79,23 @@ function run(command, args) {
   if (result.status !== 0) throw new Error(`${command} failed (exit ${result.status}).`)
 }
 
+async function isCopyOf(from, to) {
+  try {
+    const [source, copy] = await Promise.all([stat(from), stat(to)])
+    return source.size === copy.size && copy.mtimeMs >= source.mtimeMs
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    return false
+  }
+}
+
+async function bundle(built, bundled) {
+  const partial = bundled + '.' + process.pid + '.partial'
+  await copyFile(built, partial)
+  await chmod(partial, 0o755)
+  await rename(partial, bundled)
+}
+
 function onPath(name) {
   const seen = new Set()
   return (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)
@@ -144,9 +161,15 @@ const engine = async () => {
     const cpuFlags = x64Features.map(name => `-DGGML_${name}=${variant === 'avx2' ? 'ON' : 'OFF'}`)
     const stamp = JSON.stringify({ sourceRevision, flags, cpuFlags })
     const stampPath = path.join(build, 'engine.json')
-    const current = await readFile(stampPath, 'utf8').catch(() => '') === stamp
-      && await access(bundled).then(() => true, () => false)
-    if (current) continue
+    // A finished engine is only copied: a new worktree or CI runner has an
+    // empty out folder, and compiling whisper.cpp takes a minute or more.
+    const built = path.join(build, 'bin', binary)
+    const compiled = await readFile(stampPath, 'utf8').catch(() => '') === stamp
+      && await access(built).then(() => true, () => false)
+    if (compiled) {
+      if (!await isCopyOf(built, bundled)) await bundle(built, bundled)
+      continue
+    }
     if (!await access(path.join(source, 'CMakeLists.txt')).then(() => true, () => false)) {
       // Windows' own bsdtar: Git Bash's GNU tar, when first on PATH, reads
       // "C:\..." as a remote host and fails.
@@ -163,10 +186,7 @@ const engine = async () => {
     }
     run('cmake', ['-S', source, '-B', build, ...flags, ...tools, ...cpuFlags])
     run('cmake', ['--build', build, '--target', 'whisper-cli', '--parallel', '4'])
-    const partial = bundled + '.' + process.pid + '.partial'
-    await copyFile(path.join(build, 'bin', binary), partial)
-    await chmod(partial, 0o755)
-    await rename(partial, bundled)
+    await bundle(built, bundled)
     await writeFile(stampPath, stamp)
   }
 }

@@ -2,7 +2,7 @@ import type { AgentQuestion, Attention, ConversationSummary } from './changes.ts
 import type { ConversationState } from './projection.ts'
 import { standing } from './inbox.ts'
 import { remoteWorkItems, turnWork } from '../turnPresentation.ts'
-import { activityRows } from './activity.ts'
+import { currentActivity } from './activity.ts'
 
 export type Session = ConversationSummary & { hostId: string }
 export type Placement = 'pinned' | 'archived'
@@ -111,7 +111,5 @@ export function liveActivity(summary: ConversationSummary, state?: ConversationS
   const turn = state?.turns.at(-1)
   if (!state || state.summary.id !== summary.id || !turn || turn.ended || turn.id !== summary.activeTurnId) return
   const work = turnWork(remoteWorkItems(turn.items), { settling: true })
-  const rows = activityRows(work, turn.rootPath, true)
-  const active = rows.findLast(row => row.state === 'live' || row.state === 'waiting')
-  return { start: turn.at, label: summary.status === 'running' ? active?.label : undefined }
+  return { start: turn.at, label: summary.status === 'running' ? currentActivity(work, turn.rootPath) : undefined }
 }

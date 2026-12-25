@@ -1,15 +1,16 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Animated, Easing, Image, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Animated, Easing, Image, Pressable, StyleSheet, Text, useColorScheme, View, type StyleProp, type TextStyle } from 'react-native'
 import Motion, { FadeIn, LinearTransition, useReducedMotion } from 'react-native-reanimated'
-import type { StepView, WorkItem } from '@shared/turnPresentation.ts'
-import { activityRows, activityTime, recentActivity, type ActivityRow } from '@shared/remote/activity.ts'
+import { activityBlocks } from '@shared/agentActivity.ts'
+import { normalizeThinkingText } from '@shared/agentChat.ts'
+import { errorLine, stepGroup, stepView, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
+import { activityTime } from '@shared/remote/activity.ts'
 import { AgentMark, agentName } from './Artwork'
 import { Icon } from './Icon'
 import { Markdown, type ReplyImages } from './Markdown'
 import { tick } from './feedback'
 import { MarkedText, MatchPlace } from './Marks'
-import { rowText, type Marks } from '@shared/remote/turnMatches.ts'
-import { findMatches } from '@shared/conversationSearch.ts'
+import type { Marks } from '@shared/remote/turnMatches.ts'
 import type { TurnMarks } from './useMatches'
 import { mono, usePalette, type Palette } from './theme'
 
@@ -21,7 +22,7 @@ const stars = require('../../assets/remote/lookout-night-sky.png')
 const move = LinearTransition.duration(230)
 const appear = FadeIn.duration(180)
 
-// Only the sky and the live dot move. Do not keep a JS frame loop running in the transcript.
+// Only the sky and the words for live work move. Do not keep a JS frame loop running in the transcript.
 function usePulse(period: number) {
   const progress = useRef(new Animated.Value(0)).current
   const reduced = useReducedMotion()
@@ -51,16 +52,14 @@ const Lookout = memo(function Lookout() {
   )
 })
 
-function LiveDot({ color }: { color: string }) {
-  const progress = usePulse(1900)
-  return <>
-    <Animated.View style={[styles.dot, {
-      backgroundColor: color,
-      opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.42, 0] }),
-      transform: [{ scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 2.7] }) }],
-    }]} />
-    <View style={[styles.dot, { backgroundColor: color }]} />
-  </>
+/** Words for something still going. They breathe, as the desktop's shimmer does. */
+function LiveText({ live, style, children }: { live: boolean; style?: StyleProp<TextStyle>; children: ReactNode }) {
+  return live ? <Breathing style={style}>{children}</Breathing> : <Text numberOfLines={1} style={style}>{children}</Text>
+}
+
+function Breathing({ style, children }: { style?: StyleProp<TextStyle>; children: ReactNode }) {
+  const progress = usePulse(2100)
+  return <Animated.Text numberOfLines={1} style={[style, { opacity: progress.interpolate({ inputRange: [0, 0.5, 1], outputRange: [1, 0.5, 1] }) }]}>{children}</Animated.Text>
 }
 
 /** Isolate the clock so ticking never rebuilds a tool list, Markdown or a prompt. */
@@ -74,68 +73,88 @@ export function Clock({ start, end, color }: { start: number; end?: number; colo
   return <Text style={[styles.time, { color }]}>{activityTime((end ?? now) - start)}</Text>
 }
 
-function ToolDetails({ step, palette, grouped, marks }: { marks?: Marks; step: StepView; palette: Palette; grouped: boolean }) {
-  const [open, setOpen] = useState(false)
-  const file = ['read', 'edit', 'list'].includes(step.badge)
-  const name = step.fullName ?? (file && step.about ? step.about + '/' + step.name : step.name)
-  const sections = step.details.filter(section => section.text !== name)
-  const toggle = grouped && sections.length > 0
-  const label = <Text selectable={!toggle} style={[styles.code, { color: palette.ink, flexShrink: 1 }]}><MarkedText text={name} marks={marks} /></Text>
-  return <View style={styles.detail}>
-    {toggle
-      ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-          onPress={() => { tick(); setOpen(value => !value) }} style={styles.file}>
-          {label}
-          <Icon name={open ? 'down' : 'next'} size={11} color={palette.muted} />
-        </Pressable>
-      : label}
-    {!file && !!step.about && <Text selectable style={[styles.code, { color: palette.muted }]}><MarkedText text={step.about} marks={marks} /></Text>}
-    {(!toggle || open) && sections.map(section => <View key={section.label} style={styles.detail}>
-      <Text style={{ color: palette.muted, fontSize: 12 }}>{section.label}</Text>
-      <Text selectable style={[styles.code, { color: palette.ink }]}>{section.text}</Text>
-    </View>)}
-  </View>
+/** What every part of one turn's work is drawn with. */
+interface WorkContext {
+  palette: Palette
+  rootPath?: string
+  images?: ReplyImages
+  marks?: TurnMarks
+  working: boolean
+  /** Kept from before: whether anything here still runs is not known. */
+  old: boolean
+  /** Steps whose command still runs in the background after the reply. */
+  background?: ReadonlySet<string>
 }
 
-function Details({ row, palette, rootPath, images, marks }: { marks?: Marks; row: ActivityRow; palette: Palette; images?: ReplyImages; rootPath?: string }) {
-  const message = row.message
-  return <View style={[styles.details, { backgroundColor: palette.surface }]}>
-    {message?.kind === 'text' ? <Markdown text={message.text} rootPath={rootPath} images={images} marks={marks} size="small" />
-      : message ? <Text selectable style={{ color: row.state === 'failed' ? palette.danger : palette.ink }}><MarkedText text={message.kind === 'error' ? row.label : message.text} marks={marks} /></Text>
-        : row.steps.map((step, i) => <ToolDetails key={i} step={step} palette={palette} grouped={row.steps.length > 1} marks={marks} />)}
-  </View>
+/** The search's words in one item, and whether it is the match the person is at. */
+function marksOf(marks: TurnMarks | undefined, key: string): { here: boolean; marks?: Marks } {
+  const here = marks?.current?.part === 'step' && marks.current.row === key
+  return { here, ...(marks ? { marks: { query: marks.query, ...(here ? { at: 0 } : {}) } } : {}) }
 }
 
-function Step({ row, last, palette, rootPath, images, live, running, still, marks, here }: {
-  marks?: Marks
-  /** The current match is in this row. */
-  here?: boolean
-  row: ActivityRow; last: boolean; palette: Palette; images?: ReplyImages; rootPath?: string; live: boolean
-  /** Its command still runs in the background. */
-  running?: boolean
-  /** Kept from before: whether it still runs is not known. */
-  still?: boolean
-}) {
+/** One tool call: the word for what it did, what it acted on, and how it went when that needs saying. */
+function Step({ item, context }: { item: WorkItem; context: WorkContext }) {
+  const { palette, rootPath, working, old, background } = context
+  const { here, marks } = marksOf(context.marks, item.key)
   const [open, setOpen] = useState(false)
   useEffect(() => { if (here) setOpen(true) }, [here])
-  const active = (row.state === 'live' || !!running) && !still
-  const failed = row.state === 'failed'
-  const unknown = !!still && row.state === 'live'
-  const label = unknown ? row.steps[0]?.name ?? 'Thinking' : row.label
-  const icon = failed ? 'close' : row.state === 'waiting' || unknown ? 'later' : row.state === 'interrupted' ? 'stop' : 'check'
-  const color = failed ? palette.danger : active ? palette.ink : palette.muted
-  return <Motion.View layout={live ? move : undefined} entering={live ? appear : undefined}>
-    {!last && <View style={[styles.line, { backgroundColor: palette.line }]} />}
+  const step = stepView(item, rootPath, working)
+  const live = !old && (step.live || !!background?.has(item.key))
+  const state = old && step.live ? '' : step.state
+  return <MatchPlace at={here ? item.key : undefined}>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-      onPress={() => { tick(); setOpen(value => !value) }} style={({ pressed }) => [styles.task, pressed && { opacity: 0.65 }]}>
-      <View style={styles.indicator}>
-        {active ? <LiveDot color={palette.accent} /> : <Icon name={icon} color={failed ? palette.danger : palette.accent} size={15} />}
+      onPress={() => { tick(); setOpen(value => !value) }} style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
+      <Text style={[styles.verb, { color: step.badge === 'ambio' ? palette.accent : palette.muted }]}>{step.verb}</Text>
+      <View style={styles.what}>
+        {!!step.subagent && <Text numberOfLines={1} style={[styles.quiet, { color: palette.muted }]}>{step.subagent}</Text>}
+        <LiveText live={live} style={[step.badge === 'ambio' ? styles.ambio : styles.code, { color: palette.ink }]}><MarkedText text={step.name} marks={marks} /></LiveText>
       </View>
-      <Text numberOfLines={1} style={[styles.label, { color, fontWeight: active ? '600' : '400' }]}>{label}</Text>
-      <Icon name={open ? 'down' : 'next'} size={12} color={palette.muted} />
+      {!!state && <Text style={[styles.quiet, { color: step.failed ? palette.danger : palette.muted }]}>{state}</Text>}
+      <Icon name={open ? 'down' : 'next'} size={11} color={palette.muted} />
     </Pressable>
-    {open && <MatchPlace at={here ? row.key : undefined}><Details row={row} palette={palette} rootPath={rootPath} images={images} marks={marks} /></MatchPlace>}
-  </Motion.View>
+    {open && <View style={[styles.details, { backgroundColor: palette.surface }]}>
+      <Text selectable style={[styles.code, { color: palette.ink }]}><MarkedText text={step.fullName ?? step.name} marks={marks} /></Text>
+      {!!step.about && !step.fullName && <Text selectable style={[styles.code, { color: palette.muted }]}><MarkedText text={step.about} marks={marks} /></Text>}
+      {step.details.filter(section => section.text !== step.name).map(section => <View key={section.label} style={styles.section}>
+        <Text style={[styles.quiet, { color: palette.muted }]}>{section.label}</Text>
+        <Text selectable style={[styles.code, { color: palette.ink }]}>{section.text}</Text>
+      </View>)}
+    </View>}
+  </MatchPlace>
+}
+
+/** Consecutive tool calls under one line, which names the one under way. */
+function StepGroup({ items, context }: { items: WorkItem[]; context: WorkContext }) {
+  const { palette, rootPath, working, old, background } = context
+  const [open, setOpen] = useState(false)
+  const wanted = items.some(item => marksOf(context.marks, item.key).here)
+  useEffect(() => { if (wanted) setOpen(true) }, [wanted])
+  const summary = stepGroup(items, rootPath, working && !old)
+  const still = summary.running || old ? undefined : items.findLast(item => background?.has(item.key))
+  const running = summary.running ?? (still && stepView(still, rootPath, false).name)
+  const said = running && !open ? running : summary.detail
+  return <View>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+      onPress={() => { tick(); setOpen(value => !value) }} style={({ pressed }) => [styles.group, pressed && styles.pressed]}>
+      <Icon name={open ? 'down' : 'next'} size={11} color={running ? palette.accent : palette.muted} />
+      <Text style={[styles.groupTitle, { color: running ? palette.accent : palette.ink }]}>{summary.title}</Text>
+      {!!said && <View style={styles.what}><LiveText live={!!running && !open} style={[styles.quiet, { color: running && !open ? palette.accent : palette.muted }]}>{said}</LiveText></View>}
+    </Pressable>
+    {open && <View style={[styles.steps, { borderColor: palette.line }]}>
+      {items.map(item => <Step key={item.key} item={item} context={context} />)}
+    </View>}
+  </View>
+}
+
+/** What the agent thought, said or was told between its tool calls. */
+function Said({ item, context }: { item: WorkItem; context: WorkContext }) {
+  const { palette, rootPath, images } = context
+  const { here, marks } = marksOf(item.kind === 'thinking' ? undefined : context.marks, item.key)
+  return <MatchPlace at={here ? item.key : undefined}>
+    {item.kind === 'error' ? <Text selectable style={[styles.said, { color: palette.danger }]}><MarkedText text={errorLine(item.text, rootPath)} marks={marks} /></Text>
+      : item.kind === 'sent' ? <View style={[styles.sent, { backgroundColor: palette.surface }]}><Text selectable style={[styles.said, { color: palette.ink }]}><MarkedText text={item.text} marks={marks} /></Text></View>
+        : <Markdown size="work" text={item.kind === 'thinking' ? normalizeThinkingText(item.text) : item.text} rootPath={rootPath} images={images} marks={marks} />}
+  </MatchPlace>
 }
 
 interface Props {
@@ -144,9 +163,12 @@ interface Props {
   client: string
   start?: number
   end?: number
+  /** Its answer follows, so its work folds away above it. */
+  answered?: boolean
   images?: ReplyImages
   rootPath?: string
   work?: WorkItem[]
+  /** It asked the person something and waits for the answer. */
   waiting?: boolean
   onMenu?: () => void
   /** What this turn left running after its reply: it says so, and the steps that started them stay live. */
@@ -155,63 +177,74 @@ interface Props {
   old?: boolean
 }
 
-export function TurnActivity({ client, start, end, rootPath, images, work, waiting, onMenu, background, marks, old }: Props) {
+/**
+ * The agent's name, then its work as on the desktop (AgentTurn.tsx): open
+ * while it works, with what it thinks and says in the clear and its tool
+ * calls grouped between, then folded above the answer.
+ */
+export function TurnActivity({ client, start, end, answered, rootPath, images, work = [], waiting, onMenu, background, marks, old = false }: Props) {
   const palette = usePalette()
   const working = end === undefined
-  const phase = waiting ? 'waiting' : working ? 'running' : 'finished'
-  const [expandedFor, setExpandedFor] = useState<typeof phase>()
-  const expanded = expandedFor === phase
+  // What the person chose holds until the turn ends; then it folds, or stays open when there is no answer to read.
+  const [chosen, setChosen] = useState<{ working: boolean; open: boolean }>()
+  const open = chosen?.working === working ? chosen.open : !answered
   const wanted = marks?.current?.part === 'step' ? marks.current.row : undefined
-  useEffect(() => { if (wanted) setExpandedFor(phase) }, [wanted, phase])
-  const showRows = (working && !waiting) || expanded
-  const all = useMemo(() => showRows && work ? activityRows(work, rootPath, working) : [],
-    [work, rootPath, working, showRows])
-  const recent = recentActivity(all)
-  const rows = expanded ? all : recent
-  const canOpen = !!work?.length && (waiting || !working || all.length > recent.length || expanded)
+  useEffect(() => { if (wanted) setChosen({ working, open: true }) }, [wanted, working])
+  const still = working ? 0 : background?.count ?? 0
+  const live = !old && (working ? !waiting : still > 0)
+  const summary = working && !old ? start === undefined ? 'Sending…' : waiting ? 'Waiting for you' : 'Working…'
+    : still ? still === 1 ? '1 background task running' : `${still} background tasks running`
+      : workSummary(work, start, end)
+  const blocks = useMemo(() => open ? activityBlocks(work) : [], [open, work])
+  const context: WorkContext = { palette, rootPath, images, marks, working, old, background: working ? undefined : background?.steps }
   return <View>
     <View style={styles.heading}>
       <AgentMark client={client} />
       <Text numberOfLines={1} accessibilityActions={onMenu ? [{ name: 'actions', label: 'Reply actions' }] : undefined}
         onAccessibilityAction={onMenu} style={[styles.name, { color: palette.ink }]}>{agentName(client)}</Text>
-      {start !== undefined && !(working && old) && <Pressable disabled={!canOpen} style={styles.timer}
-        accessibilityRole={canOpen ? 'button' : 'text'} accessibilityState={canOpen ? { expanded } : undefined}
-        accessibilityHint={canOpen ? 'Toggle activity details' : undefined}
-        onPress={() => { tick(); setExpandedFor(expanded ? undefined : phase) }}>
-        <Icon name="later" color={palette.muted} size={13} />
-        <Clock start={start} end={end} color={palette.muted} />
-        {canOpen && (waiting || !working || expanded) && <Icon name={expanded ? 'down' : 'next'} color={palette.muted} size={11} />}
-      </Pressable>}
+      {start !== undefined && working && !old && <Clock start={start} color={palette.muted} />}
       {working && !waiting && !old && <Lookout />}
     </View>
-    {!working && !!background?.count && (
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityHint="Toggle activity details"
-        onPress={() => { tick(); setExpandedFor(expanded ? undefined : phase) }} style={styles.task}>
-        <View style={styles.indicator}><LiveDot color={palette.accent} /></View>
-        <Text style={[styles.label, { color: palette.ink }]}>{background.count === 1 ? '1 background task running' : `${background.count} background tasks running`}</Text>
-      </Pressable>
-    )}
-    {rows.map((row, index) => <Step key={row.key} row={row} last={index === rows.length - 1} palette={palette} rootPath={rootPath} images={images} live={working && !old} still={old}
-      running={!working && !!background?.steps.has(row.key)} here={wanted === row.key} marks={wanted === row.key ? { query: marks!.query, at: 0 } : marks && findMatches(rowText(row), marks.query).length ? { query: marks.query } : undefined} />)}
-    {working && !waiting && !old && !rows.length && <Text style={[styles.starting, { color: palette.muted }]}>{start === undefined ? 'Sending…' : 'Starting…'}</Text>}
+    {(!!work.length || working && !old || still > 0) && <Pressable disabled={!work.length}
+      accessibilityRole={work.length ? 'button' : 'text'} accessibilityState={work.length ? { expanded: open } : undefined}
+      onPress={() => { tick(); setChosen({ working, open: !open }) }} style={({ pressed }) => [styles.fold, pressed && styles.pressed]}>
+      {!!work.length && <Icon name={open ? 'down' : 'next'} size={12} color={palette.muted} />}
+      <LiveText live={live} style={[styles.summary, { color: palette.muted }]}>{summary}</LiveText>
+    </Pressable>}
+    {!!blocks.length && <View style={[styles.work, { borderColor: palette.line }]}>
+      {blocks.map(block => {
+        const key = block.kind === 'group' ? block.key : block.item.key
+        return <Motion.View key={key} layout={live && working ? move : undefined} entering={live && working ? appear : undefined}>
+          {block.kind === 'group' ? <StepGroup items={block.items} context={context} />
+            : block.item.kind === 'tool' ? <Step item={block.item} context={context} />
+              : <Said item={block.item} context={context} />}
+        </Motion.View>
+      })}
+    </View>}
   </View>
 }
 
 const styles = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },
   name: { fontSize: 16, fontWeight: '600', flexShrink: 1 },
-  timer: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 4 },
   time: { fontSize: 13, fontVariant: ['tabular-nums'] },
   art: { flexGrow: 1, flexBasis: 0, height: 48, marginRight: -10, alignItems: 'flex-end' },
   layer: { position: 'absolute', right: 0, width: '100%', maxWidth: 133, height: '100%' },
-  file: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, gap: 6 },
-  task: { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 10 },
-  label: { flex: 1, fontSize: 15.5, lineHeight: 21, letterSpacing: -0.21, paddingVertical: 6 },
-  starting: { fontSize: 15, paddingVertical: 8 },
-  line: { position: 'absolute', top: 34, bottom: -10, width: 1, left: 9.5 },
-  indicator: { width: 20, height: 20, alignSelf: 'flex-start', marginTop: 12, alignItems: 'center', justifyContent: 'center' },
-  dot: { width: 8, height: 8, borderRadius: 4, position: 'absolute' },
-  details: { paddingHorizontal: 12, paddingVertical: 8, marginLeft: 30, marginBottom: 10, gap: 4, borderRadius: 12 },
-  detail: { gap: 3 },
-  code: { fontFamily: mono, fontSize: 12, lineHeight: 19 },
+  pressed: { opacity: 0.65 },
+  fold: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, minHeight: 44, paddingRight: 12 },
+  summary: { fontSize: 15, fontWeight: '500' },
+  work: { gap: 6, marginLeft: 5, paddingLeft: 13, borderLeftWidth: 2, marginBottom: 6 },
+  said: { fontSize: 15.5, lineHeight: 22 },
+  sent: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 16, borderBottomRightRadius: 5, paddingHorizontal: 12, paddingVertical: 7 },
+  group: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44 },
+  groupTitle: { fontSize: 14.5, fontWeight: '500' },
+  steps: { marginLeft: 5, paddingLeft: 11, borderLeftWidth: 2 },
+  step: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  verb: { fontSize: 13, fontWeight: '600', minWidth: 42 },
+  what: { flex: 1, minWidth: 0 },
+  ambio: { fontSize: 14, fontWeight: '600' },
+  quiet: { fontSize: 13 },
+  details: { paddingHorizontal: 12, paddingVertical: 9, marginBottom: 8, gap: 6, borderRadius: 12 },
+  section: { gap: 3 },
+  code: { fontFamily: mono, fontSize: 12.5, lineHeight: 19 },
 })

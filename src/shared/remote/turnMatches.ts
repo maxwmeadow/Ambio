@@ -1,21 +1,20 @@
 /**
  * Where a search's words appear in a conversation as the phone shows it: its
- * requests, its answers and the rows of its activity, in reading order.
+ * requests, its answers and the items of its work, in reading order.
  */
 import { clientLabel } from '../agentDelivery.ts'
 import { saidRequest } from '../agentSessions.ts'
 import { findMatches, type SearchPart } from '../conversationSearch.ts'
-import { remoteWorkItems, turnEnding, turnWork } from '../turnPresentation.ts'
-import { activityRows, type ActivityRow } from './activity.ts'
+import { remoteWorkItems, stepView, turnEnding, turnWork, type WorkItem } from '../turnPresentation.ts'
 import { splitReply } from './messages.ts'
 import type { TurnState } from './projection.ts'
 
 export interface TurnMatch {
   turnId: string
   part: Exclude<SearchPart, 'title'>
-  /** Which match in the message it is. A row of activity counts once. */
+  /** Which match in the message it is. An item of work counts once. */
   nth: number
-  /** The row of activity. */
+  /** The work item's key. */
   row?: string
 }
 
@@ -24,10 +23,12 @@ export interface Marks { query: string; at?: number }
 
 export const matchKey = (match: TurnMatch) => [match.turnId, match.part, match.row ?? '', match.nth].join('/')
 
-/** The words a row of activity shows. Reasoning is not searched, as in the index. */
-export function rowText(row: ActivityRow): string {
-  if (row.message) return row.message.kind === 'thinking' ? '' : row.message.text
-  return row.steps.map(step => [step.fullName ?? step.name, step.about].filter(Boolean).join('\n')).join('\n')
+/** The words an item of work shows. Reasoning is not searched, as in the index. */
+function itemText(item: WorkItem, rootPath?: string): string {
+  if (item.kind === 'thinking') return ''
+  if (item.kind !== 'tool') return item.text
+  const step = stepView(item, rootPath, false)
+  return [step.fullName ?? step.name, step.about].filter(Boolean).join('\n')
 }
 
 /** The matches in one turn. `readable`: an answer as the screen shows it, without its markup. */
@@ -36,10 +37,10 @@ export function turnMatches(turn: TurnState, query: string, readable: (text: str
   const answer = turn.ended?.answer?.trim() || undefined
   const items = remoteWorkItems(turn.items)
   const ending = turnEnding({ agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer, failure: turn.ended?.failure, items, detail: turn.ended?.detail })
-  const rows = activityRows(turnWork(items, { answer, ending, settling: !turn.ended }), turn.rootPath, !turn.ended)
+  const work = turnWork(items, { answer, ending, settling: !turn.ended })
   return [
     ...found('request', splitReply(saidRequest(turn.request.text).text).body),
-    ...rows.flatMap((row): TurnMatch[] => findMatches(rowText(row), query).length ? [{ turnId: turn.id, part: 'step', nth: 0, row: row.key }] : []),
+    ...work.flatMap((item): TurnMatch[] => findMatches(itemText(item, turn.rootPath), query).length ? [{ turnId: turn.id, part: 'step', nth: 0, row: item.key }] : []),
     ...(answer ? found('reply', readable(answer, turn.rootPath)) : []),
   ]
 }

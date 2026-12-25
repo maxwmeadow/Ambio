@@ -19,6 +19,8 @@ leave out details they would never look for.
 - **JetBrains AI Assistant and Air** can use Ambio. Turn it on in the IDE’s MCP settings after adding it.
 - **A new Getting Started tour** that matches today’s Ambio. Answer an agent’s question on the map, step through a real recorded bug, and see Sessions and Memory. Find it under Help.
 
+- **Follow an agent’s work on the phone as you do on the computer.** What it thinks and its grouped tool calls stay open while it works, then fold away above the answer.
+
 ### Fixed
 
 - **Chats on the phone catch up in seconds** after you reopen the app or change networks, and say Updating instead of showing old work as still running.
@@ -34,6 +36,7 @@ leave out details they would never look for.
 - **Maps you import can be edited right away**, without a review in Source Control first.
 - **Memory shows your project’s instruction files** before any agent is installed.
 - **Nothing about your computer goes into shared project settings** when you add Ambio to Cursor, Copilot or Antigravity.
+- **Less work while agents edit.** Adding a file or renaming a function no longer makes Ambio read the whole project again, so large projects stay quick and use far less CPU.
 
 ## [0.2.4] - 2026-12-24
 

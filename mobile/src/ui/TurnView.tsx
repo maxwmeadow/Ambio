@@ -180,7 +180,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
           </View>
         </View>
       ))}
-      <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} rootPath={turn.rootPath} images={images}
+      <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} answered={!!answer} rootPath={turn.rootPath} images={images}
         work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} marks={marks} old={old} />
       {/* What the person answered mid-turn, and what the agent said on hearing it. */}
       {answeredInTurn(items, answer).map(({ answer: entry, said }) => <View key={entry.id} style={{ gap: 8 }}>

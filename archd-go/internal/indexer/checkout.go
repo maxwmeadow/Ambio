@@ -211,7 +211,7 @@ func NoteRepositoryHead(sqlDB *sql.DB, root db.Root, repository string) bool {
 }
 
 // ForgetCheckout drops what the journal knows about a root's Git state,
-// including the repositories nested in it.
+// including the repositories nested in it, and the parses kept for its graph.
 func ForgetCheckout(rootID string) {
 	checkoutsMu.Lock()
 	for key := range checkouts {
@@ -220,6 +220,7 @@ func ForgetCheckout(rootID string) {
 		}
 	}
 	checkoutsMu.Unlock()
+	forgetParses(rootID)
 }
 
 // nestedRepository is the repository nested inside root that holds absPath,

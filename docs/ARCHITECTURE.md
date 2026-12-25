@@ -2066,7 +2066,12 @@ imports and calls rebuilt from one parallel parse of the project (the
 changed files' parses reused, and a file's imports rewritten only when they
 differ), one relationship diff, no per-file canvas patches (the settle sends
 `classification:updated`). Per file, a switch had cost a whole-project
-reparse and an animation each. Changes to one root's map are serialized
+reparse and an animation each. A single file that is new, moved, deleted or
+changes its symbols rebuilds the graph the same way. The rebuild keeps each
+file's imports and calls in memory (`internal/indexer/parse_cache.go`) and
+parses again only files whose size or time changed, or that were written in
+the 2 seconds before they were parsed; closing the project drops them.
+Changes to one root's map are serialized
 (`lockRoot`). One-time evidence refreshes wait on the same lock. Relationships a switch shifts between files it did not touch
 are not journaled; after a pull they are Git's. The Floor moving to another
 checkout (a quiet-all reconcile) always takes the batch path, so it replays
@@ -2505,11 +2510,12 @@ without an answer. Its reason is the run's `failure` (`AgentFailure`), which the
 every failed or launch-failed run (`failureFrom`), else the agent's last error; a run's `detail` is a
 status note and is not shown as a reason.
 
-On the phone, `src/shared/remote/activity.ts` groups consecutive successful reads by the same
-agent and selects three recent steps, keeping a running or waiting operation visible.
-`TurnActivity` puts the animated Lookout beside the clock while the agent works. Rows
-expand inline. When the reply arrives, the clock stays in place and opens the full
-activity history. The phone derives this view from the turn without extra relay events.
+The phone's `TurnActivity` shows the same disclosure as the desktop, from the same `activityBlocks`,
+`stepGroup`, `stepView` and `workSummary`: open under "Working…" with thinking and updates inline and
+adjacent tools grouped, then folded to "Worked for …" above the answer. A turn without an answer stays
+open. The clock and the animated Lookout sit in the heading only while it works. `currentActivity`
+(`src/shared/remote/activity.ts`) words the step under way for the inbox and the Live Activity. The phone
+derives all of it from the turn without extra relay events.
 
 On desktop, work items stream into the reply card while the agent works, then fold into a "Worked for …"
 disclosure (with usage and the run's output) above the answer. The same timeline
@@ -3357,8 +3363,12 @@ CI (`.github/workflows/ci.yml`) runs type and license checks on Linux, and
 daemon vet/tests, JS units, app builds and chat integration on Linux, macOS and
 Windows. Linux runs the Go tests with the race detector and the live debuggers.
 macOS and Windows each exercise the native terminal and clipboard. Linux builds
-the app and daemon once for MCP, chat and the four Playwright shards, and
+the app and daemon once for MCP, chat and the eight Playwright shards, and
 typechecks and bundles the mobile app for iOS.
+App builds restore the compiled Whisper engines and models from a cache
+(`.github/actions/dictation-cache`), keyed on `scripts/build-dictation.mjs`,
+which copies them into `out/dictation` and compiles only what is missing or out
+of date. Release builds do not use the cache.
 
 Every push to `main` and manual run checks everything. A renderer-only or
 Playwright-only PR still runs the app suites with a real daemon build and skips
@@ -3368,7 +3378,10 @@ limited to those three files run only the scope check. Other paths, mixed
 scopes and unresolved diffs run everything. New PR commits cancel superseded
 runs for that PR.
 
-The daemon job enables `gitreadiness` on all three platforms. PRs run
+The daemon job runs its tests through `scripts/archd-parallel-tests.mjs`, which
+spreads small batches over one process per CPU, and fails if any test has no
+result. Linux and Windows split the batches over two runners. It enables
+`gitreadiness` on all three platforms. PRs run
 the 13 core Git scenarios. Main and manual runs also exercise independent
 clones, interrupted writes, large checkouts and local Git servers. The
 native desktop jobs add the branch and multi-repository journeys on main
@@ -3382,9 +3395,9 @@ for replay instructions and the remaining release checks.
 CI discovers Playwright tests on the tested commit and balances the shards using
 `tests/e2e/timings.json`. New or renamed tests use the median duration until they
 have a measurement. Each shard keeps one Playwright worker. To update the seed,
-download the four `playwright-results-*` artifacts from one representative main
+download the eight `playwright-results-*` artifacts from one representative main
 run and pass their JSON reports to `node scripts/playwright-shards.mjs --record
-<report1.json> <report2.json> <report3.json> <report4.json>`.
+<report1.json> ... <report8.json>`.
 
 ## Known limits
 

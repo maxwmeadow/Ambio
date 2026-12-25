@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -78,6 +79,7 @@ func IsDocumentationFile(path string) bool {
 // ignoredPaths is a list of absolute path globs (e.g. "C:\proj\Library\**") to skip.
 func IndexRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) error {
 	log.Printf("[indexer] IndexRoot called: root=%s ignoredPaths=%v", root.Path, ignoredPaths)
+	started := time.Now()
 	clearCancel(root.ID)
 	defer clearCancel(root.ID)
 
@@ -172,7 +174,7 @@ func IndexRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) e
 	if err != nil {
 		return err
 	}
-	if err := rebuildProjectGraph(sqlDB, root, parsed, before); err != nil {
+	if err := rebuildProjectGraph(sqlDB, root, parsed, before, started); err != nil {
 		log.Printf("indexer: build project graph: %v", err)
 	}
 
@@ -310,6 +312,7 @@ var duringReindex func(fileID string)
 // Called by the watcher on file change events.
 func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error {
 	defer lockRoot(root.ID)()
+	started := time.Now()
 	// A file that grew past the size limit (a regenerated bundle) keeps its
 	// last parse rather than stalling the watcher on it.
 	if skipsFile(absPath) {
@@ -358,7 +361,11 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 		return err
 	}
 
-	if err := indexOneFile(sqlDB, root, relPath, absPath, existing, nil); err != nil {
+	result, err := parser.ParseFile(absPath, relPath)
+	if err != nil {
+		return err
+	}
+	if err := indexParsedFile(sqlDB, root, relPath, absPath, result, existing, nil); err != nil {
 		return err
 	}
 	if movedFrom != "" {
@@ -378,25 +385,21 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 	resolutionChanged := prev == nil || movedFrom != "" || symbolResolutionChanged(prevSyms, newSyms)
 
 	// A new file can satisfy imports that were previously external/unresolved,
-	// and a moved one changes how every import of it resolves. Existing-file
-	// edits only need their own outgoing import set rebuilt.
-	if prev == nil || movedFrom != "" {
-		if err := buildImportDependencies(sqlDB, root); err != nil {
-			log.Printf("indexer: rebuild project dependencies after creating %s: %v", relPath, err)
-		}
-	} else if err := rebuildDependenciesForFile(sqlDB, root, relPath); err != nil {
-		log.Printf("indexer: rebuild dependencies for %s: %v", relPath, err)
-	}
-
-	// Adding/removing a symbol can change resolution for callers anywhere in
-	// the project. A body-only change keeps topology stable and only requires
-	// the edited caller's raw call sites to be refreshed.
+	// a moved one changes how every import of it resolves, and adding/removing
+	// a symbol can change resolution for callers anywhere in the project. A
+	// body-only change keeps topology stable and only requires the edited
+	// file's own imports and calls to be refreshed.
 	if resolutionChanged {
-		if err := rebuildAllCallGraph(sqlDB, root); err != nil {
-			log.Printf("indexer: rebuild project call graph after %s: %v", relPath, err)
+		if err := rebuildProjectGraph(sqlDB, root, map[string]*parser.Result{file.Path: result}, beforeDeps, started); err != nil {
+			log.Printf("indexer: rebuild project graph after %s: %v", relPath, err)
 		}
-	} else if err := rebuildCallGraphForFile(sqlDB, root, *file); err != nil {
-		log.Printf("indexer: rebuild call graph for %s: %v", relPath, err)
+	} else {
+		if err := rebuildDependenciesForFile(sqlDB, root, relPath, result); err != nil {
+			log.Printf("indexer: rebuild dependencies for %s: %v", relPath, err)
+		}
+		if err := rebuildCallGraphForFile(sqlDB, root, *file, result); err != nil {
+			log.Printf("indexer: rebuild call graph for %s: %v", relPath, err)
+		}
 	}
 
 	afterDeps, err := projectFileDependencies(sqlDB, root.ID)
@@ -498,6 +501,7 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 // red directional pulses while both endpoints still exist on the Floor.
 func RemoveFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error {
 	defer lockRoot(root.ID)()
+	started := time.Now()
 	traceID := nextLivingTraceID()
 	relPath, _ := filepath.Rel(root.Path, absPath)
 	relPath = filepath.ToSlash(relPath)
@@ -537,11 +541,8 @@ func RemoveFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error {
 		return err
 	}
 	unlock()
-	if err := buildImportDependencies(sqlDB, root); err != nil {
-		return fmt.Errorf("rebuild imports after deleting %s: %w", relPath, err)
-	}
-	if err := rebuildAllCallGraph(sqlDB, root); err != nil {
-		return fmt.Errorf("rebuild calls after deleting %s: %w", relPath, err)
+	if err := rebuildProjectGraph(sqlDB, root, map[string]*parser.Result{}, beforeDeps, started); err != nil {
+		return fmt.Errorf("rebuild project graph after deleting %s: %w", relPath, err)
 	}
 	afterDeps, err := projectFileDependencies(sqlDB, root.ID)
 	if err != nil {
@@ -638,14 +639,6 @@ func inferShape(relPath string, symbols []db.Symbol) (shape, displayName string)
 }
 
 // ─── Internals ────────────────────────────────────────────────────────────────
-
-func indexOneFile(sqlDB *sql.DB, root db.Root, relPath, absPath string, existing map[string]db.File, rawCallsMap *sync.Map) error {
-	result, err := parser.ParseFile(absPath, relPath)
-	if err != nil {
-		return err
-	}
-	return indexParsedFile(sqlDB, root, relPath, absPath, result, existing, rawCallsMap)
-}
 
 // indexParsedFile stores a file from a parse already made.
 func indexParsedFile(sqlDB *sql.DB, root db.Root, relPath, absPath string, result *parser.Result, existing map[string]db.File, rawCallsMap *sync.Map) error {
@@ -752,11 +745,7 @@ func aggregateVarRefs(fileID string, refs []parser.VarRef) []db.VarRefRow {
 //     tiebreaker. If imports narrow it to one file, record that. Otherwise skip to avoid noise.
 //
 // This deliberately avoids language-specific logic so it extends to any language Ambio supports.
-func rebuildCallGraphForFile(sqlDB *sql.DB, root db.Root, file db.File) error {
-	result, err := parser.ParseFile(file.Path, file.RelPath)
-	if err != nil {
-		return err
-	}
+func rebuildCallGraphForFile(sqlDB *sql.DB, root db.Root, file db.File, result *parser.Result) error {
 	var rawCalls sync.Map
 	// Store even an empty slice: removing the final call from a function must
 	// clear the previous caller rows and emit a red relationship delta.
@@ -949,7 +938,7 @@ func buildImportDependencies(sqlDB *sql.DB, root db.Root) error {
 	return nil
 }
 
-func rebuildDependenciesForFile(sqlDB *sql.DB, root db.Root, relPath string) error {
+func rebuildDependenciesForFile(sqlDB *sql.DB, root db.Root, relPath string, result *parser.Result) error {
 	files, err := db.GetFilesByRoot(sqlDB, root.ID)
 	if err != nil {
 		return err
@@ -959,10 +948,11 @@ func rebuildDependenciesForFile(sqlDB *sql.DB, root db.Root, relPath string) err
 		return err
 	}
 	if strings.HasSuffix(strings.ToLower(relPath), ".cs") {
-		return buildCSharpDependenciesForFile(sqlDB, root, *f, buildCSharpIndex(files, nil))
+		parsed := map[string]*parser.Result{f.Path: result}
+		cachedParses(root.ID, files, parsed)
+		return buildCSharpDependenciesForFile(sqlDB, root, *f, buildCSharpIndex(files, parsed))
 	}
-	relToID := buildImportPathIndex(files)
-	return rebuildDependenciesForFileWithIndex(sqlDB, root, *f, relToID)
+	return writeFileImports(sqlDB, root, *f, result, buildImportPathIndex(files))
 }
 
 func buildImportPathIndex(files []db.File) map[string]string {
