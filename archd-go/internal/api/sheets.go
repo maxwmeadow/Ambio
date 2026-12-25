@@ -21,6 +21,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"math"
 	"net/http"
@@ -1297,7 +1298,11 @@ func (s *Server) handleCanvasSend(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "addressed work requires a stable message id", 400)
 		return
 	}
-	if !validInboxText(m.Note, 16000) || len(m.ID) > 128 {
+	if messageLength(m.Note) > maxMessageLength {
+		jsonError(w, fmt.Sprintf("the message is longer than %d characters", maxMessageLength), 400)
+		return
+	}
+	if m.Note == "" || len(m.ID) > 128 {
 		jsonError(w, "bad request: note required", 400)
 		return
 	}

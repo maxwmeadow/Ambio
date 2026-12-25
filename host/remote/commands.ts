@@ -36,7 +36,7 @@ import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
 import type { BackgroundTask } from '../../src/shared/backgroundTasks.ts'
 import type { AgentTodoList } from '../../src/shared/agentTodos.ts'
 import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
-import { STEER_MAX } from '../../src/shared/remote/changes.ts'
+import { MESSAGE_LIMIT } from '../../src/shared/messageLimits.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
 import type { ResumeEntry } from '../../src/shared/agentResume.ts'
 import type { AddedProject, FolderPage } from '../../src/shared/remote/projects.ts'
@@ -649,7 +649,7 @@ export class RemoteCommands {
           const summary = this.service.store.summary(conversationId)
           if (!summary) return refused('not-found', 'No such conversation')
           if (summary.status !== 'running') return refused('conflict', 'The agent is not working now; send the message instead')
-          return this.command(principal, requestId, { op: 'steer', conversationId, text: text(input.text, 'text', STEER_MAX) }, summary.workspaceId, this.turnCapability(summary))
+          return this.command(principal, requestId, { op: 'steer', conversationId, text: text(input.text, 'text', MESSAGE_LIMIT) }, summary.workspaceId, this.turnCapability(summary))
         }
         case 'queue': {
           const send = this.sendCommand(principal, input as unknown as SendArgs)

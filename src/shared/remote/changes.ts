@@ -117,8 +117,6 @@ export type TurnOutcome = DeliveryRun['state'] | 'unknown'
 
 /** Most messages a conversation holds for later. */
 export const QUEUE_LIMIT = 5
-/** Longest message a running agent takes in, as the desktop's runner allows. */
-export const STEER_MAX = 16_000
 
 /** A message waiting for the turn under way to end; the host sends it then, as whoever queued it. */
 export interface QueuedMessage {

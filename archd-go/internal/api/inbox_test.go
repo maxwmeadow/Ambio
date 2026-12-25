@@ -457,7 +457,7 @@ func TestInboxRejectsInvalidBodiesAndForeignTargets(t *testing.T) {
 	_, mux, _ := inboxServer(t)
 	for _, body := range []map[string]any{
 		{"workspaceId": "ws", "note": "   "},
-		{"workspaceId": "ws", "note": strings.Repeat("x", 16001)},
+		{"workspaceId": "ws", "note": strings.Repeat("x", maxMessageLength+1)},
 		{"workspaceId": "ws", "note": "valid", "selection": "{}"},
 		{"workspaceId": "ws", "note": "valid", "selection": "null"},
 		{"workspaceId": "ws", "note": "valid", "selection": "[\"ambio://file/foreign\"]"},
@@ -470,6 +470,24 @@ func TestInboxRejectsInvalidBodiesAndForeignTargets(t *testing.T) {
 		r := inboxHTTP(t, mux, "POST", "/api/canvas/send", body)
 		if r.Code < 400 || r.Code >= 500 {
 			t.Fatal(r.Code, r.Body.String())
+		}
+	}
+}
+
+func TestInboxCountsAMessageAsTheAppDoes(t *testing.T) {
+	_, mux, _ := inboxServer(t)
+	send := func(note string) int {
+		return inboxHTTP(t, mux, "POST", "/api/canvas/send", map[string]any{"workspaceId": "ws", "note": note}).Code
+	}
+	// Three bytes and one UTF-16 unit each; four bytes and two units each.
+	for _, note := range []string{strings.Repeat("x", maxMessageLength), strings.Repeat("語", maxMessageLength), strings.Repeat("😀", maxMessageLength/2)} {
+		if code := send(note); code != 200 {
+			t.Fatalf("a message at the limit was refused: %d", code)
+		}
+	}
+	for _, note := range []string{strings.Repeat("語", maxMessageLength+1), strings.Repeat("😀", maxMessageLength/2) + "x"} {
+		if code := send(note); code != 400 {
+			t.Fatalf("a message over the limit was taken: %d", code)
 		}
 	}
 }

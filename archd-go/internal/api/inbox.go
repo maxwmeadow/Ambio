@@ -15,8 +15,25 @@ import (
 	"ambio.local/archd/internal/db"
 )
 
+// maxMessageLength is the longest message a person may send an agent, counted
+// as the app counts it (MESSAGE_LIMIT in src/shared/messageLimits.ts).
+const maxMessageLength = 50_000
+
+// messageLength is a string's length in JavaScript: its UTF-16 code units.
+func messageLength(text string) int {
+	length := 0
+	for _, r := range text {
+		length++
+		if r > 0xFFFF {
+			length++
+		}
+	}
+	return length
+}
+
 func decodeInbox(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 128<<10)
+	// Room for the longest message in any script, with its selection.
+	r.Body = http.MaxBytesReader(w, r.Body, 512<<10)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(v); err != nil {

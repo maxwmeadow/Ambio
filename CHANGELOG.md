@@ -14,6 +14,7 @@ leave out details they would never look for.
 ### Fixed
 
 - **Dictate for as long as you like.** Dictation no longer stops after a minute.
+- **Longer messages.** A message can be up to 50,000 characters, about three times as long as before, in any language.
 - **Dictation keeps your words.** It carries on when you minimize Ambio or change conversation, and closing the panel puts what you said in your draft.
 
 ## [0.2.5] - 2026-12-24

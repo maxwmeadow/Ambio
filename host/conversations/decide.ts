@@ -9,7 +9,8 @@ import { CHAT_DELIVERY, type AgentAccess } from '../../src/shared/agentDelivery.
 import { failureFrom, type AgentFailure } from '../../src/shared/agentFailure.ts'
 import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
 import type { ContextReading } from '../../src/shared/agentContext.ts'
-import { QUEUE_LIMIT, STEER_MAX, type Attention, type ConversationChange, type ConversationSummary, type ConversationTeam, type EffectiveCapability, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
+import { characters, MESSAGE_LIMIT } from '../../src/shared/messageLimits.ts'
+import { QUEUE_LIMIT, type Attention, type ConversationChange, type ConversationSummary, type ConversationTeam, type EffectiveCapability, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
 import type { SentAttachment } from '../../src/shared/remote/attachments.ts'
 import { route } from '../../src/shared/remote/routes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
@@ -234,7 +235,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
     case 'steer': {
       if (!state) return refuse('not-found', 'No such conversation')
       const text = command.text.trim()
-      if (!text || text.length > STEER_MAX) return refuse('invalid', `Enter a message of up to ${STEER_MAX.toLocaleString('en-US')} characters`)
+      if (!text || text.length > MESSAGE_LIMIT) return refuse('invalid', `Enter a message of up to ${characters(MESSAGE_LIMIT)}`)
       const turnId = state.summary.activeTurnId
       if (state.summary.status !== 'running' || !turnId) return refuse('conflict', 'The agent is not working now; send the message instead', 'conflict')
       if (!route(state.summary.client)?.canSteer) return refuse('invalid', 'This agent takes no messages while it works; queue it instead')

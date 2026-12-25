@@ -2353,6 +2353,11 @@ Codex and Muse send `turn/steer` with the active turn as precondition, and an AC
 steers its session. Each accepted message is recorded as a `sent` event in
 the transcript. Ambio chat and routes without live steering stop the active
 turn and send the correction as a new message in the same conversation.
+A message holds up to 50,000 characters (`src/shared/messageLimits.ts`, and
+`maxMessageLength` in the daemon, which counts UTF-16 units as the app does).
+Hosts that take the prompt only as an argument (Cursor, Copilot's print
+fallback) are given a file to read when it would not fit a command line
+(`fitArguments` in `electron/agentDelivery.ts`).
 The composer shares one slot for Send and Stop. The CLI turn card appears as
 soon as Send is pressed, with the same message ID through save and launch.
 

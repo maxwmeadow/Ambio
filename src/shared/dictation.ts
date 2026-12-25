@@ -1,3 +1,5 @@
+import { MESSAGE_LIMIT } from './messageLimits.ts'
+
 export const DICTATION_SAMPLE_RATE = 16_000
 /** The most audio decoded at once, inside Whisper's 30 second window. Recordings have no limit. */
 export const DICTATION_MAX_SAMPLES = DICTATION_SAMPLE_RATE * 28
@@ -15,15 +17,12 @@ export interface DictationBridge {
 /** Where dictation goes in a draft: the selection when it started, against the draft it was taken from. */
 export type DictationSelection = { text: string; start: number; end: number }
 
-/** Longest message a draft may hold: archd's limit on a work order's note. */
-export const DRAFT_LIMIT = 16_000
-
 /**
  * A draft with a transcript put where the cursor was, spaced from its
  * neighbours. A draft that changed since dictation began gets the transcript
  * at its end. Undefined when the draft has no room left.
  */
-export function dictatedDraft(draft: string, transcript: string, selection: DictationSelection, limit = DRAFT_LIMIT) {
+export function dictatedDraft(draft: string, transcript: string, selection: DictationSelection, limit = MESSAGE_LIMIT) {
   const sameDraft = draft === selection.text
   const before = draft.slice(0, sameDraft ? selection.start : draft.length)
   const after = sameDraft ? draft.slice(selection.end) : ''

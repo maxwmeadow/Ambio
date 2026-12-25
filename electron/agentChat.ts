@@ -18,6 +18,7 @@ import type { MappingBinding } from '../src/shared/agentDelivery.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { nativeFileTargets, patchFileTargets, scopedFileTargets } from './agentFileTargets.ts'
 import { hideTitle, TITLE_INSTRUCTION } from '../src/shared/conversationTitle.ts'
+import { characters, CHAT_INPUT_LIMIT } from '../src/shared/messageLimits.ts'
 import { forkedRequest } from '../src/shared/conversationFork.ts'
 
 type Json = Record<string, any>
@@ -690,7 +691,7 @@ export class AgentChat {
   async commands(workspaceId: string) { return this.runtimeCommands(await this.runtime(workspaceId)) }
 
   async send(input: ChatSendInput) {
-    if (!input || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 32000 || (input.plan !== undefined && typeof input.plan !== 'boolean')) throw new Error('Enter a message of up to 32,000 characters.')
+    if (!input || typeof input.text !== 'string' || !input.text.trim() || input.text.length > CHAT_INPUT_LIMIT || (input.plan !== undefined && typeof input.plan !== 'boolean')) throw new Error(`Enter a message of up to ${characters(CHAT_INPUT_LIMIT)}.`)
     const conversation = this.get(input.conversationId)
     const requestId = input.requestId
     if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId))) throw new Error('Invalid message receipt.')

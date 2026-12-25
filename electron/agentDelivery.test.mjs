@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { DeliveryRunner, thoughtLine, deliveryArguments, deliveryTargets, findDeliveryCli, checkDeliveryMessage } from './agentDelivery.ts'
+import { DeliveryRunner, thoughtLine, deliveryArguments, deliveryTargets, findDeliveryCli, checkDeliveryMessage, fitArguments } from './agentDelivery.ts'
 import { buildHosts } from './agentInstallers.ts'
 import { CLI_CLIENTS } from '../src/shared/agentDelivery.ts'
 
@@ -44,6 +44,24 @@ test('long runs retain every event and compact growing snapshots without losing 
   assert.ok(restored[1100].text.endsWith('199'))
   assert.equal(runner.events('ws', run.key, 1000).length, 101)
   assert.ok(fs.statSync(path.join(directory, `${run.key}.events.jsonl`)).size < 4 * 1024 * 1024)
+})
+
+test('a prompt too long for a command line reaches the agent through a file', async t => {
+  const root = fixture(t), directory = path.join(root, 'receipts')
+  const file = path.join(root, 'prompt.md')
+  assert.deepEqual(fitArguments(['-p', 'x'.repeat(24_000)], file, 'win32'), ['-p', 'x'.repeat(24_000)])
+  assert.equal(fs.existsSync(file), false)
+  // Quoting makes these longer than they look.
+  assert.notEqual(fitArguments(['"'.repeat(20_000)], file, 'win32')[0][0], '"')
+  assert.notEqual(fitArguments(['語'.repeat(50_000)], file, 'linux')[0][0], '語')
+
+  const prompt = '語"\\ '.repeat(12_500)
+  const code = `const file = process.argv[1].match(/the whole file (.*) first\\./)[1]; console.log(JSON.stringify({ kind: 'text', text: String(require('fs').readFileSync(file, 'utf8').length) }))`
+  const runner = new DeliveryRunner(directory, testSpawn)
+  const run = await runner.start(input(root, { hostId: 'cursor-cli', prompt, stdin: undefined, args: ['-e', code, prompt], driver: { resumable: false, read: line => ({ events: [JSON.parse(line)] }) } }))
+  await state(runner, 'ws', 'completed', run.key)
+  assert.equal(runner.events('ws', run.key)[0].text, String(prompt.length))
+  assert.equal(fs.existsSync(path.join(directory, `${run.key}.prompt.md`)), false)
 })
 
 test('connected drivers publish each tool phase once, scoped to the actual checkout', async t => {

@@ -63,7 +63,8 @@ import type { SessionInput } from './sessionListModel'
 import { Sender, useSessionLinks } from './SessionLinks'
 import { turnNotice } from '../../shared/agentSessions'
 import { useComposerDictation } from './useComposerDictation'
-import { DRAFT_LIMIT as NOTE_LIMIT, dictatedDraft } from '../../shared/dictation'
+import { dictatedDraft } from '../../shared/dictation'
+import { characters, MESSAGE_LIMIT } from '../../shared/messageLimits'
 import { DictationWaveform } from './DictationWaveform'
 import { TUTORIAL_QUESTION } from '../../shared/tutorial'
 import { useTutorialChat } from './useTutorialChat'
@@ -1047,6 +1048,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       }
       const problem = commandError(note, toChat ? AMBIO_CHAT_CLIENT : inProgress ? openRun?.hostId : runHost?.id)
       if (problem) { setError(problem); return }
+      if (!toChat && forkNote(note.trim()).length > MESSAGE_LIMIT) {
+        setError(`This message and the forked conversation exceed ${characters(MESSAGE_LIMIT)}. Shorten the message or fork from an earlier reply.`)
+        return
+      }
     }
     const after = openRun ?? waitsFor
     if ((inProgress || waitsFor && !retry.current) && currentThreadId) {
@@ -1185,7 +1190,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
                 }))) return
                 setEditingQueued(null)
               }}>
-                <textarea name="message" aria-label="Edit queued message" defaultValue={text} maxLength={16000} required autoFocus />
+                <textarea name="message" aria-label="Edit queued message" defaultValue={text} maxLength={MESSAGE_LIMIT} required autoFocus />
                 <button type="submit">Save</button><button type="button" onClick={() => setEditingQueued(null)}>Cancel edit</button>
               </form> : <>
                 <p title={text}>{text}</p>
@@ -1265,7 +1270,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             event.preventDefault()
             void window.ambio.saveAttachment(graph.workspaceId, { kind: 'text', text }).then(item => attachOutside([item]), attachFailed)
           }}
-          maxLength={NOTE_LIMIT} rows={2} placeholder={waitingForTranscript ? 'Transcribing…' : caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : inProgress ? 'Write a follow-up…' : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
+          maxLength={MESSAGE_LIMIT} rows={2} placeholder={waitingForTranscript ? 'Transcribing…' : caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : inProgress ? 'Write a follow-up…' : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
           if (dictationPhase || event.nativeEvent.isComposing || event.keyCode === 229) return
           if (commandsOpen && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setCommandsDismissed(true); return }
           if (commandsOpen && commandRows.length) {

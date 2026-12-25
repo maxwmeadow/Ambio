@@ -1,5 +1,5 @@
 import { questionAnswers } from '@shared/agentQuestions.ts'
-import { STEER_MAX } from '@shared/remote/changes.ts'
+import { MESSAGE_LIMIT } from '@shared/messageLimits.ts'
 import { forkedNote } from '@shared/conversationFork.ts'
 import { ReplyFiles, type ReplyLookup } from '@shared/remote/client/replyFiles.ts'
 import { useReadMarker } from '../remote/useReadMarker'
@@ -524,7 +524,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               : (
                 <Composer inputRef={input} agents={agents} choice={choice} onChange={change} onAgent={switchAgent} continues={isNew || !state ? undefined : item => continuesConversation(item, { ...state.summary, model: last?.model })}
                   text={sendingFirst ? '' : text} onText={setText} onSend={sending => { void send(sending) }}
-                  working={working} onSteer={outgoing.length <= STEER_MAX ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || phase === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
+                  working={working} onSteer={outgoing.length <= MESSAGE_LIMIT ? () => { void steer() } : undefined} onQueue={sending => { void queue(sending) }} onStop={!conversationId || phase === 'stopping' ? undefined : () => { tap(); void run('stop', { conversationId }) }}
                   busy={busy} disabled={!online || !!paused || !agent || !workspaceId || !!opening} isNew={isNew}
                   placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
                   accessNote={agent ? accessNote(agent, preferences) : undefined}

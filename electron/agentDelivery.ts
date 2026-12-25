@@ -37,6 +37,7 @@ export interface ConversationTitle {
 import { TaskTracker, readClaudeTasks } from './backgroundTasks.ts'
 import { TodoTracker } from './agentTodos.ts'
 import { currentTodos } from '../src/shared/agentTodos.ts'
+import { characters, MESSAGE_LIMIT } from '../src/shared/messageLimits.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import type { CommandCall } from '../src/shared/agentCommands.ts'
 
@@ -286,6 +287,21 @@ export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspa
   return deliveryPlan(hostId, mcp, workspaceId, prompt, turn).args
 }
 
+/**
+ * A command line short enough to start. Some hosts take the prompt only as an
+ * argument, and it is the only one that grows with what a person wrote. Windows
+ * allows 32,767 characters for the whole line, quoting included, and Linux
+ * 128 KiB for one argument; a longer prompt goes to `file` for the agent to read.
+ */
+export function fitArguments(args: string[], file: string, platform = process.platform): string[] {
+  return args.map(arg => {
+    const size = platform === 'win32' ? arg.length + (arg.match(/["\\]/g)?.length ?? 0) : Buffer.byteLength(arg)
+    if (size <= (platform === 'win32' ? 24_000 : 100_000)) return arg
+    fs.writeFileSync(file, arg, { mode: 0o600 })
+    return `Read the whole file ${file} first. It holds the person's request, which was too long to pass here. Then do what it asks.`
+  })
+}
+
 export interface RunInput {
   codex?: Pick<CodexAppServerTurn, 'resume' | 'model' | 'effort' | 'approval' | 'reviewer' | 'review' | 'compact' | 'images' | 'skill'>
   codexTransport?: DeliveryRun['codexTransport']
@@ -452,6 +468,7 @@ export class DeliveryRunner {
 
   private file(key: string): string { return join(this.directory, `${key}.json`) }
   private eventsFile(key: string): string { return join(this.directory, `${key}.events.jsonl`) }
+  private promptFile(key: string): string { return join(this.directory, `${key}.prompt.md`) }
   private memoryFile(key: string): string { return join(this.directory, `${key}.memory.json`) }
   private sessionsFile(): string { return join(this.directory, 'sessions.json') }
   private sessions(): Record<string, string> {
@@ -484,7 +501,7 @@ export class DeliveryRunner {
   async steer(workspaceId: string, key: string, text: string): Promise<void> {
     const live = this.live.get(key)
     if (!live || live.run.workspaceId !== workspaceId || live.run.state !== 'running' || !live.run.canSteer) throw new Error('This run is not accepting input. Your draft is kept.')
-    if (typeof text !== 'string' || !text.trim() || text.length > 16000) throw new Error('Enter a message of up to 16,000 characters.')
+    if (typeof text !== 'string' || !text.trim() || text.length > MESSAGE_LIMIT) throw new Error(`Enter a message of up to ${characters(MESSAGE_LIMIT)}.`)
     text = text.trim()
     const stream = this.streams.get(key)
     if (stream) return stream.send(randomUUID(), text)
@@ -1558,7 +1575,9 @@ export class DeliveryRunner {
       input.driver?.preflight?.(readOnly, env, process.platform)
       const startProtocol = input.driver?.startProtocol
       if (!attempt.sdk || !startProtocol) {
-        attach(spawnChild(attempt.args, env), env)
+        const child = spawnChild(fitArguments(attempt.args, this.promptFile(key)), env)
+        child.once('close', () => { fs.rmSync(this.promptFile(key), { force: true }) })
+        attach(child, env)
         return
       }
       this.starting.set(key, run)

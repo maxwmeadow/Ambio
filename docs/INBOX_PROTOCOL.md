@@ -494,7 +494,7 @@ Endpoints (all require the local bearer token):
 | `GET /api/canvas/outbox?workspace=…&peek=1` | `queued` total and `open` count; only `open` drives generic discovery hints |
 | `GET /api/agent/workspace?cwd=…&workspace=…` | Resolve persisted project/root identity |
 
-Limits: 128 KiB request body; 16 KB instruction; 64 KB reply; 100 validated selections;
+Limits: 512 KiB request body; 50,000-character instruction (UTF-16 units, as the app counts); 64 KB reply; 100 validated selections;
 2 MiB attached context; 100 history entries per page (default 50). History excludes large
 context snapshots and lease credentials. It reads messages, claims and replies together
 from one SQLite snapshot. Unknown JSON fields, invalid targets, malformed input and
