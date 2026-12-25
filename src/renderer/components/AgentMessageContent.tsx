@@ -4,7 +4,7 @@ import { isDocumentationFile } from '../../shared/fileKinds'
 import type { DbFile } from '../../shared/types'
 import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
-import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, localMediaUrl, messageMediaSource, safeMessageUrlFor, type MessageImageSource } from '../../shared/agentMessageFormat'
+import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, localMediaUrl, messageMediaSource, safeMessageUrlFor, unshownImageText, type MessageImageSource } from '../../shared/agentMessageFormat'
 import { ImageLightbox, useAttachmentPreview } from './AttachmentImage'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '../../shared/codeReference'
 import { resolveFileChipAction } from './fileChipAction'
@@ -236,7 +236,7 @@ function componentsFor(latest: { current: MessageContext }): Components {
     table: ({ children }) => <div className="ambio-inbox__table"><table>{children}</table></div>,
     img: ({ src, alt }) => {
       const source = messageMediaSource(typeof src === 'string' ? src : undefined, latest.current.root)
-      if (!source) return <>{alt ? `[${alt}]` : null}</>
+      if (!source) return <span className="ambio-inbox__image" data-missing="true">{unshownImageText(alt ?? '', typeof src === 'string' ? src : undefined)}</span>
       if (source.media === 'page' && source.kind === 'file') return <MessagePage path={source.path} caption={alt ?? ''} />
       return source.media === 'video' ? <MessageVideo source={source} caption={alt ?? ''} /> : <MessageImage source={source} caption={alt ?? ''} />
     },

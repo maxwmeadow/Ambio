@@ -6,7 +6,7 @@ import type { Image as ImageNode, Nodes, Parents, Root, RootContent, PhrasingCon
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
-import { fileLinkTarget, messageMediaSource, normalizeAgentText, remarkCodeReferences, safeMessageUrl } from '@shared/agentMessageFormat.ts'
+import { fileLinkTarget, messageMediaSource, normalizeAgentText, remarkCodeReferences, safeMessageUrl, unshownImageText } from '@shared/agentMessageFormat.ts'
 import { useReplyImage } from '../remote/replyImages'
 import { Icon } from './Icon'
 import { SideScroll } from './SideScroll'
@@ -209,7 +209,7 @@ function ReplyImage({ node, context }: { node: ImageNode; context: Context }) {
   const caption = node.alt ?? ''
   const source = messageMediaSource(node.url, rootPath)
   const asText = <Text selectable style={base}>{caption ? `[${caption}]` : ''}</Text>
-  if (!source) return asText
+  if (!source) return <Text style={[styles.missing, { borderColor: palette.line, color: palette.muted }]}>{unshownImageText(caption, node.url)}</Text>
   // Videos are never sent to the phone: a quiet card says where they play.
   if (source.media === 'video') return <VideoCard name={caption || (source.kind === 'file' ? source.path : source.url.split(/[?#]/)[0]).split(/[\\/]/).pop() || 'Video'} palette={palette} />
   if (source.kind === 'web') return <FramedImage uri={source.url} caption={caption} palette={palette} />

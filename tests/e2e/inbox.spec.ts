@@ -179,6 +179,10 @@ test('images, videos and pages the agent links in its reply show there, and miss
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-reply-image-'))
   const chart = path.join(dir, 'bundle sizes.png')
   fs.copyFileSync(path.resolve('docs/design-explorations/branding/comparison.png'), chart)
+  // Named the way the computer writes it: backslashes on Windows, one before a dot.
+  const shot = path.join(dir, '.shots', 'front.png')
+  fs.mkdirSync(path.dirname(shot))
+  fs.copyFileSync(chart, shot)
   const clip = path.join(dir, 'repro run.webm')
   fs.copyFileSync(path.resolve('tests/e2e/fixtures/reply-video.webm'), clip)
   const mockup = path.join(dir, 'mockup.html')
@@ -190,7 +194,7 @@ test('images, videos and pages the agent links in its reply show there, and miss
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1400, height: 900 })
     const now = Date.now()
-    const body = `Here are the bundle sizes.\n\n![Bundle sizes](<${chart.replace(/\\/g, '/')}>)\n\n![Old chart](<${path.join(dir, 'gone.png').replace(/\\/g, '/')}>)\n\n![The repro](<${clip.replace(/\\/g, '/')}>)\n\n![Old run](<${path.join(dir, 'gone.mp4').replace(/\\/g, '/')}>)\n\n![Size badge](https://example.com/badge.png)\n\n![Checkout mockup](<${mockup.replace(/\\/g, '/')}>)`
+    const body = `Here are the bundle sizes.\n\n![Bundle sizes](<${chart.replace(/\\/g, '/')}>)\n\n![Old chart](<${path.join(dir, 'gone.png').replace(/\\/g, '/')}>)\n\n![The repro](<${clip.replace(/\\/g, '/')}>)\n\n![Old run](<${path.join(dir, 'gone.mp4').replace(/\\/g, '/')}>)\n\n![Size badge](https://example.com/badge.png)\n\n![Checkout mockup](<${mockup.replace(/\\/g, '/')}>)\n\n![Rain front](${shot})\n\n![Layered plan](out/plan.psd)`
     const message = { id: 'image-1', workspaceId: 'demo', sheetId: null, note: 'Chart the bundle sizes', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
       status: 'answered', threadId: 'image-1', createdAt: now - 60_000, deliveredTo: null, answerAnnotationId: null,
       reply: { agent: 'codex', body, createdAt: now - 30_000 } }
@@ -207,6 +211,8 @@ test('images, videos and pages the agent links in its reply show there, and miss
     await expect(image.locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/)
     await expect.poll(() => image.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
     await expect(panel.getByText('gone.png is not on this computer.')).toBeVisible()
+    await expect.poll(() => panel.getByRole('button', { name: 'Show Rain front large' }).locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect(panel.getByText('Image not shown: Layered plan (plan.psd)')).toBeVisible()
     // The video plays from disk and can seek, which needs the media address's byte ranges.
     const video = panel.locator('video[aria-label="The repro"]')
     await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).duration)).toBeGreaterThan(1.5)

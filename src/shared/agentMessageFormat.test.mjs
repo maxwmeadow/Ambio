@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { architectureLinkTarget, fileLinkTarget, localMediaPath, localMediaUrl, messageImageSource, messageMediaSource, normalizeAgentText, safeMessageUrlFor, splitInlineNumberedLists } from './agentMessageFormat.ts'
+import { architectureLinkTarget, fileLinkTarget, localMediaPath, localMediaUrl, messageImageSource, messageMediaSource, normalizeAgentText, safeMessageUrlFor, slashImagePaths, splitInlineNumberedLists, unshownImageText } from './agentMessageFormat.ts'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import Markdown from 'react-markdown'
 import { codeReferenceFromText } from './codeReference.ts'
 
 const inlineFilePath = (text, files) => codeReferenceFromText(text, files)?.relPath ?? null
@@ -47,6 +50,36 @@ test('a file link is read as a project path with its line range', () => {
   assert.deepEqual(fileLinkTarget('file:///C:/elsewhere/notes%20one.md', root), { absolute: 'C:/elsewhere/notes one.md' })
   assert.equal(fileLinkTarget('file:///home/me/shop/a.ts', '/home/me/shop')?.relPath, 'a.ts')
   assert.equal(fileLinkTarget('https://example.com', root), null)
+})
+
+test('an image named by a Windows path survives Markdown', () => {
+  const root = 'G:\\proj'
+  const shown = target => {
+    let source
+    const img = ({ src }) => { source = messageImageSource(src, root); return null }
+    renderToStaticMarkup(createElement(Markdown, { components: { img }, urlTransform: safeMessageUrlFor }, normalizeAgentText(`Look: ![A front](${target})`, root)))
+    return source?.path
+  }
+  assert.equal(shown('C:\\Users\\me\\AppData\\Local\\Temp\\shots\\front.png'), 'C:/Users/me/AppData/Local/Temp/shots/front.png')
+  assert.equal(shown('C:\\Users\\me\\.claude\\_out\\a.png'), 'C:/Users/me/.claude/_out/a.png')
+  assert.equal(shown('C:\\\\Users\\\\me\\\\a.png'), 'C:/Users/me/a.png')
+  assert.equal(shown('<C:\\My Shots\\a b.png> "Title"'), 'C:/My Shots/a b.png')
+  assert.equal(shown('G:\\proj\\Logs\\.cache\\a.png'), 'G:/proj/Logs/.cache/a.png')
+  assert.equal(shown('Logs\\a.png'), 'G:/proj/Logs/a.png')
+  assert.equal(shown('my\\_chart.png'), 'G:/proj/my_chart.png')
+  assert.equal(shown('C:/shots/a.png'), 'C:/shots/a.png')
+})
+
+test('only image paths outside code get their slashes changed', () => {
+  const image = '![a](C:\\x\\a.png)'
+  for (const text of [`Write \`${image}\` here`, `\`\`\`md\n${image}\n\`\`\``, `~~~\n${image}`, 'Run C:\\x\\a.exe', '![a](https://x.test/a\\b.png)']) assert.equal(slashImagePaths(text), text)
+  assert.equal(slashImagePaths(`\`\`\`\n${image}\n\`\`\`\n\`x\` ${image}`), `\`\`\`\n${image}\n\`\`\`\n\`x\` ![a](C:/x/a.png)`)
+})
+
+test('an image that cannot be shown is named', () => {
+  assert.equal(unshownImageText('The plan', 'out/plan.psd'), 'Image not shown: The plan (plan.psd)')
+  assert.equal(unshownImageText('The plan', ''), 'Image not shown: The plan')
+  assert.equal(unshownImageText('', undefined), 'An image could not be shown.')
 })
 
 test('an image the agent linked is found however it named the file', () => {

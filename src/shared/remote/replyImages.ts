@@ -8,7 +8,7 @@
  * conversation names, inside the project, the turn's worktree or Codex's own
  * generated images, up to the attachments' size limit.
  */
-import { messageImageSource } from '../agentMessageFormat.ts'
+import { messageImageSource, slashImagePaths } from '../agentMessageFormat.ts'
 import { REMOTE_ATTACHMENT_MAX_BYTES, UPLOAD_CHUNK_BYTES, formatBytes } from './attachments.ts'
 
 /** Largest image a phone reads: the same limit as what it uploads. */
@@ -69,7 +69,7 @@ const IMAGE_LINK = /!\[(?:[^\]\\]|\\.)*\]\(\s*(?:<([^>\n]*)>|([^\s)]+))(?:\s+(?:
  */
 export function replyImagePaths(text: string, projectRoot?: string): string[] {
   const paths: string[] = []
-  for (const match of text.matchAll(IMAGE_LINK)) {
+  for (const match of slashImagePaths(text).matchAll(IMAGE_LINK)) {
     const source = messageImageSource((match[1] ?? match[2] ?? '').replace(/\\([^\w\s])/g, '$1'), projectRoot)
     if (source?.kind === 'file' && !paths.includes(source.path)) paths.push(source.path)
   }

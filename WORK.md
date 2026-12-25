@@ -682,6 +682,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-25 `reply-image-backslashes` An image an agent names with a Windows path (`C:\Users\me\a.png`) shows in the reply; Markdown had eaten or encoded its backslashes, leaving `[caption]`. The same rule covers the phone and the host's check of what a phone may read. An image that cannot be shown now says so, and agents are told to write forward slashes. (`main`)
 - 2026-12-25 `message-limit-50k` Messages hold up to 50,000 characters, was 16,000 (Max), from one shared limit for the desktop, phone, host and daemon. The daemon counted bytes, so long messages in other scripts were refused; it now counts as the app does. A prompt too long for a command line reaches Cursor and Copilot's print mode through a file. (`main`)
 - 2026-12-25 `dictation-no-limit` Desktop dictation has no time limit: audio is decoded in segments of up to 28 seconds. Hiding the window or changing conversation no longer discards a recording, and closing the panel, losing the microphone or filling the draft commits its words. A 75-second recording ran through in the app on Windows. (`main`)
 - 2026-12-24 `release-dictation-cache-check` Tried cached engines in a Windows package built from only the files the cache restores: nothing recompiled, the installer holds the same engines, they transcribe two spoken clips word for word like 0.2.4, and both dictation app tests pass with them. Built on one Windows PC, not from a GitHub cache, and not installed. (`claude/release-engine-cache`)

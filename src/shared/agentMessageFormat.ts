@@ -189,6 +189,25 @@ function escapeParagraphAsterisks(paragraph: string): string {
   return result + paragraph.slice(last)
 }
 
+/** Code, which is shown as written, or an image link up to the end of its target. */
+const CODE_OR_IMAGE = /(?:^|\n)[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t]*\1[`~]*(?=\s|$)|$)|(?<!`)(`+)(?!`)[\s\S]*?[^`]\2(?!`)|(!\[(?:[^\]\\]|\\.){0,1000}\]\(\s*)(<[^>\n]*>|[^\s)]+)/g
+
+/**
+ * Image paths written the Windows way, with forward slashes. Markdown reads a
+ * backslash before punctuation as an escape (C:\Users\me\.codex loses one) and
+ * percent-encodes the rest, so the path has to be put right before it is parsed.
+ */
+export function slashImagePaths(text: string): string {
+  if (!text.includes('\\') || !text.includes('![')) return text
+  return text.replace(CODE_OR_IMAGE, (whole, _fence, _ticks, opening?: string, target?: string) => {
+    if (!opening || !target) return whole
+    const path = target.replace(/^</, '')
+    // A web address, or a name with only Markdown's own escapes (my\_chart.png).
+    if (/^(?!file:)[a-z][a-z0-9+.-]+:/i.test(path) || !/\\[a-z0-9.]/i.test(path)) return whole
+    return opening + target.replace(/\\+(?![()<>])/g, '/')
+  })
+}
+
 export function normalizeAgentText(text: string, projectRoot?: string): string {
   let result = text.replace(/\u0008/g, 'b').replace(/\u000c/g, 'f').replace(/\r\n/g, '\n')
 
@@ -211,7 +230,7 @@ export function normalizeAgentText(text: string, projectRoot?: string): string {
     // Not inside a file:// link target, where the full path is the address.
     result = result.replace(new RegExp(`(?<!file:\\/\\/\\/?)${pattern}[\\\\/]`, 'gi'), '')
   }
-  return escapeUnpairedInnerAsterisks(result)
+  return escapeUnpairedInnerAsterisks(slashImagePaths(result))
 }
 
 export interface FileLinkTarget {
@@ -295,6 +314,13 @@ export function messageMediaSource(src: string | undefined, projectRoot?: string
   return source.kind === 'web' || isImagePath(named) ? { ...source, media: 'image' } : null
 }
 
+/** What stands in for an image whose target names nothing that can be shown. */
+export function unshownImageText(caption: string, src?: string): string {
+  const name = src && !/^data:/i.test(src) ? src.split(/[?#]/)[0].split(/[\\/]/).pop() ?? '' : ''
+  const what = caption && name ? `${caption} (${name})` : caption || name
+  return what ? `Image not shown: ${what}` : 'An image could not be shown.'
+}
+
 /** The scheme the desktop serves a local video through, so the player can seek it. */
 export const LOCAL_MEDIA_SCHEME = 'ambio-media'
 
@@ -312,7 +338,7 @@ export function localMediaPath(url: string): string | null {
  * What an agent Ambio runs is told about images, once per session: Ambio shows
  * what messageImageSource reads, and no agent knows that on its own.
  */
-export const IMAGE_INSTRUCTION = 'Ambio shows images and videos in your replies. When the person asks to see something, or a picture would explain it better than text (a chart, diagram, mockup or screenshot), save it as a PNG, JPG, GIF, WebP or SVG file and put it in your reply as ![short caption](path), with a path relative to the project or an absolute one. A screen recording goes the same way, as an MP4 or WebM file; it plays on the computer but not in the phone app, so also say in a sentence what it shows. An interactive page (an HTML file, with its scripts and styles in the same folder) goes the same way and opens in the Browser panel in Ambio.'
+export const IMAGE_INSTRUCTION = 'Ambio shows images and videos in your replies. When the person asks to see something, or a picture would explain it better than text (a chart, diagram, mockup or screenshot), save it as a PNG, JPG, GIF, WebP or SVG file and put it in your reply as ![short caption](path), with a path relative to the project or an absolute one, written with forward slashes (C:/shots/a.png). A screen recording goes the same way, as an MP4 or WebM file; it plays on the computer but not in the phone app, so also say in a sentence what it shows. An interactive page (an HTML file, with its scripts and styles in the same folder) goes the same way and opens in the Browser panel in Ambio.'
 
 /**
  * Images an agent made but did not link (Codex's own image generation), as
