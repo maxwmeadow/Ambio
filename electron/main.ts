@@ -4,12 +4,12 @@ import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
 import { ResumeScheduler } from './resumeScheduler'
 import { TeamEngine, TeamEndpoint, type EndedTurn } from './agentTeams'
-import { AgentSessions, cardAllows, type SessionCaller } from './agentSessions'
+import { AgentSessions, cardAllows, type SessionCaller, type SessionClient } from './agentSessions'
 import { AgentScreen } from './agentScreen'
 import type { ScreenReply } from '../src/shared/agentScreen'
 import { AgentQuestions } from './agentQuestions'
 import { requestTitle } from '../src/shared/agentSessions'
-import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type TeamSession, type AgentTeam } from '../src/shared/agentTeams'
+import { AMBIO_CHAT_CLIENT, teamClientIds, teamClients, teamLead, type TeamMember, type TeamSession, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
 import { memoryClientName, type MemoryView } from '../src/shared/memory'
@@ -2962,6 +2962,8 @@ function setupIPC(): void {
   const startAgentTurn = async (input: {
     workspaceId: string; threadId?: string; member: TeamMember; text: string; where?: 'here' | 'worktree'; access?: string
     team?: { sessionId: string; taskId?: string }; title?: string; created?: (threadId: string) => void
+    /** A new conversation that `member` leads with this saved team. */
+    leads?: { id: string; access: Record<string, AgentAccess> }
   }): Promise<{ threadId: string; runKey?: string; access?: string }> => {
       const member = input.member
       if (member.client === AMBIO_CHAT_CLIENT) {
@@ -2971,6 +2973,7 @@ function setupIPC(): void {
           if (!member.connection) throw new Error('This team member uses Ambio chat without a connection.')
           id = (await agentChat!.create(input.workspaceId, member.connection, member.model)).id
           nameConversation({ workspaceId: input.workspaceId, threadId: id, title: input.title ?? input.text.split(/\r?\n/).find(line => line.trim())?.slice(0, 70) ?? 'Team task', source: 'agent' })
+          if (input.leads) teamEngine!.bindLead(input.workspaceId, `chat:${id}`, input.leads.id, { memberAccess: input.leads.access })
           input.created?.(`chat:${id}`)
         }
         await agentChat!.send({ conversationId: id, text: input.text, ...(member.model ? { model: member.model } : {}), ...(member.model && member.thinking ? { thinking: member.thinking } : {}) })
@@ -2991,6 +2994,7 @@ function setupIPC(): void {
           workspaceId: input.workspaceId, messageId, hostId: member.client,
           ...(member.model ? { model: member.model } : {}), ...(member.thinking ? { thinking: member.thinking } : {}),
           ...(input.access ? { access: input.access as DeliveryRequest['access'] } : {}), ...(input.where ? { where: input.where } : {}),
+          ...(input.leads ? { team: input.leads.id, teamAccess: input.leads.access } : {}),
         }, { resume: true, ...(input.team ? { team: input.team } : {}) })
         if (!input.team && result.run.state === 'launch-failed') throw new Error(result.run.detail || 'The agent did not start.')
         return { threadId, runKey: result.run.key, ...('access' in result && result.access ? { access: result.access } : {}) }
@@ -3038,6 +3042,7 @@ function setupIPC(): void {
       for (const window of BrowserWindow.getAllWindows()) window.webContents.send('team-sessions:changed', { workspaceId, sessions })
       for (const session of sessions) hostRuntime?.teamed(workspaceId, session.lead.threadId)
     },
+    leadMoved: (workspaceId, from, to) => agentSessions?.moved(workspaceId, from, to),
     teamsChanged: teams => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('teams:changed', teams) },
   }, () => new Set([...CLI_CLIENTS.map(client => client.id), AMBIO_CHAT_CLIENT]))
   // ─── Sessions agents start and message (electron/agentSessions.ts) ─────────
@@ -3046,6 +3051,13 @@ function setupIPC(): void {
     try { const conversation = id ? agentChat!.cached(id).conversation : undefined; return conversation?.workspaceId === workspaceId ? conversation : undefined } catch { return undefined }
   }
   const sessionCards = new Set<{ workspaceId: string }>()
+  /** A client as a session gets it: with its access levels, whether or not it can run now. */
+  const sessionClient = (id: string): SessionClient => {
+    if (id === AMBIO_CHAT_CLIENT) return { id, label: 'Ambio chat', asks: true }
+    const target = availableTargets().find(host => host.id === id)
+    const levels = target && accessLevels(target)
+    return { id, label: clientLabel(id), ...(levels?.length ? { levels } : {}) }
+  }
   // One no agent or person has named yet goes by its first message, as the lists show it.
   const named = <T extends { id: string; title?: string }>(item: T): T => {
     if (item.title) return item
@@ -3072,16 +3084,31 @@ function setupIPC(): void {
     caller: sessionCaller,
     last: (workspaceId, threadId) => {
       const chat = chatOf(workspaceId, threadId)
-      if (chat) return { client: AMBIO_CHAT_CLIENT, ...(chat.model ? { model: chatRouteModel(chat.providerId, chat.model) } : {}), ...(chat.thinking ? { thinking: chat.thinking } : {}) }
+      const led = teamEngine?.ofThread(workspaceId, threadId)
+      const team = led && !led.task ? { team: teamClients(led.session.team).map(client => {
+        const access = led.session.lead.memberAccess?.[client] ?? led.session.lead.access
+        return { client, ...(access && sessionClient(client).levels ? { access: access as AgentAccess } : {}) }
+      }) } : {}
+      if (chat) return { client: AMBIO_CHAT_CLIENT, ...team, ...(chat.model ? { model: chatRouteModel(chat.providerId, chat.model) } : {}), ...(chat.thinking ? { thinking: chat.thinking } : {}) }
       const run = deliveryRunner.list(workspaceId).filter(item => item.threadId === threadId && item.state !== 'launch-failed').sort((a, b) => b.startedAt - a.startedAt)[0]
-      return run && { client: currentClientId(run.hostId), ...(run.model ? { model: run.model } : {}), ...(run.thinking ? { thinking: run.thinking } : {}), ...(run.access ? { access: run.access } : {}) }
+      return run && { client: currentClientId(run.hostId), ...team, ...(run.model ? { model: run.model } : {}), ...(run.thinking ? { thinking: run.thinking } : {}), ...(run.access ? { access: run.access } : {}) }
     },
     clients: () => [
-      ...availableTargets().filter(host => host.route === 'run' && host.available).map(host => { const levels = accessLevels(host); return { id: host.id, label: clientLabel(host.id), ...(levels?.length ? { levels } : {}) } }),
-      ...(chatProviders.list().some(chatProviderUsable) ? [{ id: AMBIO_CHAT_CLIENT, label: 'Ambio chat', asks: true }] : []),
+      ...availableTargets().filter(host => host.route === 'run' && host.available).map(host => sessionClient(host.id)),
+      ...(chatProviders.list().some(chatProviderUsable) ? [sessionClient(AMBIO_CHAT_CLIENT)] : []),
     ],
+    teams: () => teamEngine!.list().map(team => {
+      const lead = teamLead(team, teamMemberAvailable)
+      return { id: team.id, name: team.name || 'Team', leadName: memberName(lead ?? team.lead[0]!), ...(lead ? { lead: lead.client } : {}), roles: team.roles.map(role => role.name), clients: teamClients(team).map(sessionClient) }
+    }),
     models: client => client === AMBIO_CHAT_CLIENT ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
-    startTurn: input => {
+    startTurn: ({ team: leads, ...input }) => {
+      if (leads) {
+        const team = teamEngine!.list().find(item => item.id === leads.id)
+        const member = team && teamLead(team, teamMemberAvailable)
+        if (member?.client !== input.client) throw new Error('The team’s lead changed. Start the session again.')
+        return startAgentTurn({ ...input, member, leads })
+      }
       const chat = input.client === AMBIO_CHAT_CLIENT ? chatRouteModelParts(input.model ?? '') ?? undefined : undefined
       const connection = chat?.providerId ?? chatProviders.list().find(chatProviderUsable)?.id
       const model = input.client === AMBIO_CHAT_CLIENT ? chat?.model : input.model

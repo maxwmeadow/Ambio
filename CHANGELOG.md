@@ -15,6 +15,7 @@ leave out details they would never look for.
 
 - **Phone notifications** when an agent needs you, finishes or can’t finish. Only your iPhone can read what they say. Needs an Ambio account on your computer.
 - **The Dynamic Island follows your work by itself** when you send a message or open a running conversation. Turn it off under Notifications on the phone.
+- **Agents can start a session with one of your teams**, not only a single agent. Nobody on it gets more access than the agent that started it.
 - **JetBrains AI Assistant and Air** can use Ambio. Turn it on in the IDE’s MCP settings after adding it.
 
 ### Fixed

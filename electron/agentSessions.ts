@@ -64,6 +64,22 @@ export interface SessionClient {
   asks?: boolean
 }
 
+/** A saved team a session can start with. */
+export interface SessionTeam {
+  id: string
+  name: string
+  /** Its lead as the person reads it, with the model. */
+  leadName: string
+  /** The client that would lead now; unset when none of its leads can run. */
+  lead?: string
+  roles: string[]
+  /** Every client that may work in it, backups included. */
+  clients: SessionClient[]
+}
+
+/** An agent of a session and the level it runs at; none for a client's own. */
+export type SessionSeat = CardReach['runs'][number]
+
 export interface SessionStart {
   workspaceId: string
   threadId?: string
@@ -74,6 +90,8 @@ export interface SessionStart {
   where?: 'here' | 'worktree'
   text: string
   title?: string
+  /** Starts the conversation with this team, led by `client`; each client at its level. */
+  team?: { id: string; access: Record<string, AgentAccess> }
   /** Told a new conversation's id before its agent starts. */
   created?: (threadId: string) => void
 }
@@ -89,10 +107,11 @@ export interface SessionHost {
   read(id: string): Promise<ConversationState | undefined>
   /** The turn a session is running now. */
   caller(workspaceId: string, threadId: string): SessionCaller | undefined
-  /** How a session last ran, to run it that way again. */
-  last(workspaceId: string, threadId: string): { client: string; model?: string; thinking?: string; access?: AgentAccess } | undefined
+  /** How a session last ran, to run it that way again; `team`, those its lead can hand work to. */
+  last(workspaceId: string, threadId: string): { client: string; model?: string; thinking?: string; access?: AgentAccess; team?: SessionSeat[] } | undefined
   /** The clients that can start here now. */
   clients(): SessionClient[]
+  teams(): SessionTeam[]
   models(client: string): Promise<ModelOption[]>
   startTurn(input: SessionStart): Promise<{ threadId: string }>
   steer(workspaceId: string, threadId: string, text: string): Promise<boolean>
@@ -118,6 +137,9 @@ interface Saved { links: SessionLink[]; awaited: Awaited[]; held: Held[]; notes:
 const clientOf = (client: string) => client === CHAT_DELIVERY ? AMBIO_CHAT_CLIENT : client
 const level = (access: AgentAccess) => AGENT_ACCESS.findIndex(item => item.id === access)
 const lower = (a: AgentAccess, b: AgentAccess) => level(a) <= level(b) ? a : b
+/** What an agent could do without asking. */
+const reach = (seat: SessionSeat): AgentAccess => seat.access ?? (clientOf(seat.client) === AMBIO_CHAT_CLIENT ? 'confirm' : 'full')
+const levelName = (access: AgentAccess) => AGENT_ACCESS.find(item => item.id === access)!.label
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
 const cut = (value: string, max: number) => value.length <= max ? value : `${value.slice(0, max)}\n[Cut here.]`
 
@@ -230,8 +252,31 @@ export class AgentSessions {
         ...(links.has(item.id) ? { startedBy: links.get(item.id) } : {}), ...(item.id === me.threadId ? { you: true } : {}),
       })),
       ...(all.length > limit ? { more: all.length - limit } : {}),
-      ...(project.id === me.workspaceId ? { clients: this.host.clients().map(client => client.id) } : {}),
+      ...(project.id === me.workspaceId ? { clients: this.host.clients().map(client => client.id), ...this.teamsOffered() } : {}),
     }
+  }
+
+  private teamsOffered() {
+    const teams = this.host.teams().filter(team => team.lead).map(({ name, roles }) => ({ name, roles }))
+    return teams.length ? { teams } : {}
+  }
+
+  /** The team a call names, and who would lead it. */
+  private team(named: string): SessionTeam & { lead: string } {
+    const teams = this.host.teams()
+    const matches = teams.filter(team => team.id === named || team.name.toLowerCase() === named.toLowerCase())
+    if (!matches.length) throw new Error(teams.length ? `The person has no team "${named}". Use one of: ${teams.map(team => team.name).join(', ')}.` : 'The person has no saved teams.')
+    if (matches.length > 1) throw new Error(`More than one team has that name. Use its id: ${matches.map(team => team.id).join(', ')}.`)
+    const [team] = matches
+    if (!team.lead) throw new Error(`None of ${team.name}’s leads can run here now.`)
+    return { ...team, lead: team.lead }
+  }
+
+  /** The level a client gets from this caller: no higher than its own, else a note for the person, who is then asked. */
+  private seat(me: Me, client: SessionClient): SessionSeat & { over?: string } {
+    if (!client.levels) return { client: client.id, ...(!client.asks && me.caller.access !== 'full' ? { over: `${client.label} runs with full access.` } : {}) }
+    const access = accessAtMost(me.caller.access, client.levels)
+    return access ? { client: client.id, access } : { client: client.id, access: client.levels[0], over: `${client.label} runs at ${levelName(client.levels[0])}, its lowest level.` }
   }
 
   private async search(me: Me, args: Record<string, unknown>) {
@@ -284,20 +329,26 @@ export class AgentSessions {
   private async start(me: Me, args: Record<string, unknown>) {
     this.mayAct(me)
     const message = this.message(args.message)
+    const named = text(args.team)
+    if (named && (text(args.client) || text(args.model) || text(args.thinking))) throw new Error('A team has its own agents and models. Leave out client, model and thinking.')
+    const team = named ? this.team(named) : undefined
     const clients = this.host.clients()
-    const id = text(args.client) || me.caller.client
+    const id = team?.lead ?? (text(args.client) || me.caller.client)
     const client = clients.find(item => item.id === id) ?? clients.find(item => item.label.toLowerCase() === id.toLowerCase())
     if (!client) throw new Error(`${id} cannot start here now. Use one of: ${clients.map(item => item.id).join(', ')}.`)
-    const chosen = await this.model(me, client, args)
+    const chosen = team ? {} : await this.model(me, client, args)
     const running = this.of(me.workspaceId).links.filter(link => this.host.working(me.workspaceId, link.id)).length
     if (running >= MAX_RUNNING) throw new Error(`${running} sessions agents started are running, the most at once in a project. Wait for one to finish or stop one.`)
     const where = args.where === 'worktree' ? 'worktree' as const : 'here' as const
     const title = text(args.title).slice(0, 80) || message.split(/\r?\n/)[0].slice(0, 80)
     const sheet = text(args.sheet)
-    const access = client.levels ? accessAtMost(me.caller.access, client.levels) : undefined
-    const unbounded = !access && !client.asks && me.caller.access !== 'full'
+    // The lead first, then everyone it could hand work to.
+    const seats = [client, ...(team?.clients.filter(item => item.id !== client.id) ?? [])].map(item => this.seat(me, item))
+    const { access } = seats[0]
     const body = sheet ? `${message}\n\nThe plan is on Ambio sheet ${sheet}; read its current revision with Ambio's tools.` : message
     const begin = async () => {
+      // A card can wait a long time: whoever joined the team since then was not allowed, and has no level here.
+      if (team && this.team(team.id).clients.some(item => !seats.some(seat => seat.client === item.id))) throw new Error(`${team.name} has other agents now. Start the session again.`)
       let started = ''
       const link = (threadId: string) => {
         if (started) return
@@ -310,11 +361,12 @@ export class AgentSessions {
       }
       try {
         const turn = await this.host.startTurn({
-          workspaceId: me.workspaceId, client: client.id, ...chosen, ...(access ? { access } : client.levels ? { access: client.levels[0] } : {}), where, title,
+          workspaceId: me.workspaceId, client: client.id, ...chosen, ...(access ? { access } : {}), where, title,
+          ...(team ? { team: { id: team.id, access: Object.fromEntries(seats.flatMap(seat => seat.access ? [[seat.client, seat.access]] : [])) } } : {}),
           text: sessionMessage({ id: me.threadId, title: this.titleOf(me.threadId, me.caller.request) }, body, true), created: link,
         })
         link(turn.threadId)
-        return { session: turn.threadId, title, client: client.id, next: 'It runs on its own, and you get a message when it finishes. Do not poll; end your turn when you have nothing else to do.' }
+        return { session: turn.threadId, title, ...(team ? { team: team.name } : { client: client.id }), next: 'It runs on its own, and you get a message when it finishes. Do not poll; end your turn when you have nothing else to do.' }
       } catch (error) {
         if (started) {
           const saved = this.of(me.workspaceId)
@@ -326,14 +378,15 @@ export class AgentSessions {
         throw error
       }
     }
-    // A client whose lowest level is above the caller's would do more than the caller may.
-    const above = !!client.levels && !access
-    if (!asksPerson(me.caller) && !unbounded && !above) return begin()
-    const runs = unbounded ? `${client.label} runs with full access.` : above ? `${client.label} runs at ${AGENT_ACCESS.find(item => item.id === client.levels![0])!.label}, its lowest level.` : ''
+    // One that cannot go as low as the caller would do more than the caller may.
+    const over = seats.flatMap(seat => seat.over ?? [])
+    if (!asksPerson(me.caller) && !over.length) return begin()
+    const own = where === 'worktree' ? ', in its own worktree' : ''
+    const who = team ? `With your team ${team.name}${own}. ${team.leadName} leads. Roles: ${team.roles.join(', ')}.` : `With ${client.label}${chosen.model ? `, ${chosen.model}` : ''}${own}.`
     const answer = await this.approve(me, `start ${title}`, {
       title: `Start a session: ${title}`,
-      detail: cut([`With ${client.label}${chosen.model ? `, ${chosen.model}` : ''}${where === 'worktree' ? ', in its own worktree' : ''}.`, runs, '', body].filter((line, index) => index !== 1 || line).join('\n'), 7000),
-      runs: { client: client.id, ...(access ?? client.levels?.[0] ? { access: access ?? client.levels![0] } : {}) },
+      detail: cut([who, ...over, '', body].join('\n'), 7000),
+      runs: seats.map(({ over: _over, ...seat }) => seat),
     }, begin)
     return answer.done ? answer.result : answer.waiting
   }
@@ -349,10 +402,13 @@ export class AgentSessions {
     const client = clients.find(item => item.id === (last?.client ?? clientOf(target.client)))
     if (!client) throw new Error('That session’s agent cannot run here now.')
     // Never above the caller: a session with more access must not become a way around its level.
+    const team = last?.team ?? []
     const theirs = last?.access ?? (client.asks ? 'confirm' : 'full')
+    const most = team.map(reach).reduce((high, one) => level(one) > level(high) ? one : high, theirs)
     const access = client.levels ? accessAtMost(lower(me.caller.access, theirs), client.levels) : undefined
     const working = this.host.working(me.workspaceId, target.id)
-    const more = !client.asks && level(theirs) > level(me.caller.access) && (working || !access)
+    // A new turn can run its lead lower, but what the lead hands on runs at the team's own levels.
+    const more = (!client.asks && level(theirs) > level(me.caller.access) && (working || !access)) || team.some(seat => level(reach(seat)) > level(me.caller.access))
     const mine = this.startedBy(me.workspaceId, target.id, me.threadId)
     // A session that this one answers to hears the message, and owes nothing back.
     const reports = !this.startedBy(me.workspaceId, me.threadId, target.id)
@@ -374,9 +430,9 @@ export class AgentSessions {
     if (!more && (!asksPerson(me.caller) || mine)) return deliver()
     const answer = await this.approve(me, `send ${target.id} ${message}`, {
       title: `Message the session ${title}`,
-      detail: cut([...(more ? [`That session has more access than this one: ${client.levels ? AGENT_ACCESS.find(item => item.id === theirs)!.label : `${client.label} runs with full access`}.`, ''] : []), message].join('\n'), 7000),
+      detail: cut([...(more ? [`That session has more access than this one: ${team.length ? `its team can work at ${levelName(most)}` : client.levels ? levelName(theirs) : `${client.label} runs with full access`}.`, ''] : []), message].join('\n'), 7000),
       // Into a running turn, or at its own level when it has none low enough.
-      runs: { client: client.id, ...(client.levels ? { access: working || !access ? theirs : access } : {}) },
+      runs: [{ client: client.id, ...(client.levels ? { access: working || !access ? theirs : access } : {}) }, ...team],
     }, deliver)
     return answer.done ? answer.result : answer.waiting
   }
@@ -438,13 +494,13 @@ export class AgentSessions {
    * the call. A later one arrives as a message, since clients give a tool about
    * a minute; the card stays when the turn ends.
    */
-  private async approve<T>(me: Me, what: string, card: { title: string; detail: string; runs?: CardReach['runs'][number]; reads?: string }, run: () => Promise<T>, allowed?: string): Promise<{ done: true; result: T } | { done: false; waiting: unknown }> {
+  private async approve<T>(me: Me, what: string, card: { title: string; detail: string; runs?: SessionSeat[]; reads?: string }, run: () => Promise<T>, allowed?: string): Promise<{ done: true; result: T } | { done: false; waiting: unknown }> {
     const waiting = { waiting: 'The person has a card to allow this and has not answered yet. Do not ask again: you get a message when they do. Carry on with something else, or end your turn.' }
     const key = `${me.threadId}\0${what}`
     if (this.asking.has(key)) return { done: false, waiting }
     const stop = new AbortController()
     this.asking.set(key, { thread: me.threadId, stop })
-    const answered = this.host.ask(me.workspaceId, me.threadId, { client: me.caller.client, title: card.title.slice(0, 390), detail: card.detail, runs: [{ client: me.caller.client, access: me.caller.access }, ...(card.runs ? [card.runs] : [])], ...(card.reads ? { reads: card.reads } : {}) }, stop.signal)
+    const answered = this.host.ask(me.workspaceId, me.threadId, { client: me.caller.client, title: card.title.slice(0, 390), detail: card.detail, runs: [{ client: me.caller.client, access: me.caller.access }, ...(card.runs ?? [])], ...(card.reads ? { reads: card.reads } : {}) }, stop.signal)
       .catch(() => 'gone' as const).finally(() => this.asking.delete(key))
     let timer: ReturnType<typeof setTimeout> | undefined
     const quick = await Promise.race([answered, new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), this.askWait) })])
@@ -529,6 +585,16 @@ export class AgentSessions {
     }
     this.persist(workspaceId)
     this.schedule(workspaceId, threadId)
+  }
+
+  /** A session goes on in another conversation: its team's backup lead runs where the first could not. */
+  moved(workspaceId: string, from: string, to: string): void {
+    const saved = this.of(workspaceId)
+    for (const link of saved.links) { if (link.id === from) link.id = to; if (link.parentId === from) link.parentId = to }
+    for (const item of saved.awaited) { if (item.session === from) item.session = to; if (item.by === from) item.by = to }
+    for (const item of [...saved.held, ...saved.notes, ...saved.answers]) if (item.to === from) item.to = to
+    this.persist(workspaceId)
+    this.host.changed?.(workspaceId, this.links(workspaceId))
   }
 
   private interrupted(id: string) { return ['interrupted', 'unknown'].includes(this.host.summary(id)?.lastOutcome ?? '') }

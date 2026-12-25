@@ -50,6 +50,8 @@ export interface TeamHost {
   /** Team sessions changed in a workspace. */
   changed?(workspaceId: string, sessions: TeamSession[]): void
   teamsChanged?(teams: AgentTeam[]): void
+  /** The lead goes on in another conversation. */
+  leadMoved?(workspaceId: string, from: string, to: string): void
   now?(): number
 }
 
@@ -180,8 +182,10 @@ export class TeamEngine {
   rebindLead(sessionId: string, threadId: string) {
     const session = this.session(sessionId)
     if (!session) return
+    const from = session.lead.threadId
     session.lead.threadId = threadId
     this.persist(session.workspaceId)
+    if (from !== threadId) this.host.leadMoved?.(session.workspaceId, from, threadId)
   }
 
   /** A turn carried the team's brief, so the lead's own session knows it from here on. */

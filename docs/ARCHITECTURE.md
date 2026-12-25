@@ -789,6 +789,13 @@ lead, while a started session is the person's own, which they open and steer.
   session with more access. Another project is read only after a card, at any
   level, once per session until Ambio closes. A /plan turn and a team's task may
   only list, search and read.
+- **Teams**: `start` takes a saved `team` instead of a client. Every client that
+  may work in it, backups included, gets its own level capped at the starter's
+  (`TeamSession.lead.memberAccess`), and the card names the lead, the roles and
+  whoever exceeds that. A team changed while its card waits is refused.
+  Messaging a session that leads a team counts what the team can do, not only
+  its lead. The answer comes back when the team's tasks are done; a backup lead
+  in another conversation takes the link along (`moved`).
 - **Cards** wait at the permission desk with a `conversationId`, not a turn:
   clients give up on a tool call after about a minute, so after 30 seconds the
   call returns and the answer comes as a message. The host keeps such a card

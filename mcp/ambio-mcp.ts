@@ -975,6 +975,7 @@ const SESSIONS_TOOL = {
       message: { type: 'string', description: 'start/send: stands alone; it does not see this conversation' },
       title: { type: 'string', description: 'start: a short title' },
       client: { type: 'string', description: 'start: a client from list; yours by default' },
+      team: { type: 'string', description: 'start: a team from list instead of a client; for work big enough to split' },
       model: { type: 'string' },
       thinking: { type: 'string' },
       where: { type: 'string', enum: ['here', 'worktree'], description: 'start: this checkout, or its own when both change files' },

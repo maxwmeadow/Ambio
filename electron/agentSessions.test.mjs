@@ -25,6 +25,7 @@ function world(t, options = {}) {
     caller: (workspaceId, id) => working.has(id) ? { client: 'claude-code', access: 'full', planning: false, teamTask: false, ...callers.get(id) } : undefined,
     last: (workspaceId, id) => { const turn = turns.findLast(item => item.id === id); return turn ? { client: turn.client, model: turn.model, access: turn.access } : sessions.get(id)?.last },
     clients: () => [{ id: 'claude-code', label: 'Claude Code', levels: LEVELS }, { id: 'codex', label: 'Codex', levels: ['confirm', 'auto', 'full'] }, { id: 'cursor-cli', label: 'Cursor' }, { id: 'ambio-chat', label: 'Ambio chat', asks: true }],
+    teams: () => options.teams ?? [],
     models: async () => [{ id: 'big', label: 'Big', thinkingLevels: [{ id: 'high', label: 'High' }] }, { id: 'small', label: 'Small' }],
     startTurn: async input => {
       const id = input.threadId ?? `new${turns.length + 1}`
@@ -152,6 +153,70 @@ test('a client that always runs with full access is asked about below it', async
   await assert.rejects(start, /said no/)
   await w.call('start', { message: 'Go', client: 'ambio-chat' })
   assert.equal(w.cards.length, 1, 'Ambio chat asks for itself')
+})
+
+const client = (id, levels, more) => ({ id, label: id, ...(levels ? { levels } : {}), ...more })
+const crew = (more = {}) => ({ id: 'team-1', name: 'Crew', leadName: 'Claude Code, big', lead: 'claude-code', roles: ['Executor', 'Reviewer'], clients: [client('claude-code', LEVELS), client('codex', ['confirm', 'auto', 'full']), client('ambio-chat', undefined, { asks: true })], ...more })
+
+test('a session starts with a saved team, nobody on it above its starter', async t => {
+  const w = world(t, { teams: [crew(), crew({ id: 'team-2', name: 'Away', lead: undefined })] })
+  w.callers.set('me', { access: 'edits', model: 'small' })
+  assert.deepEqual((await w.call('list')).teams, [{ name: 'Crew', roles: ['Executor', 'Reviewer'] }], 'only one that can run')
+  const start = w.call('start', { team: 'crew', message: 'Build it', where: 'worktree' })
+  await until(() => w.cards.length, 'a card')
+  assert.match(w.cards[0].detail, /^With your team Crew, in its own worktree\. Claude Code, big leads\. Roles: Executor, Reviewer\.\n\nBuild it$/)
+  w.cards[0].answer('allow')
+  const started = await start
+  assert.equal(started.team, 'Crew')
+  assert.deepEqual(w.turns[0].team, { id: 'team-1', access: { 'claude-code': 'edits', codex: 'confirm' } })
+  assert.equal(w.turns[0].access, 'edits')
+  assert.equal(w.turns[0].model, undefined, 'the team chooses its models')
+  assert.equal(w.engine.parentOf('p1', started.session), 'me')
+  w.callers.set('me', { access: 'auto' })
+  await w.call('start', { team: 'team-1', message: 'More' })
+  assert.equal(w.cards.length, 1, 'not asked at Auto')
+  assert.deepEqual(w.turns[1].team.access, { 'claude-code': 'auto', codex: 'auto' })
+  for (const [args, said] of [[{ team: 'nope' }, /Use one of: Crew, Away/], [{ team: 'Away' }, /None of Away’s leads/], [{ team: 'Crew', client: 'codex' }, /its own agents/], [{ team: 'Crew', model: 'big' }, /its own agents/]]) {
+    await assert.rejects(w.call('start', { message: 'x', ...args }), said)
+  }
+})
+
+test('a team with an agent that cannot go as low asks first, backups included, and the allowance is for that team', async t => {
+  const teams = [crew({ clients: [client('claude-code', LEVELS), client('cursor-cli')] })]
+  const w = world(t, { teams })
+  w.callers.set('me', { access: 'auto' })
+  const start = w.call('start', { team: 'Crew', message: 'Go' })
+  await until(() => w.cards.length, 'a card')
+  assert.match(w.cards[0].detail, /cursor-cli runs with full access/)
+  assert.equal(cardAllows(w.cards[0]), 'full')
+  teams[0] = crew({ clients: [...teams[0].clients, client('muse', ['full'])] })
+  w.cards[0].answer('allow')
+  await assert.rejects(start, /other agents now/)
+  assert.equal(w.turns.length, 0)
+})
+
+test('messaging a session whose team can do more than the sender asks first', async t => {
+  const w = world(t)
+  w.callers.set('me', { access: 'auto' })
+  w.add('led', { last: { client: 'claude-code', access: 'auto', team: [{ client: 'claude-code', access: 'auto' }, { client: 'codex', access: 'full' }] } })
+  const sent = w.call('send', { session: 'led', message: 'Go on' })
+  await until(() => w.cards.length, 'a card')
+  assert.match(w.cards[0].detail, /its team can work at Full access/)
+  assert.equal(cardAllows(w.cards[0]), 'full')
+  w.cards[0].answer('allow')
+  assert.equal((await sent).sent, 'as a new turn')
+})
+
+test('a session whose team goes on in another conversation still answers its starter', async t => {
+  const w = world(t)
+  const { session } = await w.call('start', { message: 'Go' })
+  w.add('next'); w.end(session, { state: 'stopped' })
+  const again = await w.call('send', { session, message: 'Again' })
+  assert.equal(again.sent, 'as a new turn')
+  w.engine.moved('p1', session, 'next')
+  assert.equal(w.engine.parentOf('p1', 'next'), 'me')
+  w.end('next')
+  await until(() => w.steered.some(item => /Answer of next/.test(item.text)), 'its answer')
 })
 
 test('a card says what allowing it opens, for a phone with limits of its own', async t => {

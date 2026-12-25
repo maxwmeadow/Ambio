@@ -237,6 +237,9 @@ export function teamClientIds(team: AgentTeam, usable: (member: TeamMember) => b
   return ids
 }
 
+/** Every client that may work in a team, backups included. */
+export const teamClients = (team: AgentTeam): string[] => [...new Set([...team.lead, ...team.roles.flatMap(role => role.candidates)].map(member => member.client))]
+
 /** The team session a conversation leads, if any. */
 export function sessionLedBy(sessions: readonly TeamSession[], threadId: string | null | undefined): TeamSession | undefined {
   return threadId ? sessions.find(session => session.lead.threadId === threadId) : undefined
