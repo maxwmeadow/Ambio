@@ -18,7 +18,7 @@
 :is(.ambio-inbox, .ambio-agent-transcript) button:disabled { cursor: default; opacity: .5; }
 :is(.ambio-inbox, .ambio-agent-transcript) button:hover:not(:disabled) { color: var(--inbox-accent); }
 :is(.ambio-inbox, .ambio-agent-transcript) :is(button, textarea, input):focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: -2px; }
-.ambio-inbox__header { justify-content: space-between; align-items: center; gap: 6px; padding: 0 6px 0 8px; }
+.ambio-inbox__header { position: relative; justify-content: space-between; align-items: center; gap: 6px; padding: 0 6px 0 8px; }
 .ambio-inbox__actions { display: flex; flex: none; align-items: center; gap: 4px; }
 .ambio-inbox__brand { position: relative; width: 25px; height: 25px; display: grid; place-items: center; flex: none; overflow: hidden; color: light-dark(#b8e1d2, var(--dark-ink)); background: light-dark(#263430, var(--dark-surface)); border: 1px solid light-dark(#597269, var(--dark-stroke)); box-shadow: inset 1px 1px light-dark(#394d47, var(--dark-rule)), inset -1px -1px light-dark(#1a2623, var(--dark-surface-inset)); }
 .ambio-inbox__brand-logo { width: 17px; height: 17px; display: block; object-fit: contain; }

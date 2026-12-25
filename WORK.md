@@ -682,6 +682,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-25 `context-panel-clipped` The context details ran off the right edge: their offset still counted the New conversation button the bar lost. They are placed in the bar now, whatever its buttons or width. The test had missed it because hovering scrolled the panel into view first. (`main`)
 - 2026-12-25 `reply-image-spaces` An image, video or page path with spaces shows without the agent wrapping it in `<>`, on the desktop, the phone and in the host's check. (`main`)
 - 2026-12-25 `reply-image-backslashes` An image an agent names with a Windows path (`C:\Users\me\a.png`) shows in the reply; Markdown had eaten or encoded its backslashes, leaving `[caption]`. The same rule covers the phone and the host's check of what a phone may read. An image that cannot be shown now says so, and agents are told to write forward slashes. (`main`)
 - 2026-12-25 `message-limit-50k` Messages hold up to 50,000 characters, was 16,000 (Max), from one shared limit for the desktop, phone, host and daemon. The daemon counted bytes, so long messages in other scripts were refused; it now counts as the app does. A prompt too long for a command line reaches Cursor and Copilot's print mode through a file. (`main`)

@@ -104,15 +104,23 @@ test('the top bar shows how full the context is, and a compaction leaves a note'
     await expect(panel).toContainText('156K of 200K tokens')
     await expect(panel).toContainText('Compacts by itself at 167K.')
     await expect(panel.locator('dl > div')).toHaveText(['System prompt6.1K', 'Tools16.4K', 'Messages134K', 'Free44K'])
+    // Measured before the pointer goes there: Playwright would scroll a cut-off panel into view.
+    const inside = async () => {
+      const [bar, details] = [await inbox.boundingBox(), await panel.boundingBox()]
+      return details!.x >= bar!.x && details!.x + details!.width <= bar!.x + bar!.width
+    }
+    await expect.poll(inside).toBe(true)
     // From the gauge down to its panel without losing it.
     await panel.hover()
     await expect(panel).toBeVisible()
-    const [bar, box2] = [await inbox.boundingBox(), await panel.boundingBox()]
-    expect(box2!.x).toBeGreaterThanOrEqual(bar!.x); expect(box2!.x + box2!.width).toBeLessThanOrEqual(bar!.x + bar!.width)
     await page.screenshot({ path: 'test-results/context-meter.png' })
     await gauge.click()
     await box.hover()
     await expect(panel).toBeVisible()
+    // Even in an agent panel narrower than the details.
+    await inbox.evaluate(element => { element.style.width = '240px' })
+    await expect.poll(inside).toBe(true)
+    await inbox.evaluate(element => { element.style.width = '' })
     await page.keyboard.press('Escape')
     await expect(panel).toHaveCount(0)
     await expect(inbox).toBeVisible()
