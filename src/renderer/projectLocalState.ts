@@ -32,7 +32,7 @@ const KEYS = [
   // Older releases saved Worktree per project. Remove that legacy preference.
   (id: string) => `delivery_where_${id}`,
   (id: string) => `ambio:agent-queue:${id}`,
-  // Which other checkouts the Floor draws (store/checkoutStore.ts).
+  // Older releases drew other branches on the map and kept a setting for it.
   (id: string) => `checkout_lens_${id}`,
   // Removed in favor of ProjectConfig.creationSource. Keep deleting the old
   // key so projects made by previous builds do not leave stale local state.

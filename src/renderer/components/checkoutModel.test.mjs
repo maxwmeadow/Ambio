@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildBranchChip, buildBranchRows, buildCanvasOverlay, buildCheckoutRows, buildRepositoryRows, checkoutName, checkoutState, buildSync, collisionsBySystem, conversationWorkplace, overlaySummary, timeAgo } from './checkoutModel.ts'
+import { buildBranchChip, buildBranchRows, buildCheckoutRows, buildRepositoryRows, checkoutName, checkoutState, buildSync, collisionsBySystem, conversationWorkplace, overlaySummary, timeAgo } from './checkoutModel.ts'
 
 function checkout(overrides = {}) {
   return {
@@ -13,22 +13,6 @@ function checkout(overrides = {}) {
 function snapshot(checkouts, collisions = [], vcs = 'git') {
   return { workspaceId: 'ws', vcs, checkouts, collisions }
 }
-
-test('large checkout arrivals preserve order and inputs across repeated lens projections', () => {
-  const overlay = Object.freeze(Array.from({ length: 20000 }, (_, i) => Object.freeze({
-    path: `src/new-${i}.ts`, change: 'added', systemId: 'canvas',
-  })))
-  const source = snapshot([checkout(), checkout({ rootId: 'other', isFocused: false, overlay,
-    agents: [{ sessionId: 'work' }] })])
-  const projected = buildCanvasOverlay(source, 'all')
-  const paths = projected.arrivals.get('canvas')[0].paths
-  assert.equal(paths.length, 20000)
-  assert.equal(paths[0], 'src/new-0.ts')
-  assert.equal(paths.at(-1), 'src/new-19999.ts')
-  assert.equal(overlay.length, 20000)
-  assert.deepEqual(buildCanvasOverlay(source, 'agents').arrivals, projected.arrivals)
-  assert.equal(buildCanvasOverlay(source, 'off').arrivals.size, 0)
-})
 
 test('one clean checkout reads as just its branch', () => {
   const chip = buildBranchChip(snapshot([checkout()]))
@@ -94,10 +78,8 @@ test('collisions are keyed by system and name each branch the way the chip does'
   ])
 })
 
-test('the lens decides which other checkouts the Floor draws', () => {
+test('a worktree says how many files its branch changes', () => {
   const agent = checkout({
-    rootId: 'agent', branch: 'codex/retry', isFocused: false, isPrimary: false,
-    agents: [{ sessionId: 's', agent: 'codex', goal: 'Retry', startedAt: 1 }],
     overlay: [
       { path: 'pay/retry.go', change: 'added', systemId: 'sys_pay' },
       { path: 'pay/stripe.go', change: 'modified', fileId: 'file_stripe', systemId: 'sys_pay' },
@@ -105,23 +87,6 @@ test('the lens decides which other checkouts the Floor draws', () => {
       { path: 'tools/new.go', change: 'added' },
     ],
   })
-  const idle = checkout({
-    rootId: 'idle', branch: 'old-experiment', isFocused: false, isPrimary: false,
-    overlay: [{ path: 'pay/stripe.go', change: 'deleted', fileId: 'file_stripe' }],
-  })
-  const all = snapshot([checkout({ overlay: [] }), agent, idle])
-
-  assert.equal(buildCanvasOverlay(all, 'off').shown.length, 0)
-  const agents = buildCanvasOverlay(all, 'agents')
-  assert.deepEqual(agents.shown.map(item => item.rootId), ['agent'])
-  assert.deepEqual(agents.arrivals.get('sys_pay').map(arrival => arrival.paths), [['pay/retry.go']])
-  assert.deepEqual(agents.byFile.get('file_stripe').map(mark => [mark.name, mark.change]), [['codex/retry', 'modified']])
-  assert.equal(agents.byFile.get('file_old')[0].change, 'deleted')
-  assert.equal(agents.unplaced, 1)
-
-  const everything = buildCanvasOverlay(all, 'all')
-  assert.deepEqual(everything.byFile.get('file_stripe').map(mark => mark.change), ['modified', 'deleted'])
-  assert.notEqual(everything.byFile.get('file_stripe')[0].tint, everything.byFile.get('file_stripe')[1].tint)
   assert.equal(overlaySummary(agent), '+2 ~1 −1 files')
   assert.equal(overlaySummary(checkout({ overlay: [], overlayTruncated: 0 })), '')
 })

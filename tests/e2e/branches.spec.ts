@@ -314,15 +314,10 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   await expect(popover).toHaveCount(0)
 })
 
-test('a system another branch is changing says so on the map and in Properties', async () => {
+test('a system another branch is changing says so in Properties, and nothing marks the map', async () => {
   await launch(PARALLEL)
-  // The collapsed identity and the open tab band each carry the mark; the one
-  // for the current zoom must be the one you see.
-  const badge = page.locator('.react-flow__node[data-id="sys_canvas"] .ambio-system-collision').filter({ visible: true }).first()
-  await expect(badge).toBeVisible()
-  await expect(badge).toHaveText('1')
-  await expect(badge).toHaveAttribute('title', /Also changing on codex\/retry-checkout/)
-  await expect(page.locator('.react-flow__node[data-id="sys_daemon"] .ambio-system-collision')).toHaveCount(0)
+  await expect(page.locator('.react-flow__node[data-id="sys_canvas"]')).toBeVisible()
+  await expect(page.locator('.react-flow')).not.toContainText('codex/retry-checkout')
 
   await page.evaluate(() => {
     const store = (window as unknown as { __ambioGraphStore: { getState: () => { setSelectedNode: (id: string) => void; setInspectedNode: (id: string) => void } } }).__ambioGraphStore
@@ -369,38 +364,15 @@ test('a folder without Git says so once plainly and can be initialized and linke
   await expect(popover).toContainText('origin/main')
 })
 
-test('another branch’s work marks the systems it changes until the lens turns it off', async () => {
+test('the branch menu shows another branch’s map on the Floor', async () => {
   await launch(PARALLEL)
-  // One tab under the system's frame per branch changing it, in the colour
-  // of the agent working there, saying what that branch does here.
-  const tab = page.locator('.react-flow__node[data-id="sys_canvas"] .ambio-branch-elsewhere__tab')
-  await expect(tab).toBeVisible()
-  await expect(tab).toContainText('codex/retry-checkout')
-  await expect(tab).toHaveAttribute('title', /changes AmbioCanvas\.tsx/)
-  await expect(tab).toHaveAttribute('title', /deletes graphStore\.ts/)
-  await expect(tab).toHaveAttribute('title', /adds RetryBanner\.tsx/)
-  await expect(tab).toHaveAttribute('title', /Click to show codex\/retry-checkout's map/)
-  // Files carry no branch marks of their own any more.
-  await expect(page.locator('.ambio-branch-overlay-mark, .ambio-branch-arrivals')).toHaveCount(0)
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'branch-elsewhere.png') })
-
   await page.keyboard.press('ControlOrMeta+Shift+B')
   const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
   await expect(popover.locator('.ambio-checkout').nth(1)).toContainText('+1 ~1 \u22121 files on its branch')
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'checkouts-lens.png') })
-  await popover.getByRole('radio', { name: 'Off' }).click()
-  await expect(tab).toHaveCount(0)
-  await popover.getByRole('radio', { name: 'Agents only' }).click()
-  await expect(tab).toBeVisible()
+  await expect(popover.getByRole('radio')).toHaveCount(0)
 
   await popover.getByRole('button', { name: 'Show on the Floor' }).click()
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
-  await page.keyboard.press('Escape')
-  // The mark itself shows that branch's map.
-  focusRequests = []
-  await tab.click()
-  await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
-  await expect(page.getByRole('status').filter({ hasText: 'SWITCHING MAP' })).toContainText('codex/retry-checkout')
 })
 
 test('a branch is reviewed as architecture, from the branch menu', async () => {
@@ -425,7 +397,7 @@ test('a branch is reviewed as architecture, from the branch menu', async () => {
   await expect(popover.locator('.ambio-checkout')).toHaveCount(2)
 })
 
-test('branch marks survive compact file presentation on a larger Floor', async () => {
+test('a rename draft survives compact file presentation on a larger Floor', async () => {
   await launch(PARALLEL)
   const canvasRoot = page.locator('[data-ambio-canvas]').first()
   const backgroundCount = 60
@@ -477,8 +449,6 @@ test('branch marks survive compact file presentation on a larger Floor', async (
   expect(await page.evaluate(() => (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform)).toContain('scale(0.95)')
   const sibling = page.locator('.react-flow__node[data-id="file_store"]')
   await expect(sibling.locator('[data-render-tier]')).toHaveAttribute('data-render-tier', 'identity')
-  // What the other branch does inside is said on the system, not on each card.
-  await expect(page.locator('.react-flow__node[data-id="sys_canvas"] .ambio-branch-elsewhere__tab')).toHaveAttribute('title', /deletes graphStore\.ts/)
   // Wheel navigation preserves focus. Culling an editor must finish its usual
   // blur commit before removing the input, rather than silently losing a draft.
   const sent: unknown[] = []

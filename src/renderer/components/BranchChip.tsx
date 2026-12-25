@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom'
 import { CHECKOUTS_CHANGED, REVIEW_BRANCH, useCheckoutStore } from '../store/checkoutStore'
 import { emitCommand, useCommandHandlers } from '../app/commands'
-import { buildBranchChip, buildBranchRows, buildCheckoutRows, buildRepositoryRows, buildSync, checkoutName, focusedCheckout, type OverlayLens, type SyncState } from './checkoutModel'
+import { buildBranchChip, buildBranchRows, buildCheckoutRows, buildRepositoryRows, buildSync, checkoutName, focusedCheckout, type SyncState } from './checkoutModel'
 import { GitIcon } from './GitIcon'
 import { SectionLabel, ToolButton } from './SourceControlParts'
 import { SourceControlChanges } from './SourceControlChanges'
@@ -10,13 +10,8 @@ import { Chevron } from './ui/Chevron'
 import { apiDeleteBranch, apiFinishRunWorktree, apiFocusCheckout, apiGetBranchReview, apiInitGit, apiListBranches, apiManageRemote, apiReconnectRepository, apiReviewInterruptedWrite, apiSwitchBranch, apiSyncCheckout, type BranchListing, type CheckoutSyncAction } from '../canvas/arcdApi'
 import { useGraphStore } from '../store/graphStore'
 import { useShowOnMap } from '../canvas/useShowOnMap'
+import { useBranchMapStore } from '../store/branchMapStore'
 import type { BranchReview } from '../../shared/types'
-
-const LENSES: Array<{ value: OverlayLens; label: string; title: string }> = [
-  { value: 'off', label: 'Off', title: 'Draw no other branch on the Floor' },
-  { value: 'agents', label: 'Agents only', title: 'Draw branches an agent is working in' },
-  { value: 'all', label: 'All', title: 'Draw every other branch' },
-]
 
 /** The symbol for each situation the Floor's branch can be in. */
 const STATE_ICON: Record<SyncState, React.ComponentProps<typeof GitIcon>['name'] | null> = {
@@ -79,9 +74,6 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const showOnMap = useShowOnMap(false)
   // A folder of repositories has no checkout of its own worth a row.
   const rows = useMemo(() => (chip.repositories && !repository ? [] : buildCheckoutRows(snapshot, repository)), [snapshot, chip.repositories, repository])
-  const lens = useCheckoutStore(state => state.lens)
-  const setLens = useCheckoutStore(state => state.setLens)
-  const unplaced = useCheckoutStore(state => state.unplaced)
   const [showing, setShowing] = useState<string | null>(null)
   // The branch name in the header opens the repository's local branches in
   // place, under it; what is typed finds a branch or names a new one.
@@ -251,7 +243,11 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     setNotice(null)
     setNoticeDone(false)
     try {
-      await apiFocusCheckout(workspaceId, rootId)
+      // With branch maps, the Floor says which map it is moving to, as it does from a session.
+      const maps = useBranchMapStore.getState()
+      const branch = snapshot?.checkouts?.find(checkout => checkout.rootId === rootId)?.branch ?? ''
+      if (maps.view?.enabled) await maps.showCheckout(workspaceId, rootId, branch)
+      else await apiFocusCheckout(workspaceId, rootId)
       await useCheckoutStore.getState().refresh(workspaceId)
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Ambio could not show that checkout.')
@@ -902,21 +898,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               )}
               {others.length > 0 && (
                 <section className="ambio-checkouts__others" aria-label="Other worktrees">
-                  <div className="ambio-checkouts__lens">
-                    <SectionLabel count={others.length}>Worktrees</SectionLabel>
-                    <div role="radiogroup" aria-label="Other branches on the Floor">
-                      {LENSES.map(option => (
-                        <button
-                          key={option.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={lens === option.value}
-                          title={option.title}
-                          onClick={() => setLens(option.value)}
-                        >{option.label}</button>
-                      ))}
-                    </div>
-                  </div>
+                  <SectionLabel count={others.length}>Worktrees</SectionLabel>
                   {others.map(row => (
                     <article className="ambio-checkout ambio-worktree" key={row.rootId}>
                       <div className="ambio-worktree__head">
@@ -926,7 +908,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       </div>
                       <p className="ambio-worktree__meta">
                         {row.state && <span>{row.state}</span>}
-                        {row.overlay && <span className="ambio-checkout__overlay" style={{ color: row.tint }}><span className="ambio-checkout__swatch" aria-hidden="true" />{row.overlay} on its branch</span>}
+                        {row.overlay && <span className="ambio-checkout__overlay">{row.overlay} on its branch</span>}
                         {row.touchedSystems > 0 && <span>{row.touchedSystems} system{row.touchedSystems === 1 ? '' : 's'} changing</span>}
                         {row.collidingSystems > 0 && <span data-colliding>{row.collidingSystems} shared with another branch</span>}
                       </p>
@@ -963,11 +945,6 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                 </section>
               )}
               {grouped && repositories.slice(activeIndex + 1).map(repositoryRow)}
-              {unplaced > 0 && (
-                <p className="ambio-checkouts__unplaced">
-                  {unplaced} new file{unplaced === 1 ? '' : 's'} on other branches {unplaced === 1 ? 'is' : 'are'} in folders no system owns yet.
-                </p>
-              )}
               {notice && <p className="ambio-checkouts__notice" data-done={noticeDone || undefined} role="status">{notice}</p>}
             </div>
             </>)}

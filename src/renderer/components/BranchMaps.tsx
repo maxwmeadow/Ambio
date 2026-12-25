@@ -1,19 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
-import { filesByStructure } from '../canvas/fileStructure'
-import { useGraphStore } from '../store/graphStore'
+import { useEffect, useState } from 'react'
 import { CHECKOUTS_CHANGED, useCheckoutStore } from '../store/checkoutStore'
 import { BRANCH_MAPS_CHANGED, useBranchMapStore } from '../store/branchMapStore'
-import { cursorOnFloor } from '../canvas/agentCursors'
-import { buildElsewhereMarks, branchLabel, goneBranches, liveConflicts, mapChangeSummary } from './branchMapModel'
+import { GitIcon } from './GitIcon'
+import { branchLabel, goneBranches, liveConflicts, mapChangeSummary } from './branchMapModel'
 import type { BranchMapConflict } from '../canvas/branchMapApi'
 import { emitCommand } from '../app/commands'
 import '../styles/branchMaps.css'
 
-/**
- * Keeps the branch maps current: on archd's word, when checkouts change, and
- * while a switch is on its way; and works out what other branches are doing
- * on the Floor's map for the systems to show.
- */
+/** Keeps the branch maps current: on archd's word, when checkouts change, and while a switch is on its way. */
 export function BranchMapSync({ workspaceId }: { workspaceId: string }) {
   const refresh = useBranchMapStore(s => s.refresh)
   useEffect(() => {
@@ -40,28 +34,12 @@ export function BranchMapSync({ workspaceId }: { workspaceId: string }) {
     const timer = setInterval(() => { void refresh(workspaceId); void useCheckoutStore.getState().refresh(workspaceId) }, 700)
     return () => clearInterval(timer)
   }, [switching, workspaceId, refresh])
-
-  const view = useBranchMapStore(s => s.view)
-  const snapshot = useCheckoutStore(s => s.snapshot)
-  const lens = useCheckoutStore(s => s.lens)
-  const files = useGraphStore(s => filesByStructure(s.files))
-  const systems = useGraphStore(s => s.systems)
-  const cursors = useGraphStore(s => s.agentCursors)
-  const setElsewhere = useBranchMapStore(s => s.setElsewhere)
-  const fileSystems = useMemo(() => new Map(files.map(file => [file.id, file.systemId])), [files])
-  const parents = useMemo(() => new Map(systems.map(system => [system.id, system.parentId])), [systems])
-  useEffect(() => {
-    const floor = snapshot?.checkouts?.find(checkout => checkout.isFocused)
-    const paths = snapshot?.checkouts?.map(checkout => checkout.path) ?? []
-    const away = Object.values(cursors).filter(cursor => !cursorOnFloor(cursor, floor && { rootId: floor.rootId, path: floor.path }, paths))
-    setElsewhere(buildElsewhereMarks({ view, snapshot, lens, fileSystems, parents, cursors: away }))
-  }, [view, snapshot, lens, fileSystems, parents, cursors, setElsewhere])
   return null
 }
 
 /**
- * The Floor moving to another branch's map: the map dims under a drafting
- * card naming the branch, and comes back up as that branch's map. The camera
+ * The Floor moving to another branch's map: the map dims under a notice
+ * naming the branch, and comes back up as that branch's map. The camera
  * stays where it is, so a system on both maps stays under the eye.
  */
 export function MapSwitchVeil() {
@@ -77,11 +55,10 @@ export function MapSwitchVeil() {
   const name = branchLabel(switching.branch)
   return (
     <div className="ambio-map-switch" role="status" aria-live="polite" data-arrived={switching.arrivedAt ? 'true' : undefined} data-error={switching.error ? 'true' : undefined}>
-      <span className="ambio-map-switch__label">{switching.arrivedAt ? 'NOW SHOWING' : switching.error ? 'STILL LOADING' : 'SWITCHING MAP'}</span>
-      <strong className="ambio-map-switch__branch">{name}</strong>
-      {switching.from && !switching.arrivedAt && !switching.error && <span className="ambio-map-switch__from">from {branchLabel(switching.from)}</span>}
-      {switching.error && <span className="ambio-map-switch__error">{switching.error}</span>}
-      {!switching.arrivedAt && <span className="ambio-map-switch__bar" aria-hidden="true" />}
+      <span className="ambio-map-switch__icon"><GitIcon name={switching.arrivedAt ? 'clean' : 'branch'} size={18} /></span>
+      <strong title={name}>{name}</strong>
+      <span className="ambio-map-switch__detail">{switching.arrivedAt ? 'Now showing its map'
+        : switching.error || (switching.from ? `Switching from ${branchLabel(switching.from)}` : 'Switching map')}</span>
       {switching.error && <button type="button" onClick={clear}>Dismiss</button>}
     </div>
   )
@@ -98,9 +75,9 @@ export function FloorBranchLabel() {
   const own = view.branches.find(branch => branch.branch === view.live)
   return (
     <div className="ambio-floor-branch" title={own && view.live !== view.root ? `${branchLabel(view.live)}'s map is ${view.root ? `${branchLabel(own.parent || view.root)}'s map with its own changes` : 'its own'}. ${mapChangeSummary(own)}.` : undefined}>
-      <span className="ambio-floor-branch__label">MAP</span>
+      <GitIcon name="branch" size={20} />
       <strong>{branchLabel(view.live)}</strong>
-      {own && view.live !== view.root && own.parent && <span className="ambio-floor-branch__parent">over {branchLabel(own.parent)}</span>}
+      <span className="ambio-floor-branch__label">Map{own && view.live !== view.root && own.parent ? <> over <b>{branchLabel(own.parent)}</b></> : null}</span>
     </div>
   )
 }
@@ -138,7 +115,7 @@ export function BranchMapNotices() {
     <div className="ambio-branch-notices nodrag nowheel">
       {merged && shownMerge === merged.at && (
         <div className="ambio-branch-notice" data-kind="merged" role="status">
-          <span className="ambio-branch-notice__label">MAP MERGED</span>
+          <span className="ambio-branch-notice__label">Map merged</span>
           <p><strong>{branchLabel(merged.from)}</strong>'s map is in <strong>{branchLabel(merged.into)}</strong>: {merged.applied} change{merged.applied === 1 ? '' : 's'}{merged.conflicts ? `, ${merged.conflicts} to settle` : ''}.</p>
           <button type="button" onClick={() => emitCommand('view.reviewChanges')}>Review changes</button>
         </div>
@@ -146,7 +123,7 @@ export function BranchMapNotices() {
       {conflicts.length > 0 && (
         <div className="ambio-branch-notice" data-kind="conflict" data-open={open || undefined}>
           <button type="button" className="ambio-branch-notice__summary" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span className="ambio-branch-notice__label">MAP CLASH</span>
+            <span className="ambio-branch-notice__label">Map clash</span>
             <span>{conflicts.length === 1 ? '1 change' : `${conflicts.length} changes`} from {from.map(branchLabel).join(', ')} {conflicts.length === 1 ? 'needs' : 'need'} a choice</span>
           </button>
           {open && (
@@ -173,13 +150,13 @@ export function BranchMapNotices() {
       )}
       {blocked.map(branch => (
         <div key={branch.branch} className="ambio-branch-notice" data-kind="error" role="alert">
-          <span className="ambio-branch-notice__label">MAP MERGE PAUSED</span>
+          <span className="ambio-branch-notice__label">Map merge paused</span>
           <p><strong>{branchLabel(branch.branch)}</strong> into {branchLabel(branch.parent)}. {branch.mergeError}</p>
         </div>
       ))}
       {gone.map(branch => (
         <div key={branch.revision ?? branch.branch} className="ambio-branch-notice" data-kind="gone">
-          <span className="ambio-branch-notice__label">{branch.branch.startsWith('archive:') ? 'PREVIOUS MAP' : 'BRANCH GONE'}</span>
+          <span className="ambio-branch-notice__label">{branch.branch.startsWith('archive:') ? 'Previous map' : 'Branch gone'}</span>
           <p><strong>{branchLabel(branch.branch)}</strong> {branch.branch.startsWith('archive:') ? 'has saved map changes outside' : 'is no longer in Git, and its map changes never reached'} {branchLabel(branch.parent || view.root || '')}. {mapChangeSummary(branch)}. {branch.mergeError}</p>
           <div className="ambio-branch-notice__actions">
             <button type="button" disabled={!!busy} onClick={async () => { setBusy(branch.branch); try { await useBranchMapStore.getState().merge(branch.branch, undefined, branch.revision) } finally { setBusy('') } }}>Bring them in</button>
@@ -189,7 +166,7 @@ export function BranchMapNotices() {
       ))}
       {error && (
         <div className="ambio-branch-notice" data-kind="error" role="alert">
-          <span className="ambio-branch-notice__label">MAP</span>
+          <span className="ambio-branch-notice__label">Map</span>
           <p>{error}</p>
           <button type="button" onClick={() => useBranchMapStore.setState({ error: '' })}>Dismiss</button>
         </div>

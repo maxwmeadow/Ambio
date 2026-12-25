@@ -199,7 +199,7 @@ The goal: git state is always visible and never in the way. Nothing pops up.
    Row actions: *Show on the Floor* (focus), *Review this branch*,
    *Open in editor / terminal*, *Remove worktree*. The footer has *New
    worktree…* and, for the focused checkout, *Switch branch…* (see Q3).
-3. **Overlays on the Floor.** A lens control in the popover: *Other branches:
+3. **Overlays on the Floor.** (Removed 2026-12-25, see DECISIONS.) A lens control in the popover: *Other branches:
    Off · Agents only · All*. Default: *Agents only*. A branch's new files and
    systems draw as dashed, tinted ghosts; edits get a small branch-coloured
    edge on the node; removals strike through. Hovering a ghost names the

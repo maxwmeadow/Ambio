@@ -4,12 +4,11 @@ import {
   apiBranchMaps, apiDismissBranchMap, apiMergeBranchMap, apiResolveBranchMap,
   type BranchMapConflict, type BranchMapsView, type BranchMergeResult,
 } from '../canvas/branchMapApi.ts'
-import { checkoutMapKey, type ElsewhereMark } from '../components/branchMapModel.ts'
+import { checkoutMapKey } from '../components/branchMapModel.ts'
 
 /**
- * The project's branch maps as archd reports them, what other branches are
- * doing on the Floor's map (elsewhere), and the switch the Floor is making
- * to another branch's map, if any.
+ * The project's branch maps as archd reports them, and the switch the Floor
+ * is making to another branch's map, if any.
  */
 
 export interface MapSwitch {
@@ -25,13 +24,11 @@ export interface MapSwitch {
 interface BranchMapState {
   workspaceId: string
   view: BranchMapsView | null
-  elsewhere: Map<string, ElsewhereMark[]>
   switching: MapSwitch | null
   /** A merge that just landed on the Floor's map, said once. */
   merged: BranchMergeResult & { at: number } | null
   error: string
   refresh: (workspaceId: string) => Promise<void>
-  setElsewhere: (marks: Map<string, ElsewhereMark[]>) => void
   showCheckout: (workspaceId: string, rootId: string, branch: string) => Promise<void>
   merge: (branch: string, into?: string, revision?: string) => Promise<BranchMergeResult | null>
   resolve: (conflict: BranchMapConflict, choice: 'ours' | 'theirs') => Promise<void>
@@ -50,24 +47,14 @@ export const MAP_SWITCH_SETTLE_MS = 900
 let inFlight: Promise<void> | null = null
 let again = false
 
-function keepUnchanged<T>(previous: Map<string, T>, next: Map<string, T>): Map<string, T> {
-  if (previous.size === next.size && [...next].every(([key, value]) => JSON.stringify(previous.get(key)) === JSON.stringify(value))) return previous
-  for (const [key, value] of next) {
-    const prior = previous.get(key)
-    if (prior !== undefined && JSON.stringify(prior) === JSON.stringify(value)) next.set(key, prior)
-  }
-  return next
-}
-
 export const useBranchMapStore = create<BranchMapState>((set, get) => ({
   workspaceId: '',
   view: null,
-  elsewhere: new Map(),
   switching: null,
   merged: null,
   error: '',
   refresh: async (workspaceId: string) => {
-    if (get().workspaceId !== workspaceId) set({ workspaceId, view: null, elsewhere: new Map(), switching: null, merged: null, error: '' })
+    if (get().workspaceId !== workspaceId) set({ workspaceId, view: null, switching: null, merged: null, error: '' })
     if (!workspaceId) return
     if (inFlight) { again = true; return inFlight }
     inFlight = (async () => {
@@ -86,10 +73,6 @@ export const useBranchMapStore = create<BranchMapState>((set, get) => ({
       } while (again)
     })().finally(() => { inFlight = null })
     return inFlight
-  },
-  setElsewhere: marks => {
-    const next = keepUnchanged(get().elsewhere, marks)
-    if (next !== get().elsewhere) set({ elsewhere: next })
   },
   showCheckout: async (workspaceId, rootId, branch) => {
     branch = checkoutMapKey(get().view, rootId, branch)

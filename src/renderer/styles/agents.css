@@ -174,20 +174,6 @@
   background: light-dark(#dfeae6, var(--dark-surface-hover));
 }
 
-/* On a system's title: other checkouts are changing it too. */
-.ambio-system-collision {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 0.3em;
-  border: 1px solid light-dark(#a56c4a, var(--dark-gold));
-  background: var(--bg-raised);
-  color: light-dark(#d18452, var(--dark-gold));
-  font-family: var(--font-mono);
-  pointer-events: auto;
-  cursor: help;
-}
-
 .ambio-inspector-branches {
   display: grid;
   gap: 6px;
@@ -738,38 +724,6 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 
 .ambio-checkout__tag--quiet { border-color: light-dark(#a3aaa6, var(--dark-rule)); color: var(--scm-quiet); }
 
-/* WORKTREES ──── 1  [Off|Agents only|All] */
-.ambio-checkouts__lens { display: flex; align-items: center; gap: 6px; padding-right: 10px; }
-.ambio-checkouts__lens .ambio-scm__section { flex: 1 1 auto; }
-
-.ambio-checkouts__lens [role='radiogroup'] { display: flex; flex: 0 0 auto; }
-
-.ambio-checkouts__lens button {
-  height: 18px;
-  padding: 0 6px;
-  border: 1px solid light-dark(#77827e, var(--dark-stroke));
-  background: light-dark(#f4f2eb, var(--dark-surface));
-  box-shadow: inset 1px 1px light-dark(#fff, var(--dark-rule));
-  color: light-dark(#254e47, var(--dark-accent));
-  font-family: var(--font-mono);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.ambio-checkouts__lens button + button { margin-left: -1px; }
-.ambio-checkouts__lens button:hover { background: light-dark(#fffdf6, var(--dark-surface-hover)); }
-
-.ambio-checkouts__lens button[aria-checked='true'] {
-  position: relative;
-  border-color: var(--scm-accent-dark);
-  background: light-dark(var(--scm-accent), var(--dark-action));
-  box-shadow: inset 0 1px light-dark(#55958d, var(--dark-accent));
-  color: #fff;
-}
-
 /* Another worktree: a rail row; its actions show while it is hovered or
    focused, the way an editor's source control keeps rows quiet. */
 .ambio-checkout.ambio-worktree {
@@ -807,15 +761,6 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 }
 
 .ambio-checkout__overlay { font-family: var(--font-mono); font-size: 10px; }
-
-.ambio-checkout__swatch {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 4px;
-  border: 1px dashed currentColor;
-  vertical-align: -1px;
-}
 
 .ambio-worktree__meta span[data-colliding] { color: light-dark(#8a4320, var(--dark-red)); font-weight: 700; }
 .ambio-worktree .ambio-checkout__agents { margin: 3px 0 0 21px; }

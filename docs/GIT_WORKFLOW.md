@@ -91,8 +91,7 @@ bar, small-caps section labels with a rule and a count, and rail rows.
 6. **Remote:** the upstream (`origin/main`), ↓/↑ counters (bold when
    non-zero) and when it was last checked.
 7. **Agents working in this checkout.**
-8. **Worktrees**, only when there are any, with the Off / Agents only / All
-   lens beside the label: name, what it changes, its agent, and a row of
+8. **Worktrees**, only when there are any: name, what it changes, its agent, and a row of
    icon buttons that brightens while the row is hovered or focused (show on the Floor, review, apply,
    discard, folder, external editor), each named in its tooltip. Discard asks inline
    before anything is removed.

@@ -491,11 +491,11 @@ test('a session on another branch opens its conversation and swaps the Floor to 
   await launch()
   await sessionsButton().click()
   // The Floor says which map it shows once there is more than one.
-  await expect(page.locator('.ambio-floor-branch')).toContainText('MAP')
+  await expect(page.locator('.ambio-floor-branch')).toContainText('Map')
   await expect(page.locator('.ambio-floor-branch')).toContainText('main')
   await openRow('t-retry').click()
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
-  const veil = page.getByRole('status').filter({ hasText: /SWITCHING MAP|NOW SHOWING/ })
+  const veil = page.getByRole('status').filter({ hasText: /Switching from|Now showing its map/ })
   await expect(veil).toContainText('codex/retry-checkout')
   const panel = page.getByRole('complementary', { name: 'Agent inbox' })
   await expect(panel).toBeVisible()
@@ -520,13 +520,45 @@ test('a session on another branch opens its conversation and swaps the Floor to 
   expect(focusRequests).toEqual([])
 })
 
+test('the branch menu moves the Floor to another map, saying so clear of the map controls', async () => {
+  await launch()
+  await expect(page.locator('.ambio-floor-branch')).toContainText('main')
+  // The new map takes a moment, as a real project's does.
+  let hold = true
+  await page.route('**/api/branch-maps?**', async route => {
+    while (hold) await new Promise(resolve => setTimeout(resolve, 50))
+    await route.fallback()
+  })
+  await page.keyboard.press('ControlOrMeta+Shift+B')
+  await page.getByRole('dialog', { name: 'Branches and worktrees' }).getByRole('button', { name: 'Show on the Floor' }).click()
+  await page.keyboard.press('Escape')
+  const notice = page.locator('.ambio-map-switch')
+  await expect(notice).toContainText('codex/retry-checkout')
+  await expect(notice).toContainText('Switching from main')
+  await expect(page.locator('.ambio-floor-branch')).toHaveCount(0)
+  await page.waitForTimeout(400)
+  if (SHOTS) for (const colorScheme of ['light', 'dark'] as const) {
+    await page.evaluate(theme => { document.documentElement.style.colorScheme = theme }, colorScheme)
+    await page.screenshot({ path: join(SHOTS, `map-switching-${colorScheme}.png`) })
+  }
+  const box = (await notice.boundingBox())!
+  const controls = (await page.locator('.react-flow__minimap').first().boundingBox())!
+  expect(box.y).toBeGreaterThan(controls.y + controls.height)
+  hold = false
+  await expect(notice).toContainText('Now showing its map')
+  await expect(page.locator('.ambio-floor-branch')).toContainText('over main', { timeout: 10_000 })
+  await expect(notice).toHaveCount(0)
+  await page.waitForTimeout(300)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'map-label-dark.png') })
+})
+
 test('a clash a merge left is settled with one choice per system', async () => {
   await launch({ conflicts: [{
     into: 'main', from: 'codex/retry-checkout', subject: 'system', id: 'sys_canvas', label: 'Canvas Renderer',
     keys: ['s/sys_canvas/name'], revision: 'reviewed', ours: 'named Canvas Core', theirs: 'named Canvas Shell',
   }] })
   const notice = page.locator('.ambio-branch-notice[data-kind="conflict"]')
-  await expect(notice).toContainText('MAP CLASH')
+  await expect(notice).toContainText('Map clash')
   await expect(notice).toContainText('1 change from codex/retry-checkout needs a choice')
   await notice.getByRole('button', { expanded: false }).click()
   await expect(notice.getByRole('list', { name: 'Map clashes' })).toContainText('Canvas Renderer')
@@ -554,7 +586,7 @@ test('a nested recovery and conflict target the exact reviewed version', async (
 test('a background merge failure is visible without claiming success', async () => {
   await launch({ mergeError: 'Two systems would be named Billing. Rename one and try again.' })
   const notice = page.locator('.ambio-branch-notice[data-kind="error"]')
-  await expect(notice).toContainText('MAP MERGE PAUSED')
+  await expect(notice).toContainText('Map merge paused')
   await expect(notice).toContainText('codex/retry-checkout into main')
   await expect(notice).toContainText('Rename one and try again.')
   await expect(page.locator('.ambio-branch-notice[data-kind="merged"]')).toHaveCount(0)
@@ -564,7 +596,7 @@ test('a previous map can be recovered without selecting the new branch with its 
   const previousMap = 'archive:1234:codex/retry-checkout'
   await launch({ gone: true, previousMap })
   const notice = page.locator('.ambio-branch-notice[data-kind="gone"]')
-  await expect(notice).toContainText('PREVIOUS MAP')
+  await expect(notice).toContainText('Previous map')
   await expect(notice).toContainText('previous codex/retry-checkout')
   await expect(notice).not.toContainText('archive:')
   await notice.getByRole('button', { name: 'Bring them in' }).click()

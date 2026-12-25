@@ -15,6 +15,11 @@ leave out details they would never look for.
 
 - **Switch agents in a team's conversation.** Choose another team or a single agent from the message box, on the desktop or your phone, without starting over. A single agent can take over once the team's tasks have finished.
 
+### Changed
+
+- **No more branch tags on the map.** Other branches' names no longer appear under systems. The branch menu still lists every branch and can show its map.
+- **New look for the map label and the map switching notice,** which no longer covers the zoom control and also shows when you switch from the branch menu.
+
 ### Fixed
 
 - **Claude Code's usage limits show again**, on the desktop and your phone, with its latest version.

@@ -1838,9 +1838,9 @@ to API-key billing or another account. Setup and live-account validation:
   project closes. The unmerged layer survives restart. Applying a run can
   succeed in Git and return `mapError` for a separate map failure.
   The renderer keeps the
-  view in `store/branchMapStore.ts`, draws other branches' work on systems
-  (`branchMapModel.ts`, `BranchElsewhereMark`), the switch card, MAP label
-  and notices (`BranchMaps.tsx`), and the Sessions list
+  view in `store/branchMapStore.ts`, draws the switch notice, the map label
+  and merge notices (`BranchMaps.tsx`; other branches' work is never drawn on
+  the map), and the Sessions list
   (`SessionList.tsx` over `sessionListModel.ts`, fed by the agent panel through
   `agentSessionStore`; `SessionInput.parentId` nests a session under another).
 - **Portable map** ([format and usage](CLOUD_MAP_SYNC.md)).

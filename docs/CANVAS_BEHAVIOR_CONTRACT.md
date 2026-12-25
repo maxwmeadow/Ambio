@@ -556,40 +556,29 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   the bin and never parked on an unrelated file. With no agent at work, every
   change shows at once.
 - Dimmed systems render at opacity `0.3`.
-- A system another checkout of the project is also changing (a branch
-  collision, `GET /api/checkouts`) carries a branch mark with the number of
-  other branches: beside the file count in the centered identity, and at the
-  right end of the tab band once open. Its tooltip names the branches;
-  Properties lists them under "Changing on other branches". Nothing on the
-  canvas opens or moves because a worktree appeared.
 - Each branch has its own map (DECISIONS 2026-11-24): the Floor shows the
-  map of the branch it is on. What other branches are doing is drawn on the
-  systems they change, without moving, resizing or adding nodes: a dashed tab
-  just below the system's frame per branch, with the branch's name and a
-  diamond in the colour of the agent working there (a branch tint when none
-  is), and that agent's activity ("Codex editing routes.js"). It counts both
-  the branch's map changes and its code changes. A system holding one a
-  branch changes carries a quieter tab with the name only, so a change inside
-  a collapsed system still shows. The tooltip says what the branch does there
-  and that a click shows its map; a branch no checkout has open cannot be
-  shown and says so. Files carry no branch marks of their own. The tabs are
-  counter-scaled like activity chrome. Which branches draw is the lens in the
-  Checkouts popover: Off, Agents only (default: checkouts with an active work
-  session or cursor) or All, remembered per project.
-- Show on the Floor (in the popover, on a branch tab, or by opening a session
+  map of the branch it is on. Nothing on the map says what other branches are
+  doing (DECISIONS 2026-12-25): no tabs, badges or tints on systems or files,
+  and no setting to bring them back. The branch menu lists each worktree with
+  how much it changes, its agents, and how many systems it shares with another
+  branch; Properties lists a system's under "Changing on other branches".
+  Nothing on the canvas opens or moves because a worktree appeared.
+- Show on the Floor (in the popover, or by opening a session
   on another branch from the Sessions list) moves the Floor to that checkout
   and its branch's map. Files keep their identity; the change in contents is
   reconciled quietly, and nothing is journaled. The camera does not move, so
   a system on both maps stays under the eye. While the map comes in, the
-  diagram dims and a drafting card names the branch it is moving to
-  ("SWITCHING MAP fix-login, from main"), which reads "NOW SHOWING" and fades
-  once the branch's map is there. If it takes longer than 12 s the card says
-  it is still loading and can be dismissed.
-- When the project has more than one branch map in play, a drafting label at
-  the Floor's lower left says which map it shows ("MAP fix-login over main").
+  diagram dims and a notice in the middle of it, clear of the corner controls,
+  names the branch it is moving to ("fix-login, Switching from main") beside a
+  turning ring. It reads "Now showing its map" and fades once the branch's map
+  is there. If it takes longer than 12 s the notice says it is still loading
+  and can be dismissed.
+- When the project has more than one branch map in play, a label in the Floor's
+  lower left says which map it shows ("fix-login, Map over main"). It matches
+  the Unsorted and Documents buttons in the other corner.
 - Detached maps show the first eight characters of the commit ID. Only a
   revision open in a checkout can mark other systems. For a reused branch
-  name, "PREVIOUS MAP" offers to bring in the saved edits or set them
+  name, "Previous map" offers to bring in the saved edits or set them
   aside. Both actions address the earlier map.
 - A merge that brought a branch's map in says so once at the foot of the
   Floor, with a way to Review Changes. Clashes it left are one notice ("MAP
@@ -597,12 +586,12 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   system or file: keep this branch's or take the other's, each said in plain
   words. A branch Git no longer has whose map changes never came in (squash
   merged, rebased or deleted) offers to bring them in or set them aside.
-- A failed automatic map merge shows "MAP MERGE PAUSED" with both branches
+- A failed automatic map merge shows "Map merge paused" with both branches
   and the reason. For a deleted branch the reason appears in its existing
   notice. A failed choice stays available. If either side changed, the
   Floor refreshes the choice for review. A second merge touching the same
   system or file waits until the first choice is settled.
-- "MAP MERGE PAUSED" also names a file when automatic map edits are
+- "Map merge paused" also names a file when automatic map edits are
   waiting for matching committed versions. Unrelated edits can arrive
   first. Ambio retries automatically and clears the notice on success.
 - A project holding several repositories has one Floor. Empty automatic
@@ -617,8 +606,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   revision displayed. Keep a failed choice available for review.
 - Source Control can locate an existing repository frame on the Floor.
   Opening a repository row shows Source Control for that checkout while the
-  shared Floor continues to show the project. Linked worktrees draw their
-  overlays via the existing lens and carry the repository name on the mark.
+  shared Floor continues to show the project.
   The Floor repairs overlaps by moving automatic top-level repository frames
   into free space, preserving reviewed frame positions and file ownership.
 - Drop preview translation affects the visual shell, not the logical React

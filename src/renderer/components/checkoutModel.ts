@@ -121,9 +121,8 @@ export interface CheckoutRow {
   agents: Array<{ id: string; name: string; goal: string }>
   touchedSystems: number
   collidingSystems: number
-  /** "+2 ~1 files": what it changes on its branch, drawn on the Floor. */
+  /** "+2 ~1 files": what it changes on its branch. */
   overlay: string
-  tint: string
   /** Whether "Show on the Floor" applies. */
   canShow: boolean
   /** Whether "Review this branch" applies: a branch with commits. */
@@ -147,7 +146,6 @@ export function buildCheckoutRows(snapshot: CheckoutsSnapshot | null, repository
     touchedSystems: checkout.touchedSystems,
     collidingSystems: checkout.collidingSystems,
     overlay: checkout.isFocused ? '' : overlaySummary(checkout),
-    tint: overlayTint(snapshot, checkout.rootId),
     canShow: !repository && !checkout.isFocused && checkout.headState !== 'none',
     canReview: checkout.headState === 'commit' || checkout.headState === 'detached',
     ambioRun: !!checkout.isAmbioRun && !checkout.isFocused,
@@ -164,8 +162,8 @@ export interface SystemCollisionBranch {
 }
 
 /**
- * Systems more than one checkout is changing, keyed by system ID: the badge
- * on a system and the "Changing on other branches" section of its Properties.
+ * Systems more than one checkout is changing, keyed by system ID, for
+ * the "Changing on other branches" section of its Properties.
  */
 export function collisionsBySystem(snapshot: CheckoutsSnapshot | null): Map<string, SystemCollisionBranch[]> {
   const byRoot = new Map(list(snapshot?.checkouts).map(checkout => [checkout.rootId, checkout]))
@@ -185,88 +183,6 @@ export function collisionsBySystem(snapshot: CheckoutsSnapshot | null): Map<stri
     }))
   }
   return result
-}
-
-/** Which other checkouts the Floor draws (docs/GIT_AND_PROJECT_SHAPES.md Q5). */
-export type OverlayLens = 'off' | 'agents' | 'all'
-export const DEFAULT_OVERLAY_LENS: OverlayLens = 'agents'
-
-/** One tint per other checkout, in a stable order, none of them the agent teal
- *  or the collision rust. */
-const OVERLAY_TINTS = ['#7b5ea7', '#2f7d9a', '#9a3b5c', '#5b7f2a', '#a0632a']
-
-export interface OverlayMark {
-  rootId: string
-  name: string
-  tint: string
-  change: 'modified' | 'deleted'
-}
-
-export interface OverlayArrival {
-  rootId: string
-  name: string
-  tint: string
-  paths: string[]
-}
-
-export interface CanvasOverlay {
-  /** Floor files another checkout changes or deletes. */
-  byFile: Map<string, OverlayMark[]>
-  /** New files another checkout adds, by the system that owns their folder. */
-  arrivals: Map<string, OverlayArrival[]>
-  /** New files no Floor system owns a folder of. */
-  unplaced: number
-  /** Checkouts drawn, after the lens. */
-  shown: CheckoutStatus[]
-}
-
-export function overlayTint(snapshot: CheckoutsSnapshot | null, rootId: string): string {
-  const others = overlayCheckouts(snapshot).map(({ checkout }) => checkout.rootId).sort()
-  const index = others.indexOf(rootId)
-  return index < 0 ? OVERLAY_TINTS[0] : OVERLAY_TINTS[index % OVERLAY_TINTS.length]
-}
-
-function overlayCheckouts(snapshot: CheckoutsSnapshot | null) {
-  return [
-    ...list(snapshot?.checkouts).filter(checkout => !checkout.isFocused)
-      .map(checkout => ({ checkout, name: checkoutName(checkout) })),
-    ...list(snapshot?.repositories).flatMap(repository => list(repository.worktrees)
-      .map(checkout => ({ checkout, name: `${repository.folder} / ${checkoutName(checkout)}` }))),
-  ]
-}
-
-export function buildCanvasOverlay(snapshot: CheckoutsSnapshot | null, lens: OverlayLens): CanvasOverlay {
-  const overlay: CanvasOverlay = { byFile: new Map(), arrivals: new Map(), unplaced: 0, shown: [] }
-  if (lens === 'off') return overlay
-  const checkouts = overlayCheckouts(snapshot)
-  const ids = checkouts.map(({ checkout }) => checkout.rootId).sort()
-  const tints = new Map(ids.map((id, index) => [id, OVERLAY_TINTS[index % OVERLAY_TINTS.length]]))
-  for (const { checkout, name } of checkouts) {
-    if (lens === 'agents' && list(checkout.agents).length === 0) continue
-    overlay.shown.push(checkout)
-    const tint = tints.get(checkout.rootId) ?? OVERLAY_TINTS[0]
-    const arrivals = new Map<string, string[]>()
-    for (const file of list(checkout.overlay)) {
-      if (file.change === 'added') {
-        if (!file.systemId) { overlay.unplaced += 1; continue }
-        const paths = arrivals.get(file.systemId)
-        if (paths) paths.push(file.path)
-        else arrivals.set(file.systemId, [file.path])
-      } else if (file.fileId) {
-        const mark: OverlayMark = { rootId: checkout.rootId, name, tint, change: file.change }
-        const marks = overlay.byFile.get(file.fileId)
-        if (marks) marks.push(mark)
-        else overlay.byFile.set(file.fileId, [mark])
-      }
-    }
-    for (const [systemId, paths] of arrivals) {
-      const arrival = { rootId: checkout.rootId, name, tint, paths }
-      const rails = overlay.arrivals.get(systemId)
-      if (rails) rails.push(arrival)
-      else overlay.arrivals.set(systemId, [arrival])
-    }
-  }
-  return overlay
 }
 
 /** "+2 ~1 −1": what a checkout's overlay holds, or '' when it is empty. */

@@ -4,8 +4,6 @@ const ZOOM_CHROME_SELECTOR = [
   '.ambio-living-file-telemetry__badge',
   '.ambio-living-window-rail',
   '[data-ambio-activity-size]',
-  // What other branches are doing to a system (branch maps).
-  '.ambio-branch-elsewhere',
 ].join(',')
 
 /** Keep text legible only where its target has room for it in screen pixels. */
