@@ -71,6 +71,10 @@ jobs:
           npm run build:archd
           node scripts/check-archd-imports.mjs
 
+      # A tag can only read caches that main saved. CI saves the arm64, Linux
+      # and Windows ones; release-caches.yml saves the Intel Mac's.
+      - uses: ./.github/actions/dictation-cache
+
       # Runs prepackage -> build:archd, so the daemon copied in via
       # extraResources is always freshly built for this host.
       - name: Package

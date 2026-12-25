@@ -3358,7 +3358,8 @@ typechecks and bundles the mobile app for iOS.
 App builds restore the compiled Whisper engines and models from a cache
 (`.github/actions/dictation-cache`), keyed on `scripts/build-dictation.mjs`,
 which copies them into `out/dictation` and compiles only what is missing or out
-of date. Release builds do not use the cache.
+of date. Releases read the same cache. A tag can only read caches saved on
+`main`, so `release-caches.yml` saves the Intel Mac's, which no CI job builds.
 
 Every push to `main` and manual run checks everything. A renderer-only or
 Playwright-only PR still runs the app suites with a real daemon build and skips
