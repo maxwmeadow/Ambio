@@ -11,6 +11,8 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-24
+
 ### New
 
 - **Phone notifications** when an agent needs you, finishes or can’t finish. Only your iPhone can read what they say. Needs an Ambio account on your computer.
@@ -18,7 +20,6 @@ leave out details they would never look for.
 - **Agents can start a session with one of your teams**, not only a single agent. Nobody on it gets more access than the agent that started it.
 - **JetBrains AI Assistant and Air** can use Ambio. Turn it on in the IDE’s MCP settings after adding it.
 - **A new Getting Started tour** that matches today’s Ambio. Answer an agent’s question on the map, step through a real recorded bug, and see Sessions and Memory. Find it under Help.
-
 - **Follow an agent’s work on the phone as you do on the computer.** What it thinks and its grouped tool calls stay open while it works, then fold away above the answer.
 
 ### Fixed
