@@ -55,7 +55,7 @@ test('a prompt too long for a command line reaches the agent through a file', as
   assert.notEqual(fitArguments(['"'.repeat(20_000)], file, 'win32')[0][0], '"')
   assert.notEqual(fitArguments(['語'.repeat(50_000)], file, 'linux')[0][0], '語')
 
-  const prompt = '語"\\ '.repeat(12_500)
+  const prompt = '語"\\ '.repeat(25_000)
   const code = `const file = process.argv[1].match(/the whole file (.*) first\\./)[1]; console.log(JSON.stringify({ kind: 'text', text: String(require('fs').readFileSync(file, 'utf8').length) }))`
   const runner = new DeliveryRunner(directory, testSpawn)
   const run = await runner.start(input(root, { hostId: 'cursor-cli', prompt, stdin: undefined, args: ['-e', code, prompt], driver: { resumable: false, read: line => ({ events: [JSON.parse(line)] }) } }))
