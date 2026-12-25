@@ -101,6 +101,18 @@ test('what a client remembers can be read, edited and undone from Memory', async
     // The panel, before anything has run.
     await page.getByRole('button', { name: 'Memory', exact: true }).click()
     const panel = page.getByRole('complementary', { name: 'Memory' })
+    const closeMark = await panel.getByRole('button', { name: 'Close Memory' }).evaluate(button => {
+      const text = document.createRange()
+      text.selectNodeContents(button)
+      const mark = text.getBoundingClientRect(), box = button.getBoundingClientRect()
+      return { x: mark.x + mark.width / 2 - box.x - box.width / 2, y: mark.y + mark.height / 2 - box.y - box.height / 2 }
+    })
+    expect(Math.abs(closeMark.x), 'the close mark is in the middle of its box').toBeLessThan(1)
+    expect(Math.abs(closeMark.y)).toBeLessThan(1)
+    if (process.env.AMBIO_E2E_SHOTS) {
+      await panel.getByRole('button', { name: 'Close Memory' }).hover()
+      await page.screenshot({ path: path.join(process.env.AMBIO_E2E_SHOTS, 'memory-close.png') })
+    }
     const claude = panel.getByRole('button', { name: /^Claude Code/ })
     await expect(claude).toContainText('1 note')
     await expect(panel.getByRole('button', { name: /^AGENTS\.md/ })).toContainText('This project')
