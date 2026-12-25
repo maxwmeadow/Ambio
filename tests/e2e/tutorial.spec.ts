@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PROJECT_SEARCH_LABEL } from '../../src/shared/appMenu'
-import { TOUR_STOPS, TUTORIAL_PROJECT_ID, TUTORIAL_QUESTION } from '../../src/shared/tutorial'
+import { TOUR_STOPS, TUTORIAL_ASK, TUTORIAL_PROJECT_ID, TUTORIAL_QUESTION } from '../../src/shared/tutorial'
 import { appWindow } from './appWindow'
 import { withoutRealAgents } from './isolatedHome'
 import { drawerButton } from './drawers'
@@ -252,7 +252,14 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     }).toBe(true)
     await expect(page.locator('.ambio-tour__veil[data-leaving]')).toHaveCount(0)
     await capture('04b-file-moved')
+    await next(); await at('infrastructure')
+    await expect(page.getByRole('complementary', { name: 'Infrastructure' })).toContainText('PostgreSQL')
+    await next(); await at('notes', async () => {
+      await expect(page.locator('.react-flow__node').filter({ hasText: 'Start here.' })).toBeInViewport()
+    })
     await next(); await at('sheets')
+    // The file moved two lessons ago is not left selected.
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0)
     await expect(page.getByRole('complementary', { name: 'Drawings' })).toContainText('Gift cards')
     await next(); await at('draw', async () => {
       await expect(page.getByLabel('Sheet stencils')).toBeVisible()
@@ -280,6 +287,11 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await capture('07a-agent-thinking')
     await expect(cursor).toHaveAttribute('data-verb', 'reading')
     await capture('07b-agent-reading')
+    // It asks on the map and carries on; the person answers when they like.
+    const asked = page.getByRole('group', { name: `Question on ${TUTORIAL_ASK.system}` })
+    await asked.getByRole('button', { name: new RegExp(TUTORIAL_ASK.question.replace('?', '\\?')) }).click()
+    await page.waitForTimeout(500)
+    await capture('09b-question-open')
     await expect(cursor).toHaveAttribute('data-verb', 'editing', { timeout: 15_000 })
     const logo = cursor.locator('img.ambio-agent-cursor__logo')
     await expect(logo).toBeVisible()
@@ -287,10 +299,17 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await capture('07c-agent-editing')
     await expect(practice).toContainText('before summing the order.', { timeout: 20_000 })
     await expect(nextButton).toBeEnabled()
+    await expect(practice).toContainText('I kept the comment short.')
+    await asked.getByRole('button', { name: new RegExp(`^${TUTORIAL_ASK.options[0].label}`) }).click()
+    await expect(practice).toContainText('You asked for the reason')
+    await expect(asked).toHaveCount(0, { timeout: 10_000 })
     await capture('07d-agent-reply')
     expect(deliveries).toEqual([])
     expect(await countNativeChatCalls.evaluate(counter => counter.calls)).toBe(0)
     await next(); await at('proposals')
+    // Framed at the width the map has once the conversation has slid away.
+    const [mapBox, refundsBox] = await Promise.all([canvas.boundingBox(), page.locator('.react-flow__node').filter({ hasText: 'Refunds' }).first().boundingBox()])
+    expect(refundsBox!.width, 'the proposal is lost in an empty sheet').toBeGreaterThan(mapBox!.width * 0.3)
     const proposal = page.getByRole('region', { name: 'Agent proposals to review' })
     await expect(proposal).toContainText('Refunds')
     await expect(nextButton).toBeDisabled()
@@ -311,7 +330,22 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await expect(comparison).toContainText('Structure matches the live canvas')
     await comparison.scrollIntoViewIfNeeded()
     await capture('09a-loyalty-turn-details')
+    await next(); await at('sessions')
+    const sessions = page.getByRole('complementary', { name: 'Sessions' })
+    await sessions.getByRole('button', { name: /^How does checkout work/ }).click()
+    await expect(page.getByLabel('Messages')).toContainText('A checkout goes through four systems')
+    await expect(tour).toHaveCount(0)
+    await captureWindow('12a-session')
+    await page.getByRole('button', { name: 'Close agent inbox' }).click()
+    await expect(title).toHaveText('Sessions')
+    await next(); await at('memory')
+    const memory = page.getByRole('complementary', { name: 'Memory' })
+    await memory.getByRole('button', { name: /AGENTS\.md/ }).click()
+    await expect(result).toContainText('Money is whole cents everywhere')
+    await page.getByRole('button', { name: 'Map', exact: true }).click()
+    await expect(title).toHaveText('What your agents know')
     await next(); await at('changes')
+    await expect(memory).toHaveCount(0)
     const review = page.getByRole('complementary', { name: 'Review Changes' })
     await review.getByRole('button', { name: /Add loyalty points/ }).click()
     await expect(page.getByRole('region', { name: /Changes to/ })).toBeVisible()
@@ -321,8 +355,6 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await captureWindow('10a-commit-diff')
     await page.getByRole('button', { name: 'Map', exact: true }).click()
     await expect(title).toHaveText('Review Changes')
-    await next(); await at('infrastructure')
-    await expect(page.getByRole('complementary', { name: 'Infrastructure' })).toContainText('PostgreSQL')
     await next(); await at('branches')
     const branch = page.locator('[data-tutorial-target="branch-chip"]')
     await expect(branch).toBeVisible()
@@ -353,7 +385,13 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     const exitReplay = page.getByRole('button', { name: 'Exit replay' })
     await expect(exitReplay).toBeVisible()
     await expect(tour).toHaveCount(0)
+    const story = page.getByRole('region', { name: 'Investigation steps' })
+    await expect(story.getByRole('button', { name: /^Investigation step \d+ of/ })).toBeVisible()
     await captureWindow('13a-investigation-replay')
+    await story.getByRole('button', { name: /^Investigation step \d+ of/ }).click()
+    await story.getByRole('list', { name: 'All investigation steps' }).getByRole('button', { name: /The experiment finished/ }).last().click()
+    await expect(story).toContainText('priceLines')
+    await captureWindow('13c-investigation-run')
     await exitReplay.click()
     await expect(title).toHaveText('Investigations')
     await next(); await at('tools', async () => {
@@ -366,7 +404,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await page.keyboard.type('echo HARBOR_"TERMINAL"_READY')
     await page.keyboard.press('Enter')
     await expect(screen).toContainText('HARBOR_TERMINAL_READY', { timeout: 15_000 })
-    await expect(title).toHaveText('Code and terminal')
+    await expect(title).toHaveText('Code, terminal and browser')
     await expect(tour.getByRole('button', { name: 'Exit tour' })).toBeVisible()
     await capture('14a-terminal')
     await tour.getByRole('button', { name: 'Back' }).click()
@@ -376,15 +414,13 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await expect(page.locator('.ambio-workbench-sidebars')).toHaveCSS('width', '0px')
     await capture('13b-return-from-terminal')
     await next()
-    await expect(title).toHaveText('Code and terminal')
+    await expect(title).toHaveText('Code, terminal and browser')
     await expect(terminal).toBeHidden()
-    await next(); await at('notes', async () => {
-      await expect(page.locator('.react-flow__node').filter({ hasText: 'Start here.' })).toBeInViewport()
-    })
     await next(); await at('help')
+    await expect(tour.getByRole('list', { name: 'What you did in Harbor' }).getByRole('listitem')).toHaveCount(3)
 
     // ── Done: off to the launcher to open your own code ──────────────────
-    await tour.getByRole('button', { name: 'Done' }).click()
+    await tour.getByRole('button', { name: 'Open my code' }).click()
     await expect(page.getByRole('button', { name: 'Switch project, Harbor' })).toHaveCount(0, { timeout: 15_000 })
     if (compact) await launcher.scrollIntoViewIfNeeded()
     await expect(launcher).toBeVisible()

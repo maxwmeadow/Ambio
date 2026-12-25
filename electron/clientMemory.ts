@@ -559,7 +559,8 @@ async function nestedInstructionFiles(root: string): Promise<string[]> {
 /**
  * The files that instruct the clients on this computer when they work in this
  * checkout. `loaded` are the paths a client reported reading in the open
- * conversation; the panel claims nothing about the rest.
+ * conversation; the panel claims nothing about the rest. With no client here
+ * yet, the project's own files are listed for the first one that arrives.
  */
 export async function instructionFiles(place: MemoryPlace, projectRoot: string, installed: readonly string[], loaded: readonly string[] = []): Promise<InstructionFile[]> {
   const root = real(place.root), project = real(projectRoot), home = real(place.home)
@@ -604,7 +605,7 @@ export async function instructionFiles(place: MemoryPlace, projectRoot: string, 
   add(process.platform === 'win32' && place.env.APPDATA ? join(place.env.APPDATA, 'devin', 'AGENTS.md') : join(place.home, '.config', 'devin', 'AGENTS.md'), 'user', ['devin-cli'])
   const order = { project: 0, folder: 1, user: 2 }
   return [...found.values()].map(file => ({ ...file, readers: installed.filter(reader => file.readers.includes(reader)) }))
-    .filter(file => file.readers.length)
+    .filter(file => file.readers.length || (!installed.length && file.scope === 'project'))
     .sort((a, b) => order[a.scope] - order[b.scope] || a.id.split('/').length - b.id.split('/').length || a.id.localeCompare(b.id))
 }
 

@@ -33,6 +33,9 @@ export const TUTORIAL_SHEETS = {
  */
 export type TourDemo =
   | 'move-file'
+  | 'drawings'
+  | 'sessions'
+  | 'memory'
   | 'gift-cards-sheet'
   | 'refunds-sheet'
   | 'loyalty-build'
@@ -44,8 +47,24 @@ export type TourDemo =
 
 export type TourPractice = 'move-file' | 'agent' | 'approve'
 
+/** What the practice agent asks on the map while it works (renderer/components/useTutorialChat.ts). */
+export const TUTORIAL_ASK = {
+  system: 'Orders',
+  question: 'Should the comment also say why tax is rounded on each line?',
+  options: [
+    { label: 'Yes, say why', description: 'Helps whoever reads it next' },
+    { label: 'Keep it short', description: 'Only what it does' },
+  ],
+  meanwhile: 'Keeping it short',
+} as const
+
+/** The tour's parts, in order. The card groups its contents and progress by them. */
+export const TOUR_CHAPTERS = ['The map', 'Plans and agents', 'Checking the work', 'Your workspace'] as const
+export type TourChapter = typeof TOUR_CHAPTERS[number]
+
 export interface TourStop {
   id: string
+  chapter: TourChapter
   title: string
   /**
    * Short paragraphs. `{command.id}` is replaced with that command's shortcut
@@ -66,11 +85,6 @@ export interface TourStop {
   practice?: TourPractice
   /** Shortcuts that work on this stop; every other one is held while the tour is open. */
   shortcuts?: CommandId[]
-  /**
-   * A command that shows the first target when it is hidden. It must toggle,
-   * because leaving the stop runs it again to put things back as they were.
-   */
-  reveal?: CommandId
   demo?: TourDemo
 }
 
@@ -80,6 +94,7 @@ const MAP_KEYS: CommandId[] = ['view.fitView', 'view.zoomMapIn', 'view.zoomMapOu
 export const TOUR_STOPS: readonly TourStop[] = [
   {
     id: 'floor',
+    chapter: 'The map',
     title: 'The Floor',
     body: [
       'This is the Floor: a live map of Harbor\'s code. Each box is a system, a part of the project, and the files that belong to it are inside.',
@@ -91,6 +106,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'zoom',
+    chapter: 'The map',
     title: 'From map to source',
     body: [
       'Scroll up over Commerce until the files inside Orders are visible. You can also set the depth slider beside the minimap to level 2.',
@@ -101,6 +117,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'find',
+    chapter: 'The map',
     title: 'Finding things',
     body: [
       'Click Search the project ({view.search}). Then type placeOrder to find the function that handles a checkout.',
@@ -110,6 +127,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'meaning',
+    chapter: 'The map',
     title: 'Changing the map',
     body: [
       'Move receipts.ts from Billing into Notifications to show that Notifications owns receipts. Drag the highlighted file onto the highlighted system.',
@@ -121,18 +139,47 @@ export const TOUR_STOPS: readonly TourStop[] = [
     practice: 'move-file',
   },
   {
+    id: 'infrastructure',
+    chapter: 'The map',
+    title: 'Infrastructure',
+    body: [
+      'This list holds the databases, queues and outside services the code uses, found from the code and its configuration. Harbor uses Postgres, Redis, Stripe and SendGrid.',
+      'Select one to see which systems use it. Confirm what is right, dismiss what is not, or use + to add what was missed.',
+      'Its button at the top left, or {view.infrastructure}, opens and closes it.',
+    ],
+    targets: ['infra-sidebar', 'infrastructure'],
+    demo: 'infrastructure',
+    fit: true,
+  },
+  {
+    id: 'notes',
+    chapter: 'The map',
+    title: 'Notes and bins',
+    body: [
+      'The note at the top of the map was left by the agent. Notes take Markdown; double-click one to edit it, or use Note on the toolbar to add your own.',
+      'Open Unsorted to see indexed files with no system yet, like Harbor’s seedMenu.ts. On your own project, Map Project can help you group files into systems.',
+    ],
+    targets: ['canvas'],
+    also: ['add-note'],
+    fit: true,
+    shortcuts: [...MAP_KEYS, 'edit.undo', 'edit.redo'],
+  },
+  {
     id: 'sheets',
-    title: 'Sheets',
+    chapter: 'Plans and agents',
+    title: 'Drawings and sheets',
     body: [
       'A sheet is a plan drawn over the Floor: what should be added, moved or removed. It changes nothing until it is built.',
-      'Harbor has three. Click one to lay it over the Floor, or + to start your own ({map.newSheet}).',
+      'Drawings holds Harbor\'s three. Click one to lay it over the Floor, or + to start your own ({map.newSheet}).',
     ],
     targets: ['sheet-rail'],
-    reveal: 'view.panelSheetRail',
+    demo: 'drawings',
+    fit: true,
     shortcuts: ['map.newSheet', 'go.floor'],
   },
   {
     id: 'draw',
+    chapter: 'Plans and agents',
     title: 'Drawing a plan',
     body: [
       'Gift cards is a plan drawn but not sent yet: a new system inside Commerce that Billing will use.',
@@ -145,10 +192,12 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'agent',
+    chapter: 'Plans and agents',
     title: 'Working with your agent',
     body: [
       'Send the prepared message. Follow the Tutorial cursor on the Floor as it reads checkout code and simulates an edit to pricing.ts.',
-      'In your own project, use Message agent to ask questions, request changes, or start a message with /plan to ask for a plan first.',
+      'It pins a question to Orders and keeps working. Click the tag on the map to answer, or leave it: agents only wait when they have to.',
+      'In your own project, use Message agent to ask, request changes, or start with /plan to see a plan first.',
     ],
     targets: ['practice-agent'],
     also: ['canvas'],
@@ -157,6 +206,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'proposals',
+    chapter: 'Plans and agents',
     title: 'Reviewing what an agent proposes',
     body: [
       'The agent has proposed Refunds, a new system inside Commerce. Whatever an agent proposes (systems, moves, renames, connections) waits here under To review.',
@@ -170,6 +220,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   },
   {
     id: 'compare',
+    chapter: 'Plans and agents',
     title: 'Checking what was built',
     body: [
       'The Loyalty system is now on the live Floor. In the saved conversation, expand Work, then open Turn details to see the plan the agent received and how the result compares.',
@@ -180,51 +231,71 @@ export const TOUR_STOPS: readonly TourStop[] = [
     demo: 'loyalty-build',
   },
   {
+    id: 'sessions',
+    chapter: 'Plans and agents',
+    title: 'Sessions',
+    body: [
+      'Every conversation in the project is in Sessions, with a mark on the ones still working or waiting for you. Several agents can work at once.',
+      'Open one of Harbor\'s to read it. New conversation ({agent.newConversation}) starts another, with a single agent or one of your teams.',
+    ],
+    targets: ['sessions'],
+    demo: 'sessions',
+    fit: true,
+  },
+  {
+    id: 'memory',
+    chapter: 'Plans and agents',
+    title: 'What your agents know',
+    body: [
+      'Memory gathers the notes your agents keep about this project and the files that instruct them. Change either here and it is saved in the agent\'s own files.',
+      'Harbor has an AGENTS.md: the rules agents read before they start. Click it to open it in Code.',
+    ],
+    targets: ['memory-panel', 'memory'],
+    demo: 'memory',
+    fit: true,
+  },
+  {
     id: 'changes',
+    chapter: 'Checking the work',
     title: 'Review Changes',
     body: [
-      'Review Changes records agent conversations that changed the project, Git commits, and uncommitted work.',
+      'Review Changes lists everything that changed the project: agent conversations, Git commits, and work not committed yet.',
       'Open Map to frame a change on the Floor. With Git installed, select Add loyalty points to see its file diffs in Code.',
     ],
     targets: ['review-changes-panel', 'review-changes'],
     demo: 'review-changes',
   },
   {
-    id: 'infrastructure',
-    title: 'Infrastructure',
-    body: [
-      'This list holds the databases, queues and outside services the code uses, found from the code and its configuration. Harbor uses Postgres, Redis, Stripe and SendGrid.',
-      'Select one to see which systems use it, or add what was missed. Its button at the top left, or {view.infrastructure}, opens and closes it.',
-    ],
-    targets: ['infra-sidebar', 'infrastructure'],
-    demo: 'infrastructure',
-  },
-  {
     id: 'branches',
+    chapter: 'Checking the work',
     title: 'Branches and worktrees',
     body: [
       'In a Git project, the branch control at the top left shows which checkout you are looking at. Open it ({view.checkouts}) to switch, or to see other branches and worktrees.',
       'A worktree gives another branch its own folder. If Git is installed, open the branch control to see Harbor’s branches and Source Control.',
     ],
     targets: ['branch-chip'],
+    fit: true,
     shortcuts: ['view.checkouts'],
   },
   {
     id: 'investigations',
+    chapter: 'Checking the work',
     title: 'Investigations',
     body: [
       'An investigation records a program while it runs, so you or an agent can debug from what actually happened instead of guessing.',
-      'Here the agent looked into why a checkout total came out a cent off. Open it to replay it on the map, then close the replay to come back.',
+      'Here the agent found out why a checkout came out a cent short. Open it to step through what it suspected, the runs it recorded and the cause. Exit replay brings you back.',
     ],
     targets: ['investigations-menu', 'investigations'],
     demo: 'investigations',
   },
   {
     id: 'tools',
-    title: 'Code and terminal',
+    chapter: 'Your workspace',
+    title: 'Code, terminal and browser',
     body: [
       'Code opens the project’s editor and file explorer. Switch back with Map on the toolbar and your tabs stay open.',
-      'Terminal ({view.terminal}) opens a shell beside the workspace. Documents ({view.documents}) opens the project’s Markdown files.',
+      'Terminal ({view.terminal}) opens a shell beside the workspace. Browser shows your running app there, and your agents can use both.',
+      'Documents ({view.documents}) opens the project’s Markdown files.',
     ],
     targets: ['code-editor', 'code'],
     also: ['terminal', 'terminal-panel'],
@@ -232,23 +303,12 @@ export const TOUR_STOPS: readonly TourStop[] = [
     demo: 'code-editor',
   },
   {
-    id: 'notes',
-    title: 'Notes and bins',
-    body: [
-      'The note at the top of the map was left by the agent. Notes take Markdown; double-click one to edit it, or use Note on the toolbar to add your own.',
-      'Open Unsorted to see indexed files with no system yet, like Harbor’s seedMenu.ts. On your own project, Map Project can help you group files into systems.',
-    ],
-    targets: ['canvas'],
-    also: ['add-note'],
-    fit: true,
-    shortcuts: [...MAP_KEYS, 'edit.undo', 'edit.redo'],
-  },
-  {
     id: 'help',
-    title: 'Where to find help',
+    chapter: 'Your workspace',
+    title: 'You are ready',
     body: [
-      'Keyboard shortcuts ({help.shortcuts}), the documentation and this tour are all in the Help menu. Start Tutorial Over there resets Harbor.',
-      'When you are done, Ambio takes you to the start screen to open your own project.',
+      'Open a folder with your own code next. Ambio maps it with your agent, and you check every system before it goes on the Floor.',
+      'Help has the keyboard shortcuts ({help.shortcuts}), the documentation and this tour. Start Tutorial Over there resets Harbor.',
     ],
     targets: ['help-menu', 'menubar'],
     shortcuts: ['help.shortcuts', 'help.docs'],

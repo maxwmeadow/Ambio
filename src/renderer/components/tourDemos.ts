@@ -8,12 +8,13 @@
 // or panel as "what was open before", or undo out of order.
 import { flushSync } from 'react-dom'
 import { CLOSE_AGENT_PANEL, CLOSE_TERMINAL_PANEL } from './WorkbenchSidebars'
-import { TUTORIAL_CHECKOUT_FILES, TUTORIAL_MOVE, TUTORIAL_SHEETS, type TourDemo } from '../../shared/tutorial'
+import { TUTORIAL_ASK, TUTORIAL_CHECKOUT_FILES, TUTORIAL_MOVE, TUTORIAL_SHEETS, type TourDemo } from '../../shared/tutorial'
 import { emitCommand } from '../app/commands'
 import { useConversationPreferences } from '../store/conversationPreferences'
 import { useHistoryStore } from '../store/historyStore'
-import { useDrawerStore } from '../store/drawerStore'
+import { useDrawerStore, type MapDrawer } from '../store/drawerStore'
 import { useGraphStore } from '../store/graphStore'
+import { useMemoryStore } from '../store/memoryStore'
 import { refreshInbox, useSheetStore } from '../store/sheetStore'
 import { useTutorialStore } from '../store/tutorialStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
@@ -61,19 +62,67 @@ async function open(demo: TourDemo): Promise<ShownDemo> {
     case 'agent-conversation': return showPracticeAgent()
     case 'move-file': return showMoveFile()
     case 'review-changes': return showReviewChanges()
-    case 'infrastructure': return showInfrastructure()
+    case 'drawings': return showDrawer('drawings')
+    case 'sessions': return showSessions()
+    case 'infrastructure': return showDrawer('infra')
+    case 'memory': return showMemory()
     case 'code-editor': return showCodeEditor()
     case 'investigations': return showInvestigations()
   }
 }
 
+/** The panels never take this long to move; a stuck one must not hold the tour. */
+const LAYOUT_SETTLE_MS = 1500
+const SCENE_STILL_FRAMES = 5
+const nextFrame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+
+/**
+ * Wait until the panels beside the map have stopped moving. A panel that
+ * changes course midway cancels one animation and starts another, so look
+ * again after each until none is left.
+ */
 async function waitForSidebarLayout() {
-  const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-  await frame(); await frame()
+  const deadline = performance.now() + LAYOUT_SETTLE_MS
+  await nextFrame(); await nextFrame()
   const workbench = document.querySelector('.ambio-project-workbench')
-  await Promise.allSettled(workbench?.getAnimations().map(animation => animation.finished) ?? [])
-  // Let the canvas apply the sidebar’s last width change before measuring the next view.
-  await frame(); await frame()
+  for (let moving = workbench?.getAnimations() ?? []; moving.length && performance.now() < deadline; moving = workbench?.getAnimations() ?? []) {
+    await Promise.race([Promise.allSettled(moving.map(animation => animation.finished)), sleep(deadline - performance.now())])
+    await nextFrame()
+  }
+  // Let the canvas apply the last width change before measuring the next view.
+  await nextFrame(); await nextFrame()
+}
+
+/**
+ * Wait until a sheet just opened is on the map and its own opening camera move
+ * is over. The canvas holds nothing while it prepares a sheet, and a frame
+ * asked for then is dropped, leaving the view of the stop before.
+ */
+async function waitForSheetScene() {
+  const deadline = performance.now() + LAYOUT_SETTLE_MS
+  const view = () => {
+    const canvas = document.querySelector('[data-tutorial-target="canvas"]')
+    const nodes = canvas?.querySelectorAll('.react-flow__node').length ?? 0
+    return nodes ? `${nodes} ${canvas?.querySelector('.react-flow__viewport')?.getAttribute('style')}` : ''
+  }
+  // The Floor is still up for the first frames after a sheet opens.
+  await nextFrame(); await nextFrame()
+  for (let last = '', still = 0; still < SCENE_STILL_FRAMES && performance.now() < deadline;) {
+    await nextFrame()
+    const now = view()
+    still = now && now === last ? still + 1 : 0
+    last = now
+  }
+}
+
+/**
+ * Close Message agent and wait for the map to take its room back. The map
+ * moves with its edge while the panel slides, so a stop that framed it sooner
+ * would see its frame pushed off the side.
+ */
+async function closeAgentPanel() {
+  window.dispatchEvent(new Event(CLOSE_AGENT_PANEL))
+  await waitForSidebarLayout()
 }
 
 function workspace() {
@@ -107,9 +156,13 @@ async function showSheet(name: string, depth?: number): Promise<ShownDemo> {
   if (!sheet || workspaceId !== workspace()) return { undo: nothing, missing: true }
   window.dispatchEvent(new Event('ambio:tour-clear-selection'))
   const undoSheet = await showOnly(workspaceId, sheet.id)
-  if (depth === undefined || workspaceId !== workspace()) return { undo: undoSheet }
+  if (depth === undefined || workspaceId !== workspace()) {
+    await waitForSheetScene()
+    return { undo: undoSheet }
+  }
   // Keep the example visible inside Commerce when fit would close the parent.
   window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: depth }))
+  await waitForSheetScene()
   return { undo: async () => {
     if (workspaceId === workspace()) window.dispatchEvent(new CustomEvent('ambio:tour-depth'))
     await undoSheet()
@@ -118,7 +171,11 @@ async function showSheet(name: string, depth?: number): Promise<ShownDemo> {
 
 /** Refunds, with the agent's proposal still waiting under To review. */
 async function showProposal(): Promise<ShownDemo> {
-  const shown = await showSheet(TUTORIAL_SHEETS.proposed, 1)
+  // To review is part of Drawings. Next waits for the approval, so the list
+  // must be on screen however the person left the drawer.
+  const drawer = await showDrawer('drawings')
+  const sheetShown = await showSheet(TUTORIAL_SHEETS.proposed, 1)
+  const shown: ShownDemo = { ...sheetShown, undo: async () => { await sheetShown.undo(); await drawer.undo() } }
   if (shown.missing) return shown
   const sheet = useSheetStore.getState().sheets.find(item => item.name === TUTORIAL_SHEETS.proposed)
   const layer = sheet ? useSheetStore.getState().layersById[sheet.id] : undefined
@@ -150,7 +207,7 @@ async function openBuildConversation(): Promise<ShownDemo> {
   await waitForSidebarLayout()
   return {
     undo: async () => {
-      window.dispatchEvent(new Event(CLOSE_AGENT_PANEL))
+      await closeAgentPanel()
       await undoSheets()
     },
   }
@@ -164,13 +221,17 @@ async function showPracticeAgent(): Promise<ShownDemo> {
   window.dispatchEvent(new Event('ambio:tour-clear-selection'))
   window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: 3 }))
   await waitForSidebarLayout()
-  const files = useGraphStore.getState().files
-  const nodes = files.filter(file => TUTORIAL_CHECKOUT_FILES.some(path => path === file.relPath))
+  const { files, systems } = useGraphStore.getState()
+  // The files the agent visits, and the system its question hangs on.
+  const nodes = [
+    ...files.filter(file => TUTORIAL_CHECKOUT_FILES.some(path => path === file.relPath)),
+    ...systems.filter(system => system.name === TUTORIAL_ASK.system),
+  ].map(({ id }) => ({ id }))
   window.dispatchEvent(new CustomEvent('ambio:tour-fit', {
     detail: { nodes, maxZoom: 0.9, padding: { top: '145px', right: '42px', bottom: '195px', left: '34px' } },
   }))
   return { undo: async () => {
-    window.dispatchEvent(new Event(CLOSE_AGENT_PANEL))
+    await closeAgentPanel()
     window.dispatchEvent(new CustomEvent('ambio:tour-depth'))
     await undoSheets()
   } }
@@ -206,6 +267,8 @@ async function showMoveFile(): Promise<ShownDemo> {
   return { undo: async () => {
     window.removeEventListener('resize', fit)
     window.dispatchEvent(new CustomEvent('ambio:tour-depth'))
+    // The file just moved is still selected.
+    window.dispatchEvent(new Event('ambio:tour-clear-selection'))
     await undoSheets()
   } }
 }
@@ -221,7 +284,7 @@ async function showBuild(): Promise<ShownDemo> {
     const compact = window.innerWidth <= 1200
     window.dispatchEvent(new CustomEvent('ambio:tour-fit', {
       detail: { nodes: commerce ? [{ id: commerce.id }] : undefined, maxZoom: 0.9,
-        padding: { top: compact ? '108px' : '140px', right: '36px', bottom: compact ? '286px' : '210px', left: '36px' } },
+        padding: { top: compact ? '108px' : '140px', right: '36px', bottom: compact ? '286px' : '330px', left: '36px' } },
     }))
   }
   fit()
@@ -244,11 +307,46 @@ async function showReviewChanges(): Promise<ShownDemo> {
   return { undo: async () => history.close() }
 }
 
-async function showInfrastructure(): Promise<ShownDemo> {
+/**
+ * One of the left drawer's lists, whichever the person last left open (or
+ * none), and that choice back again afterwards.
+ */
+async function showDrawer(drawer: MapDrawer): Promise<ShownDemo> {
   const before = useDrawerStore.getState().map
-  if (before === 'infra') return { undo: nothing }
-  useDrawerStore.getState().setMap('infra')
-  return { undo: async () => { useDrawerStore.getState().setMap(before) } }
+  if (before === drawer) return { undo: nothing }
+  useDrawerStore.getState().setMap(drawer)
+  // The map is as wide as the drawer leaves it: whatever frames it next
+  // must measure the settled width.
+  await waitForSidebarLayout()
+  return { undo: async () => {
+    // The person may have picked another list meanwhile; that one stays.
+    if (useDrawerStore.getState().map !== drawer) return
+    useDrawerStore.getState().setMap(before)
+    await waitForSidebarLayout()
+  } }
+}
+
+/** Harbor's conversations, listed beside the whole Floor. */
+async function showSessions(): Promise<ShownDemo> {
+  const workspaceId = workspace()
+  if (!workspaceId) return { undo: nothing, missing: true }
+  const undoSheets = await showOnly(workspaceId, null)
+  const drawer = await showDrawer('sessions')
+  return { undo: async () => {
+    // Opening a session opens its conversation on the right.
+    await closeAgentPanel()
+    await drawer.undo()
+    await undoSheets()
+  } }
+}
+
+async function showMemory(): Promise<ShownDemo> {
+  const workspaceId = workspace()
+  if (!workspaceId) return { undo: nothing, missing: true }
+  const memory = useMemoryStore.getState()
+  if (!memory.open || memory.workspaceId !== workspaceId) memory.toggle(workspaceId)
+  await useMemoryStore.getState().load()
+  return { undo: async () => useMemoryStore.getState().close() }
 }
 
 async function closeTutorialTerminal() {

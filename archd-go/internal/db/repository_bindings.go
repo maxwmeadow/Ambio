@@ -29,6 +29,91 @@ func RepositoryBindings(r Reader, rootID string) (map[string]string, error) {
 	return out, rows.Err()
 }
 
+// ForgetLocalCheckouts clears what a map file knows about the checkouts it was
+// made from: their bindings, and the creation records that tell a branch from
+// a later one with its name. Both describe one machine's Git folders, so in a
+// map that travels they would name a checkout that is not there and hold every
+// edit for review. Cleared, the map takes to the checkout it is opened on, as
+// one from before bindings does. Branches known to be deleted stay so.
+//
+// The file can be from any earlier version, so a missing table is skipped.
+func ForgetLocalCheckouts(database *sql.DB) error {
+	tx, err := database.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	has := func(table, column string) (found bool, err error) {
+		err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name=?)", table, column).Scan(&found)
+		return found, err
+	}
+	if found, err := has("repository_bindings", "local_id"); err != nil {
+		return err
+	} else if found {
+		if _, err := tx.Exec("DELETE FROM repository_bindings"); err != nil {
+			return err
+		}
+	}
+	if found, err := has("branch_maps", "origin"); err != nil {
+		return err
+	} else if found {
+		if _, err := tx.Exec("UPDATE branch_maps SET origin='' WHERE origin!='missing'"); err != nil {
+			return err
+		}
+	}
+	if found, err := has("nested_branch_maps", "state_json"); err != nil {
+		return err
+	} else if found {
+		if err := forgetNestedOrigins(tx); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func forgetNestedOrigins(tx *sql.Tx) error {
+	rows, err := tx.Query("SELECT root_id FROM nested_branch_maps")
+	if err != nil {
+		return err
+	}
+	var roots []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		roots = append(roots, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range roots {
+		state, err := readNestedMap(tx, id)
+		if err != nil {
+			return err
+		}
+		if state == nil {
+			continue
+		}
+		for _, repo := range state.Repos {
+			for name, row := range repo.Branches {
+				row.Origin = ""
+				repo.Branches[name] = row
+			}
+		}
+		data, err := json.Marshal(state)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE nested_branch_maps SET state_json=? WHERE root_id=?", string(data), id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Registering a new folder must never silently overwrite a known binding.
 func BindRepository(database *sql.DB, rootID, folder, id string) error {
 	_, err := database.Exec("INSERT INTO repository_bindings(root_id,folder,local_id) VALUES(?,?,?) ON CONFLICT DO NOTHING", rootID, folder, id)

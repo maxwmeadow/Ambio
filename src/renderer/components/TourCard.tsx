@@ -2,9 +2,9 @@
 // decide which actions are available and keep their card on the next surface.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { CANVAS_PAN_KEYS, COMMANDS, commandForKey, formatAccelerator, type CommandId } from '../../shared/appMenu'
-import { TOUR_STOPS, fillShortcuts, type TourStop } from '../../shared/tutorial'
+import { TOUR_CHAPTERS, TOUR_STOPS, fillShortcuts, type TourPractice, type TourStop } from '../../shared/tutorial'
 import { currentPlatform, emitCommand } from '../app/commands'
 import { useTutorialStore } from '../store/tutorialStore'
 import { showDemo, enqueueTourWork, type ShownDemo } from './tourDemos'
@@ -177,7 +177,11 @@ function guidedPointerAllowed(stop: TourStop, phase: GuidedPhase, target: Elemen
   return stop.id !== 'meaning' && cameraAction(target, eventType)
 }
 
+/** A question the practice agent pinned to the map: answered or left, as the person likes. */
+const PINNED_QUESTION = '.ambio-question-tag'
+
 function agentPracticeAllows(target: Element, eventType: string) {
+  if (target.closest(PINNED_QUESTION)) return ['pointerdown', 'click', 'wheel'].includes(eventType)
   if (target.closest('[data-tour-action]')) return ['pointerdown', 'click'].includes(eventType)
   if (!target.closest('[data-tutorial-target="practice-agent"] [data-tutorial-target="agent-conversation"]')) return false
   return eventType === 'wheel' || (['pointerdown', 'click'].includes(eventType)
@@ -299,17 +303,27 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 /** Whether moving from one stop to the next only changes the words. */
 function sameView(from: TourStop | undefined, to: TourStop) {
   if (from && ['floor', 'zoom'].includes(from.id) && ['floor', 'zoom'].includes(to.id)) return true
-  return !!from && !from.demo && !to.demo && !to.fit && !from.reveal && !to.reveal
+  return !!from && !from.demo && !to.demo && !to.fit
     && (from.targets ?? []).join() === (to.targets ?? []).join() && (from.also ?? []).join() === (to.also ?? []).join()
 }
 
-/** Frame the map beside the card, or above it when the conversation narrows the map. */
-async function frameMap(cardRight: number) {
+/**
+ * Frame the map in what the card and any panel the stop shows leave of it.
+ * Each takes the side of the map it sits on. A window too narrow to leave a
+ * useful strip gets the whole map, with the card over it.
+ */
+async function frameMap(covers: Box[]) {
   const canvas = document.querySelector('[data-tutorial-target="canvas"]')
   const box = canvas && boxOf(canvas)
   if (!box) return
-  const left = Math.max(40, cardRight - box.left + 32)
-  const padding = { top: '60px', right: '60px', bottom: '60px', left: `${left}px` }
+  let left = 40, right = 60
+  for (const cover of covers) {
+    if (!overlaps(cover, box)) continue
+    if (cover.left + cover.width / 2 < box.left + box.width / 2) left = Math.max(left, cover.left + cover.width - box.left + 32)
+    else right = Math.max(right, box.left + box.width - cover.left + 32)
+  }
+  if (box.width - left - right < 240) { left = 40; right = 60 }
+  const padding = { top: '60px', right: `${right}px`, bottom: '60px', left: `${left}px` }
   window.dispatchEvent(new CustomEvent('ambio:tour-fit', { detail: { padding } }))
   await nextFrame(); await nextFrame()
 }
@@ -352,15 +366,6 @@ export function TourCard() {
   const stopRef = useRef(stop)
   stopRef.current = stop
 
-  // Show what this stop is about when it is hidden, and put it back on the
-  // way out, so paging through or closing leaves the app as it was.
-  useEffect(() => {
-    if (!open || !stop.reveal || findTarget(stop.targets)) return
-    const reveal = stop.reveal
-    emitCommand(reveal)
-    return () => emitCommand(reveal)
-  }, [open, stop])
-
   // Each stop opens what it shows, in turn after the last stop has put its
   // own things away, frames the map if it asks to, and only then appears.
   useLayoutEffect(() => {
@@ -388,17 +393,27 @@ export function TourCard() {
       const deadline = performance.now() + SETTLE_WAIT_MS
       while (!left && !findTarget(stop.targets?.slice(0, 1)) && performance.now() < deadline) await sleep(50)
       if (left) return
+      const target = findTarget(stop.targets)
+      const holes = targetElements(stop.also).map(boxOf).filter((box): box is Box => !!box)
+      // The card takes the stop's words and spotlight at once, so its own
+      // height decides where it fits and the map is framed around that place
+      // in the same paint.
+      flushSync(() => {
+        setMissing(!!shownDemo.missing)
+        setPresentedIndex(index)
+        setSpot(target ? { key: target.name, box: target.box, holes } : { ...NO_SPOT, holes })
+      })
       if (stop.fit) {
-        const target = findTarget(stop.targets)
-        const holes = targetElements(stop.also).map(boxOf).filter((box): box is Box => !!box)
-        const place = stopCardPosition(stop, target?.box ?? null, holes, card.current?.offsetHeight || height)
-        await frameMap(place.left + cardWidth())
+        const cardHeight = card.current?.offsetHeight || height
+        const place = stopCardPosition(stop, target?.box ?? null, holes, cardHeight)
+        await frameMap([
+          { ...place, width: cardWidth(), height: cardHeight },
+          ...[...(target ? [target.box] : []), ...holes].filter(cover => !isLarge(cover)),
+        ])
       }
       if (left) return
       // What is already open now belongs to the stop; anything that opens later is the person's.
       baseline.current = visibleWindows()
-      setMissing(!!shownDemo.missing)
-      setPresentedIndex(index)
       setChanging(false)
     })()
     return () => {
@@ -453,7 +468,7 @@ export function TourCard() {
         // Escape belongs to a field being typed in or a lit menu; otherwise it closes the tour.
         const typing = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
         // An open menu takes Escape first, wherever focus is: it closes the menu, not the tour.
-        if ((inLive && typing) || inLit || document.querySelector('.ambio-context-menu, .ambio-menubar__dropdown')) return
+        if ((inLive && typing) || inLit || document.querySelector(`.ambio-context-menu, .ambio-menubar__dropdown, ${PINNED_QUESTION}[data-open]`)) return
         event.preventDefault(); event.stopPropagation(); close()
         return
       }
@@ -496,6 +511,8 @@ export function TourCard() {
         event.preventDefault(); event.stopImmediatePropagation(); return
       }
       if (step.practice && !inCard) {
+        // An answer in the person's own words.
+        if (step.practice === 'agent' && target instanceof HTMLInputElement && target.closest(PINNED_QUESTION)) return
         if (plain && target instanceof HTMLElement && ['Enter', ' '].includes(event.key)
           && (step.practice === 'agent' ? agentPracticeAllows(target, 'click') : target.closest('[data-tour-action]'))) return
         event.preventDefault()
@@ -581,7 +598,7 @@ export function TourCard() {
 
   const last = page === TOUR_STOPS.length - 1
   const lockedNext = !!presented.practice && !practiced && !missing
-  const position = phase === 'code' ? { left: MARGIN, top: Math.max(MARGIN, Math.min(88, window.innerHeight - height - MARGIN)) }
+  const position = phase === 'code' ? { left: MARGIN, top: Math.max(MARGIN, window.innerHeight - height - 24) }
     : phase === 'search' && spot.box ? searchCardPosition(spot.box, height)
       : presented.id === 'floor' || presented.id === 'zoom'
         ? { left: MARGIN, top: Math.max(MARGIN, window.innerHeight - height - 24) }
@@ -605,24 +622,36 @@ export function TourCard() {
           else if (event.key === 'ArrowLeft' && page > 0) go(page - 1)
         }}
       >
+        <TourProgress page={page} />
         <header className="ambio-tour__header">
-          <h2 className="ambio-tour__title">{presented.title}</h2>
+          <div>
+            <p className="ambio-tour__chapter">{presented.chapter}</p>
+            <h2 className="ambio-tour__title">{presented.title}</h2>
+          </div>
           <button type="button" className="ambio-tour__close" data-tour-exit onClick={close}>Exit tour</button>
         </header>
 
         {contents ? (
-          <ol className="ambio-tour__contents" aria-label="Tour contents">
-            {TOUR_STOPS.map((item, at) => (
-              <li key={item.id}>
-                <button type="button" aria-current={at === page ? 'step' : undefined} disabled={changing || (at > page && lockedNext)} onClick={() => { setContents(false); go(at) }}>
-                  {item.title}
-                </button>
+          <ul className="ambio-tour__contents" aria-label="Tour contents">
+            {TOUR_CHAPTERS.map(chapter => (
+              <li key={chapter}>
+                <h3>{chapter}</h3>
+                <ol>
+                  {TOUR_STOPS.map((item, at) => item.chapter === chapter && (
+                    <li key={item.id}>
+                      <button type="button" aria-current={at === page ? 'step' : undefined} disabled={changing || (at > page && lockedNext)} onClick={() => { setContents(false); go(at) }}>
+                        {item.title}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
               </li>
             ))}
-          </ol>
+          </ul>
         ) : (
           <div className="ambio-tour__body">
             {guidedBody(presented, phase).map(paragraph => <p key={paragraph}>{fillShortcuts(paragraph, shortcut)}</p>)}
+            {last && <TourRecap />}
             {moveFeedback && !practiced && <p className="ambio-tour__missing" role="status">{moveFeedback}</p>}
             {presented.practice && practiced && !missing && <p className="ambio-tour__success" role="status">{presented.practice === 'move-file' ? 'receipts.ts is now in Notifications.' : presented.practice === 'agent' ? 'The demo agent finished tracing the checkout.' : 'Refunds is approved and ready to send.'}</p>}
             {missing && (
@@ -641,13 +670,44 @@ export function TourCard() {
           <div className="ambio-tour__nav">
             <button type="button" className="ambio-tour__button" disabled={changing || page === 0} onClick={() => go(page - 1)}>Back</button>
             {last
-              ? <button type="button" className="ambio-tour__button ambio-tour__button--primary" disabled={changing} onClick={() => { go(0); close() }}>Done</button>
+              ? <button type="button" className="ambio-tour__button ambio-tour__button--primary" disabled={changing} onClick={() => { go(0); close() }}>Open my code</button>
               : <button type="button" className="ambio-tour__button ambio-tour__button--primary" disabled={changing || lockedNext} onClick={() => go(page + 1)}>Next</button>}
           </div>
         </footer>
       </section>
     </>
   )
+}
+
+/** How far along the tour is: a bar per stop, spaced by chapter. The count in the footer says it in words. */
+function TourProgress({ page }: { page: number }) {
+  return <div className="ambio-tour__progress" aria-hidden="true">
+    {TOUR_CHAPTERS.map(chapter => {
+      const stops = TOUR_STOPS.map((stop, at) => ({ stop, at })).filter(item => item.stop.chapter === chapter)
+      return <span key={chapter} style={{ flexGrow: stops.length }}>
+        {stops.map(({ stop, at }) => <i key={stop.id} data-state={at < page ? 'done' : at === page ? 'here' : undefined} />)}
+      </span>
+    })}
+  </div>
+}
+
+const PRACTICED: Array<{ exercise: TourPractice; done: string }> = [
+  { exercise: 'move-file', done: 'Changed which system owns a file' },
+  { exercise: 'agent', done: 'Watched an agent work on the map' },
+  { exercise: 'approve', done: 'Approved an agent’s proposal' },
+]
+
+/** What the person did along the way; nothing for someone who paged straight here. */
+function TourRecap() {
+  const practiced = useTutorialStore(s => s.practiced)
+  const done = PRACTICED.filter(item => practiced[item.exercise])
+  if (!done.length) return null
+  return <ul className="ambio-tour__recap" aria-label="What you did in Harbor">
+    {done.map(item => <li key={item.exercise}>
+      <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true"><path d="m2.5 7.4 3 3 6-6.6" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+      {item.done}
+    </li>)}
+  </ul>
 }
 
 type Hole = { left: number; right: number; top: number; bottom: number }

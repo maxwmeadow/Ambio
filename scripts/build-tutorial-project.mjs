@@ -4,9 +4,9 @@
 //
 // A private daemon indexes Harbor and records its sample work, sheets and
 // investigation. No agent client runs while building or using the sample.
-// Regenerate with npm run build:tutorial.
-// shows current features):  npm run build:archd && node scripts/build-tutorial-project.mjs
-import { copyFileSync, cpSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+// Regenerate with npm run build:tutorial after changing Harbor's source: the
+// map carries the commits that source makes.
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join, relative } from 'node:path'
@@ -54,6 +54,47 @@ async function waitFor(what, check, timeoutMs = 30000) {
     await sleep(250)
   }
   throw new Error(`timed out waiting for ${what}`)
+}
+
+/**
+ * The command the sample investigation runs: Harbor's own priceLines, on a
+ * cart named on the command line. It stands in for what Harbor would reach
+ * over the network (Postgres and Redis) and lives under node_modules, so the
+ * recording holds Harbor's calls and nothing of the scaffolding.
+ */
+function installPriceCart(projectDir) {
+  const add = (name, files) => {
+    const dir = join(projectDir, 'node_modules', name)
+    mkdirSync(dir, { recursive: true })
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text)
+  }
+  const module = JSON.stringify({ type: 'module', main: 'index.js' })
+  add('ioredis', { 'package.json': module, 'index.js': 'export default class Redis { async get() { return null } async set() {} async del() {} }\n' })
+  add('pg', { 'package.json': module, 'index.js': `const rows = [
+  { id: 'latte', name: 'Latte', priceCents: 450 },
+  { id: 'flat-white', name: 'Flat white', priceCents: 425 },
+]
+export class Pool { async query() { return { rows } } }
+` })
+  add('price-cart', {
+    'package.json': module,
+    // Harbor's imports name no extension; Node needs one.
+    'resolve.js': `export async function resolve(specifier, context, next) {
+  return next(/^\\.\\.?\\//.test(specifier) && !/\\.[cm]?[jt]s$/.test(specifier) ? specifier + '.ts' : specifier, context)
+}
+`,
+    'index.js': `import { register } from 'node:module'
+register('./resolve.js', import.meta.url)
+const { priceLines } = await import('../../src/orders/pricing.ts')
+const PRICES = { latte: 450, 'flat-white': 425 }
+const lines = process.argv.slice(2).map(arg => arg.split('=')).map(([itemId, quantity]) => ({ itemId, quantity: Number(quantity) }))
+const money = amount => '$' + (amount / 100).toFixed(2)
+const charged = await priceLines('harbor-st', lines)
+const subtotal = lines.reduce((total, line) => total + PRICES[line.itemId] * line.quantity, 0)
+console.log('Charged              ' + money(charged))
+console.log('Tax on whole order   ' + money(subtotal + Math.round(subtotal * 0.0825)))
+`,
+  })
 }
 
 async function main() {
@@ -232,27 +273,67 @@ async function main() {
     // ── Lay out the Floor ─────────────────────────────────────────────────
     // A real mapping review saves the first layout; this map skips that
     // screen, and Ambio's default placement of a map with no layout puts
-    // Storage over Commerce. These are the sizes Ambio itself gives Harbor's
-    // top-level systems, placed in two columns; their contents pack inside.
+    // Storage over Commerce. Inside a system it packs equal boxes in the order
+    // of their ids, which are new in every build. So everything is placed
+    // here, at the sizes Ambio itself gives it, and Harbor always looks the same.
     step('laying out the Floor')
-    const frame = (name, x, y, width, height) => systemNamed(name).then(nodeId => ({
-      nodeId, nodeType: 'system', parentNodeId: null, parentNodeType: null, containmentKind: 'root',
-      positionX: x, positionY: y, width, height, scale: 1, interiorScale: 1,
-    }))
-    await api(apiBase, '/api/layout/batch', { workspaceId, layouts: await Promise.all([
-      frame('Shared', 396, 80, 620, 420),
-      frame('Api', 396, 596, 620, 420),
-      frame('Notifications', 396, 1112, 620, 420),
-      frame('Commerce', 1112, 80, 1276, 898.8),
-      frame('Storage', 1112, 1074.8, 620, 420),
-    ]) })
+    const GAP = 12, FILE = { width: 220, height: 110 }
+    const drawn = await snapshot()
+    const row = (nodeId, nodeType, parentNodeId, positionX, positionY, size) => ({
+      nodeId, nodeType, parentNodeId, parentNodeType: parentNodeId ? 'system' : null, containmentKind: parentNodeId ? 'part_of' : 'root',
+      positionX, positionY, ...size, scale: 1, interiorScale: 1,
+    })
+    const placed = new Set()
+    const frame = (name, parent, x, y, width, height, columns = 1) => {
+      const system = drawn.systems.find(item => item.name === name)
+      placed.add(system.id)
+      const top = parent ? 25.3 : 34.8
+      const files = drawn.files.filter(file => file.systemId === system.id).sort((a, b) => a.relPath.localeCompare(b.relPath))
+      return [
+        row(system.id, 'system', parent ? drawn.systems.find(item => item.name === parent).id : null, x, y, { width, height }),
+        ...files.map((file, index) => row(file.id, 'file', system.id,
+          GAP + (index % columns) * (FILE.width + GAP), top + Math.floor(index / columns) * (FILE.height + GAP), FILE)),
+      ]
+    }
+    const layouts = [
+      ...frame('Shared', null, 396, 80, 620, 420, 2),
+      ...frame('Api', null, 396, 596, 620, 420, 2),
+      ...frame('Notifications', null, 396, 1112, 620, 420),
+      ...frame('Commerce', null, 1112, 80, 1276, 898.8),
+      ...frame('Storage', null, 1112, 1074.8, 620, 420, 2),
+      // Orders keeps the room on its right: the sheets draw a new system there.
+      ...frame('Billing', 'Commerce', 12, 34.8, 320, 391.3),
+      ...frame('Menu', 'Commerce', 344, 34.8, 320, 269.3),
+      ...frame('Loyalty', 'Commerce', 676, 34.8, 320, 269.3),
+      ...frame('Orders', 'Commerce', 12, 438.1, 476, 391.3, 2),
+    ]
+    const missed = drawn.systems.filter(system => !placed.has(system.id)).map(system => system.name)
+    if (missed.length) throw new Error(`No place on the Floor for ${missed.join(', ')}`)
+    await api(apiBase, '/api/layout/batch', { workspaceId, layouts })
 
     // ── The agent saves an investigation ──────────────────────────────────
     step('saving an investigation')
-    await post('/api/investigation/start', { name: 'Checkout total off by a cent', symptom: 'A checkout total differs from the receipt.' })
-    await post('/api/investigation/note', { file: 'src/orders/pricing.ts', symbol: 'priceLines',
-      text: 'priceLines() rounds tax per line, then sums. Three lattes at $4.50 come to $14.62, and the receipt says $14.61.',
-    })
+    installPriceCart(projectDir)
+    const run = async (hypothesis, cart, watch, prints) => {
+      const result = await post('/api/investigation/run', { command: `node node_modules/price-cart ${cart}`, watch, hypothesis, timeoutSec: 60 })
+      const text = JSON.stringify(result)
+      // The tour tells this story, so the recording must really show it.
+      for (const expected of prints) if (!text.includes(expected)) throw new Error(`The sample run of ${cart} did not show ${expected}: ${text}`)
+      if (!text.includes('priceLines')) throw new Error(`The sample run of ${cart} recorded no priceLines call: ${text}`)
+    }
+    await post('/api/investigation/start', { name: 'Checkout total off by a cent',
+      symptom: 'Three lattes and three flat whites were charged $28.41. With tax on the whole order they come to $28.42.' })
+    await post('/api/investigation/hypothesis', { file: 'src/shared/money.ts', symbol: 'sum', text: 'sum() loses part of a cent when it adds up the lines.' })
+    await run('H1', 'latte=3', ['src/orders/pricing.ts:priceLines', 'src/shared/money.ts:sum'], ['$14.61'])
+    await post('/api/investigation/verdict', { hypothesis: 'H1', result: 'refuted', run: 'R1',
+      text: 'One line comes out right, and sum() only ever receives whole cents. Nothing is lost there.' })
+    await post('/api/investigation/hypothesis', { file: 'src/orders/pricing.ts', symbol: 'priceLines', text: 'priceLines() rounds the tax on each line, so every line can lose part of a cent.' })
+    await run('H2', 'latte=3 flat-white=3', ['src/orders/pricing.ts:priceLines', 'src/shared/money.ts:cents'], ['$28.41', '$28.42'])
+    await post('/api/investigation/verdict', { hypothesis: 'H2', result: 'confirmed', run: 'R2',
+      text: 'cents() is called once per line. Tax of 111.375 and 105.1875 cents became 111 and 105, and more than half a cent went missing.' })
+    await post('/api/investigation/conclude', { file: 'src/orders/pricing.ts', symbol: 'priceLines',
+      rootCause: 'priceLines() rounds tax on each line before adding the lines up, so an order with several lines can be charged a cent less than tax on the whole order.',
+      fix: 'Add up the subtotals first, then work out and round the tax once.' })
     await post('/api/investigation/stop', {})
 
     // ── Export ────────────────────────────────────────────────────────────

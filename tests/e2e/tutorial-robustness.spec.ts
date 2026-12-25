@@ -6,6 +6,7 @@ import { PROJECT_SEARCH_LABEL } from '../../src/shared/appMenu'
 import { TOUR_STOPS } from '../../src/shared/tutorial'
 import { appWindow } from './appWindow'
 import { withoutRealAgents } from './isolatedHome'
+import { drawerButton } from './drawers'
 
 // People will try to break the tour. Each check here does something a person
 // would do that is not "press Next", and expects the tour to stay whole.
@@ -73,6 +74,11 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     } finally {
       await app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest(null))
     }
+
+    // Leave the drawer closed: later lessons still open the list they need.
+    await goTo('infrastructure')
+    await drawerButton(page, 'Infrastructure').click()
+    await expect(drawerButton(page, 'Infrastructure')).toHaveAttribute('aria-expanded', 'false')
 
     // The saved build opens in the real conversation panel.
     await goTo('compare')

@@ -13,6 +13,7 @@ import { commitTutorialLoyalty, initTutorialGit } from './tutorialGit'
 import type { ProjectConfig } from '../src/shared/types'
 import { TUTORIAL_PROJECT_ID } from '../src/shared/tutorial'
 import { importedProjectConfig } from './projectRegistry'
+import { removeTree } from './removeTree'
 
 export { TUTORIAL_PROJECT_ID }
 
@@ -51,7 +52,7 @@ export async function openTutorialProject(install: TutorialInstall, fresh = fals
 
   // A map left by an earlier install is replaced outright.
   if (existing || fresh) await install.removeMap()
-  fs.rmSync(destination, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 })
+  await removeTree(destination)
   fs.mkdirSync(install.destination, { recursive: true })
   fs.cpSync(source, install.destination, { recursive: true })
   await seedTutorialGit(install.resources, destination)
@@ -94,12 +95,12 @@ async function seedTutorialGit(resources: string, destination: string) {
   try {
     fs.copyFileSync(join(resources, 'before', changed), join(destination, changed))
     // This directory is only removed from the freshly copied sample.
-    fs.rmSync(join(destination, 'src', 'loyalty'), { recursive: true, force: true })
+    await removeTree(join(destination, 'src', 'loyalty'))
     await initTutorialGit(destination)
     restore()
     await commitTutorialLoyalty(destination)
   } catch {
     restore()
-    fs.rmSync(join(destination, '.git'), { recursive: true, force: true })
+    await removeTree(join(destination, '.git'))
   }
 }

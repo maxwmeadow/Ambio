@@ -299,6 +299,10 @@ func (s *Server) handleWorkspaceExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer exported.Close()
+	if err := db.ForgetLocalCheckouts(exported); err != nil {
+		jsonError(w, fmt.Sprintf("export: %v", err), http.StatusInternalServerError)
+		return
+	}
 	manifest := map[string]string{}
 	for key, value := range req.Manifest {
 		manifest[key] = value
@@ -348,6 +352,21 @@ func readExportManifest(path string) (map[string]string, int, error) {
 		manifest[key] = value
 	}
 	return manifest, version, rows.Err()
+}
+
+// settleImportedMap makes an exported file a live map. The manifest describes
+// the file, so it does not belong inside; and a file written before exports
+// left out the checkouts they came from still names them.
+func settleImportedMap(path string) error {
+	imported, err := sql.Open("sqlite3", path)
+	if err != nil {
+		return err
+	}
+	defer imported.Close()
+	if _, err := imported.Exec(`DROP TABLE IF EXISTS ` + exportManifest); err != nil {
+		return err
+	}
+	return db.ForgetLocalCheckouts(imported)
 }
 
 // handleWorkspaceImport installs an exported map under its own workspace id.
@@ -402,10 +421,9 @@ func (s *Server) handleWorkspaceImport(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	// The manifest describes the file, not the map; it does not belong inside.
-	if imported, err := sql.Open("sqlite3", live); err == nil {
-		_, _ = imported.Exec(`DROP TABLE IF EXISTS ` + exportManifest)
-		imported.Close()
+	if err := settleImportedMap(live); err != nil {
+		jsonError(w, fmt.Sprintf("import: %v", err), http.StatusInternalServerError)
+		return
 	}
 	s.reviveWorkspace(workspaceID)
 	log.Printf("[api] imported workspace %s from %s", workspaceID, req.Path)

@@ -1443,6 +1443,11 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   Harbor stays out of recent project lists and the project switcher.
   Finishing or closing the tour leaves Harbor for the launcher, and opening
   another project ends it. (Max, 2026-11-16.)
+- The tour has four chapters: The map, Plans and agents, Checking the work,
+  Your workspace. The card names the chapter, shows progress as one bar per
+  stop grouped by chapter, and its contents list is grouped the same way. The
+  last stop recaps the exercises the person did, and its button opens their
+  own code.
 - Each stop spotlights the part of Ambio it teaches. Overlapping spotlights
   share a single lit area. Pointer and keyboard input follow the lesson’s
   actions, so a lit canvas can support pointer and keyboard panning and zooming while its bins,
@@ -1463,14 +1468,21 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   to Notifications. An invalid drop restores its original placement and asks
   the person to try again. The practice message uses the Agent Inbox and
   shows the native cursor thinking, reading, and simulating an edit before
-  the scripted reply. Back and Exit
+  the scripted reply. The practice agent also pins a question to Orders and
+  keeps working: the person can answer on the map or leave it, the reply says
+  which, and Next never waits for an answer. Back and Exit
   tour remain available, including during transitions and opened surfaces.
   Skip leaves for the launcher during Harbor setup or the welcome. An agent’s
   first-use guide waits until the tour closes.
 - A stop opens what it is about from Harbor's own content and puts the app
   back when the person moves on. These changes run strictly in turn: one
   stop's panels and sheets are put away before the next stop opens anything,
-  however fast the person pages. The practice conversation runs locally.
+  however fast the person pages. A stop about a drawer's list (Drawings,
+  Sessions, Infrastructure) opens that list whatever the person last left
+  open, and gives their choice back unless they picked another meanwhile. A
+  stop that frames the map waits until the side panels are still and an opened
+  sheet is drawn, then fits it in the room the card and any lit panel leave.
+  The practice conversation runs locally.
   The saved build opens on the live Floor beside its Turn details, which shows
   the sent sheet and comparison. It opens without attaching a draft. When Harbor no
   longer has what a stop shows, the card points to Start Tutorial Over.

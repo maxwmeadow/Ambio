@@ -1,12 +1,15 @@
 package api
 
 import (
+	"database/sql"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"ambio.local/archd/internal/db"
+	"ambio.local/archd/internal/hub"
+	"ambio.local/archd/internal/runtime"
 )
 
 func TestRepositoryIdentityMove(t *testing.T) {
@@ -177,4 +180,77 @@ func TestRepositoryIdentityLiveMove(t *testing.T) {
 	if liveSystemName(t, s, "web") != "Resumed" {
 		t.Fatal("could not resume from the new location")
 	}
+}
+
+// A map someone was sent opens on their own clone and can be edited at once:
+// the sender's checkout is not theirs to review. (The same clone put in place
+// of a known checkout still is: TestRepositoryIdentityRootReplacement.)
+func TestRepositoryIdentityImportedMapTakesToAnotherClone(t *testing.T) {
+	send := func(t *testing.T, s *Server, file string) *Server {
+		t.Helper()
+		postRun(t, s.handleWorkspaceExport, "/api/workspace-export", map[string]any{"workspaceId": "ws", "path": file, "manifest": map[string]string{"name": "shop"}}, http.StatusOK)
+		exported, err := sql.Open("sqlite3", file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer exported.Close()
+		var bindings int
+		if err := exported.QueryRow("SELECT count(*) FROM repository_bindings").Scan(&bindings); err != nil || bindings != 0 {
+			t.Fatalf("the export names %d local checkouts (%v)", bindings, err)
+		}
+		eventHub := hub.New()
+		next := NewServer(t.TempDir(), eventHub, runtime.NewManager(eventHub))
+		postRun(t, next.handleWorkspaceImport, "/api/workspace-import", map[string]any{"path": file}, http.StatusOK)
+		next.closeDB("ws")
+		return next
+	}
+	receive := func(t *testing.T, next *Server, from, to string) *Server {
+		t.Helper()
+		postRun(t, next.handleWorkspaceRelocate, "/api/workspace-relocate", map[string]any{"workspaceId": "ws", "fromPath": from, "toPath": to}, http.StatusOK)
+		next.closeDB("ws")
+		opened := openCheckoutServer(t, next.dataDir, to)
+		t.Cleanup(func() { opened.closeDB("ws") })
+		settleCheckout(opened)
+		if _, _, err := opened.sourceControlCheckout(mustDB(t, opened), "ws", "", true); err != nil {
+			t.Fatalf("the imported map asks for a review: %v", err)
+		}
+		return opened
+	}
+
+	t.Run("a repository", func(t *testing.T) {
+		path := newCheckoutRepo(t)
+		s := auditOpen(t, path)
+		t.Cleanup(func() { s.closeDB("ws") })
+		editMap(t, s, "", auditHuman, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "root-map", Name: "Saved map"})
+		next := send(t, s, filepath.Join(t.TempDir(), "shop.ambiomap"))
+		clone := filepath.Join(t.TempDir(), "clone")
+		runWorktreeGit(t, filepath.Dir(path), "clone", path, clone)
+		opened := receive(t, next, path, clone)
+		if name := liveSystemName(t, opened, "root-map"); name != "Saved map" {
+			t.Fatalf("the map arrived as %q", name)
+		}
+		editMap(t, opened, "", auditHuman, db.MeaningEdit{Op: db.MeaningRename, SystemID: "root-map", Name: "Theirs"})
+	})
+
+	t.Run("a folder of repositories", func(t *testing.T) {
+		s, web := nestedFixture(t)
+		parent := filepath.Dir(web)
+		editMap(t, s, web, auditAgent, db.MeaningEdit{Op: db.MeaningRename, SystemID: "web", Name: "Shop"})
+		next := send(t, s, filepath.Join(t.TempDir(), "shop.ambiomap"))
+		copied := filepath.Join(t.TempDir(), "copy")
+		repositories, err := os.ReadDir(parent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, repository := range repositories {
+			if _, err := os.Stat(filepath.Join(parent, repository.Name(), ".git")); err == nil {
+				runWorktreeGit(t, parent, "clone", filepath.Join(parent, repository.Name()), filepath.Join(copied, repository.Name()))
+			}
+		}
+		opened := receive(t, next, parent, copied)
+		if name := liveSystemName(t, opened, "web"); name != "Shop" {
+			t.Fatalf("the nested map arrived as %q", name)
+		}
+		editMap(t, opened, filepath.Join(copied, "web"), auditAgent, db.MeaningEdit{Op: db.MeaningRename, SystemID: "web", Name: "Theirs"})
+	})
 }

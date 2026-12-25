@@ -154,8 +154,13 @@ into the app-data folder, creating a local sample Git repository when Git is
 available, and relocating the imported map before the daemon reconciles its
 files. `npm run build:tutorial` uses a private daemon to index and seed the
 sample, then exports the map with
-machine paths replaced by a placeholder. `shared/tutorial.ts` defines the
-stops. Harbor stays registered for the workbench and daemon, while recent
+machine paths replaced by a placeholder. The generator places every system and
+file itself, because default packing orders equal boxes by id and ids are new
+in each build. Its investigation is recorded by really running Harbor's
+pricing, and the build stops if the runs no longer tell the story the tour
+does. `shared/tutorial.ts` defines the
+stops and their chapters. Resets delete Harbor through `electron/removeTree.ts`:
+Electron's `rmSync` refuses Git's read-only object files on Windows. Harbor stays registered for the workbench and daemon, while recent
 project queries and menus exclude its bundled project ID. `TourCard` spotlights surfaces marked `data-tutorial-target`, limits
 pointer and keyboard input to lesson actions, and keeps its guidance visible
 alongside project Search and Code. Search uses its normal index and limits
@@ -168,7 +173,9 @@ tour keeps Exit tour available. The Floor’s native drag and drop limits the
 receipts.ts exercise to the designated file and destination, using ordinary
 placement and meaning edits. `useTutorialChat` feeds a local turn to the
 normal `SendToAgentDialog` composer and `ChatTranscript`. It publishes ordinary
-agent file activity to the map for thoughts, reads, and a simulated edit.
+agent file activity to the map for thoughts, reads, and a simulated edit. Its
+question is a local one in `agentQuestionStore` (`pinLocalQuestion`), so it uses
+the ordinary map tag and never reaches the daemon.
 The live Floor shows the completed Loyalty system while the native Turn
 details shows the sent sheet and comparison. Refunds uses the regular
 sheet approval controls. `tutorialStore` remembers the offer and stop.
@@ -1944,7 +1951,10 @@ to API-key billing or another account. Setup and live-account validation:
   index keys and native absolute paths. Unverified changes
   pause indexing and Source Control writes pending review. A reconnect
   is bound to the previous binding, destination, branch, commit and Git
-  creation record. These IDs only describe this machine. Opening an
+  creation record. These IDs only describe this machine, so
+  `ForgetLocalCheckouts` clears them, and the branch creation records, from
+  every exported map and again on import, for files from earlier versions. The
+  map then takes to the checkout it is opened on. Opening an
   older database establishes the initial bindings from disk.
 - **Independent branches on one Floor** (`api/nested_branch_maps.go` and
   `db/nested_branch_maps.go`). For a plain project folder, the primary

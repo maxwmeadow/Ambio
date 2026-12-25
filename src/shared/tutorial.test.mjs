@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { COMMANDS } from './appMenu.ts'
-import { TOUR_STOPS, clampStop, fillShortcuts, shortcutPlaceholders } from './tutorial.ts'
+import { TOUR_CHAPTERS, TOUR_STOPS, clampStop, fillShortcuts, shortcutPlaceholders } from './tutorial.ts'
 
 test('every stop has a unique id, a title and short text', () => {
   const ids = new Set()
@@ -30,10 +33,22 @@ test('every shortcut placeholder names a command that has a shortcut', () => {
   }
 })
 
-test('a reveal command exists and the stop has a target for it to show', () => {
-  for (const stop of TOUR_STOPS.filter(item => item.reveal)) {
-    assert.ok(COMMANDS[stop.reveal], `${stop.id} reveals unknown command ${stop.reveal}`)
-    assert.ok(stop.targets?.length, `${stop.id} reveals something it does not point at`)
+test('chapters run in order, each with its stops together', () => {
+  const order = TOUR_STOPS.map(stop => TOUR_CHAPTERS.indexOf(stop.chapter))
+  assert.deepEqual(order, [...order].sort((a, b) => a - b))
+  assert.equal(new Set(order).size, TOUR_CHAPTERS.length)
+})
+
+// A renamed or removed marker would leave a stop pointing at nothing: the
+// whole window dims and the lesson says "click this" about no visible thing.
+test('everything a stop points at is marked somewhere in the app', () => {
+  const root = fileURLToPath(new URL('../renderer/', import.meta.url))
+  const source = readdirSync(root, { recursive: true }).filter(name => name.endsWith('.tsx') && !name.endsWith('TourCard.tsx'))
+    .map(name => readFileSync(join(root, name), 'utf8')).join('\n')
+  for (const stop of TOUR_STOPS) {
+    for (const target of [...(stop.targets ?? []), ...(stop.also ?? [])]) {
+      assert.ok(source.includes(`'${target}'`) || source.includes(`"${target}"`), `${stop.id} points at ${target}, which nothing is marked as`)
+    }
   }
 })
 

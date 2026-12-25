@@ -163,6 +163,13 @@ test('instruction files are listed for the clients that read them', async t => {
   ])
 })
 
+test('with no client on the computer the project still shows its own instruction files', async t => {
+  const at = place(t)
+  write(path.join(at.root, 'AGENTS.md'), 'Rules')
+  write(path.join(at.home, '.claude', 'CLAUDE.md'), 'Everywhere')
+  assert.deepEqual((await instructionFiles(at, at.root, [])).map(file => [file.id, file.readers]), [['AGENTS.md', []]])
+})
+
 test('what Ambio wrote in an instruction file stays as it is', async t => {
   const at = place(t)
   const block = '<!-- ambio:draw-first:v1 sha256=00 -->\nUse Ambio.\n<!-- /ambio:draw-first -->'

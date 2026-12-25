@@ -141,7 +141,7 @@ export function MemoryPanel({ placement }: { placement: 'map' | 'code' }) {
   if (!shown) return null
   const draft = page.kind === 'edit' ? drafts[page.draft] : undefined
   const title = page.kind === 'note' ? `${nameOf(page.clientId)} note` : draft ? draft.id ? 'Edit note' : `New ${nameOf(draft.clientId)} note` : 'Memory'
-  return <aside className={`memory review-changes ${inCode ? 'review-changes--code' : 'ambio-delta ambio-delta--panel'}`} aria-label="Memory">
+  return <aside className={`memory review-changes ${inCode ? 'review-changes--code' : 'ambio-delta ambio-delta--panel'}`} aria-label="Memory" data-tutorial-target="memory-panel">
     <header className="ambio-delta__header">
       <div className="memory__heading">
         {page.kind !== 'list' && <button type="button" className="memory__back" aria-label="Back to Memory" title="Back to Memory" onClick={showList}><Chevron direction="left" /></button>}

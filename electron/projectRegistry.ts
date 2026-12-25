@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto'
 import fs from 'fs'
 import { basename, dirname, join, relative, resolve, sep } from 'path'
 import type { ProjectConfig, TrashedProject } from '../src/shared/types'
+import { removeTree } from './removeTree.ts'
 
 export function readResumeProjectId(settingsFile: string): string | null {
   try {
@@ -226,7 +227,7 @@ export function writeTrashMeta(trashPath: string, config: ProjectConfig, deleted
  * name, `<id>-<ms>`, which archd and the local fallback both write; anything
  * else is left alone. Returns how many went.
  */
-export function purgeExpiredTrash(dataDir: string, now = Date.now()): number {
+export async function purgeExpiredTrash(dataDir: string, now = Date.now()): Promise<number> {
   const root = join(dataDir, TRASH_DIR)
   let names: string[] = []
   try { names = fs.readdirSync(root) } catch { return 0 }
@@ -242,7 +243,7 @@ export function purgeExpiredTrash(dataDir: string, now = Date.now()): number {
     }
     if (expiresAt > now) continue
     try {
-      fs.rmSync(trashEntryPath(dataDir, name), { recursive: true, force: true })
+      await removeTree(trashEntryPath(dataDir, name))
       purged++
     } catch { /* not a name we write */ }
   }
@@ -294,7 +295,7 @@ export async function removeProjectData({
       trashPath = join(dataDir, TRASH_DIR, `${projectId}-${Date.now()}`)
       fs.renameSync(projectDataDir, trashPath)
     } else {
-      fs.rmSync(projectDataDir, { recursive: true, force: true })
+      await removeTree(projectDataDir)
     }
   }
   if (fs.existsSync(projectDataDir)) {
