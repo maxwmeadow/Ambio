@@ -888,6 +888,11 @@ export class RemoteCommands {
     return this.computer.teams?.leads(workspaceId).find(lead => lead.tasks.includes(conversationId))?.conversationId
   }
 
+  /** Whether something other than the person started it: a team's task, or a session an agent started. */
+  delegated(workspaceId: string, conversationId: string): boolean {
+    return !!this.computer.startedBy?.(workspaceId, conversationId) || !!this.teamLeadOf(workspaceId, conversationId)
+  }
+
   /** A send as a client asks for it: the uploads it names resolved, the command's path added, what the route can do decided. */
   private sendCommand(principal: Principal, send: SendArgs): Extract<HostCommand, { op: 'send' }> {
     const workspaceId = text(send.workspaceId, 'workspaceId')

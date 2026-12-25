@@ -56,7 +56,10 @@ export const DEFAULT_LIMITS: RelayLimits = { maxFrame: 256 * 1024, maxChannelsPe
 
 export type RelayToHost =
   | { t: 'challenge'; v: number; nonce: string }
-  | { t: 'ready'; activityBundle?: string }
+  /** `activityBundle`: the app it may push to. `alerts`: it also carries notifications. */
+  | { t: 'ready'; activityBundle?: string; alerts?: boolean }
+  /** Nothing receives this push token any more. */
+  | { t: 'gone'; token: string }
   /** `limited`: the account's relay allowance is used; the computer refuses new messages on this channel. */
   | { t: 'open'; c: number; a: string; limited?: boolean }
   /** The account ran out while this channel was open: from now on it is limited. */
@@ -66,6 +69,7 @@ export type RelayToHost =
 
 export type HostToRelay =
   | ActivityFrame
+  | AlertFrame
   | { t: 'auth'; key: string; signature: string }
   | { t: 'data'; c: number; d: string }
   | { t: 'close'; c: number; code?: number; reason?: string }
@@ -77,6 +81,19 @@ export interface ActivityFrame {
   token: string
   box: string
   event: 'update' | 'waiting' | 'end'
+  expires: number
+  /** A notification already says the agent waits, so the activity changes without a second one. */
+  quiet?: boolean
+}
+
+/** A notification: its words are in the box, which only the phone opens. */
+export interface AlertFrame {
+  t: 'alert'
+  token: string
+  box: string
+  kind: 'waiting' | 'finished' | 'failed'
+  /** The same for alerts about one conversation, so the latest replaces the one before; says nothing else. */
+  collapse: string
   expires: number
 }
 

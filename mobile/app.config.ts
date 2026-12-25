@@ -14,6 +14,11 @@ const bundleId = `com.maxwmeadow.ambio${suffix}`
 // dynamic config, so the id lives here.
 const EAS_PROJECT_ID = '680570be-9d16-4462-99d6-da7471a83aa8'
 
+// The Keychain group the notification extension reads its keys from: the
+// extension's own, so it can reach nothing else of the app's (targets/alerts).
+const TEAM = '649HW5K49J'
+const ALERT_KEYS = `${TEAM}.${bundleId}.alerts`
+
 // The camera and image picker plugins write the same keys, so each use is worded once for every plugin;
 // `false` would delete the microphone text dictation needs.
 const MICROPHONE_USE = 'Ambio uses the microphone while you dictate a message. Your voice is transcribed on this iPhone and not recorded.'
@@ -31,9 +36,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   userInterfaceStyle: 'automatic',
   experiments: { inlineModules: { watchedDirectories: ['./native'] } },
   ios: {
-    appleTeamId: '649HW5K49J',
+    appleTeamId: TEAM,
     infoPlist: { NSSupportsLiveActivities: true },
-    entitlements: { 'aps-environment': variant === 'development' ? 'development' : 'production' },
+    entitlements: {
+      'aps-environment': variant === 'development' ? 'development' : 'production',
+      // The app's own group first: what is saved without naming a group goes there, as before.
+      'keychain-access-groups': [`${TEAM}.${bundleId}`, ALERT_KEYS],
+    },
     bundleIdentifier: bundleId,
     supportsTablet: true,
     // Only standard algorithms (Ed25519, HMAC, TLS, Noise with standard ciphers),
@@ -62,6 +71,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-camera', { cameraPermission: CAMERA_USE, microphonePermission: MICROPHONE_USE, recordAudioAndroid: false }],
     ['expo-image-picker', { cameraPermission: CAMERA_USE, photosPermission: 'Ambio opens your photos so you can attach them to a message for your agent.', microphonePermission: MICROPHONE_USE }],
     'expo-secure-store',
+    'expo-notifications',
     'expo-sharing',
     'expo-apple-authentication',
     // Ambio Pro (StoreKit 2), checked by accounts/src/appstore.ts.
@@ -72,5 +82,5 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       speechRecognitionPermission: 'Ambio turns what you dictate into text on this iPhone, for the message you are writing.',
     }],
   ],
-  extra: { eas: { projectId: EAS_PROJECT_ID } },
+  extra: { alertKeys: ALERT_KEYS, eas: { projectId: EAS_PROJECT_ID } },
 })

@@ -13,6 +13,12 @@ export function toBase64url(bytes: Uint8Array): string {
   return out
 }
 
+/** The same bytes as standard, padded Base64, as Swift and Node read it. */
+export function toBase64(bytes: Uint8Array): string {
+  const text = toBase64url(bytes).replace(/-/g, '+').replace(/_/g, '/')
+  return text.padEnd(Math.ceil(text.length / 4) * 4, '=')
+}
+
 export function fromBase64url(text: string): Uint8Array {
   const clean = text.replace(/=+$/, '')
   const out = new Uint8Array(Math.floor((clean.length * 3) / 4))

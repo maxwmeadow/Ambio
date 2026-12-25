@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native'
 import { Icon } from './Icon'
 import { type, usePalette } from './theme'
 
@@ -44,6 +44,30 @@ export function Row({ label, detail, value, tone, onPress, last, destructive }: 
       <Pressable accessibilityRole="button" accessibilityLabel={value ? `${label}, ${value}` : label} onPress={onPress}
         style={({ pressed }) => [styles.row, { backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>{body}</Pressable>
       {line}
+    </View>
+  )
+}
+
+/** A row that is on or off. */
+export function SwitchRow({ label, detail, value, onChange, last }: {
+  label: string
+  detail?: string
+  value: boolean
+  onChange: (value: boolean) => void
+  last?: boolean
+}) {
+  const palette = usePalette()
+  return (
+    <View>
+      <View style={styles.row}>
+        <View style={styles.text}>
+          <Text style={[type.body, { color: palette.ink }]}>{label}</Text>
+          {!!detail && <Text style={[type.small, { color: palette.muted }]}>{detail}</Text>}
+        </View>
+        <Switch accessibilityLabel={label} accessibilityHint={detail} value={value} onValueChange={onChange} trackColor={{ true: palette.accent, false: palette.line }}
+          thumbColor={Platform.OS === 'android' ? (value ? palette.onAccent : palette.raised) : undefined} ios_backgroundColor={palette.line} />
+      </View>
+      {!last && <View style={[styles.rule, { backgroundColor: palette.line }]} />}
     </View>
   )
 }

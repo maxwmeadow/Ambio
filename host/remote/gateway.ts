@@ -29,6 +29,7 @@ import { nodeNoiseCrypto } from './noiseCrypto.ts'
 import { RelayLink, type GatewaySocket, type RelayState } from './relayLink.ts'
 import { relayRoute } from '../../relay/src/relay.ts'
 import { LookoutSubscriptions } from './lookout.ts'
+import { PhoneAlerts } from './alerts.ts'
 
 export const GATEWAY_PORT = 7750
 const PAIRING_TTL_MS = 5 * 60 * 1000
@@ -123,11 +124,16 @@ export class RemoteGateway {
   private started = false
   private relayLink: RelayLink | undefined
   private readonly lookout: LookoutSubscriptions
+  private readonly alerts: PhoneAlerts
   private readonly now: () => number
 
   constructor(options: GatewayOptions) {
     this.options = options
-    this.lookout = new LookoutSubscriptions(() => this.relayLink, options.service.store, id => options.devices.active(id)?.grants)
+    this.lookout = new LookoutSubscriptions(() => this.relayLink, options.service.store, id => options.devices.active(id)?.grants, id => this.alerts.tellsOfWaiting(id))
+    this.alerts = new PhoneAlerts({
+      link: () => this.relayLink, store: options.service.store, devices: options.devices, host: options.identity.id, projectName: options.projectName,
+      delegated: (workspaceId, conversationId) => options.commands.delegated(workspaceId, conversationId), ...(options.now ? { now: options.now } : {}),
+    })
     this.now = options.now ?? Date.now
   }
 
@@ -162,7 +168,11 @@ export class RemoteGateway {
       }
     }
     if (this.options.relay) {
-      this.relayLink = new RelayLink({ url: this.options.relay, identity: this.options.identity, ...(this.options.relayToken ? { token: this.options.relayToken } : {}), accept: (socket, address) => this.accept(socket, address, true), onState: state => this.options.onRelayState?.(state) })
+      this.relayLink = new RelayLink({ url: this.options.relay, identity: this.options.identity, ...(this.options.relayToken ? { token: this.options.relayToken } : {}), accept: (socket, address) => this.accept(socket, address, true), onState: state => {
+        this.options.onRelayState?.(state)
+        // What happened while the relay was away goes out now.
+        if (state.kind === 'online') this.alerts.flush()
+      }, onGone: token => this.alerts.gone(token) })
       this.relayLink.start()
     }
     this.started = true
@@ -174,6 +184,7 @@ export class RemoteGateway {
 
   async stop() {
     this.lookout.clear()
+    this.alerts.clear()
     this.unsubscribe?.()
     if (this.heartbeat) clearInterval(this.heartbeat)
     this.relayLink?.stop()
@@ -464,6 +475,10 @@ export class RemoteGateway {
       if (!connection.secure) return answer({ ok: false, error: { code: 'forbidden', message: 'Use an encrypted connection.' } })
       return answer(this.lookout.register(connection.deviceId!, frame.args))
     }
+    if (frame.op === 'alerts.register') {
+      if (!connection.secure) return answer({ ok: false, error: { code: 'forbidden', message: 'Use an encrypted connection.' } })
+      return answer(this.alerts.register(connection.deviceId!, frame.args))
+    }
     // Reads that ask the computer answer later; a closed connection just drops the answer.
     // Seen on one connection is seen on every connection of the device: their lists update.
     const seen = (result: RemoteResult) => {
@@ -514,6 +529,7 @@ export class RemoteGateway {
     for (const change of changes) byConversation.set(change.conversationId, [...(byConversation.get(change.conversationId) ?? []), change])
     for (const [conversationId, list] of byConversation) {
       this.lookout.changed(conversationId, list)
+      this.alerts.changed(conversationId, list)
       const summary = this.options.service.store.summary(conversationId)
       if (!summary) continue
       const touchesSummary = list.some(change => change.change.kind === 'conversation.created' || change.change.kind === 'conversation.updated')
@@ -623,6 +639,7 @@ export class RemoteGateway {
 
   private beat() {
     this.lookout.flush()
+    this.alerts.flush()
     for (const connection of this.connections) {
       if (!connection.alive) { connection.socket.terminate(); continue }
       connection.alive = false

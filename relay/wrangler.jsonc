@@ -11,10 +11,13 @@
 // Then set wss://relay.useambio.com (or your own relay's address)
 // in Ambio's Settings, Devices. Test locally first with
 // `npm run test:cloudflare`.
-// Optional Live Activity delivery for signed-in hosts. Configure APNS_TEAM_ID,
-// APNS_KEY_ID and APNS_BUNDLE (com.maxwmeadow.ambio for TestFlight) and set
-// APNS_PRIVATE_KEY with wrangler secret put using an Apple APNs signing key.
-// Use APNS_SANDBOX=1 only on a separate relay for sandbox-signed builds.
+// Notifications and Live Activity updates for signed-in hosts need an Apple
+// push key (Certificates, Identifiers & Profiles, Keys, with Apple Push
+// Notifications service enabled for Sandbox & Production). Set both, then deploy:
+//   npx wrangler secret put APNS_KEY_ID       (the key's 10-character ID)
+//   npx wrangler secret put APNS_PRIVATE_KEY  (the whole .p8 file)
+// Without them the relay offers neither. APNS_BUNDLE is the App Store and
+// TestFlight app. Use APNS_SANDBOX=1 only on a separate relay for sandbox-signed builds.
 {
   "name": "ambio-relay",
   "main": "src/cloudflare/worker.ts",
@@ -35,6 +38,8 @@
   "ratelimits": [{ "name": "CONNECTS", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
   "vars": {
     "REQUIRE_ACCOUNT": "1",
+    "APNS_TEAM_ID": "649HW5K49J",
+    "APNS_BUNDLE": "com.maxwmeadow.ambio",
     // The accounts service: where usage goes, and the key its entitlement tokens are signed with (its /v1/entitlements/key).
     "ACCOUNTS_URL": "https://accounts.useambio.com",
     "ENTITLEMENT_PUBLIC_KEY": "BpQg6HRrEVCasj3SU5c0FVSRrqlmlyLSBqhkxtIkm8s",

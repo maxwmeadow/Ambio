@@ -337,7 +337,14 @@ export function useConnection(): Connection {
   const client = hostId ? hub.clients[hostId] : undefined
   const savePreferences = useCallback((patch: PreferencesPatch) => (hostId ? hub.savePreferences(hostId, patch) : Promise.reject(new Error('Not connected to your computer.'))), [hub, hostId])
   const refreshPreferences = useCallback(() => { if (hostId) hub.refreshPreferences(hostId) }, [hub.refreshPreferences, hostId])
-  const forget = useCallback(async () => { if (hostId) hub.forget(hostId) }, [hub, hostId])
+  const forget = useCallback(async () => {
+    if (!hostId) return
+    // It keeps notifying a phone until told not to; one that cannot be told is not waited for.
+    if (client?.connection.kind === 'online') {
+      await Promise.race([client.request('alerts.register', { stop: true }).catch(() => {}), new Promise(resolve => setTimeout(resolve, 1500))])
+    }
+    hub.forget(hostId)
+  }, [hub, hostId, client])
   return useMemo(() => ({
     loading: hub.loading, paired, computers: hub.computers, switchTo: hub.setActive,
     status: state.status, reach: state.reach, client, agents: state.agents, routesLoaded: state.routesLoaded, ...(state.agentsProblem ? { agentsProblem: state.agentsProblem } : {}), preferences: state.preferences,

@@ -981,10 +981,36 @@ completed replies through the selected point. A fork from a prompt puts
 that prompt in the editor and excludes its reply. No host operation edits
 the original conversation.
 
-On iOS, a person can follow one running turn from the conversation menu.
+`PhoneAlerts` (`host/remote/alerts.ts`) decides what a closed phone is told.
+A phone registers its push token, a key and the kinds it wants with
+`alerts.register`, answered by the gateway over Noise only and kept in the
+device's record until it is revoked. Requests that open and turns that end
+within the last two minutes wait 1.5 seconds, so several become one and an
+answer at the computer comes first. At that moment it checks that the request
+is still open or the conversation still idle, the phone's projects, and
+whether that phone has read the reply. Team tasks and sessions an agent
+started say nothing when they end. While the relay is away, alerts wait for
+it: a request as long as it is open, an ended turn for ten minutes. The words
+(`src/shared/remote/alerts.ts`) are sealed like a Live Activity's
+(`seal.ts`); the relay (`relay/src/cloudflare/alert.ts`) adds a generic line
+and the APNs headers, and answers `gone` when Apple says the app was removed.
+`ready` carries `alerts` when it has a push key, so older relays get none. A
+Live Activity changes to waiting without a sound when a notification says it.
+
+On the phone `mobile/src/remote/alerts.tsx` registers with every computer and
+opens a tapped conversation. The notification service extension
+(`mobile/targets/alerts`) opens the seal while the app is closed. It can read
+one Keychain item, the keys, kept in its own access group
+(`mobile/src/remote/alertKeys.ts`); without one it leaves the generic line.
+The home screen offers notifications once a computer says it can deliver them.
+
+On iOS, a turn under way is followed when it is started or opened on the phone
+(`useAutoFollow`, off under Notifications), or from the conversation menu.
+ActivityKit starts one only while the app is in front, so work begun at the
+desktop is not followed until it is opened. One dismissed stays dismissed.
 `mobile/native/AmbioActivityModule.swift` starts ActivityKit locally, using
 the attributes shared with the WidgetKit extension in `mobile/targets/lookout`.
-The title is local and opt-in. The activity renders its own elapsed clock.
+The title is local and off unless the person shows it. The activity renders its own elapsed clock.
 The client's status changes with every retry, so the phone's screens read
 `Reach` instead (`src/shared/remote/client/reach.ts`, one tracker per computer
 in `connection.tsx`): trying, connected or unreachable. A computer is

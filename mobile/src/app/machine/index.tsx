@@ -7,6 +7,8 @@ import { isRelayRoute } from '@shared/remote/protocol.ts'
 import { USAGE_WARNING_PERCENT, type ClientUsage } from '@shared/agentUsage.ts'
 import type { ResumeEntry } from '@shared/agentResume.ts'
 import { ComputerScope, useComputers, useConnection, useRead } from '../../remote/connection'
+import { useAlertSettings } from '../../remote/alertSettings'
+import { useAlerts } from '../../remote/alerts'
 import { useAmbioAccount } from '../../remote/ambioAccount'
 import { Button } from '../../ui/Button'
 import { Group, Row } from '../../ui/List'
@@ -22,6 +24,8 @@ function MachineScreen() {
   const { computers: links } = useComputers()
   const { paired, status, reach, forget, computers } = useConnection()
   const { signedIn, status: account } = useAmbioAccount()
+  const alertSettings = useAlertSettings()
+  const { permission } = useAlerts()
   const palette = usePalette()
   const usage = useRead<ClientUsage[]>('usage.read', {}, 'usage', !!paired)
   const waiting = useRead<ResumeEntry[]>('resume.list', {}, 'resume', !!paired)
@@ -63,6 +67,7 @@ function MachineScreen() {
       </Group>
 
       <Group>
+        {alertSettings && <Row label="Notifications" value={alertSettings.on && permission === 'granted' ? 'On' : 'Off'} onPress={() => router.push('/notifications')} />}
         {(usesRelay || signedIn) && <Row label="Ambio account" value={account?.user.email ?? 'Sign in'} onPress={() => router.push('/account')} />}
         {others.map(({ paired: item, state }) => (
           <Row key={item.host.id} label={item.host.name} value={reachWord(state.reach)}

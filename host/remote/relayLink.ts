@@ -81,6 +81,8 @@ export interface RelayLinkOptions {
   /** A phone's session arrived; `address` is the relay's opaque tag for where it came from. */
   accept(socket: GatewaySocket, address: string): void
   onState?(state: RelayState): void
+  /** A push token nothing receives any more. */
+  onGone?(token: string): void
 }
 
 export class RelayLink {
@@ -92,7 +94,9 @@ export class RelayLink {
   private pinger: ReturnType<typeof setInterval> | undefined
   private stopped = true
   state: RelayState = { kind: 'off' }
+  /** The app the relay may push to, and whether it carries notifications too. */
   activityBundle?: string
+  alerts = false
 
   constructor(options: RelayLinkOptions) { this.options = options }
 
@@ -142,10 +146,12 @@ export class RelayLink {
         }
         case 'ready':
           this.activityBundle = frame.activityBundle
+          this.alerts = frame.alerts === true
           ready = true
           this.attempt = 0
           this.setState({ kind: 'online' })
           return
+        case 'gone': return this.options.onGone?.(frame.token)
         case 'open': {
           if (!ready || this.channels.has(frame.c)) return
           const channel = new RelayedSocket(this, frame.c, frame.limited === true)

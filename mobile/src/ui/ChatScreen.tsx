@@ -13,7 +13,7 @@ import { FADE, useTranscript } from './useTranscript'
 import { MatchStepper, RevealMatch } from './Marks'
 import { useMatches, type WantedMatch } from './useMatches'
 import { tap } from './feedback'
-import { useFollowAction } from '../remote/lookout'
+import { useAutoFollow, useFollowAction } from '../remote/lookout'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated'
 import { router } from 'expo-router'
@@ -373,6 +373,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const keyboardRoom = useAnimatedStyle(() => ({ paddingBottom: keyboard.height.value }))
   const footerRoom = useAnimatedStyle(() => ({ paddingBottom: Math.max(Math.max(insets.bottom, 10) - keyboard.height.value, 10) }))
   const follow = useFollowAction(state, stale)
+  useAutoFollow(state, stale)
   const actions: MenuAction[] = [
     ...follow,
     ...(canConverse ? [{ label: 'Continue on desktop', icon: 'computer' as const, onPress: () => setHandoff(true) }] : []),

@@ -1,4 +1,3 @@
-import { createCipheriv, randomBytes } from 'node:crypto'
 import type { ActivityFrame } from '../../relay/src/relay.ts'
 import type { CommittedChange } from '../../src/shared/remote/changes.ts'
 import { finalPhase, finishedActivity, waitingUpdate, workPhase, type LookoutUpdate, type Phase } from '../../src/shared/remote/lookout.ts'
@@ -6,6 +5,7 @@ import type { HostStore } from '../store/hostStore.ts'
 import type { DeviceGrants } from '../policy/authorization.ts'
 import type { RemoteResult } from './commands.ts'
 import type { RelayLink } from './relayLink.ts'
+import { isPushToken, isSealKey, seal } from './seal.ts'
 
 type Link = Pick<RelayLink, 'state' | 'activityBundle' | 'send'>
 interface Watch {
@@ -24,13 +24,6 @@ interface Watch {
   lastSent: number
 }
 
-// CryptoKit's AES.GCM.SealedBox.combined is nonce || ciphertext || tag.
-export function sealUpdate(key: Buffer, update: LookoutUpdate) {
-  const nonce = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, nonce)
-  return Buffer.concat([nonce, cipher.update(JSON.stringify(update)), cipher.final(), cipher.getAuthTag()]).toString('base64')
-}
-
 /** One temporary subscription per paired phone. It outlives its socket, never a grant change. */
 export class LookoutSubscriptions {
   private watches = new Map<string, Watch>()
@@ -39,10 +32,14 @@ export class LookoutSubscriptions {
   private readonly store: Pick<HostStore, 'summary' | 'openAttention'>
   private readonly grants: (device: string) => DeviceGrants | undefined
 
-  constructor(link: () => Link | undefined, store: Pick<HostStore, 'summary' | 'openAttention'>, grants: (device: string) => DeviceGrants | undefined) {
+  /** The phone hears by notification that its agent waits. */
+  private readonly notified: (device: string) => boolean
+
+  constructor(link: () => Link | undefined, store: Pick<HostStore, 'summary' | 'openAttention'>, grants: (device: string) => DeviceGrants | undefined, notified: (device: string) => boolean = () => false) {
     this.link = link
     this.store = store
     this.grants = grants
+    this.notified = notified
   }
 
   register(device: string, args: unknown): RemoteResult {
@@ -56,8 +53,7 @@ export class LookoutSubscriptions {
     if (!link || link.state.kind !== 'online' || !link.activityBundle || link.activityBundle !== bundle)
       return { ok: false, error: { code: 'unavailable', message: 'This relay does not offer background updates.' } }
     if (typeof conversation !== 'string' || typeof turn !== 'string' ||
-        typeof token !== 'string' || !/^[0-9a-f]{64,256}$/.test(token) ||
-        typeof key !== 'string' || !/^[A-Za-z0-9+/]{43}=$/.test(key))
+        !isPushToken(token) || !isSealKey(key))
       return { ok: false, error: { code: 'invalid', message: 'Invalid activity.' } }
     const summary = this.store.summary(conversation)
     const grants = this.grants(device)
@@ -122,7 +118,8 @@ export class LookoutSubscriptions {
         if (!this.timer) this.timer = setTimeout(() => { this.timer = undefined; this.flush() }, 550).unref()
         continue
       }
-      link.send({ t: 'activity', token: watch.token, event, box: sealUpdate(watch.key, update),
+      link.send({ t: 'activity', token: watch.token, event, box: seal(watch.key, update),
+        ...(event === 'waiting' && this.notified(watch.device) ? { quiet: true } : {}),
         expires: Math.floor(Math.min(now + 900_000, update.prompt?.deadline ?? Infinity) / 1000) })
       watch.lastSent = now
       watch.last = signature

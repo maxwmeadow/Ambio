@@ -84,8 +84,7 @@ async function waitFor(check, what, ms = 3000) {
   assert.fail(`Timed out waiting for ${what}`)
 }
 
-async function pairedClient(t, host, projects = ['ws1'], grants) {
-  const platform = devicePlatform()
+async function pairedClient(t, host, projects = ['ws1'], grants, platform = devicePlatform()) {
   const { link } = host.gateway.createPairing(projects, grants)
   const paired = await pairWithHost(platform, link, 'Test phone')
   const client = new RemoteClient(platform, paired)
@@ -132,6 +131,24 @@ test('pair, start a turn, follow it, answer its approval and stop it from the ph
   assert.deepEqual(view.state, host.store.snapshot(conversationId))
   assert.equal(view.state.turns[0].ended.outcome, 'stopped')
   assert.deepEqual(host.audit.read().map(entry => entry.op).reverse(), ['send', 'decide', 'stop'])
+})
+
+test('a phone registers for notifications over its encrypted session, and revoking it forgets the address', async t => {
+  const host = await startHost(t)
+  const { client, paired } = await pairedClient(t, host, ['ws1'], undefined, securePlatform())
+  const plain = await pairedClient(t, host)
+  await assert.rejects(plain.client.request('alerts.register', { stop: true }), error => error.code === 'forbidden')
+  const target = { token: 'ab'.repeat(32), key: Buffer.alloc(32, 7).toString('base64'), bundle: 'com.maxwmeadow.ambio' }
+  // No relay here, so nothing can deliver them; the address is kept for when one can.
+  assert.deepEqual(await client.request('alerts.register', { ...target, choices: { finished: false } }), { delivers: false })
+  assert.deepEqual(host.devices.active(paired.deviceId).push, { ...target, choices: { waiting: true, finished: false, failed: true } })
+  await assert.rejects(client.request('alerts.register', { ...target, token: 'not a token' }), error => error.code === 'invalid')
+  assert.deepEqual(host.audit.read(), [])
+  await client.request('alerts.register', { stop: true })
+  assert.equal(host.devices.active(paired.deviceId).push, undefined)
+  await client.request('alerts.register', target)
+  host.devices.revoke(paired.deviceId)
+  assert.ok(!host.store.devices().some(device => device.push))
 })
 
 test('a duplicate request id returns the first result; the ceiling refuses what the phone may not start', async t => {

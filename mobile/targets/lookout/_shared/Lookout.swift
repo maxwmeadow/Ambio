@@ -2,7 +2,7 @@ import ActivityKit
 import CryptoKit
 import Foundation
 
-// Attributes are supplied locally, once, when the person chooses Follow.
+// Attributes are supplied locally, once, when Ambio starts following a turn.
 // Only the encrypted ContentState travels through APNs.
 @available(iOS 16.2, *)
 struct Lookout: ActivityAttributes {

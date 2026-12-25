@@ -2,6 +2,7 @@ import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { NavigationBar } from '../ui/NavigationBar'
 import { ConnectionProvider } from '../remote/connection'
+import { AlertsProvider } from '../remote/alerts'
 import { LookoutProvider } from '../remote/lookout'
 import { usePalette } from '../ui/theme'
 
@@ -10,7 +11,7 @@ export default function RootLayout() {
   const chat = { headerShown: false }
   return (
     <ConnectionProvider>
-      <LookoutProvider>
+      <AlertsProvider><LookoutProvider>
         <Stack screenOptions={{
           header: ({ options, back }) => <NavigationBar title={options.title ?? ''} back={!!back} />,
           contentStyle: { backgroundColor: palette.background },
@@ -24,6 +25,7 @@ export default function RootLayout() {
           <Stack.Screen name="machine/projects" options={{ title: 'Projects' }} />
           <Stack.Screen name="machine/usage" options={{ title: 'Agent usage' }} />
           <Stack.Screen name="machine/permissions" options={{ title: 'This phone may' }} />
+          <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
           <Stack.Screen name="account" options={{ title: 'Ambio account' }} />
           <Stack.Screen name="conversation/[workspaceId]/[conversationId]" options={chat} />
           <Stack.Screen name="plan/[workspaceId]/[sheetId]" options={{ title: 'Plan' }} />
@@ -35,7 +37,7 @@ export default function RootLayout() {
           <Stack.Screen name="memory/[workspaceId]/file" options={{ title: '' }} />
         </Stack>
         <StatusBar style="auto" />
-      </LookoutProvider>
+      </LookoutProvider></AlertsProvider>
     </ConnectionProvider>
   )
 }

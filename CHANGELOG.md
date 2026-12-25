@@ -13,6 +13,8 @@ leave out details they would never look for.
 
 ### New
 
+- **Phone notifications** when an agent needs you, finishes or can’t finish. Only your iPhone can read what they say. Needs an Ambio account on your computer.
+- **The Dynamic Island follows your work by itself** when you send a message or open a running conversation. Turn it off under Notifications on the phone.
 - **JetBrains AI Assistant and Air** can use Ambio. Turn it on in the IDE’s MCP settings after adding it.
 
 ### Fixed

@@ -6,6 +6,7 @@
 import type { Principal } from '../../src/shared/remote/changes.ts'
 import type { DeviceGrants } from '../policy/authorization.ts'
 import type { HostStore } from '../store/hostStore.ts'
+import type { PushTarget } from './alerts.ts'
 import { keyId } from './identity.ts'
 
 export const DEVICE_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000
@@ -18,6 +19,8 @@ export interface DeviceRecord {
   pairedAt: number
   lastSeenAt?: number
   revokedAt?: number
+  /** Where its notifications go; unset when it wants none. */
+  push?: PushTarget
 }
 
 export class DeviceRegistry {
@@ -71,10 +74,17 @@ export class DeviceRegistry {
     this.store.transaction(() => this.store.saveDevice(id, { ...record, keys: { ...record.keys, noise } }, record.pairedAt))
   }
 
+  setPush(id: string, push: PushTarget | undefined) {
+    const record = this.store.device<DeviceRecord>(id)
+    if (!record || record.revokedAt || JSON.stringify(record.push) === JSON.stringify(push)) return
+    const { push: _old, ...rest } = record
+    this.store.transaction(() => this.store.saveDevice(id, { ...rest, ...(push ? { push } : {}) }, record.pairedAt))
+  }
+
   revoke(id: string): boolean {
     const record = this.store.device<DeviceRecord>(id)
     if (!record || record.revokedAt) return false
-    this.store.transaction(() => this.store.saveDevice(id, { ...record, revokedAt: this.now() }, record.pairedAt))
+    this.store.transaction(() => this.store.saveDevice(id, { ...record, push: undefined, revokedAt: this.now() }, record.pairedAt))
     return true
   }
 

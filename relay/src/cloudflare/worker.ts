@@ -22,7 +22,9 @@ import { CLOSE, DEFAULT_LIMITS, RELAY_VERSION, hostAuthTranscript, sealedOnly, v
 import { webRelayCrypto } from '../webcrypto.ts'
 import { verifyEntitlement } from '../../../accounts/src/entitlement.ts'
 import { ledgerStub, type DurableObjectNamespace, type LedgerEnv } from './ledger.ts'
-import { activityBundle, deliverActivity, type ActivityEnv } from './activity.ts'
+import { deliverActivity } from './activity.ts'
+import { deliverAlert } from './alert.ts'
+import { pushBundle, type PushEnv } from './apns.ts'
 
 export { Ledger } from './ledger.ts'
 
@@ -44,7 +46,7 @@ interface CloudflareSocket extends WebSocket {
 }
 declare const WebSocketPair: { new (): { 0: WebSocket; 1: WebSocket } }
 
-export interface Env extends LedgerEnv, ActivityEnv {
+export interface Env extends LedgerEnv, PushEnv {
   HOSTS: DurableObjectNamespace
   /** The accounts service's public key for entitlement tokens (its /v1/entitlements/key); set on the hosted relay. */
   ENTITLEMENT_PUBLIC_KEY?: string
@@ -65,6 +67,8 @@ export interface Env extends LedgerEnv, ActivityEnv {
 
 /** Usage is reported to the accounts service and the ledger at least this often while phones are connected. */
 const FLUSH_MS = 5 * 60_000
+/** Notifications and Live Activity updates one computer may send. */
+const PUSHES_PER_MINUTE = 30
 /** How long a host object trusts the ledger's answer about the daily limit. */
 const LEDGER_CACHE_MS = 60_000
 
@@ -73,7 +77,7 @@ const AUTH_MS = DEFAULT_LIMITS.authSeconds * 1000
 
 /** Usage not yet written. Kept on the sockets: an object's memory is lost when it hibernates, their attachments are not. */
 interface Unflushed { framesIn: number; framesOut: number; bytesIn: number; bytesOut: number }
-type HostAttachment = { role: 'host'; hostId: string; nonce: string; since: number; authed: boolean; sessions?: number; account?: string; activityMinute?: number; pushes?: number }
+type HostAttachment = { role: 'host'; hostId: string; nonce: string; since: number; authed: boolean; sessions?: number; account?: string; pushMinute?: number; pushes?: number }
 type DeviceAttachment = { role: 'device'; c: number; a: string; account?: string; usage?: Unflushed; limited?: boolean }
 type Attachment = HostAttachment | DeviceAttachment
 
@@ -193,16 +197,21 @@ export class HostRelay {
       old?.close(CLOSE.replaced, 'The computer connected again')
       for (const device of this.ctx.getWebSockets('device')) device.close(CLOSE.hostOffline, 'The computer disconnected from the relay')
       ws.serializeAttachment({ ...attachment, authed: true } satisfies HostAttachment)
-      return ws.send(JSON.stringify({ t: 'ready', activityBundle: attachment.account ? activityBundle(this.env) : undefined } satisfies RelayToHost))
+      const bundle = attachment.account ? pushBundle(this.env) : undefined
+      return ws.send(JSON.stringify({ t: 'ready', ...(bundle ? { activityBundle: bundle, alerts: true } : {}) } satisfies RelayToHost))
     }
     switch (frame.t) {
-      case 'activity': {
-        if (!attachment.account || !activityBundle(this.env)) return
+      case 'activity':
+      case 'alert': {
+        if (!attachment.account || !pushBundle(this.env)) return
         const minute = Math.floor(Date.now() / 60_000)
-        const pushes = attachment.activityMinute === minute ? (attachment.pushes ?? 0) + 1 : 1
-        if (pushes > 30) return
-        ws.serializeAttachment({ ...attachment, activityMinute: minute, pushes })
-        try { await deliverActivity(this.env, frame) } catch { console.warn('Live Activity delivery unavailable') }
+        const pushes = attachment.pushMinute === minute ? (attachment.pushes ?? 0) + 1 : 1
+        if (pushes > PUSHES_PER_MINUTE) return
+        ws.serializeAttachment({ ...attachment, pushMinute: minute, pushes })
+        try {
+          if (frame.t === 'activity') await deliverActivity(this.env, frame)
+          else if ((await deliverAlert(this.env, frame)).gone) ws.send(JSON.stringify({ t: 'gone', token: frame.token } satisfies RelayToHost))
+        } catch { console.warn('Push delivery unavailable') }
         return
       }
       case 'data': {

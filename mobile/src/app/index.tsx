@@ -11,6 +11,7 @@ import { tap, tick } from '../ui/feedback'
 import { useShownComputers } from '../remote/shownComputers'
 import { ComputerScope, useComputers, useConnection, useConversation, useFeeds, useRequest } from '../remote/connection'
 import { AgentMark, agentName, Lookout } from '../ui/Artwork'
+import { AlertsOffer } from '../ui/AlertsOffer'
 import { AttentionCard } from '../ui/AttentionCard'
 import { ConnectionBanner } from '../ui/ConnectionBanner'
 import { ConversationRow } from '../ui/ConversationRow'
@@ -256,6 +257,7 @@ export default function Home() {
         contentContainerStyle={{ paddingTop: LIP, paddingBottom: start?.converse ? dockBottom + composeHeight + 12 : insets.bottom + 24 }}
         ListHeaderComponent={!all.length ? undefined :
           <View style={{ paddingHorizontal: 16, gap: 8 }}>
+            <AlertsOffer />
             {/* With several in view, their pills say which are offline. */}
             {computers.filter(entry => onlyHost === entry.paired.host.id).map(entry => (
               <ConnectionBanner key={entry.paired.host.id} reach={entry.state.reach}
