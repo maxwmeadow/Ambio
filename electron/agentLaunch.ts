@@ -1,6 +1,6 @@
 import fs from 'fs'
 import { randomBytes } from 'crypto'
-import { dirname, join, relative } from 'path'
+import { dirname, isAbsolute, join, relative } from 'path'
 
 /**
  * How another program starts Ambio's MCP servers, at any time and with Ambio
@@ -18,8 +18,10 @@ export interface AppPlace {
 /** Set when this copy of Ambio runs from an AppImage, whose own files are mounted only while it is open. */
 function appImage(place: AppPlace): { file: string; mount: string } | undefined {
   const { APPIMAGE: file, APPDIR: mount } = place.env
-  return place.packaged && place.platform === 'linux' && file && mount && !relative(mount, place.resourcesPath).startsWith('..')
-    ? { file, mount } : undefined
+  if (!place.packaged || place.platform !== 'linux' || !file || !mount) return undefined
+  // Between Windows drives, where the tests also run, there is no relative path and the whole one comes back.
+  const inside = relative(mount, place.resourcesPath)
+  return inside.startsWith('..') || isAbsolute(inside) ? undefined : { file, mount }
 }
 
 /** Why this copy of Ambio must not be written into another app's settings yet. */
