@@ -448,8 +448,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     return () => { if (useAgentSessionStore.getState().remove === remove) useAgentSessionStore.setState({ remove: null }) }
   }, [])
   useEffect(() => { setEditingQueued(null) }, [currentThreadId, isOpen])
-  const attention = entries.filter(entry => entry.unread).length
-  useEffect(() => { useConversationPreferences.getState().setAttention(graph.workspaceId, attention) }, [graph.workspaceId, attention])
   const currentEntry = entries.find(entry => entry.id === currentThreadId)
   const readReply = () => { if (currentEntry?.replyAt) updatePreference(graph.workspaceId, currentEntry.id, { readAt: currentEntry.replyAt }) }
   useEffect(() => {

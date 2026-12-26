@@ -126,16 +126,7 @@
   outline: 2px solid light-dark(#a9dbcb, var(--dark-focus));
   outline-offset: -2px;
 }
-.ambio-drawer-buttons__count, .ambio-drawer-buttons__dot { position: absolute; top: -2px; right: -2px; pointer-events: none; }
-.ambio-drawer-buttons__count {
-  min-width: 13px;
-  padding: 0 2px;
-  background: light-dark(#b23b2e, var(--dark-red));
-  color: light-dark(#fff, #2a0d0a);
-  font: 700 9px/13px var(--font-ui);
-  text-align: center;
-}
-.ambio-drawer-buttons__dot { top: 1px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: light-dark(#7cc4ad, var(--dark-green)); }
+.ambio-drawer-buttons__dot { position: absolute; top: 1px; right: 1px; width: 7px; height: 7px; border-radius: 50%; background: light-dark(#7cc4ad, var(--dark-green)); pointer-events: none; }
 .ambio-drawer-buttons__dot[data-kind='alert'] { background: light-dark(#e0a94a, var(--dark-gold)); }
 .ambio-drawer-buttons button[data-arriving] { animation: ambioDrawerArrival 1.4s ease-out 1; }
 @keyframes ambioDrawerArrival {

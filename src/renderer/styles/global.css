@@ -2321,21 +2321,6 @@ a { color: var(--accent); text-decoration: none; }
   font-weight: 400;
 }
 
-.ambio-command-badge {
-  min-width: 15px;
-  height: 15px;
-  display: grid;
-  place-items: center;
-  padding: 0 4px;
-  color: #fff8e8;
-  background: light-dark(#98691f, var(--dark-action-gold));
-  border: 1px solid light-dark(#704a12, var(--dark-gold));
-  border-radius: 8px;
-  font-family: var(--font-mono);
-  font-size: 8px;
-  font-weight: 700;
-}
-
 .ambio-project-button {
   display: flex;
   flex: 0 1 auto;

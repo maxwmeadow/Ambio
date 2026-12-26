@@ -281,10 +281,8 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   const projectBox = (await project.boundingBox())!
   const chipBox = (await chip.boundingBox())!
   expect(projectBox.x + projectBox.width).toBeLessThanOrEqual(chipBox.x)
-  await expect(chip.locator('.ambio-branch-chip__dirty')).toBeVisible()
-  await expect(chip).toContainText('↑1')
-  await expect(chip).toContainText('+1 worktree')
-  await expect(chip.locator('.ambio-branch-chip__collisions')).toHaveText('1 shared')
+  // The branch and one thing about it, no more.
+  await expect(chip.locator('.ambio-branch-chip__line')).toHaveText('main2 changes')
   // The floating lane this replaces never opens on its own.
   await expect(page.locator('.ambio-agent-lane')).toHaveCount(0)
   if (SHOTS) await page.locator('.ambio-toolbar').screenshot({ path: join(SHOTS, 'branch-chip.png') })
@@ -294,11 +292,8 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   await expect(popover).toBeVisible()
   const rows = popover.locator('.ambio-checkout')
   await expect(rows).toHaveCount(2)
-  // With other checkouts open, the menu's header says which one the Floor shows.
-  await expect(popover.locator('.ambio-checkouts__header')).toContainText('on the Floor')
   // The Floor's branch says where it stands and leads with what that calls for.
   await expect(rows.first()).toContainText('origin/main')
-  await expect(rows.first().getByLabel('0 to pull, 1 to push')).toBeVisible()
   await expect(rows.first().getByRole('button', { name: 'Push 1 commit' })).toBeVisible()
   await expect(rows.first().getByRole('list', { name: 'Changes', exact: true }).getByRole('listitem')).toHaveCount(2)
   // Opening asked the remote what is new; nothing else ran.
@@ -308,7 +303,8 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   expect(syncRequests.at(-1)).toEqual({ workspaceId: 'demo', action: 'push', expected: { branch: 'main', commit: '9fc31ab4470e' }, expectedUpstream: 'origin/main' })
   await expect(rows.nth(1)).toContainText('codex/retry-checkout')
   await expect(rows.nth(1)).toContainText('Retry failed checkout payments')
-  await expect(rows.nth(1)).toContainText('1 shared with another branch')
+  await expect(rows.nth(1).locator('.ambio-worktree__note')).toHaveText('3 code files')
+  await expect(rows.nth(1)).not.toContainText('shared')
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'checkouts-popover.png') })
   await page.keyboard.press('Escape')
   await expect(popover).toHaveCount(0)
@@ -368,7 +364,7 @@ test('the branch menu shows another branch’s map on the Floor', async () => {
   await launch(PARALLEL)
   await page.keyboard.press('ControlOrMeta+Shift+B')
   const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
-  await expect(popover.locator('.ambio-checkout').nth(1)).toContainText('+1 ~1 \u22121 files on its branch')
+  await expect(popover.locator('.ambio-worktree__note')).toHaveAttribute('title', /\+1 ~1 \u22121 files on its branch/)
   await expect(popover.getByRole('radio')).toHaveCount(0)
 
   await popover.getByRole('button', { name: 'Show on the Floor' }).click()
@@ -480,7 +476,6 @@ test('an Ambio run is applied or discarded, and the Floor switches branch, from 
   await page.keyboard.press('ControlOrMeta+Shift+B')
   const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
   const run = popover.locator('.ambio-checkout').nth(1)
-  await expect(run).toContainText('Ambio run')
   await run.getByRole('button', { name: 'Apply to main' }).click()
   await expect(popover).toContainText('as uncommitted changes. Review and commit it there.')
   await expect.poll(() => runRequests).toEqual([{ path: '/api/checkouts/finish', body: { workspaceId: 'demo', rootId: 'root_agent', action: 'apply' } }])
@@ -568,7 +563,6 @@ test('a failed remote check replaces Up to date until a retry succeeds', async (
   const check = panel.getByRole('button', { name: 'Check for updates' })
   await check.click()
   await expect(panel.getByText('Remote status unverified')).toBeVisible()
-  await expect(panel.locator('.ambio-sync__counts')).toHaveCount(0)
   await expect(current).toHaveCount(0)
   fail = false
   await check.click()
@@ -643,7 +637,7 @@ test('a folder of repositories shows each branch and can locate its frame', asyn
   })
   const chip = page.locator('.ambio-branch-chip')
   await expect(chip).toContainText('2 repos')
-  await expect(chip.locator('.ambio-branch-chip__dirty')).toBeVisible()
+  await expect(chip.locator('.ambio-branch-chip__note')).toHaveText('1 change')
   await chip.click()
   const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
   await expect(popover).toContainText('Repositories')

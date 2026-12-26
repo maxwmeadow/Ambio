@@ -477,7 +477,6 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
         className="ambio-branch-chip"
         data-tutorial-target="branch-chip"
         data-plain={chip.plain || undefined}
-        data-colliding={chip.collisions > 0 || undefined}
         title={chip.title}
         aria-label={`Branches and worktrees: ${chip.title}`}
         aria-haspopup="dialog"
@@ -487,6 +486,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
       >
         <span className="ambio-branch-chip__kicker">{chip.plain ? 'Version control' : chip.repositories ? 'Repositories' : 'Branch'}</span>
         <span className="ambio-branch-chip__line">
+          <span className="ambio-branch-chip__name">
           {!chip.plain && (
             <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
               <circle cx="6" cy="5" r="2.2" /><circle cx="6" cy="19" r="2.2" /><circle cx="18" cy="8" r="2.2" />
@@ -494,11 +494,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
             </svg>
           )}
           <strong>{recovery ? 'Review Git operation' : issue ? 'Review checkout' : chip.label}</strong>
-          {chip.dirty && <span className="ambio-branch-chip__dirty" aria-label="uncommitted changes" />}
-          {chip.ahead > 0 && <span className="ambio-branch-chip__count">↑{chip.ahead}</span>}
-          {chip.behind > 0 && <span className="ambio-branch-chip__count">↓{chip.behind}</span>}
-          {chip.others > 0 && <span className="ambio-branch-chip__count">+{chip.others} worktree{chip.others === 1 ? '' : 's'}</span>}
-          {chip.collisions > 0 && <span className="ambio-branch-chip__collisions">{chip.collisions} shared</span>}
+          </span>
+          {chip.note && !recovery && !issue && <span className="ambio-branch-chip__note">{chip.note}</span>}
         </span>
       </button>
 
@@ -602,7 +599,6 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                     </label>
                   )}
                   {selectedRepository?.submodule && <span className="ambio-checkouts__floor-tag">Pinned by parent repository</span>}
-                  {!picking && !repository && others.length > 0 && <span className="ambio-checkouts__floor-tag">on the Floor</span>}
                   {upToDate && (
                     <span className="ambio-scm__up-to-date" title={sync.detail}>
                       <GitIcon name="upToDate" size={14} />{sync.headline}
@@ -789,12 +785,6 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                         <div className="ambio-scm__row ambio-sync__remote">
                           <GitIcon name="cloud" size={14} />
                           <span className="ambio-sync__upstream" title={primaryRemote ? `${sync.remote}\n${primaryRemote.url}` : sync.remote}>{sync.remote}</span>
-                          {sync.state !== 'unpublished' && sync.state !== 'unverified' && (
-                            <span className="ambio-sync__counts" aria-label={`${sync.behind} to pull, ${sync.ahead} to push`}>
-                              <span data-some={sync.behind > 0 || undefined}><GitIcon name="pull" size={11} />{sync.behind}</span>
-                              <span data-some={sync.ahead > 0 || undefined}><GitIcon name="push" size={11} />{sync.ahead}</span>
-                            </span>
-                          )}
                           <span className="ambio-sync__checked">{checking || busy === 'sync:fetch' ? 'Checking…' : checkError ? 'Check failed' : sync.checked}</span>
                           {primaryRemote && (
                             <span className="ambio-sync__remote-tools" role="toolbar" aria-label={`${primaryRemote.name} remote actions`}>
@@ -904,14 +894,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       <div className="ambio-worktree__head">
                         <GitIcon name="branch" size={14} className="ambio-worktree__icon" />
                         <strong title={`${row.name}\n${row.path}`}>{row.name}</strong>
-                        {row.ambioRun && <span className="ambio-checkout__tag ambio-checkout__tag--quiet">Ambio run</span>}
                       </div>
-                      <p className="ambio-worktree__meta">
-                        {row.state && <span>{row.state}</span>}
-                        {row.overlay && <span className="ambio-checkout__overlay">{row.overlay} on its branch</span>}
-                        {row.touchedSystems > 0 && <span>{row.touchedSystems} system{row.touchedSystems === 1 ? '' : 's'} changing</span>}
-                        {row.collidingSystems > 0 && <span data-colliding>{row.collidingSystems} shared with another branch</span>}
-                      </p>
                       {row.agents.length > 0 && (
                         <ul className="ambio-checkout__agents">
                           {row.agents.map(agent => (
@@ -919,6 +902,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                           ))}
                         </ul>
                       )}
+                      <div className="ambio-worktree__foot">
                       <div className="ambio-worktree__tools" role="toolbar" aria-label={`${row.name} actions`}>
                         {row.canShow && <ToolButton icon="eye" label="Show on the Floor" disabled={showing !== null} spinning={showing === row.rootId} onClick={() => void showOnFloor(row.rootId)} />}
                         {row.canReview && <ToolButton icon="review" label="Review this branch" hint="what it changes in the architecture" onClick={() => setReviewing({ rootId: row.rootId, repository, name: row.name })} />}
@@ -926,6 +910,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                         {row.ambioRun && <ToolButton icon="trash" label="Discard…" hint="asks before anything is removed" danger disabled={busy !== null} onClick={() => setConfirmDiscard(confirmDiscard === row.rootId ? null : row.rootId)} />}
                         <ToolButton icon="folder" label="Reveal folder" onClick={() => void openCheckout(row.rootId, 'reveal', repository)} />
                         <ToolButton icon="code" label="Open in external editor" onClick={() => void openCheckout(row.rootId, 'editor', repository)} />
+                      </div>
+                      {row.note && <span className="ambio-worktree__note" title={row.detail}>{row.note}</span>}
                       </div>
                       {confirmDiscard === row.rootId && (
                         <div className="ambio-worktree__confirm" role="group" aria-label="Confirm discard">

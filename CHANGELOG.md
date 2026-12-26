@@ -11,6 +11,11 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### Changed
+
+- **A quieter branch menu.** The toolbar shows your branch and how many changes you have. Each worktree keeps all its buttons, without the extra labels and red warnings.
+- **One mark for new replies:** a small dot on Sessions, gold when an agent is waiting for you. Message Agent no longer shows a number.
+
 ### Fixed
 
 - **Videos in a reply have one set of controls,** and all of them work: play, position, sound when there is any, and a button that opens the video large, then fills your screen.

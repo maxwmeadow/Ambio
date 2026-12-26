@@ -390,7 +390,7 @@ a main-frame load and requests from a frame of that same address;
 
 Conversation presentation (`store/conversationPreferences.ts`) stores custom
 names and read watermarks per workspace/thread in renderer local storage.
-Unread replies drive the toolbar badge. `inboxModel.ts` treats any answered turn
+Unread replies drive the Sessions button's dot (`sessionsNotice`). `inboxModel.ts` treats any answered turn
 as complete. Review Changes shows recorded code and map changes by conversation.
 `AgentTurnDetails` displays sent-plan comparisons, session notes and saved
 reports or feedback. Send feedback as a new message in the same conversation.

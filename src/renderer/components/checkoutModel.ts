@@ -51,20 +51,16 @@ export interface BranchChipModel {
   /** A folder holding several repositories. */
   repositories: number
   label: string
-  dirty: boolean
-  ahead: number
-  behind: number
-  /** Checkouts other than the Floor's: other worktrees of the repository. */
-  others: number
-  agents: number
-  collisions: number
+  /** The one thing worth saying beside the branch: "2 to pull", else "3 changes". */
+  note: string
   title: string
 }
 
 const HIDDEN: BranchChipModel = {
-  visible: false, plain: false, repositories: 0, label: '', dirty: false, ahead: 0, behind: 0,
-  others: 0, agents: 0, collisions: 0, title: '',
+  visible: false, plain: false, repositories: 0, label: '', note: '', title: '',
 }
+
+const changes = (count: number) => count > 0 ? `${count} change${count === 1 ? '' : 's'}` : ''
 
 export function focusedCheckout(snapshot: CheckoutsSnapshot | null): CheckoutStatus | undefined {
   const checkouts = list(snapshot?.checkouts)
@@ -75,17 +71,14 @@ export function buildBranchChip(snapshot: CheckoutsSnapshot | null): BranchChipM
   const focused = focusedCheckout(snapshot)
   if (!snapshot || !focused) return HIDDEN
   const checkouts = list(snapshot.checkouts)
-  const agents = checkouts.reduce((count, checkout) => count + list(checkout.agents).length, 0)
-  const collisions = list(snapshot.collisions).length
   const repositories = list(snapshot.repositories)
   if (snapshot.vcs === 'repos') {
-    const dirty = repositories.filter(repository => repository.changedFiles > 0)
     return {
       ...HIDDEN,
       visible: true,
       repositories: repositories.length,
       label: `${repositories.length} repos`,
-      dirty: dirty.length > 0,
+      note: changes(repositories.reduce((count, repository) => count + repository.changedFiles, 0)),
       title: repositories.map(repository => `${repository.folder} on ${checkoutName(repository)}${repository.changedFiles ? ` (${repository.changedFiles} uncommitted)` : ''}`).join('. '),
     }
   }
@@ -95,18 +88,12 @@ export function buildBranchChip(snapshot: CheckoutsSnapshot | null): BranchChipM
   const state = checkoutState(focused)
   if (!plain && state) titleParts.push(state)
   if (checkouts.length > 1) titleParts.push(`${checkouts.length} checkouts`)
-  if (collisions > 0) titleParts.push(`${collisions} system${collisions === 1 ? '' : 's'} changing on more than one branch`)
   return {
     visible: true,
     plain,
     repositories: 0,
     label,
-    dirty: focused.changedFiles > 0,
-    ahead: focused.remoteUnverified ? 0 : focused.ahead,
-    behind: focused.remoteUnverified ? 0 : focused.behind,
-    others: Math.max(0, checkouts.length - 1),
-    agents,
-    collisions,
+    note: focused.behind > 0 && !focused.remoteUnverified ? `${focused.behind} to pull` : changes(focused.changedFiles),
     title: titleParts.join('. '),
   }
 }
@@ -114,15 +101,14 @@ export function buildBranchChip(snapshot: CheckoutsSnapshot | null): BranchChipM
 export interface CheckoutRow {
   rootId: string
   name: string
-  state: string
+  /** The one thing its row says: the code files its branch changes, else what is uncommitted. */
+  note: string
+  /** Everything known about its work, for the note's tooltip. */
+  detail: string
   path: string
   focused: boolean
   primary: boolean
   agents: Array<{ id: string; name: string; goal: string }>
-  touchedSystems: number
-  collidingSystems: number
-  /** "+2 ~1 files": what it changes on its branch. */
-  overlay: string
   /** Whether "Show on the Floor" applies. */
   canShow: boolean
   /** Whether "Review this branch" applies: a branch with commits. */
@@ -133,19 +119,26 @@ export interface CheckoutRow {
   canSwitch: boolean
 }
 
+/** Another checkout's work: a few words for its row, and the whole of it for the tooltip. */
+function checkoutWork(checkout: CheckoutStatus): Pick<CheckoutRow, 'note' | 'detail'> {
+  if (checkout.error) return { note: 'Could not be read', detail: checkoutState(checkout) }
+  const files = checkout.isFocused ? 0 : list(checkout.overlay).length + (checkout.overlayTruncated ?? 0)
+  return {
+    note: files > 0 ? `${files} code file${files === 1 ? '' : 's'}` : checkout.changedFiles > 0 ? `${checkout.changedFiles} uncommitted` : '',
+    detail: [files > 0 ? `${overlaySummary(checkout)} on its branch` : '', checkoutState(checkout)].filter(Boolean).join('. '),
+  }
+}
+
 export function buildCheckoutRows(snapshot: CheckoutsSnapshot | null, repository?: string): CheckoutRow[] {
   const checkouts = repository ? snapshot?.repositories?.find(entry => entry.folder === repository)?.worktrees : snapshot?.checkouts
   return list(checkouts).map(checkout => ({
     rootId: checkout.rootId,
     name: checkoutName(checkout),
-    state: checkoutState(checkout),
+    ...checkoutWork(checkout),
     path: checkout.path,
     focused: checkout.isFocused,
     primary: checkout.isPrimary,
     agents: list(checkout.agents).map(agent => ({ id: agent.sessionId, name: agent.agent || 'Agent', goal: agent.goal })),
-    touchedSystems: checkout.touchedSystems,
-    collidingSystems: checkout.collidingSystems,
-    overlay: checkout.isFocused ? '' : overlaySummary(checkout),
     canShow: !repository && !checkout.isFocused && checkout.headState !== 'none',
     canReview: checkout.headState === 'commit' || checkout.headState === 'detached',
     ambioRun: !!checkout.isAmbioRun && !checkout.isFocused,

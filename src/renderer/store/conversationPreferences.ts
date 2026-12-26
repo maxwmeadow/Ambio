@@ -19,8 +19,8 @@ function load(): Record<string, Preference> {
   } catch { return {} }
 }
 export const conversationKey = (workspace: string, id: string) => JSON.stringify([workspace, id])
-export const useConversationPreferences = create<{ /** The conversation to open; a null threadId is a new one. */ requested: Omit<import('../../shared/remote/explorer').DesktopTarget, 'threadId'> & { threadId: string | null; step?: AgentFileStep; match?: import('../components/ConversationFind').ConversationMatch } | null; items: Record<string, Preference>; attention: Record<string, number>; forget: (workspace: string, id: string) => void; update: (workspace: string, id: string, patch: Preference) => void; setAttention: (workspace: string, count: number) => void; setPinned: (workspace: string, id: string, pinned: boolean, at?: number) => void }>((set, get) => ({
-  requested: null, items: load(), attention: {},
+export const useConversationPreferences = create<{ /** The conversation to open; a null threadId is a new one. */ requested: Omit<import('../../shared/remote/explorer').DesktopTarget, 'threadId'> & { threadId: string | null; step?: AgentFileStep; match?: import('../components/ConversationFind').ConversationMatch } | null; items: Record<string, Preference>; forget: (workspace: string, id: string) => void; update: (workspace: string, id: string, patch: Preference) => void; setPinned: (workspace: string, id: string, pinned: boolean, at?: number) => void }>((set, get) => ({
+  requested: null, items: load(),
   update: (workspace, id, patch) => {
     const key = conversationKey(workspace, id)
     const previous = get().items[key] ?? {}
@@ -43,7 +43,6 @@ export const useConversationPreferences = create<{ /** The conversation to open;
     try { localStorage.setItem(storageKey, JSON.stringify(items)) } catch { /* retained in this session */ }
     set({ items })
   },
-  setAttention: (workspace, count) => { if (get().attention[workspace] !== count) set({ attention: { ...get().attention, [workspace]: count } }) },
 }))
 
 export function openAgentFileStep(step: AgentFileStep): void {

@@ -18,8 +18,7 @@ test('one clean checkout reads as just its branch', () => {
   const chip = buildBranchChip(snapshot([checkout()]))
   assert.equal(chip.visible, true)
   assert.equal(chip.label, 'main')
-  assert.equal(chip.dirty, false)
-  assert.equal(chip.others, 0)
+  assert.equal(chip.note, '')
   assert.equal(chip.title, 'The Floor shows main')
 })
 
@@ -29,19 +28,16 @@ test('the chip follows the Floor’s checkout, not the first one listed', () => 
     checkout({ changedFiles: 2, ahead: 1, upstream: 'origin/main' }),
   ], [{ systemId: 'db', systemName: 'Storage', branches: [] }]))
   assert.equal(chip.label, 'main')
-  assert.equal(chip.dirty, true)
-  assert.equal(chip.ahead, 1)
-  assert.equal(chip.others, 1)
-  assert.equal(chip.agents, 1)
-  assert.equal(chip.collisions, 1)
+  assert.equal(chip.note, '2 changes')
   assert.match(chip.title, /2 uncommitted, 1 ahead of origin\/main/)
-  assert.match(chip.title, /1 system changing on more than one branch/)
+  assert.doesNotMatch(chip.title, /more than one branch/)
+  // Work waiting on the remote comes before the count of local changes.
+  assert.equal(buildBranchChip(snapshot([checkout({ changedFiles: 2, behind: 3, upstream: 'origin/main' })])).note, '3 to pull')
 })
 
 test('failed checks hide cached counts while keeping the local change count', () => {
   const chip = buildBranchChip(snapshot([checkout({ upstream: 'origin/main', remoteUnverified: true, ahead: 2, behind: 1, changedFiles: 3 })]))
-  assert.equal(chip.ahead, 0)
-  assert.equal(chip.behind, 0)
+  assert.equal(chip.note, '3 changes')
   assert.match(chip.title, /3 uncommitted, remote status unverified/)
 })
 
@@ -89,6 +85,10 @@ test('a worktree says how many files its branch changes', () => {
   })
   assert.equal(overlaySummary(agent), '+2 ~1 −1 files')
   assert.equal(overlaySummary(checkout({ overlay: [], overlayTruncated: 0 })), '')
+  const row = overrides => buildCheckoutRows(snapshot([{ ...agent, isFocused: false, ...overrides }]))[0]
+  assert.deepEqual([row({ changedFiles: 2 }).note, row({ changedFiles: 2 }).detail], ['4 code files', '+2 ~1 −1 files on its branch. 2 uncommitted'])
+  assert.equal(row({ overlay: [], changedFiles: 1 }).note, '1 uncommitted')
+  assert.equal(row({ overlay: [] }).note, '')
 })
 
 test('a folder of repositories reads as how many, and lists each', () => {
@@ -102,7 +102,7 @@ test('a folder of repositories reads as how many, and lists each', () => {
   }
   const chip = buildBranchChip(repos)
   assert.equal(chip.label, '2 repos')
-  assert.equal(chip.dirty, true)
+  assert.equal(chip.note, '1 change')
   assert.equal(chip.title, 'web on redesign (1 uncommitted). services/api on main')
   assert.deepEqual(buildRepositoryRows(repos).map(row => [row.folder, row.name, row.state]), [
     ['web', 'redesign', '1 uncommitted'],

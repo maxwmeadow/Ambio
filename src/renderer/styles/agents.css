@@ -14,7 +14,7 @@
 .ambio-branch-chip {
   position: relative;
   display: flex;
-  min-width: 96px;
+  min-width: 114px;
   max-width: 260px;
   height: 32px;
   flex-direction: column;
@@ -63,13 +63,19 @@
   text-transform: uppercase;
 }
 
+/* The branch comes first: a note that does not fit beside it wraps out of sight. */
 .ambio-branch-chip__line {
   display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 5px;
+  overflow: hidden;
+  height: 14px;
+  flex-wrap: wrap;
+  column-gap: 6px;
   color: var(--workbench-ink);
 }
+
+.ambio-branch-chip__name { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: 5px; }
+.ambio-branch-chip__name > svg { flex: 0 0 auto; }
+.ambio-branch-chip__line > * { height: 14px; line-height: 14px; }
 
 .ambio-branch-chip__line strong {
   overflow: hidden;
@@ -85,34 +91,11 @@
   font-weight: 500;
 }
 
-.ambio-branch-chip__dirty {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: light-dark(#b9822e, var(--dark-gold));
-}
-
-.ambio-branch-chip__count {
+.ambio-branch-chip__note {
   flex: 0 0 auto;
   color: light-dark(#5d6964, var(--dark-ink-muted));
   font-family: var(--font-mono);
   font-size: 8px;
-}
-
-.ambio-branch-chip__collisions {
-  display: grid;
-  min-width: 14px;
-  height: 12px;
-  flex: 0 0 auto;
-  place-items: center;
-  padding: 0 3px;
-  border: 1px solid light-dark(#a56c4a, var(--dark-gold));
-  background: light-dark(#f1dccd, var(--dark-surface-gold));
-  color: light-dark(#6f3618, var(--dark-gold));
-  font-family: var(--font-mono);
-  font-size: 7.5px;
-  font-weight: 700;
 }
 
 .ambio-checkouts-scrim {
@@ -397,7 +380,6 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   white-space: nowrap;
 }
 
-.ambio-checkouts__floor-tag + .ambio-scm__up-to-date { margin-left: 0; }
 .ambio-scm__up-to-date > svg { color: var(--scm-accent); }
 
 /* Every other view names itself under the title bar. */
@@ -568,20 +550,6 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   white-space: nowrap;
 }
 
-.ambio-sync__counts { display: inline-flex; flex: 0 0 auto; gap: 6px; }
-
-.ambio-sync__counts > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  color: var(--scm-quiet);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-}
-
-.ambio-sync__counts > span[data-some] { color: var(--scm-accent-dark); font-weight: 700; }
-
 .ambio-sync__checked { margin-left: auto; flex: 0 0 auto; color: var(--scm-quiet); font-size: 10px; white-space: nowrap; }
 
 .ambio-scm__plain { padding: 2px 0 6px; }
@@ -710,20 +678,6 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   text-transform: uppercase;
 }
 
-.ambio-checkout__tag {
-  flex: 0 0 auto;
-  padding: 0 4px;
-  border: 1px solid var(--scm-accent);
-  color: var(--scm-accent-dark);
-  font-family: var(--font-mono);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.ambio-checkout__tag--quiet { border-color: light-dark(#a3aaa6, var(--dark-rule)); color: var(--scm-quiet); }
-
 /* Another worktree: a rail row; its actions show while it is hovered or
    focused, the way an editor's source control keeps rows quiet. */
 .ambio-checkout.ambio-worktree {
@@ -750,26 +704,15 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   white-space: nowrap;
 }
 
-.ambio-worktree__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-  margin: 3px 0 0 21px;
-  color: var(--scm-muted);
-  font-size: 10px;
-  line-height: 1.4;
-}
-
-.ambio-checkout__overlay { font-family: var(--font-mono); font-size: 10px; }
-
-.ambio-worktree__meta span[data-colliding] { color: light-dark(#8a4320, var(--dark-red)); font-weight: 700; }
 .ambio-worktree .ambio-checkout__agents { margin: 3px 0 0 21px; }
+
+.ambio-worktree__foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 3px 0 0 17px; }
+.ambio-worktree__note { flex: 0 0 auto; color: var(--scm-quiet); font-size: 10px; white-space: nowrap; }
 
 .ambio-worktree__tools {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
-  margin: 6px 0 0 18px;
   opacity: 0.55;
   transition: opacity var(--motion-quick);
 }

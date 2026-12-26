@@ -134,7 +134,7 @@ export function nodeMark(node: SessionNode, folded: boolean): { state: SessionSt
 /** What the Sessions button says while its list is closed. */
 export function sessionsNotice(inputs: readonly SessionInput[]): { asking: number; questions: number; unread: number } {
   const states = inputs.map(sessionState)
-  return { asking: states.filter(state => state === 'needs-you').length, questions: inputs.reduce((sum, input) => sum + (input.questions ?? 0), 0), unread: states.filter(state => state === 'unread').length }
+  return { asking: states.filter(state => state === 'needs-you').length, questions: inputs.reduce((sum, input) => sum + (input.questions ?? 0), 0), unread: inputs.filter(input => input.unread).length }
 }
 
 /** What a session is doing, in words. `activity` is what its agent does now. */

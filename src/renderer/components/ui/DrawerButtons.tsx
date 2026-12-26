@@ -72,9 +72,8 @@ function DrawerButtons<T extends Drawer>({ open, drawers, onClick, infra }: {
         title={`${name}${notice}${accelerator ? ` (${formatAccelerator(accelerator, currentPlatform())})` : ''}`}
         onClick={() => onClick(drawer)}>
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">{icon}</svg>
-        {!active && drawer === 'sessions' && asking > 0 && <span className="ambio-drawer-buttons__count" aria-hidden="true">{asking > 9 ? '9+' : asking}</span>}
-        {!active && (drawer === 'sessions' ? !asking && questions > 0 : drawer === 'drawings' && onSheets > 0) && <span className="ambio-question-mark" aria-hidden="true">?</span>}
-        {!active && drawer === 'sessions' && !asking && !questions && unread > 0 && <span className="ambio-drawer-buttons__dot" aria-hidden="true" />}
+        {!active && drawer === 'drawings' && onSheets > 0 && <span className="ambio-question-mark" aria-hidden="true">?</span>}
+        {!active && drawer === 'sessions' && (asking > 0 || questions > 0 || unread > 0) && <span className="ambio-drawer-buttons__dot" data-kind={asking || questions ? 'alert' : undefined} aria-hidden="true" />}
         {drawer === 'infra' && infra && (infra.alert || infra.found > 0) && <span className="ambio-drawer-buttons__dot" data-kind={infra.alert ? 'alert' : undefined} aria-hidden="true" />}
       </button>
     })}

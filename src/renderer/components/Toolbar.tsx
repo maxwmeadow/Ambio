@@ -89,7 +89,6 @@ export function Toolbar({
       window.removeEventListener(CLOSE_TERMINAL_PANEL, closeTerminal)
     }
   }, [closeTerminal, setOpen])
-  const queuedMsgs = useConversationPreferences(s => s.attention[workspaceId] ?? 0)
 
   useEffect(() => {
     reset(useConversationPreferences.getState().requested?.workspaceId === workspaceId)
@@ -262,16 +261,14 @@ export function Toolbar({
             </ChromeButton>
             <ChromeButton
               onClick={() => setOpen('agent')}
-              label={queuedMsgs > 0 ? `Message agent (${queuedMsgs} ${queuedMsgs === 1 ? 'unread conversation' : 'unread conversations'})` : 'Message agent'}
-              visualLabel="Message agent"
+              label="Message agent"
               tutorialTarget="message-agent"
-              active={agentOpen || queuedMsgs > 0}
+              active={agentOpen}
               ariaExpanded={agentOpen}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
               </svg>
-              {queuedMsgs > 0 && <span className="ambio-command-badge">{queuedMsgs}</span>}
             </ChromeButton>
           </div>
         </div>

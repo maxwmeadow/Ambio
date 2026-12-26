@@ -19,8 +19,8 @@ connection for a new Antigravity conversation; existing conversations retain
 their connection. Tool output and diffs can be expanded without changing the
 canvas selection or camera. (Approved joint Antigravity approach, 2026-11-04.)
 
-An answered turn is complete in every mode. The Message Agent badge counts
-unread conversations and clears when their replies are read. Changes and sent
+An answered turn is complete in every mode. A new reply marks the
+Sessions button until it is read; Message Agent has no mark. Changes and sent
 plans are available to inspect from the turn. Checks alone stay in Details.
 Sheet proposal decisions use the sheet's review controls.
 
@@ -1645,8 +1645,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - A click opens the conversation and, for another branch, shows that branch's
   map. Hovering a row makes its agent's cursor stand out on the map. A
   conversation that is working or asking cannot be deleted.
-- While the Sessions list is not showing, its button carries a red count of
-  the sessions asking, or a dot when one has a new reply.
+- While the Sessions list is not showing, its button carries one small dot:
+  gold when a session is waiting for you or has a question, green when one has
+  a new reply. The button's tooltip says how many. It is the only unread mark.
 - A turn's end ends every cursor its agent made in it, including one its
   Ambio calls made before any file step; a call landing as the turn ends
   starts no new cursor.

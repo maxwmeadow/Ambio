@@ -69,8 +69,7 @@ bar, small-caps section labels with a rule and a count, and rail rows.
 2. **The branch is the switcher.** Under the title bar, the branch name with
    a ▾ opens the branch list in place under it (see *Switching branches*);
    the same button closes it. The row also shows **Up to date** when the
-   branch matches its upstream and the last check succeeded. When other checkouts are open, ON THE FLOOR
-   identifies the focused one.
+   branch matches its upstream and the last check succeeded.
 3. **Commit**, when there are changes: a message box grows with typed and
    wrapped text from two lines to six, then scrolls. Ctrl+Enter (⌘Enter on
    Mac) commits. The full-width **✓ Commit N** commits what's staged, and
@@ -88,10 +87,11 @@ bar, small-caps section labels with a rule and a count, and rail rows.
    hover or keyboard focus. Discard asks first and says when a file was never
    committed and cannot be brought back. Each section has Stage all or
    Unstage all.
-6. **Remote:** the upstream (`origin/main`), ↓/↑ counters (bold when
-   non-zero) and when it was last checked.
+6. **Remote:** the upstream (`origin/main`) and when it was last checked. The
+   action above already says how many commits there are to pull or push.
 7. **Agents working in this checkout.**
-8. **Worktrees**, only when there are any: name, what it changes, its agent, and a row of
+8. **Worktrees**, only when there are any: name, its agent, one quiet note (the
+   code files its branch changes, else what is uncommitted; the tooltip has the rest) and a row of
    icon buttons that brightens while the row is hovered or focused (show on the Floor, review, apply,
    discard, folder, external editor), each named in its tooltip. Discard asks inline
    before anything is removed.
