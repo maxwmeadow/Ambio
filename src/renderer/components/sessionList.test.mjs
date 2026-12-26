@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { useAgentSessionStore } from '../store/agentSessionStore.ts'
 import { buildSessions, nodeMark, sessionPlace, sessionSentence, sessionState, sessionsNotice, sessionTree } from './sessionListModel.ts'
 
 const checkouts = [
@@ -60,6 +61,24 @@ test('the closed list counts what waits for the person, and a row says it in wor
   assert.deepEqual(sessionsNotice([input('a', { needs: 3, questions: 0 }), input('b', { unread: true }), input('c', { working: true })]), { asking: 1, questions: 0, unread: 1 })
   const [asking] = build([input('a', { needs: 1, asking: 'Run npm run migrate' })])
   assert.equal(sessionSentence(asking), 'Waiting for you: Run npm run migrate')
-  const [working] = build([input('a', { working: true, team: { tasks: 2, working: 1 } })])
-  assert.equal(sessionSentence(working, 'reading routes.ts'), 'Reading routes.ts. Team: 1 of 2 tasks working')
+  const [working] = build([input('a', { working: true, team: [{ id: 't1', title: 'Ore', role: 'Executor', state: 'working' }, { id: 't2', title: 'Fog', role: 'Executor', state: 'done' }] })])
+  assert.equal(sessionSentence(working, 'reading routes.ts'), 'Reading routes.ts. 1 of 2 team tasks working')
+})
+
+test('opening a delegation unfolds its lead and everything above it, once', () => {
+  const store = useAgentSessionStore
+  const sessions = [input('top'), input('lead', { parentId: 'top', team: [{ id: 't1', rowId: 'task', title: 'Ore', role: 'Executor', state: 'working' }] })]
+  const publish = (current, list = sessions) => store.getState().publish('ws', list, current, true, false)
+  publish('lead')
+  store.getState().toggleFolded('top')
+  store.getState().toggleFolded('lead')
+  assert.deepEqual([...store.getState().openTeams], [])
+  publish('task')
+  assert.deepEqual([[...store.getState().folded], [...store.getState().openTeams]], [[], ['lead']])
+  // The person folds it again; what its agent does next does not undo that.
+  store.getState().toggleTeam('lead')
+  const done = [sessions[0], { ...sessions[1], team: [{ ...sessions[1].team[0], state: 'done' }] }]
+  publish('task', done)
+  assert.deepEqual([...store.getState().openTeams], [])
+  assert.equal(store.getState().sessions, done, 'a delegation that ends is news for the list')
 })

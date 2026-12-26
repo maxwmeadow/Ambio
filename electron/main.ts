@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net, systemPreferences, nativeTheme, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, ClipboardItem, screen, crashReporter, Notification, safeStorage, net, systemPreferences, nativeTheme, protocol } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
@@ -9,7 +9,8 @@ import { AgentScreen } from './agentScreen'
 import type { ScreenReply } from '../src/shared/agentScreen'
 import { AgentQuestions } from './agentQuestions'
 import { requestTitle } from '../src/shared/agentSessions'
-import { AMBIO_CHAT_CLIENT, taskPending, teamClientIds, teamClients, teamLead, type TeamMember, type TeamSession, type AgentTeam } from '../src/shared/agentTeams'
+import { nowDoing } from '../src/shared/agentActivity'
+import { AMBIO_CHAT_CLIENT, delegationOf, taskPending, teamClientIds, teamClients, teamLead, type TeamMember, type TeamSession, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { clientMemories, codexMemoryRefused, createNote, grokMemoryRefused, deleteNote, instructionFiles, readInstructionFile, readNote, restoreNote, saveInstructionFile, saveNote } from './clientMemory'
 import { memoryClientName, type MemoryView } from '../src/shared/memory'
@@ -231,6 +232,11 @@ function renameConversation(workspaceId: string, conversationId: string, title: 
   contents.send('agent:conversation-titles', workspaceId)
   contents.send('history:changed', workspaceId)
 }
+/** What a conversation is called: the person's name for it, a team task's title, or the agent's. */
+const conversationTitle = (workspaceId: string, conversationId: string): string | undefined =>
+  conversationTitles.people(workspaceId)[conversationId]
+    ?? (teamEngine?.ofThread(workspaceId, conversationId) ?? teamEngine?.ofThread(workspaceId, `chat:${conversationId}`))?.task?.title
+    ?? conversationTitles.get(workspaceId, conversationId)
 /** Keeps a name an agent gave its conversation, and tells the window when one changes. */
 function nameConversation({ workspaceId, threadId, title, source }: ConversationTitle): void {
   if (!conversationTitles.set(workspaceId, threadId, title, source)) return
@@ -1442,7 +1448,7 @@ function setupIPC(): void {
     renameConversation(workspaceId, conversationId, title)
   })
   const changeHistory = new ChangeHistory(join(CONFIG_DIR, 'history'), {
-    title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
+    title: conversationTitle,
     onChange: workspaceId => { const contents = mainWindow?.webContents; if (contents && !contents.isDestroyed()) contents.send('history:changed', workspaceId) },
     markMap: async (workspaceId, rootPath) => {
       const marked = await archdJson('/api/history/mark', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, path: rootPath }) })
@@ -3356,7 +3362,7 @@ function setupIPC(): void {
       // A conversation's versions come from its own snapshots, wherever it worked; the root is not used.
       versions: (workspaceId, conversationId, path, previousPath) => changeHistory.versions(workspaceId, '', { kind: 'conversation', id: conversationId }, path, previousPath),
     },
-    title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
+    title: conversationTitle,
     // Every conversation in the desktop's projects is ingested, not only the phone's.
     workspaces: () => loadRecentProjects().map(project => project.id),
     available: client => client === CHAT_DELIVERY
@@ -3382,10 +3388,9 @@ function setupIPC(): void {
           sessionId: session.id, name: session.team.name || 'Team', lead: memberName(session.lead.member),
           tasks: session.tasks.map(task => {
             const attempt = task.attempts.at(-1)
+            const now = attempt?.runKey && taskPending(task) ? nowDoing(deliveryRunner.events(workspaceId, attempt.runKey, 0)) : undefined
             return {
-              id: task.id, title: task.title, role: session.team.roles.find(role => role.id === task.role)?.name ?? task.role,
-              who: attempt ? memberName(attempt.member) : '', state: task.state,
-              ...(attempt?.threadId ? { conversationId: attempt.threadId } : {}),
+              ...delegationOf(task), who: attempt ? memberName(attempt.member) : '', ...(now ? { now: now.slice(0, 200) } : {}),
               ...(task.result?.summary ? { summary: task.result.summary.slice(0, 8000) } : {}),
             }
           }),
@@ -3399,9 +3404,13 @@ function setupIPC(): void {
         return { id: team.id, lead: lead.member, clients: teamClientIds(team), working: teamEngine!.working(found.session), access: { ...own, ...memberAccess(lead.memberAccess) } }
       },
       stop: (sessionId, taskId) => teamEngine!.cancel(sessionId, taskId),
-      leads: workspaceId => (teamEngine?.snapshot(workspaceId) ?? []).map(session => ({
+      leads: workspaceId => (teamEngine?.sessionsOf(workspaceId) ?? []).map(session => ({
         conversationId: session.lead.threadId,
-        tasks: session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId).filter(Boolean)),
+        tasks: session.tasks.flatMap(task => {
+          const { conversationId, ...delegation } = delegationOf(task)
+          return [...new Set(task.attempts.map(attempt => attempt.threadId).filter(Boolean))]
+            .map(thread => ({ ...delegation, conversationId: thread, ...(thread === conversationId ? {} : { moved: true }) }))
+        }),
       })),
     },
     todos: (workspaceId, conversationId) => {
@@ -3586,6 +3595,10 @@ function setupIPC(): void {
     return text
   })
   ipcMain.handle('clipboard:write', async (_event, text: string) => { await clipboard.writeText(String(text ?? '')) })
+  ipcMain.handle('clipboard:write-image', async (_event, png: Uint8Array) => {
+    if (!(png instanceof Uint8Array) || !png.length) throw new Error('The image could not be read.')
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })])
+  })
   ipcMain.handle('clipboard:paste', event => { event.sender.paste() })
   ipcMain.handle('diagnostics:open-logs', () => shell.openPath(LOG_DIR))
   ipcMain.handle('diagnostics:report-bug', async () => {

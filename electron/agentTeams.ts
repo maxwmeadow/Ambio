@@ -8,6 +8,7 @@ import { TEAM_WAKE_OPENERS,
 } from '../src/shared/agentTeams.ts'
 import { AGENT_ACCESS, isAgentAccess, type AgentAccess } from '../src/shared/agentDelivery.ts'
 import { resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
+import { leadMessage } from '../src/shared/teamTasks.ts'
 import type { ClientUsage } from '../src/shared/agentUsage.ts'
 
 /**
@@ -353,7 +354,7 @@ export class TeamEngine {
     }
   }
 
-  async delegate(sessionId: string, input: { role?: unknown; task?: unknown; title?: unknown; sheet?: unknown; isolation?: unknown; leadTurn?: string }) {
+  async delegate(sessionId: string, input: { role?: unknown; task?: unknown; title?: unknown; sheet?: unknown; isolation?: unknown }) {
     const session = this.required(sessionId)
     const role = session.team.roles.find(item => item.id === input.role) ?? session.team.roles.find(item => item.name.toLowerCase() === String(input.role ?? '').toLowerCase())
     if (!role) throw new Error(`Unknown role. Use one of: ${session.team.roles.map(item => item.id).join(', ')}.`)
@@ -368,7 +369,7 @@ export class TeamEngine {
       title: typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 80) : brief.split(/\r?\n/)[0].slice(0, 80),
       brief, ...(typeof input.sheet === 'string' && input.sheet ? { sheetId: input.sheet } : {}),
       isolation: input.isolation === 'worktree' || input.isolation === 'shared' ? input.isolation : session.team.isolation,
-      state: 'starting', attempts: [], delivered: false, ...(input.leadTurn ? { leadTurn: input.leadTurn } : {}), createdAt: now, updatedAt: now,
+      state: 'starting', attempts: [], delivered: false, createdAt: now, updatedAt: now,
     }
     session.tasks.push(task)
     session.updatedAt = now
@@ -402,7 +403,7 @@ export class TeamEngine {
     // A finished task takes the follow-up as a new turn in its own conversation.
     task.state = 'working'; task.delivered = false; delete task.result; task.updatedAt = this.now()
     const access = this.accessFor(session, attempt.member)
-    const started = await this.host.startTurn({ workspaceId: session.workspaceId, threadId: attempt.threadId, member: attempt.member, text, team: { sessionId, taskId: task.id }, ...(access ? { access } : {}) })
+    const started = await this.host.startTurn({ workspaceId: session.workspaceId, threadId: attempt.threadId, member: attempt.member, text: leadMessage('A follow-up from the lead of your Ambio team, on the task it gave you. When you are done, end with a short report.', text), team: { sessionId, taskId: task.id }, ...(access ? { access } : {}) })
     task.attempts.push({ ...attempt, threadId: started.threadId, ...(started.runKey ? { runKey: started.runKey } : {}), state: 'working', startedAt: this.now(), endedAt: undefined, failure: undefined })
     this.persist(session.workspaceId)
     return { task: task.id, sent: 'as a new turn', next: 'Its result comes back to you as a message. Do not poll.' }
@@ -486,12 +487,11 @@ export class TeamEngine {
     const sameThread = previous && (previous.member.client === AMBIO_CHAT_CLIENT) === (member.client === AMBIO_CHAT_CLIENT) ? previous.threadId : undefined
     const purpose = role.purpose.trim()
     const roleMessage = purpose ? `Role message:\n${purpose}` : ''
-    const text = previous ? this.continuationBrief(task, previous, roleMessage) : [
+    const text = previous ? this.continuationBrief(task, previous, roleMessage) : leadMessage([
       this.taskNote(session, task),
       roleMessage,
-      task.brief,
       task.sheetId ? `The plan is on Ambio sheet ${task.sheetId}; read its current revision with Ambio's tools.` : '',
-    ].filter(Boolean).join('\n\n')
+    ].filter(Boolean).join('\n\n'), task.brief)
     const attempt: TeamAttempt = { candidate: choice.index, member: structuredClone(member), threadId: sameThread ?? '', state: 'working', startedAt: this.now() }
     task.attempts.push(attempt)
     task.state = 'working'; delete task.waitingUntil; task.updatedAt = this.now()
@@ -536,14 +536,15 @@ export class TeamEngine {
   private continuationBrief(task: TeamTask, previous: TeamAttempt, roleMessage: string): string {
     const name = this.host.name(previous.member)
     const why = previous.state === 'out-of-usage' ? 'it ran out of usage' : previous.failure?.message ? `it stopped (${previous.failure.message})` : 'it stopped'
-    return [
+    const tookOver = `${name} ${previous.state === 'out-of-usage' ? 'ran out of usage' : previous.state === 'stopped' ? 'stopped' : 'could not finish'}`
+    return leadMessage([
       `You are continuing a task another agent started for the lead of an Ambio team, as its ${task.roleName}. ${name} worked on it first; ${why}.`,
       'Its changes are already in the checkout. Read what it did, continue from there, and finish the task yourself.',
       roleMessage,
-      `The task:\n${task.brief}`,
       ...(task.sheetId ? [`The plan is on Ambio sheet ${task.sheetId}.`] : []),
       'When you are done, end with a short report: what you did, the files changed (including the earlier attempt\'s), the checks you ran and their results, and anything left.',
-    ].filter(Boolean).join('\n\n')
+      'The task follows, as the lead wrote it.',
+    ].filter(Boolean).join('\n\n'), task.brief, tookOver)
   }
 
   // ─── Turns ending ──────────────────────────────────────────────────────────

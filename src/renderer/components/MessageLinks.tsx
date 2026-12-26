@@ -1,36 +1,10 @@
-import { useState, type MouseEvent, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useState, type ReactNode } from 'react'
 import { isHtmlPath, type FileLinkTarget } from '../../shared/agentMessageFormat'
 import { fileName, isImagePath, isVideoPath } from '../../shared/attachments'
-import { raiseNotice } from '../store/interruptionStore'
 import { ImageLightbox } from './AttachmentImage'
-import { ContextMenu, type ContextMenuEntry } from './ContextMenu'
-import { copyText, revealLabel } from './fileActions'
+import { copyText } from './fileActions'
+import { fileEntries, missingFile, revealFile, useFileMenu } from './fileMenu'
 import { LocalVideoLightbox } from './VideoPlayer'
-
-const missing = (path: string) => raiseNotice('message-file', `${fileName(path)} is not on this computer`, `It was moved, renamed or deleted since the agent linked it: ${path}`)
-
-function reveal(path: string) {
-  void window.ambio.revealLinkedFile(path).then(found => { if (!found) missing(path) })
-}
-
-/** A right-click menu for something a message links. */
-export function useLinkMenu(label: string, entries: () => ContextMenuEntry[]): { onContextMenu: (event: MouseEvent) => void; menu: ReactNode } {
-  const [at, setAt] = useState<{ x: number; y: number }>()
-  return {
-    onContextMenu: event => { event.preventDefault(); event.stopPropagation(); setAt({ x: event.clientX, y: event.clientY }) },
-    menu: at && createPortal(<ContextMenu label={label} x={at.x} y={at.y} onClose={() => setAt(undefined)}
-      entries={entries().map(entry => entry === 'separator' ? entry : { ...entry, run: () => { setAt(undefined); entry.run() } })} />, document.body),
-  }
-}
-
-/** What can be done with a file on this computer that a message names. */
-export const fileEntries = (path: string, open: () => void): ContextMenuEntry[] => [
-  { label: 'Open', run: open },
-  { label: revealLabel(), run: () => reveal(path) },
-  'separator',
-  { label: 'Copy path', run: () => copyText(window.ambio?.platform === 'win32' ? path.replace(/\//g, '\\') : path) },
-]
 
 /**
  * A file an agent linked that is not one of the map's. A video or an image
@@ -45,14 +19,14 @@ export function FileLink({ target, label, children }: { target: FileLinkTarget; 
   const name = fileName(path)
   const open = async () => {
     const [found] = await window.ambio.describeAttachments([path]).catch(() => [])
-    if (!found) return missing(path)
-    if (found.kind === 'folder') return reveal(path)
+    if (!found) return missingFile(path)
+    if (found.kind === 'folder') return revealFile(path)
     if (isVideoPath(path)) return setViewing('video')
     if (isImagePath(path)) return setViewing('image')
-    if (isHtmlPath(path)) return window.ambio.browser.openPage(path).catch(() => missing(path))
-    if (!await window.ambio.openLinkedFile(path)) missing(path)
+    if (isHtmlPath(path)) return window.ambio.browser.openPage(path).catch(() => missingFile(path))
+    if (!await window.ambio.openLinkedFile(path)) missingFile(path)
   }
-  const { onContextMenu, menu } = useLinkMenu(name, () => fileEntries(path, () => { void open() }))
+  const { onContextMenu, menu } = useFileMenu(name, () => fileEntries(path, { open: () => { void open() } }))
   const bare = !label || [name, relPath, path].some(own => own?.toLowerCase() === label.replace(/\\/g, '/').toLowerCase())
   return <>
     <button type="button" className={bare ? 'ambio-inbox__file-link' : 'ambio-inbox__link'} title={path} onClick={() => { void open() }} onContextMenu={onContextMenu}>
@@ -66,7 +40,7 @@ export function FileLink({ target, label, children }: { target: FileLinkTarget; 
 
 /** A link to the web, which opens in the browser (the window's open handler), never inside Ambio. */
 export function WebLink({ href, children }: { href?: string; children: ReactNode }) {
-  const { onContextMenu, menu } = useLinkMenu('Link', () => [
+  const { onContextMenu, menu } = useFileMenu('Link', () => [
     { label: 'Open link', run: () => { window.open(href, '_blank', 'noreferrer') } },
     { label: 'Copy link address', run: () => copyText(href!.replace(/^mailto:/i, '')) },
   ])

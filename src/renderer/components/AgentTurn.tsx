@@ -197,7 +197,7 @@ export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientI
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, model, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork, background, saved, compacting }: {
+export function AgentTurnCard({ agent, model, clientId, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork, background, saved, compacting }: {
   /** The notes the turn saved to its client's memory. */
   saved?: ReactNode
   agent: string
@@ -209,8 +209,6 @@ export function AgentTurnCard({ agent, model, clientId, bare, working, stopped, 
   background?: { count: number; steps: ReadonlySet<string> }
   /** The client, shown by its logo. */
   clientId?: string
-  /** Inside something that already names the agent (a team's task): no card or heading of its own. */
-  bare?: boolean
   className?: string
   working: boolean
   stopped?: boolean
@@ -290,12 +288,12 @@ export function AgentTurnCard({ agent, model, clientId, bare, working, stopped, 
   // As a question names it, without how it was started ("Claude Code CLI").
   const heard = clientId ? agentName(clientId) : agent.replace(/ CLI$/, '')
   const signIn = !working ? items.find(item => item.signIn)?.signIn : undefined
-  return <section className={`${bare ? 'ambio-turn ambio-turn--bare' : 'ambio-inbox__reply ambio-turn'}${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
-    {!bare && <div className="ambio-inbox__reply-heading">
+  return <section className={`ambio-inbox__reply ambio-turn${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
+    <div className="ambio-inbox__reply-heading">
       <TurnLogo clientId={clientId} /><strong>{agent}</strong>{model && <span className="ambio-turn__model">{model}</span>}
       {(working || stopped) && <span className="ambio-turn__working" role="status" title={waitingForUpdate ? `Last update ${elapsed(quietFor)} ago` : undefined}>{stopped ? 'Stopped' : stopping ? 'Stopping…' : waitingForUpdate ? 'Waiting for an update' : took ? `Working for ${took}` : 'Working'}</span>}
       {!working && !stopped && !!answeredAt && <time className="ambio-turn__time" title={new Date(answeredAt).toLocaleString()} dateTime={new Date(answeredAt).toISOString()}>{new Date(answeredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
-    </div>}
+    </div>
     {showDisclosure ? <details ref={fold} className="ambio-turn__fold">
       <DisclosureSummary>{working ? <span className="ambio-turn__working-summary" data-live="true">Working…</span>
         : still ? <span className="ambio-turn__working-summary" data-live="true">{background!.count === 1 ? '1 background task running' : `${background!.count} background tasks running`}</span>
@@ -327,7 +325,7 @@ export function AgentTurnCard({ agent, model, clientId, bare, working, stopped, 
  * it works, then folded above the reply. Without a run (an agent outside
  * Ambio replied) it is just the reply.
  */
-export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, retryDisabled, onFork, details, bare, background }: {
+export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, retryDisabled, onFork, details, background }: {
   run?: DeliveryRun; hosts: DeliveryHost[]; events?: DeliveryEvent[]
   /** The tasks this turn started that still run. */
   background?: BackgroundTask[]
@@ -335,7 +333,6 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   reply?: { agent: string; body: string; createdAt?: number }
   onRetry?: () => void; retryDisabled?: boolean; onFork?: () => void
   details?: ReactNode
-  bare?: boolean
 }) {
   const [requestedAt] = useState(opening?.startedAt)
   const hostId = run?.hostId ?? opening?.hostId ?? reply?.agent ?? ''
@@ -358,7 +355,7 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   const retry = onRetry && !outOfUsage && !compactedOnly && <button type="button" className="ambio-inbox__turn-action" disabled={retryDisabled} onClick={onRetry}>Try again</button>
   const steps = background?.flatMap(task => task.step ? [task.step] : [])
   const still = background?.length ? { count: background.length, steps: new Set(steps) } : undefined
-  return <AgentTurnCard background={still} compacting={run?.context?.compacting} agent={label} model={run?.usedModel && modelName(run.usedModel)} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={items} rootPath={run?.rootPath}
+  return <AgentTurnCard background={still} compacting={run?.context?.compacting} agent={label} model={run?.usedModel && modelName(run.usedModel)} clientId={clientId} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={items} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body } : undefined} answeredAt={reply?.createdAt} onFork={reply ? onFork : undefined} ending={ending} status={usage || undefined} footer={details || undefined}
     saved={!!run?.memory?.length && <SavedNotes run={run} />}
     actions={!working && !reply && !wasStopped ? retry : undefined} />

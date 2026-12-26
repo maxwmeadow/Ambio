@@ -483,7 +483,7 @@ test('a phone starts a team within its limit, sent to the lead with each member 
     list: () => [team],
     session: (workspaceId, conversationId) => (workspaceId === 'ws1' && conversationId === 'lead-thread' ? session : undefined),
     stop: async (sessionId, taskId) => { stopped.push([sessionId, taskId]) },
-    leads: workspaceId => (workspaceId === 'ws1' ? [{ conversationId: 'lead-thread', tasks: [session.tasks[0].conversationId] }] : []),
+    leads: workspaceId => (workspaceId === 'ws1' ? [{ conversationId: 'lead-thread', tasks: [session.tasks[0]] }] : []),
   }
   const { remote, store, service, current } = setup(t, undefined, { teams })
 
@@ -515,12 +515,17 @@ test('a phone starts a team within its limit, sent to the lead with each member 
   const child = (await remote.run(phone, 'r11', 'send', { workspaceId: 'ws1', text: 'Task', client: 'claude-code', access: 'edits' })).result.conversationId
   session.tasks[0].conversationId = child
   teams.session = (workspaceId, conversationId) => (conversationId === lead ? session : undefined)
-  teams.leads = () => [{ conversationId: lead, tasks: [child] }]
+  teams.leads = () => [{ conversationId: lead, tasks: [{ id: 'task-1', title: 'Write tests', role: 'Executor', state: 'working', createdAt: 5, conversationId: child }] }]
   service.report({ kind: 'engine.attention', conversationId: child, attention: { id: 'p1', kind: 'permission', workspaceId: 'ws1', title: 'Run tests', askedAt: 1 } })
   assert.equal((await remote.run(phone, 'r12', 'team.state', { workspaceId: 'ws1', conversationId: lead })).result.tasks[0].waiting, 1)
   const [leadRow, childRow] = remote.withUnread(phone, [store.summary(lead), store.summary(child)])
   assert.equal(leadRow.teamWaiting, 1)
   assert.equal(childRow.teamWaiting, undefined)
+  // The task's row says whose it is and how it stands, and its end is not news of its own.
+  assert.equal(leadRow.delegation, undefined)
+  assert.deepEqual(childRow.delegation, { id: 'task-1', title: 'Write tests', role: 'Executor', state: 'working', createdAt: 5, leadId: lead })
+  const ended = { status: 'idle', lastEndedAt: Date.now() + 1000 }
+  assert.deepEqual(remote.withUnread(phone, [{ ...store.summary(lead), ...ended }, { ...store.summary(child), ...ended }]).map(row => !!row.unread), [true, false])
   assert.equal(remote.teamLeadOf('ws1', child), lead)
 })
 

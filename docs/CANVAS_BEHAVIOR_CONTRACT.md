@@ -286,8 +286,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   While the first spatial answer is pending, root shells already respect this
   buffer; startup must not admit every off-screen root at once. The same active
   node and relationship endpoint exceptions apply.
-- The minimap retains its size, colors, rounded marks, viewport mask
-  and admitted-node bounds. It has one surface subscription and creates marks
+- The minimap is 100px tall and has the shape of the map on screen, 56 to
+  200px wide, so the view fills it. It follows the map's size on every frame as
+  the sidebars move, and the view control stays beside its edge; a drag on it
+  holds its shape. It retains its colors, rounded marks, viewport mask and
+  admitted-node bounds. It has one surface subscription and creates marks
   only for admitted nodes, rather than a subscribed component per project entity.
 - Focused inline titles, symbol names and metadata finish their normal save
   before culling removes the input. Escape still cancels the draft. Removing a

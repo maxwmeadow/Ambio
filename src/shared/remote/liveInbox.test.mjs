@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { answerRequest, archiveStamp, homeSections, liveActivity, sessionKey, singleQuestion } from './liveInbox.ts'
+import { answerRequest, archiveStamp, homeSections, liveActivity, sessionKey, singleQuestion, taskOf } from './liveInbox.ts'
 
 const base = { id: 'chat', workspaceId: 'a', hostId: 'h', status: 'idle', updatedAt: 123 }
 const request = { kind: 'question', id: 'q1', conversationId: 'chat', questions: [{ question: 'Where?', options: [{ label: 'Here' }] }] }
@@ -61,4 +61,29 @@ test('sessions stay under the one that started them, in the section of the busie
   assert.equal(busy.nesting.get(sessionKey(items[2])).folded, true)
   // The same id on another computer is another session.
   assert.equal(homeSections([make('a', { hostId: 'x' }), make('b', { parentId: 'a' })], () => undefined).nesting.size, 0)
+})
+
+test("a team's tasks are listed with their lead, and only one that asks is a row of its own", () => {
+  const make = (id, more = {}) => ({ ...base, id, createdAt: 1, ...more })
+  const task = (id, state, more = {}) => make(id, { title: id, delegation: { id: 't-' + id, title: 'Named ' + id, role: 'Executor', state, createdAt: 10, leadId: 'lead', ...(more.moved ? { moved: true } : {}) }, ...more })
+  const ids = result => result.sections.map(section => [section.key, section.data.map(item => item.id)])
+  const items = [make('other'), task('done', 'done'), task('busy', 'working', { status: 'running' }), make('lead', { teamWaiting: 1 }), make('child', { parentId: 'lead' }),
+    task('asks', 'working', { waiting: 1 }), task('earlier', 'done', { moved: true })]
+  const home = homeSections(items, () => undefined)
+  assert.deepEqual(ids(home), [['needs', ['asks']], ['working', ['lead', 'child']], ['recent', ['other']]])
+  const lead = home.nesting.get(sessionKey(make('lead')))
+  assert.deepEqual(lead.tasks.map(item => item.id), ['asks', 'busy', 'done'], 'what needs the person, what works, what is finished')
+  assert.equal(taskOf(lead.tasks[0]).waiting, 1)
+  // Filed away, a lead takes its tasks with it; one that asks still shows.
+  assert.deepEqual(ids(homeSections(items, item => item.id === 'lead' ? 'archived' : undefined)), [['needs', ['asks']], ['recent', ['other', 'child']]])
+  // A lead this phone cannot see leaves the task on its own.
+  assert.deepEqual(ids(homeSections([task('busy', 'working', { status: 'running' })], () => undefined)), [['working', ['busy']]])
+  // Folded, a lead with only a team hides it.
+  assert.equal(homeSections([make('lead'), task('done', 'done')], () => undefined, () => true).nesting.get(sessionKey(make('lead'))).folded, true)
+})
+
+test("the lines beside nested rows go on only as far as the next one on their level", () => {
+  const make = (id, more = {}) => ({ ...base, id, createdAt: 1, ...more })
+  const { nesting } = homeSections([make('a'), make('b', { parentId: 'a', createdAt: 1 }), make('c', { parentId: 'b' }), make('d', { parentId: 'a', createdAt: 2 })], () => undefined)
+  assert.deepEqual(['a', 'b', 'c', 'd'].map(id => nesting.get(sessionKey(make(id))).lines), [[], [true], [true, false], [false]])
 })

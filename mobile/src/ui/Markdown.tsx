@@ -10,6 +10,9 @@ import { fileLinkTarget, messageMediaSource, normalizeAgentText, remarkCodeRefer
 import { copyText } from './feedback'
 import { useReplyImage } from '../remote/replyImages'
 import { Icon } from './Icon'
+import { useImageMenu } from './ImageMenu'
+import { ZoomImage } from './ZoomImage'
+import { HOLD_MS } from './SideScroll'
 import { SideScroll } from './SideScroll'
 import { MarkedRuns, MatchPlace } from './Marks'
 import { markPieces, type MarkedRun, type Marks } from '@shared/remote/turnMatches.ts'
@@ -221,7 +224,7 @@ function ReplyImage({ node, context }: { node: ImageNode; context: Context }) {
   if (!source) return <Text style={[styles.missing, { borderColor: palette.line, color: palette.muted }]}>{unshownImageText(caption, node.url)}</Text>
   // Videos are never sent to the phone: a quiet card says where they play.
   if (source.media === 'video') return <VideoCard name={caption || (source.kind === 'file' ? source.path : source.url.split(/[?#]/)[0]).split(/[\\/]/).pop() || 'Video'} palette={palette} />
-  if (source.kind === 'web') return <FramedImage uri={source.url} caption={caption} palette={palette} />
+  if (source.kind === 'web') return <FramedImage uri={source.url} name={source.url.split(/[?#]/)[0].split('/').pop() || 'image'} caption={caption} palette={palette} />
   const name = source.path.split('/').pop() ?? source.path
   // React Native draws no SVG; the computer shows it.
   if (/\.svg$/i.test(name)) return <Text style={[styles.missing, { borderColor: palette.line, color: palette.muted }]}>{caption || name} is an SVG, which shows on your computer.</Text>
@@ -250,39 +253,39 @@ function LocalReplyImage({ path, src, caption, images, palette }: { path: string
       </View>
     )
   }
-  return <FramedImage uri={loaded.uri} caption={caption || loaded.name} palette={palette} />
+  return <FramedImage uri={loaded.uri} name={loaded.name} caption={caption || loaded.name} palette={palette} />
 }
 
-function FramedImage({ uri, caption, palette }: { uri: string; caption: string; palette: Palette }) {
+function FramedImage({ uri, name, caption, palette }: { uri: string; name: string; caption: string; palette: Palette }) {
   const [width, setWidth] = useState(0)
   const [ratio, setRatio] = useState<number>()
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
+  const { menu, ...hold } = useImageMenu(uri, name)
   if (failed) return <Text style={[styles.missing, { borderColor: palette.line, color: palette.muted }]}>{caption ? `${caption} could not be shown.` : 'This image could not be shown.'}</Text>
   const height = ratio && width ? Math.min(width / ratio, IMAGE_MAX_HEIGHT) : 140
   return (
     <>
-      <Pressable accessibilityRole="imagebutton" accessibilityLabel={caption ? `${caption}. Show it full size` : 'Show the image full size'}
+      <Pressable {...hold} delayLongPress={HOLD_MS} accessibilityRole="imagebutton" accessibilityLabel={caption ? `${caption}. Show it full size` : 'Show the image full size'}
         onLayout={event => setWidth(event.nativeEvent.layout.width)} onPress={() => setOpen(true)}
         style={[styles.frame, { borderColor: palette.line, backgroundColor: palette.code }]}>
         <Image source={{ uri }} resizeMode="contain" style={{ width: '100%', height }} accessibilityIgnoresInvertColors
           onLoad={event => { const { width: w, height: h } = event.nativeEvent.source; if (w && h) setRatio(w / h) }} onError={() => setFailed(true)} />
       </Pressable>
+      {menu}
       {open && <ImageViewer uri={uri} caption={caption} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-/** An image full size, over everything; pinch to zoom, tap Close to go back. */
+/** An image large over everything; tap Close to go back. */
 function ImageViewer({ uri, caption, onClose }: { uri: string; caption: string; onClose: () => void }) {
   const insets = useSafeAreaInsets()
+  const { width, height } = useWindowDimensions()
   return (
     <Modal visible transparent={false} animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <View style={styles.viewer}>
-        <ScrollView style={StyleSheet.absoluteFill} contentContainerStyle={styles.viewerContent} maximumZoomScale={5} minimumZoomScale={1} centerContent
-          showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
-          <Image source={{ uri }} resizeMode="contain" style={styles.viewerImage} accessibilityLabel={caption} />
-        </ScrollView>
+        <ZoomImage uri={uri} label={caption} width={width} height={height} />
         <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={[styles.viewerClose, { top: insets.top + 8 }]}>
           <Icon name="close" color="#ffffff" size={18} />
         </Pressable>
@@ -338,8 +341,6 @@ const styles = StyleSheet.create({
   placeholder: { height: 140, alignItems: 'center', justifyContent: 'center' },
   missing: { alignSelf: 'flex-start', borderWidth: 1, borderStyle: 'dashed', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 6, fontSize: 13 },
   viewer: { flex: 1, backgroundColor: '#000000' },
-  viewerContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
-  viewerImage: { width: '100%', height: '100%' },
   viewerClose: { position: 'absolute', right: 16, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.18)' },
   viewerCaption: { position: 'absolute', left: 20, right: 20, color: '#ffffff', fontSize: 14, textAlign: 'center' },
 })

@@ -268,13 +268,13 @@ export function Composer({
 }
 
 const styles = StyleSheet.create({
-  box: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 29, paddingHorizontal: 9, paddingTop: 11, paddingBottom: 8,
+  box: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 28, paddingHorizontal: 6, paddingTop: 11, paddingBottom: 8,
     shadowColor: '#092823', shadowRadius: 11, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.07 },
   row: { flexDirection: 'row', alignItems: 'center' },
   input: { flex: 1, minHeight: 44, maxHeight: 140, fontSize: 17, paddingHorizontal: 10, paddingTop: 8, paddingBottom: 8 },
-  toolbar: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 4 },
+  toolbar: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingTop: 4 },
   spacer: { flexGrow: 1 },
-  model: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 44, borderRadius: 22, paddingHorizontal: 14, marginLeft: 6, flexShrink: 1 },
+  model: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 44, borderRadius: 22, paddingHorizontal: 10, flexShrink: 1 },
   pillText: { fontSize: 14, fontWeight: '600', flexShrink: 1, letterSpacing: -0.2 },
   suggestions: { maxHeight: 240 },
   suggestion: { paddingHorizontal: 8, paddingVertical: 8, borderRadius: 12, gap: 2 },

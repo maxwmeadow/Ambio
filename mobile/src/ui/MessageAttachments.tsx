@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useState } from 'react'
+import { memo, useCallback, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { ActivityIndicator, Alert, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { File } from 'expo-file-system'
@@ -6,6 +6,9 @@ import { formatBytes, type SentAttachment } from '@shared/remote/attachments.ts'
 import { useConnection } from '../remote/connection'
 import { cachedFile, fetchFile, type Address } from '../remote/sentAttachments'
 import { Icon } from './Icon'
+import { useImageMenu } from './ImageMenu'
+import { ZoomImage } from './ZoomImage'
+import { HOLD_MS } from './SideScroll'
 import { mono, usePalette } from './theme'
 
 interface Props {
@@ -39,6 +42,19 @@ function useAttachment({ conversationId, turnId, position, item }: Item) {
     return () => { current = false }
   }, [client, conversationId, turnId, position, item.label, online, attempt])
   return { file, online: online && !!conversationId, failed, retry: () => retry(n => n + 1) }
+}
+
+/** A sent photo: a tap shows it large, holding it offers to copy, reuse or share it. */
+function PhotoTile({ address, label, open, style, children }: { address: Item; label: string; open: () => void; style: ComponentProps<typeof Pressable>['style']; children?: ReactNode }) {
+  const { file } = useAttachment(address)
+  const { menu, ...hold } = useImageMenu(file?.uri, address.item.label)
+  return <>
+    <Pressable {...hold} delayLongPress={HOLD_MS} accessibilityRole="imagebutton" accessibilityLabel={label} onPress={open} style={style}>
+      <Thumbnail {...address} />
+      {children}
+    </Pressable>
+    {menu}
+  </>
 }
 
 function Thumbnail(props: Item) {
@@ -93,10 +109,7 @@ function Page(props: Item & { width: number; height: number; ready: (position: n
   }, [file, position, ready])
   return <View style={{ width, height }}>
     {file ? isPhoto(item) && !broken
-      ? <ScrollView contentContainerStyle={{ width, height }} maximumZoomScale={5} minimumZoomScale={1}
-          centerContent alwaysBounceVertical={false} alwaysBounceHorizontal={false} showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
-          <Image source={{ uri: file.uri }} resizeMode="contain" style={{ width, height }} accessibilityLabel={item.label} onError={() => setBroken(true)} />
-        </ScrollView>
+      ? <ZoomImage uri={file.uri} label={item.label} width={width} height={height} onError={() => setBroken(true)} />
       : <Document file={file} label={item.label} />
       : <View style={styles.center}>
           {!online ? <Text style={styles.filename}>Reconnect to your computer to open this attachment.</Text>
@@ -160,13 +173,11 @@ export const MessageAttachments = memo(function MessageAttachments(props: (Props
     {photos.length > 0 && <View style={styles.grid}>
       {photos.slice(0, 4).map(({ item, position }, i) => {
         const full = photos.length === 1 || (photos.length === 3 && i === 0)
-        return <Pressable key={position} disabled={props.local} accessibilityRole="imagebutton" accessibilityLabel={`View ${item.label}, ${position + 1} of ${items.length}`}
-          onPress={() => open(position)}
-          style={[styles.tile, { width: full ? size : half, height: photos.length === 1 ? size * 0.8 : half, backgroundColor: palette.surface }]}>
-          {props.local ? <Image source={{ uri: props.items[position].uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />
-            : <Thumbnail conversationId={props.conversationId} turnId={props.turnId} position={position} item={item} />}
-          {i === 3 && photos.length > 4 && <View style={styles.extra}><Text style={styles.more}>+{photos.length - 4}</Text></View>}
-        </Pressable>
+        const style = [styles.tile, { width: full ? size : half, height: photos.length === 1 ? size * 0.8 : half, backgroundColor: palette.surface }]
+        const more = i === 3 && photos.length > 4 && <View style={styles.extra}><Text style={styles.more}>+{photos.length - 4}</Text></View>
+        if (props.local) return <View key={position} style={style}><Image source={{ uri: props.items[position].uri }} resizeMode="cover" style={StyleSheet.absoluteFill} />{more}</View>
+        return <PhotoTile key={position} address={{ conversationId: props.conversationId, turnId: props.turnId, position, item }} label={`View ${item.label}, ${position + 1} of ${items.length}`}
+          open={() => open(position)} style={style}>{more}</PhotoTile>
       })}
     </View>}
     {items.map((item, position) => !isPhoto(item) && (

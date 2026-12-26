@@ -3,6 +3,7 @@
  * roles, each an ordered list of candidates, the first available one used.
  * Shared by main (store, engine) and the renderer (editor, composer, view).
  */
+import type { Delegation } from './teamTasks.ts'
 
 /** The client id Ambio chat uses in a team; CLI clients use their CLI_CLIENTS id. */
 export const AMBIO_CHAT_CLIENT = 'ambio-chat'
@@ -177,8 +178,6 @@ export interface TeamTask {
   delivered: boolean
   /** The earliest reset when every candidate is out of usage. */
   waitingUntil?: string
-  /** The lead's turn that started it, so the view places its card there. */
-  leadTurn?: string
   createdAt: number
   updatedAt: number
 }
@@ -301,40 +300,25 @@ export const taskPending = (task: TeamTask) => task.state === 'starting' || task
 /** Why one agent cannot take a conversation back yet. */
 export const TEAM_WORKING = 'This team is still working. Wait for its tasks to finish, or stop them, then choose one agent.'
 
-/** When a task finished: its last attempt's end, else its last change. */
-export const taskFinishedAt = (task: TeamTask) => task.attempts.at(-1)?.endedAt ?? task.updatedAt
-
-/** The tasks a wake message reports, by id: "### Add login (Executor, task t1)". */
-export function wakeTaskIds(text: string): string[] {
-  return [...text.matchAll(/^### .+ \(.*, task ([^()\s]+)\)$/gm)].map(match => match[1])
-}
-
-/**
- * Where each finished task sits among a lead's turns, in the order they
- * finished: just above the lead's reply to the results that report it, so it
- * reads with the reply about it; one not reported yet, after the turn it
- * finished during.
- */
-export function taskPlaces(tasks: readonly TeamTask[], turns: readonly { createdAt?: number; text?: string }[]): { before: TeamTask[]; after: TeamTask[] }[] {
-  const places = turns.map(() => ({ before: [] as TeamTask[], after: [] as TeamTask[] }))
-  const reported = new Map<string, number>()
-  turns.forEach((turn, index) => {
-    if (isTeamWake(turn.text)) for (const id of wakeTaskIds(turn.text!)) if (!reported.has(id)) reported.set(id, index)
-  })
-  const finished = tasks.filter(task => !taskPending(task)).sort((a, b) => taskFinishedAt(a) - taskFinishedAt(b))
-  for (const task of finished) {
-    const wake = reported.get(task.id)
-    if (wake !== undefined) { places[wake].before.push(task); continue }
-    const during = turns.findLastIndex(turn => turn.createdAt !== undefined && turn.createdAt <= taskFinishedAt(task))
-    places[Math.max(0, during)]?.after.push(task)
+/** A task as the person follows it: a line in the lead's chat and in Sessions. */
+export function delegationOf(task: TeamTask, waiting = 0): Delegation & { conversationId?: string } {
+  const last = task.attempts.at(-1)
+  // The latest attempt that got a conversation: one refused before it ran has none.
+  const conversationId = task.attempts.findLast(attempt => attempt.threadId)?.threadId
+  return {
+    id: task.id, title: task.title, role: task.roleName, state: task.state, createdAt: task.createdAt,
+    ...(last ? { client: last.member.client } : {}),
+    ...(taskPending(task) ? {} : { endedAt: last?.endedAt ?? task.updatedAt }),
+    ...(waiting ? { waiting } : {}), ...(conversationId ? { conversationId } : {}),
   }
-  return places
 }
 
-/** "Antigravity ran out at 4:10 PM; Codex continued." for a task that changed hands. */
-export function handoffWords(task: TeamTask, name: (member: TeamMember) => string): string | undefined {
-  if (task.attempts.length < 2) return undefined
-  const time = (at?: number) => at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
-  const words = task.attempts.slice(0, -1).map(attempt => `${name(attempt.member)} ${attempt.state === 'out-of-usage' ? 'ran out of usage' : attempt.state === 'stopped' ? 'stopped' : 'failed'}${attempt.endedAt ? ` at ${time(attempt.endedAt)}` : ''}`)
-  return `${words.join('; ')}; ${name(task.attempts.at(-1)!.member)} continued.`
+/** The delegation a conversation belongs to, and the session it was handed out in. */
+export function delegationIn(sessions: readonly TeamSession[], threadId: string | null | undefined): { session: TeamSession; task: TeamTask } | undefined {
+  if (!threadId) return undefined
+  for (const session of sessions) {
+    const task = session.tasks.find(item => item.attempts.some(attempt => attempt.threadId === threadId))
+    if (task) return { session, task }
+  }
+  return undefined
 }

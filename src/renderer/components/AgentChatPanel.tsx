@@ -167,10 +167,10 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
 export type AgentChatState = ReturnType<typeof useAgentChat>
 
 /** What the person wrote, and the work order an older Build turn created, from what the agent was sent. */
-export function chatUserTurn(text: string): { text: string; workOrderId?: string; forked?: boolean; from?: SessionSender } {
+export function chatUserTurn(text: string): { text: string; workOrderId?: string; forked?: boolean; from?: SessionSender; lead?: { tookOver?: string } } {
   const said = chatRequest(text)
-  const { text: words, forked, from } = turnRequest({ note: said.text })
-  return { ...said, text: words, ...(forked ? { forked } : {}), ...(from ? { from } : {}) }
+  const { text: words, forked, from, lead } = turnRequest({ note: said.text })
+  return { ...said, text: words, ...(forked ? { forked } : {}), ...(from ? { from } : {}), ...(lead ? { lead } : {}) }
 }
 
 /** The service a conversation uses, as the panel names it. */
@@ -179,8 +179,8 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
   chat: AgentChatState; workspaceId: string; workOrders: CanvasMessage[]; agentLabel: string
   /** Start a new conversation carrying this one up to a reply, or up to a message with it back in the box. */
   onFork?: (transcript: string, draft?: string) => void
-  /** A team's lead: its finished tasks, placed before or after each turn (AGENT_TEAMS_PLAN §8). */
-  between?: (turns: { createdAt?: number; text?: string }[]) => { before: ReactNode; after: ReactNode }[]
+  /** A team's lead: the delegations each turn handed out, shown after it (AGENT_TEAMS_PLAN §8). */
+  between?: (turns: { at?: number }[]) => ReactNode[]
 }) {
   const snapshot = chat.snapshot
   if (!snapshot) return null
@@ -203,7 +203,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
   }
   const forkAt = (index: number, fromMessage = false) => onFork?.(forkTranscript(turns.slice(0, fromMessage ? index : index + 1).map((turn, at) => ({ you: saidOf(turn.user)?.text ?? '', agent: agentLabel, reply: answerOf(at) }))),
     fromMessage ? saidOf(turns[index].user)?.text : undefined)
-  const places = between?.(turns.map(turn => ({ createdAt: turn.user?.createdAt, text: saidOf(turn.user)?.text })))
+  const places = between?.(turns.map(turn => ({ at: turn.user?.createdAt })))
   return <>
     {turns.map((turn, index) => {
       const said = saidOf(turn.user)
@@ -219,11 +219,11 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       const items = chatWorkItems(turn.replies.flatMap(reply => reply.parts))
       const details = order?.reply && agentTurnDetails({ message: order, workspaceId, currentSheet: useSheetStore.getState().sheets.find(item => item.id === order.sheetId) })
       return <article key={turn.user?.id ?? `turn-${index}`} data-turn={turn.user?.id} className="ambio-inbox__message">
-        {/* Results going back to a team's lead show in their task rows. */}
-        {places?.[index]?.before}
         {given && <div className="ambio-turn__answered">{given.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agentLabel} />)}</div>}
         {said && turnNotice(said.text) && <p className="ambio-inbox__notice">{turnNotice(said.text)}</p>}
-        {said && !given && !isTeamWake(said.text) && !turnNotice(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={said.from} />{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
+        {said?.lead?.tookOver && <p className="ambio-inbox__notice">{said.lead.tookOver}. {agentLabel} continued.</p>}
+        {/* Results going back to a team's lead are its delegations' own; they are not the person's words. */}
+        {said && !given && !(said.lead?.tookOver && index > 0) && !isTeamWake(said.text) && !turnNotice(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={said.from} lead={!!said.lead} />{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined}
           answeredAt={answer ? lastAt : undefined} onFork={onFork && answer ? () => forkAt(index) : undefined} footer={details} />}
@@ -231,7 +231,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
           {!stopped && <div className="ambio-inbox__meta"><span className={`ambio-inbox__status ambio-inbox__status--${order.status}`}>{inboxStatus(order)}</span></div>}
           {order.codeChecks && order.codeChecks.length > 0 && <WorkOrderCodeChecks checks={order.codeChecks} />}
         </>}
-        {places?.[index]?.after}
+        {places?.[index]}
       </article>
     })}
     {snapshot.approvals.map(item => <section key={item.id} className="ambio-inbox__permission" role="group" aria-label={`Permission request: ${item.permission}`}>

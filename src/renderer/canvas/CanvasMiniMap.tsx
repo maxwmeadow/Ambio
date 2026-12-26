@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Panel, useStore, useStoreApi, type SetViewport } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
-import { CANVAS_MINIMAP_HEIGHT, CANVAS_MINIMAP_WIDTH, minimapScene, minimapView, type MinimapRect } from './minimapGeometry'
+import { CANVAS_MINIMAP_HEIGHT, minimapScene, minimapView, minimapWidth, type MinimapRect } from './minimapGeometry'
 import { nextWheelZoomTarget } from './viewportMath'
 import { canvasHue } from './canvasInk'
 
@@ -51,7 +51,7 @@ export function CanvasMiniMap({ setViewport }: { setViewport: SetViewport }) {
   }), [nodes, store])
   const z = Math.max(.0001, transform[2])
   const viewport = { x: -transform[0] / z, y: -transform[1] / z, width: width / z, height: height / z }
-  const view = dragView ?? minimapView(scene.bounds, viewport)
+  const view = dragView ?? minimapView(scene.bounds, viewport, minimapWidth({ width, height }))
 
   const moveCamera = useCallback((x: number, y: number, zoom: number) => {
     panel.current?.dispatchEvent(new Event('ambio:camera-navigation', { bubbles: true }))
@@ -81,8 +81,9 @@ export function CanvasMiniMap({ setViewport }: { setViewport: SetViewport }) {
       offsetY: inside ? viewport.y + viewport.height / 2 - point.y : 0,
       moved: false,
     }
-    // The viewport contributes to the viewBox. Keep it steady while the
-    // viewport moves so the map does not shift out from under the pointer.
+    // The viewport contributes to the viewBox. Keep it and the minimap's shape
+    // steady while the viewport moves so the map does not shift out from under
+    // the pointer.
     setDragView(view)
   }
 
@@ -149,8 +150,8 @@ export function CanvasMiniMap({ setViewport }: { setViewport: SetViewport }) {
       const { transform: [x, y, zoom], width, height } = store.getState()
       moveCamera(x - width * direction[0], y - height * direction[1], zoom)
     }}
-    style={{ width: CANVAS_MINIMAP_WIDTH, height: CANVAS_MINIMAP_HEIGHT }}>
-    <svg ref={svg} width={CANVAS_MINIMAP_WIDTH} height={CANVAS_MINIMAP_HEIGHT} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
+    style={{ width: view.panelWidth, height: CANVAS_MINIMAP_HEIGHT }}>
+    <svg ref={svg} width={view.panelWidth} height={CANVAS_MINIMAP_HEIGHT} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
       className="react-flow__minimap-svg" aria-hidden="true">
       <Marks rects={scene.rects} />
       <path className="react-flow__minimap-mask" fillRule="evenodd" pointerEvents="none"

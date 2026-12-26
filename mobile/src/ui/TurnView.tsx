@@ -1,4 +1,5 @@
 import { saidRequest, turnNotice } from '@shared/agentSessions.ts'
+import { isTeamWake } from '@shared/agentTeams.ts'
 import { messagesOf, messageKey, splitReply } from '@shared/remote/messages.ts'
 import { MessageAttachments } from './MessageAttachments'
 import { MessageBody, type MessageActions } from './MessageTools'
@@ -50,8 +51,15 @@ function PromptBubble({ request, origin, source, menu, marks, children }: {
   children?: ReactNode
 }) {
   const palette = usePalette()
-  const { text, forked, from } = saidRequest(request.text)
+  const { text, forked, from, lead } = saidRequest(request.text)
   const { body, quote } = splitReply(text)
+  // The lead's task for its team is a brief, not something the person said.
+  if (lead) return <View style={[styles.brief, { backgroundColor: palette.surface }]}>
+    <Text style={{ color: palette.muted, fontSize: 13, fontWeight: '600' }}>From the lead</Text>
+    <Text accessibilityActions={menu ? [{ name: 'actions', label: 'Message actions' }] : undefined} onAccessibilityAction={menu}
+      style={{ color: palette.ink, fontSize: 16, lineHeight: 23 }}><MarkedText text={body} marks={marks} /></Text>
+    {children}
+  </View>
   return (
     <View style={[styles.request, { backgroundColor: palette.accent }]}>
       {(origin === 'desktop' || origin === 'device') && (
@@ -104,7 +112,7 @@ function NewMarker() {
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, saved, savedActions, marks, compacting, old }: {
+export const TurnView = memo(function TurnView({ turn, index = 0, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, saved, savedActions, marks, compacting, old }: {
   /** The words a search lights up in this turn. */
   marks?: TurnMarks
   /** The agent is summarizing the conversation to free its context. */
@@ -114,6 +122,8 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
   actions: MessageActions
   record: (id: string, y: number) => void
   turn: TurnState
+  /** Its place in the conversation. */
+  index?: number
   marker?: 'prompt' | 'answer'
   waiting?: boolean
   receipts?: Receipt[]
@@ -152,11 +162,15 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
   // Signed out: only the computer can sign the agent in again.
   const signedOut = !working && !answer && (turn.ended?.failure?.class === 'auth' || turn.items.some(item => item.signIn))
   const given = questionAnswers(turn.request.text)
+  const tookOver = saidRequest(turn.request.text).lead?.tookOver
+  // Its team's results reach the lead as a message; they are the tasks' own.
+  const unsaid = isTeamWake(turn.request.text) || (!!tookOver && index > 0)
   const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''
   return (
     <Motion.View layout={finishing ? settle : undefined} style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
       {marker === 'prompt' && <NewMarker />}
-      <MessageBody message={prompt} actions={actions}>
+      {!!tookOver && <Text style={[type.small, { color: palette.muted }]}>{tookOver}. {agentName(turn.route.client)} continued.</Text>}
+      {!unsaid && <MessageBody message={prompt} actions={actions}>
         {/* A turn nobody wrote (a background task ended, or a session has news) is not something the person said. */}
         {given ? <View style={{ gap: 8 }}>{given.map(entry => <AnswerRecord key={entry.id} answer={entry} agent={agentName(turn.route.client)} />)}</View>
           : turnNotice(turn.request.text) ? <Text style={[type.small, { color: palette.muted }]}>{turnNotice(turn.request.text)}</Text>
@@ -165,7 +179,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
             <MessageAttachments conversationId={conversationId ?? ''} turnId={turn.id} items={turn.request.attachments} />
           )}
         </PromptBubble></MatchPlace>}
-      </MessageBody>
+      </MessageBody>}
       {marker === 'answer' && <NewMarker />}
       {receipts?.filter(entry => !entry.pinned && entry.turnId === turn.id && entry.conversationId === conversationId).map(entry => (
         <View key={entry.id} style={styles.turn}>
@@ -213,6 +227,7 @@ export const TurnView = memo(function TurnView({ turn, marker, waiting, receipts
 
 const styles = StyleSheet.create({
   turn: { gap: 10 },
+  brief: { borderRadius: 16, padding: 14, gap: 5 },
   quote: { borderLeftWidth: 2, paddingLeft: 9, gap: 2, opacity: 0.82, marginBottom: 3 },
   origin: { position: 'absolute', right: '100%', marginRight: 8, bottom: 7 },
   request: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 23, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },

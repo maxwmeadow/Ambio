@@ -4,6 +4,7 @@ import { ReactFlowProvider } from '@xyflow/react'
 
 import { AmbioCanvas } from './canvas/AmbioCanvas'
 import { subscribeToDeltaRefresh } from './canvas/deltaRefresh'
+import { carriesFile } from './components/messageFiles'
 import { Toolbar } from './components/Toolbar'
 import { DetailPanel } from './components/DetailPanel'
 import { SystemColorWheelHost } from './components/SystemColorPicker'
@@ -943,7 +944,7 @@ export default function App() {
   // Drop a folder (or a file inside a project) anywhere on the window.
   useEffect(() => {
     if (!window.ambio?.openDroppedFiles) return
-    const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files')
+    const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files') && !carriesFile(event.dataTransfer!)
     const onDragOver = (event: DragEvent) => {
       if (!hasFiles(event)) return
       event.preventDefault()

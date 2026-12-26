@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { useCheckoutStore } from '../store/checkoutStore'
@@ -8,7 +8,9 @@ import { renameConversation } from '../store/conversationTitles'
 import { SESSION_ACTIONS } from '../../shared/appMenu'
 import { useGraphStore } from '../store/graphStore'
 import { cursorActivity } from '../canvas/agentCursors'
-import { buildSessions, nodeMark, sessionPlace, sessionSentence, sessionTree, type Session, type SessionNode } from './sessionListModel'
+import { buildSessions, nodeMark, sessionPlace, sessionSentence, sessionTree, type Session, type SessionNode, type TeamRow } from './sessionListModel'
+import { delegationLive, delegationMark, delegationOrder, delegationSentence, delegationWords, teamLine } from '../../shared/teamTasks'
+import { DelegationDot, useNow } from './TeamView'
 import { ConnectorLogo } from './ConnectorLogo'
 import { ContextMenu } from './ContextMenu'
 import { Chevron } from './ui/Chevron'
@@ -31,7 +33,8 @@ export function SessionList({ dark = false }: { /** On the editor's dark sidebar
   const panelOpen = useAgentSessionStore(s => s.panelOpen)
   const locked = useAgentSessionStore(s => s.locked)
   const folded = useAgentSessionStore(s => s.folded)
-  const { hover, toggleFolded } = useAgentSessionStore.getState()
+  const openTeams = useAgentSessionStore(s => s.openTeams)
+  const { hover, toggleFolded, toggleTeam } = useAgentSessionStore.getState()
   const checkouts = useCheckoutStore(s => s.snapshot?.checkouts)
   const choices = useConversationPreferences(s => s.items)
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -56,16 +59,21 @@ export function SessionList({ dark = false }: { /** On the editor's dark sidebar
     return `${session.agentName}. ${sessionSentence(session, cursor && cursor.verb !== 'done' ? cursorActivity(cursor) : undefined)}. ${sessionPlace(session)}.`
   }
   const menuSession = menu && sessions.find(session => session.id === menu.id)
+  // A delegation is its lead's: it can be renamed, not pinned or deleted.
+  const menuTask = menu && !menuSession ? sessions.flatMap(session => session.team ?? []).find(task => task.rowId === menu.id) : undefined
+  const openTask = (id: string) => useConversationPreferences.setState({ requested: { workspaceId, threadId: id } })
+  const renameForm = (id: string, title: string) => <RenameSession title={title} onCancel={() => setRenaming(null)}
+    onSave={name => { void renameConversation(workspaceId, id, name); setRenaming(null) }} />
 
   const row = (node: SessionNode) => {
     const { session, children } = node
     const isFolded = folded.has(session.id)
+    const holds = children.length > 0 || !!session.team
     const mark = nodeMark(node, isFolded)
     const selected = panelOpen && currentId === session.id
     return <li key={session.id}>
       {renaming === session.id
-        ? <RenameSession title={session.title} onCancel={() => setRenaming(null)}
-            onSave={title => { void renameConversation(workspaceId, session.id, title); setRenaming(null) }} />
+        ? renameForm(session.id, session.title)
         : <div className="ambio-session-row" data-session={session.id} data-state={mark.state} data-selected={selected || undefined}
             style={{ '--agent-ink': session.color } as CSSProperties}
             onPointerEnter={() => hover(session.id)} onPointerLeave={() => hover(null)}
@@ -80,7 +88,7 @@ export function SessionList({ dark = false }: { /** On the editor's dark sidebar
             {session.pinned && <svg className="ambio-session-row__pin" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 2h6l-1 5 2 2H4l2-2ZM8 9v5" /></svg>}
             <button type="button" className="ambio-session-row__more" aria-label={`Actions for ${session.title}`} aria-haspopup="menu"
               onClick={event => { const at = event.currentTarget.getBoundingClientRect(); setMenu({ id: session.id, x: at.left, y: at.bottom + 2 }) }}>⋯</button>
-            {children.length > 0 && <button type="button" className="ambio-session-row__fold" aria-expanded={!isFolded}
+            {holds && <button type="button" className="ambio-session-row__fold" aria-expanded={!isFolded}
               aria-label={`${isFolded ? 'Expand' : 'Collapse'} ${session.title}`} onClick={() => toggleFolded(session.id)}><Chevron size={11} expanded={!isFolded} /></button>}
             {mark.questions > 0 && mark.state !== 'needs-you' && <span className="ambio-question-mark" aria-hidden="true">?</span>}
             {mark.state === 'working' && <span className="ambio-session-row__working" aria-hidden="true" />}
@@ -88,7 +96,12 @@ export function SessionList({ dark = false }: { /** On the editor's dark sidebar
             {mark.state === 'failed' && <span className="ambio-session-row__asking" aria-hidden="true">!</span>}
             {mark.state === 'unread' && <span className="ambio-session-row__unread" aria-hidden="true"><svg viewBox="0 0 14 14"><path d="m3.5 7.2 2.4 2.4 4.6-5" /></svg></span>}
           </div>}
-      {children.length > 0 && !isFolded && <ul>{children.map(row)}</ul>}
+      {holds && !isFolded && <ul>
+        {session.team && <TeamTasks tasks={session.team} lead={session.title} open={openTeams.has(session.id)} onToggle={() => toggleTeam(session.id)}
+          currentId={panelOpen ? currentId : null} onOpen={openTask} onHover={hover} onMenu={(id, x, y) => setMenu({ id, x, y })}
+          renaming={task => task.rowId && renaming === task.rowId ? renameForm(task.rowId, task.title) : undefined} />}
+        {children.map(row)}
+      </ul>}
     </li>
   }
 
@@ -116,6 +129,11 @@ export function SessionList({ dark = false }: { /** On the editor's dark sidebar
       ]} />,
       document.body,
     )}
+    {menu && menuTask && createPortal(
+      <ContextMenu x={menu.x} y={menu.y} label={`Actions for ${menuTask.title}`} onClose={() => setMenu(null)}
+        entries={[{ label: SESSION_ACTIONS.rename, run: () => setRenaming(menuTask.rowId!) }]} />,
+      document.body,
+    )}
     {deleting && createPortal(<ConfirmDialog title="Delete this conversation?" confirmLabel="Delete conversation" onClose={() => setDeleting(null)}
       onConfirm={async () => {
         const { remove } = useAgentSessionStore.getState()
@@ -125,6 +143,42 @@ export function SessionList({ dark = false }: { /** On the editor's dark sidebar
       <strong>{deleting.title}</strong> and its messages will be removed. Sheets and code are kept.
     </ConfirmDialog>, document.body)}
   </nav>
+}
+
+/**
+ * What a lead handed out: one line that counts its tasks, on the same tree
+ * line as the sessions it started, and the tasks a level deeper once unfolded.
+ */
+function TeamTasks({ tasks, lead, open, onToggle, currentId, onOpen, onHover, onMenu, renaming }: {
+  tasks: TeamRow[]; lead: string; open: boolean; onToggle: () => void
+  currentId: string | null; onOpen: (id: string) => void; onHover: (id: string | null) => void
+  onMenu: (id: string, x: number, y: number) => void
+  /** The form in place of a row being renamed. */
+  renaming: (task: TeamRow) => ReactNode
+}) {
+  const line = teamLine(tasks)
+  const now = useNow(open && tasks.some(delegationLive))
+  const ordered = delegationOrder(tasks)
+  return <li className="ambio-session-team">
+    <button type="button" className="ambio-session-team__line" aria-expanded={open} aria-label={`${line.text}, handed out by ${lead}`} data-gold={line.needsYou || undefined} onClick={onToggle}>
+      <ConnectorLogo clientId={ordered[0].client ?? ''} className="ambio-session-team__logo" />
+      <span>{line.text}</span>
+      <Chevron size={11} expanded={open} />
+    </button>
+    {open && <ul className="ambio-session-team__tasks">{ordered.map(task => {
+      const id = task.rowId, sentence = delegationSentence(task, now)
+      return <li key={task.id}>{renaming(task) ?? <div className="ambio-session-row" data-session={id} data-selected={!!id && id === currentId || undefined} data-over={!delegationLive(task) || undefined}
+        onPointerEnter={() => onHover(id ?? null)} onPointerLeave={() => onHover(null)}
+        onContextMenu={event => { event.preventDefault(); if (id) onMenu(id, event.clientX, event.clientY) }}>
+        <button type="button" className="ambio-session-row__open" disabled={!id} aria-current={!!id && id === currentId || undefined}
+          aria-label={`${task.title}. ${task.role}. ${sentence}`} title={`${task.title}\n${task.role}. ${sentence}`} onClick={() => onOpen(id!)}>
+          <span className="ambio-session-row__title">{task.title}</span>
+        </button>
+        <time data-mark={delegationMark(task)}>{delegationWords(task, now, true)}</time>
+        {delegationLive(task) && <DelegationDot task={task} />}
+      </div>}</li>
+    })}</ul>}
+  </li>
 }
 
 /** Opens an empty conversation in the agent panel. */

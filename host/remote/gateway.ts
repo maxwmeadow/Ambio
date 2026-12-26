@@ -584,10 +584,17 @@ export class RemoteGateway {
 
   /** A conversation's summary again, to a device's feeds, after what it has seen changed. */
   private resendSummary(deviceId: string | undefined, conversationId: string) {
+    if (deviceId) this.relist(conversationId, deviceId)
+  }
+
+  /** A conversation's row again, to one device or to all, when what lists add to it changed and the conversation itself did not. */
+  relist(conversationId: string, deviceId?: string) {
     const summary = this.options.service.store.summary(conversationId)
-    if (!summary || !deviceId) return
+    if (!summary) return
     for (const connection of this.connections) {
-      const feed = connection.deviceId === deviceId ? connection.subscriptions.get('feed') : undefined
+      if (!connection.deviceId || deviceId && connection.deviceId !== deviceId) continue
+      if (!this.options.devices.active(connection.deviceId)?.grants.projects.includes(summary.workspaceId) || !this.carries(connection, conversationId)) continue
+      const feed = connection.subscriptions.get('feed')
       if (feed) this.sendFeed(connection, feed, summary)
     }
   }

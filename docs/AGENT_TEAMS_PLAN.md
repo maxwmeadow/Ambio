@@ -360,24 +360,38 @@ reset (state `waiting-reset`) and the lead is told.
 
 ## 8. In the conversation (the team view)
 
-One conversation shows the lead and every executor:
+A delegation is a conversation of its own (DECISIONS 2026-12-26). The lead's
+chat mentions it in one line, and every place that shows it opens that
+conversation. What a line says, where it goes and the order of tasks are
+shared by the desktop and the phone (`src/shared/teamTasks.ts`).
 
-- **Team header** under the conversation title: the team name, the lead
-  (client and model) and one chip per task with its role, who is doing it
-  and its state (Working, Done, Out of usage until 9 pm, Stopped). Clicking a
-  chip scrolls to its card.
-- **Lead turns** render as today (AgentTurnCard), with the lead's thinking
-  and steps.
-- **Task cards** appear in the lead's turn at the point it delegated (from
-  the `team` tool call): title, role, client and model, state; the child's
-  live activity streams inside (the same AgentTurnCard as any turn, compact,
-  latest steps open while working, folded when done); attempts in a line
-  ("Antigravity ran out at 4:10; Codex continued"); actions: Stop, Message
-  (sends to the child), Open (the child conversation alone).
-- **Wake turns** show as a slim row "Results from Executor returned to the
-  lead" (expandable to the message), not as the person's bubble.
-- Questions and approvals from a child show inside its task card and are
-  counted on the lead in the strip.
+- **In the lead's chat**: one line per delegation, under the turn that handed
+  it out (`delegationsByTurn`): agent logo, role, title, a still dot and time
+  while it works, a tick and how long it took when done. Failed, stopped, needs
+  you and out of usage say so in words. It never moves, docks or expands. A
+  request it waits on shows its card under the line, so the person can answer
+  without leaving the lead.
+- **Running now**: a button beside the agent counts the team's tasks and the
+  background tasks under way, gold when a task needs the person and gone with
+  nothing running. Its list has a Team part and a Background tasks part, each
+  row with its own Stop; a team row opens the conversation.
+- **The delegation's conversation**: the task's title with the lead's title
+  above it as the way back, its own agent in the composer, and the lead's
+  message labelled "From the lead" without Ambio's instructions
+  (`delegationIn`). "X ran out of usage. Y continued." is one line.
+- **Sessions**: the first thing under a lead is one count line, "1 of 7 team
+  tasks working" or "7 team tasks", gold when one needs the person. It is
+  closed at first and opens to the tasks: working and waiting, then the newest
+  finished, dimmer. Opening a delegation unfolds it. Tasks can be renamed there,
+  not pinned or deleted. On the phone one that needs the person is also under
+  Needs you, while its lead stays under Working.
+- **Phone rows**: titles are one line, with the status and time under them; the
+  unread dot is on the right, so it never moves the tree; a folded row says
+  "3 sessions" beside its status. Cards sit 8px from the screen's edges, chats
+  14px, the composer 8px.
+- **Motion**: a line fades in once. Nothing sweeps, pulses or slides.
+- **Wake turns** (results going back to the lead) are not shown; the task's own
+  conversation has them.
 - The composer's Client row lists **Teams** above single clients; the
   closed button shows the team name. Settings → Agents → Teams edits them.
 - **A team can take over an open conversation** (DECISIONS 2026-12-24). Choosing

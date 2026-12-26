@@ -10,6 +10,7 @@ import { taskRunning, type BackgroundTask } from '../backgroundTasks.ts'
 import type { AgentFailure } from '../agentFailure.ts'
 import type { AgentFileTarget } from '../agentFileActivity.ts'
 import type { SentAttachment } from './attachments.ts'
+import type { Delegation } from '../teamTasks.ts'
 
 /** Who asked for something. Every command and decision records one (plan §14.4). */
 export type Principal =
@@ -148,6 +149,14 @@ export interface ConversationTeam {
   working?: boolean
 }
 
+/** The task a conversation is, for the lead that handed it out. */
+export interface ConversationDelegation extends Delegation {
+  /** The lead's conversation. */
+  leadId: string
+  /** The task went on in another conversation, which is the one to list. */
+  moved?: boolean
+}
+
 export interface ConversationSummary {
   id: string
   workspaceId: string
@@ -175,6 +184,8 @@ export interface ConversationSummary {
   teamWaiting?: number
   /** The session that started this one (src/shared/agentSessions.ts). Lists only. */
   parentId?: string
+  /** A team handed it out: it belongs under its lead, and is not a session of its own. Lists only. */
+  delegation?: ConversationDelegation
   /** Messages waiting for the turn under way to end, oldest first (the host sends them). */
   queued?: QueuedMessage[]
   /** How full the agent's context window is, for a client that says. */

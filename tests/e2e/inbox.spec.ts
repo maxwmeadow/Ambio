@@ -213,6 +213,43 @@ test('images, videos and pages the agent links in its reply show there, and miss
     await expect(panel.getByText('gone.png is not on this computer.')).toBeVisible()
     await expect.poll(() => panel.getByRole('button', { name: 'Show Rain front large' }).locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
     await expect(panel.getByText('Image not shown: Layered plan (plan.psd)')).toBeVisible()
+    // The picture itself can be copied. The clipboard is the person's, so the test only takes what would go on it.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('clipboard:write-image')
+      ipcMain.handle('clipboard:write-image', (_event, png: Uint8Array) => { (globalThis as any).copied = Buffer.from(png).subarray(1, 4).toString() })
+    })
+    await image.click({ button: 'right' })
+    const imageMenu = page.getByRole('menu', { name: 'bundle sizes.png' })
+    await expect(imageMenu.getByRole('menuitem')).toHaveText(['Open', 'Add to message', /./, 'Copy image', 'Copy path'])
+    await expect.poll(() => imageMenu.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
+    await page.screenshot({ path: 'test-results/reply-image-menu.png' })
+    await imageMenu.getByRole('menuitem', { name: 'Copy image' }).click()
+    await expect.poll(() => app.evaluate(() => (globalThis as any).copied)).toBe('PNG')
+    // It goes with the next message from its menu, or dragged into the message box.
+    await image.click({ button: 'right' })
+    await imageMenu.getByRole('menuitem', { name: 'Add to message' }).click()
+    const composer = panel.locator('.ambio-inbox__compose')
+    const waiting = composer.locator('.ambio-inbox__chip[data-kind="image"]')
+    await expect(waiting).toHaveText(['bundle sizes.png'])
+    // One already in the message box offers everything but adding it again.
+    await waiting.click({ button: 'right' })
+    await expect(imageMenu.getByRole('menuitem', { name: 'Copy image' })).toBeVisible()
+    await expect(imageMenu.getByRole('menuitem', { name: 'Add to message' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await panel.getByRole('button', { name: 'Show Rain front large' }).locator('img').dragTo(composer.getByRole('textbox', { name: 'Instruction for your agent' }))
+    await expect(waiting).toHaveText(['bundle sizes.png', 'rain front.png'])
+    await page.screenshot({ path: 'test-results/reply-image-attached.png' })
+    // Large, it has the same menu.
+    await image.click()
+    await page.getByRole('dialog', { name: 'Bundle sizes' }).locator('img').click({ button: 'right' })
+    await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Copy image' })).toBeVisible()
+    // Escape closes the menu, then the picture, and leaves the conversation open.
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Bundle sizes' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Bundle sizes' })).toHaveCount(0)
+    await expect(panel).toBeVisible()
     // The video plays from disk and can seek, which needs the media address's byte ranges.
     const video = panel.locator('video[aria-label="The repro"]')
     await expect.poll(() => video.evaluate(v => (v as HTMLVideoElement).duration)).toBeGreaterThan(1.5)
@@ -275,7 +312,40 @@ test('images, videos and pages the agent links in its reply show there, and miss
     await browser.getByRole('button', { name: /^Close / }).first().click()
     await image.click()
     const lightbox = page.getByRole('dialog', { name: 'Bundle sizes' })
-    await expect(lightbox.locator('img')).toBeVisible()
+    const picture = lightbox.locator('img')
+    const stage = (await lightbox.locator('.ambio-image-stage').boundingBox())!
+    const shape = await image.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth / (img as HTMLImageElement).naturalHeight)
+    const whole = async () => {
+      const box = (await picture.boundingBox())!
+      return Math.abs(box.width / box.height - shape) < 0.02 && box.x >= stage.x - 1 && box.y >= stage.y - 1
+        && box.x + box.width <= stage.x + stage.width + 1 && box.y + box.height <= stage.y + stage.height + 1
+    }
+    // It opens whole, in its own shape, also in a window of another shape.
+    await expect(picture).toBeVisible()
+    await expect.poll(whole).toBe(true)
+    await page.screenshot({ path: 'test-results/image-viewer.png' })
+    // Scrolling zooms where the pointer is; dragging moves it; Fit shows it whole again.
+    const before = (await picture.boundingBox())!
+    const spot = { x: before.x + before.width * 0.25, y: before.y + before.height * 0.25 }
+    await page.mouse.move(spot.x, spot.y)
+    for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -120)
+    await expect.poll(async () => (await picture.boundingBox())!.width).toBeGreaterThan(before.width * 2)
+    const near = (await picture.boundingBox())!
+    expect((spot.x - near.x) / near.width).toBeCloseTo(0.25, 1)
+    expect((spot.y - near.y) / near.height).toBeCloseTo(0.25, 1)
+    await page.mouse.down()
+    await page.mouse.move(spot.x - 90, spot.y - 60, { steps: 4 })
+    await page.mouse.up()
+    const moved = (await picture.boundingBox())!
+    expect(near.x - moved.x).toBeCloseTo(90, 0)
+    expect(near.y - moved.y).toBeCloseTo(60, 0)
+    await page.screenshot({ path: 'test-results/image-viewer-zoomed.png' })
+    await lightbox.getByRole('button', { name: 'Fit', exact: true }).click()
+    await expect.poll(whole).toBe(true)
+    await picture.dblclick()
+    await expect.poll(async () => (await picture.boundingBox())!.width).toBeGreaterThan(before.width * 1.2)
+    await page.keyboard.press('0')
+    await expect.poll(whole).toBe(true)
     await page.keyboard.press('Escape')
     await expect(lightbox).toHaveCount(0)
     // A link to a file outside the project, which reads like an address whose scheme is "c:".
@@ -288,7 +358,7 @@ test('images, videos and pages the agent links in its reply show there, and miss
     await expect(linked).toHaveCount(0)
     await link.click({ button: 'right' })
     const menu = page.getByRole('menu', { name: 'repro run.webm' })
-    await expect(menu.getByRole('menuitem')).toHaveText(['Open', /Explorer|Finder|Folder/, 'Copy path'])
+    await expect(menu.getByRole('menuitem')).toHaveText(['Open', 'Add to message', /Explorer|Finder|Folder/, 'Copy path'])
     await page.screenshot({ path: 'test-results/reply-link-menu.png' })
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
@@ -425,7 +495,6 @@ test('long pasted text, a pasted screenshot and files from this computer attach 
     await lightbox.getByRole('button', { name: 'Next image' }).click()
     await expect(lightbox).toHaveAttribute('aria-label', 'diagram.png')
     expect(await lightbox.boundingBox()).toEqual(frame)
-    expect(await lightbox.getByRole('img').evaluate(img => getComputedStyle(img).objectFit)).toBe('contain')
     await expect(lightbox).toContainText('2 of 2')
     await page.screenshot({ path: 'test-results/attachment-lightbox.png' })
     await page.keyboard.press('ArrowRight')

@@ -136,53 +136,76 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await box.fill('Build the widget.')
     await box.press('Enter')
 
-    // One conversation shows the task with who did it, the handoff, and the lead's answer, with no team banner above.
-    // While it works, the task is a row pinned under the conversation.
-    const pinned = inbox.getByRole('group', { name: 'Team tasks in progress' })
-    const working = pinned.getByRole('region', { name: 'Executor task: Build the widget' })
-    await expect(working).toBeVisible({ timeout: 30_000 })
-    // No state label: it says what the agent is doing, and the strip is never squeezed below its rows.
-    await expect(working.locator('.ambio-team__now')).toHaveText('Building the widget.', { timeout: 30_000 })
-    await expect(working.getByRole('status')).not.toContainText(/working/i)
-    expect(await pinned.evaluate(el => el.scrollHeight <= el.clientHeight + 1 && getComputedStyle(el).flexShrink === '0')).toBe(true)
-    await page.screenshot({ path: 'test-results/team-task-pinned.png' })
-    // Done, it takes its place in the conversation, still one row: logo, role, title and state.
-    const task = inbox.getByRole('region', { name: 'Executor task: Build the widget' })
-    await expect(task.getByRole('status').first()).toHaveAccessibleName('Done', { timeout: 60_000 })
-    await expect(task.getByRole('status').first()).not.toContainText('Done')
-    await expect(pinned).toHaveCount(0)
-    const row = task.getByRole('button', { name: /Executor\s*Build the widget/ })
-    await expect(row).toHaveAttribute('aria-expanded', 'false')
-    await expect(task.locator('.ambio-team__logo')).toHaveCount(1)
-    expect((await task.boundingBox())!.height).toBeLessThan(40)
-    await expect(task).not.toContainText('Built the widget in widget.txt.')
-    // Opened, it shows the handoff and the agent's work, with no card or heading of its own.
-    await row.click()
-    await expect(task).toContainText('ran out of usage')
-    await expect(task).toContainText('continued.')
-    await expect(task).toContainText('Built the widget in widget.txt.')
-    await expect(task.locator('.ambio-inbox__reply-heading')).toHaveCount(0)
-    // No footer of buttons: the row's own icon opens the agent's conversation.
-    for (const name of ['Brief', 'Message', 'Open']) await expect(task.getByRole('button', { name, exact: true })).toHaveCount(0)
-    await expect(task.getByRole('button', { name: 'Open the conversation for Build the widget' })).toHaveCount(1)
-    // An agent's reply names its client by its logo.
-    await expect(inbox.locator('.ambio-turn .ambio-inbox__reply-heading .ambio-turn__logo').first()).toBeVisible()
-    await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 30_000 })
-    // The results the lead was given are the task row's; they are not shown again as its prompt.
-    await expect(inbox.getByText('Results from your team.')).toHaveCount(0)
-    // The task sits just above the lead's reply about it, in the same message, not under the one before.
-    const withTask = inbox.locator('article.ambio-inbox__message', { has: page.getByRole('region', { name: 'Executor task: Build the widget' }) })
-    await expect(withTask).toContainText('The widget is built and checked.')
-    await expect(withTask).not.toContainText('I handed the widget to the executor.')
-    const rowBox = (await task.boundingBox())!, replyBox = (await withTask.locator('.ambio-turn').first().boundingBox())!
-    expect(rowBox.y).toBeLessThan(replyBox.y)
-    expect(replyBox.y - (rowBox.y + rowBox.height)).toBeLessThan(18)
-    expect(fs.readFileSync(path.join(root, 'widget.txt'), 'utf8')).toBe('widget\n')
-    // A task's long reply wraps or scrolls inside its own card; the conversation never scrolls sideways.
+    // One still line under the turn that handed it out: who, what, and how long. It never opens in place.
+    const line = inbox.getByRole('button', { name: /^Executor: Build the widget\. / })
+    await expect(line).toHaveAccessibleName(/Working for \d+s\. Open it$/, { timeout: 30_000 })
+    const handedOut = inbox.locator('article.ambio-inbox__message').first()
+    await expect(handedOut).toContainText('I handed the widget to the executor.')
+    await expect(handedOut.locator('.ambio-delegation')).toHaveCount(1)
+    await expect(line.locator('.ambio-delegation__logo')).toHaveCount(1)
+    await expect.poll(() => line.evaluate(el => el.closest('.ambio-delegation')!.getAnimations({ subtree: true }).length)).toBe(0)
+    await expect(inbox.locator('.ambio-team__dock, .ambio-team__task')).toHaveCount(0)
+
+    // What runs now is one list beside the client: each with what it does, its conversation and its Stop.
+    await inbox.getByRole('button', { name: 'Running now, 1' }).click()
+    const running = inbox.getByRole('dialog', { name: 'Running now' }).getByRole('region', { name: 'Team task: Build the widget' })
+    await expect(running).toContainText('Executor, Building the widget.', { timeout: 30_000 })
+    await expect(running.getByRole('button', { name: 'Stop Build the widget' })).toBeVisible()
+    await expect.poll(() => inbox.locator('.ambio-running').evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
+    await page.screenshot({ path: 'test-results/team-running-now.png' })
+    await page.keyboard.press('Escape')
+
+    // In Sessions one line under the lead counts its tasks; they unfold a level deeper.
+    await page.getByRole('button', { name: /^Sessions/ }).first().click()
+    const sessions = page.getByRole('navigation', { name: 'Sessions in this project' })
+    const count = sessions.getByRole('button', { name: /^1 team task working, handed out by / })
+    await expect(count).toHaveAttribute('aria-expanded', 'false')
+    await expect(sessions.getByRole('button', { name: /^Build the widget\. / })).toHaveCount(0)
+
+    // The line opens the delegation's own conversation, and shows where it sits.
+    await line.click()
+    await expect(inbox.getByRole('heading', { name: 'Build the widget', exact: true })).toBeVisible()
+    const row = sessions.getByRole('button', { name: /^Build the widget\. Executor\. / })
+    await expect(row).toHaveAttribute('aria-current', 'true')
+    await expect(count).toHaveAttribute('aria-expanded', 'true')
+    const brief = inbox.locator('.ambio-inbox__user')
+    await expect(brief).toHaveCount(1)
+    await expect(brief).toContainText('FROM THE LEAD')
+    await expect(brief.locator('p')).toHaveText('Build the widget in widget.txt and report what you did.')
+    await expect(inbox.getByText(/ran out of usage\. .+ continued\./)).toBeVisible()
+    await expect(inbox).not.toContainText('one task for the lead')
+    await expect(inbox).not.toContainText('Role message')
+    // Its own agent, not the team, takes what is written here.
+    await expect(setup.trigger).toContainText('Claude Code')
+    await expect(setup.trigger).not.toContainText('Opus plans')
+    await expect.poll(() => sessions.evaluate(el => el.getAnimations({ subtree: true }).filter(a => a.effect?.getTiming().iterations !== Infinity).length)).toBe(0)
+    await page.screenshot({ path: 'test-results/team-delegation-working.png' })
+    await expect(inbox.getByText('Built the widget in widget.txt.').first()).toBeVisible({ timeout: 60_000 })
+    // Its long reply wraps or scrolls inside its own card; the conversation never scrolls sideways.
     const history = inbox.getByLabel('Messages')
     expect(await history.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
-    const card = await task.boundingBox(), panel = await history.boundingBox()
-    expect(card!.x + card!.width).toBeLessThanOrEqual(panel!.x + panel!.width + 0.5)
+
+    // The lead's title is the way back. Its line is where it was, now with a tick and the time it took.
+    await inbox.getByRole('button', { name: /^Handed out by .+\. Open it$/ }).click()
+    await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 30_000 })
+    await expect(line).toHaveAccessibleName(/Done in \d+s\. Open it$/)
+    await expect(line.locator('.ambio-delegation__tick')).toHaveCount(1)
+    await expect(handedOut.locator('.ambio-delegation')).toHaveCount(1)
+    await expect(inbox.locator('.ambio-delegation')).toHaveCount(1)
+    expect((await line.boundingBox())!.height).toBeLessThan(40)
+    await expect(inbox.getByRole('button', { name: /^Running now/ })).toHaveCount(0)
+    await expect(sessions.getByRole('button', { name: /^1 team task, handed out by / })).toBeVisible()
+    // The results the lead was given are the delegation's; they are not shown again as its prompt.
+    await expect(inbox.getByText('Results from your team.')).toHaveCount(0)
+    // An agent's reply names its client by its logo.
+    await expect(inbox.locator('.ambio-turn .ambio-inbox__reply-heading .ambio-turn__logo').first()).toBeVisible()
+    expect(fs.readFileSync(path.join(root, 'widget.txt'), 'utf8')).toBe('widget\n')
+
+    // A delegation is renamed like any conversation, and is not deleted on its own.
+    await row.click({ button: 'right' })
+    const menu = page.getByRole('menu', { name: 'Actions for Build the widget' })
+    await expect(menu.getByRole('menuitem')).toHaveCount(1)
+    await page.keyboard.press('Escape')
     // The conversation keeps its team: the reply box names it, not the lead's client and model.
     await expect(setup.trigger).toContainText('Opus plans')
     await setup.showRows()
@@ -252,7 +275,7 @@ test('a conversation with one agent is handed to a team, and stays the same conv
     await box.press('Enter')
     await expect(inbox.getByText('Finished it myself.').first()).toBeVisible({ timeout: 30_000 })
     await expect(inbox.getByText('Look at the widget.').first()).toBeVisible()
-    await expect(inbox.getByText('Build the widget', { exact: true }).first()).toBeVisible()
+    await expect(inbox.getByRole('button', { name: /^Executor: Build the widget\. Done/ })).toBeVisible()
     await expect(setup.trigger).not.toContainText('Opus leads')
     expect(fs.readFileSync(journal, 'utf8')).toMatch(/working alone \(endpoint missing, session continued\)/)
     // And the team can have it again.

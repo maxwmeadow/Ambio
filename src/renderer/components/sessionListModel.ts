@@ -2,6 +2,7 @@ import type { CheckoutStatus } from '../../shared/types'
 import { agentIdentity } from '../canvas/agentCursors.ts'
 import { branchLabel } from './branchMapModel.ts'
 import type { Preference } from '../store/conversationPreferences.ts'
+import { teamLine, type Delegation } from '../../shared/teamTasks.ts'
 
 /**
  * The Sessions list in the left drawer: every conversation, newest activity
@@ -11,6 +12,9 @@ import type { Preference } from '../store/conversationPreferences.ts'
  */
 
 export type SessionState = 'needs-you' | 'working' | 'failed' | 'unread' | 'idle'
+
+/** A team's delegation, listed under its lead. `rowId` is its conversation's, once it has one. */
+export interface TeamRow extends Delegation { rowId?: string }
 
 export interface Session {
   id: string
@@ -37,8 +41,8 @@ export interface Session {
   asking?: string
   /** The person pinned it: it stays first until unpinned. */
   pinned: boolean
-  /** A team's lead: how many of its tasks are working (AGENT_TEAMS_PLAN §8). */
-  team?: { tasks: number; working: number }
+  /** A team's lead: what it handed out (AGENT_TEAMS_PLAN §8). */
+  team?: TeamRow[]
 }
 
 export interface SessionInput {
@@ -56,7 +60,7 @@ export interface SessionInput {
   /** Where it works; the project's folder when it does not say. */
   rootPath?: string
   asking?: string
-  team?: { tasks: number; working: number }
+  team?: TeamRow[]
 }
 
 export interface SessionNode { session: Session; children: SessionNode[] }
@@ -139,7 +143,7 @@ export function sessionsNotice(inputs: readonly SessionInput[]): { asking: numbe
 
 /** What a session is doing, in words. `activity` is what its agent does now. */
 export function sessionSentence(session: Session, activity?: string): string {
-  const team = session.team ? `. Team: ${session.team.working} of ${session.team.tasks} tasks working` : ''
+  const team = session.team ? `. ${teamLine(session.team).text}` : ''
   const questions = session.questions ? `. ${session.questions === 1 ? '1 question' : `${session.questions} questions`} to answer when you like` : ''
   return `${stateSentence(session, activity)}${questions}${team}`
 }

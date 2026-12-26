@@ -1,6 +1,6 @@
 import { Chevron } from './ui/Chevron'
 
-type IconName = 'close' | 'enlarge' | 'shrink' | 'play' | 'pause' | 'sound' | 'muted' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'open' | 'copy' | 'help' | 'search' | 'agent' | 'system-open' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic' | 'fork' | 'tasks'
+type IconName = 'terminal' | 'close' | 'enlarge' | 'shrink' | 'play' | 'pause' | 'sound' | 'muted' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'open' | 'copy' | 'help' | 'search' | 'agent' | 'system-open' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic' | 'fork' | 'tasks'
 
 const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
   shrink: <path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5" />,
@@ -16,6 +16,7 @@ const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
   sheet: <><path d="M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h5" /></>,
   canvas: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11" /></>,
   map: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M7 7h4v10H7zM15 7h2v4h-2zM15 15h2v2h-2z" /></>,
+  terminal: <path d="m5 7 5 5-5 5M12 18h7" />,
   check: <path d="m5 12 4 4L19 6" />,
   open: <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />,
   fork: <><circle cx="6" cy="5" r="2" /><circle cx="18" cy="5" r="2" /><circle cx="12" cy="19" r="2" /><path d="M6 7v1a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4V7M12 12v5" /></>,

@@ -3,7 +3,7 @@ import { Redirect, router, useIsFocused } from 'expo-router'
 import { ActivityIndicator, Pressable, RefreshControl, SectionList, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { inboxSections } from '@shared/remote/inbox.ts'
-import { homeSections, liveActivity, sessionKey, singleQuestion, type Session } from '@shared/remote/liveInbox.ts'
+import { homeSections, liveActivity, sessionKey, singleQuestion, teamsApart, type Session } from '@shared/remote/liveInbox.ts'
 import { useFiling } from '../remote/inbox'
 import { InboxQuestion } from '../ui/InboxQuestion'
 import { RenameForm } from '../ui/RenameSheet'
@@ -112,6 +112,7 @@ export default function Home() {
   const { placement, file } = useFiling(computers.map(entry => entry.paired.host.id))
   const [revealed, setRevealed] = useState('')
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
+  const [openTeams, setOpenTeams] = useState<ReadonlySet<string>>(new Set())
   const [menu, setMenu] = useState<Session>()
   const [undo, setUndo] = useState<{ item: Session; pinned: boolean }>()
   const [composeHeight, setComposeHeight] = useState(52)
@@ -207,6 +208,8 @@ export default function Home() {
     const row = {
       summary: item, project: nameOf(item), now, first: key === 'needs' || index === 0, last: key === 'needs' || index === count - 1,
       nesting: nesting.get(id), onFold: () => setFolded(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next }),
+      team: { open: openTeams.has(id), toggle: () => setOpenTeams(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next }),
+        onTask: (task: Session) => { if (revealed) setRevealed(''); else openConversation(task) } },
       onPress: () => { if (revealed) setRevealed(''); else openConversation(item) },
       actions: key === 'needs' ? undefined : {
         placement: placement(item), revealed: revealed === id, reveal: (show: boolean) => setRevealed(show ? id : ''),
@@ -308,7 +311,7 @@ export default function Home() {
         controls={<SheetSearch label={archiveOnly ? 'Search by title, project or agent' : 'Search sessions'} value={query} onChange={setQuery} />}>
         {!archiveOnly && search && found.map(result => <SearchResultRow key={result.key} result={result} query={search} now={now}
           project={project ? undefined : names.get(keyOf(result.hostId, result.workspaceId))} onPress={() => { closeSearch(); openResult(result, search) }} />)}
-        {!archiveOnly && !search && all.map((item, index, rows) => <ConversationRow key={sessionKey(item)} summary={item} now={now} first={!index} last={index === rows.length - 1}
+        {!archiveOnly && !search && teamsApart(all).own.map((item, index, rows) => <ConversationRow key={sessionKey(item)} summary={item} now={now} first={!index} last={index === rows.length - 1}
           project={nameOf(item)} onPress={() => { closeSearch(); openConversation(item) }} />)}
         {matchingArchive.map(item => (
           <View key={sessionKey(item)} style={styles.byline}>
@@ -343,8 +346,8 @@ const styles = StyleSheet.create({
   title: { color: 'white', flexShrink: 1, letterSpacing: -1.4,
     textShadowColor: '#051d2366', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   panel: { flex: 1, marginTop: -LIP, borderTopLeftRadius: LIP, borderTopRightRadius: LIP, overflow: 'hidden' },
-  heading: { marginTop: 4, marginBottom: 9, marginHorizontal: 22, fontSize: 21, fontWeight: '700', letterSpacing: -0.55 },
-  lead: { marginHorizontal: 16, marginTop: 1, marginBottom: 8 },
+  heading: { marginTop: 4, marginBottom: 9, marginHorizontal: 18, fontSize: 21, fontWeight: '700', letterSpacing: -0.55 },
+  lead: { marginHorizontal: 8, marginTop: 1, marginBottom: 8 },
   byline: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44 },
   name: { fontWeight: '600', flex: 1, fontSize: 15 },
   dock: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 10 },

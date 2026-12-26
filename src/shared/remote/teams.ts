@@ -6,7 +6,8 @@
 
 import { chatRouteModelParts } from '../agentChat.ts'
 import { CHAT_DELIVERY } from '../agentDelivery.ts'
-import { AMBIO_CHAT_CLIENT, canTakeOver, DEFAULT_ROLES, isTeamChoice, roleSlug, TEAM_LIMITS, TEAM_PREFIX, type AgentTeam, type ConversationSeat, type TeamMember, type TeamRole } from '../agentTeams.ts'
+import { AMBIO_CHAT_CLIENT, canTakeOver, DEFAULT_ROLES, isTeamChoice, roleSlug, taskStateWords, TEAM_LIMITS, TEAM_PREFIX, type AgentTeam, type ConversationSeat, type TeamMember, type TeamRole, type TeamTaskState } from '../agentTeams.ts'
+import type { Delegation } from '../teamTasks.ts'
 import type { ConversationTeam } from './changes.ts'
 import type { AgentRouteView } from './routes.ts'
 
@@ -69,22 +70,15 @@ export function runClient(choice: AgentRouteView, conversation?: { client: strin
   return lead === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : lead ?? choice.client
 }
 
-export type TeamTaskState = 'starting' | 'working' | 'waiting-reset' | 'done' | 'failed' | 'stopped'
-
-export interface TeamTaskView {
-  id: string
-  title: string
-  /** The role's name. */
-  role: string
+export interface TeamTaskView extends Delegation {
   /** Who is doing it (or did it last), with its model. */
   who: string
-  state: TeamTaskState
+  /** What its agent is doing now. */
+  now?: string
   /** The task's own conversation, by its desktop id. */
   conversationId?: string
   /** What it reported when it ended. */
   summary?: string
-  /** Approvals and questions waiting in its conversation. */
-  waiting?: number
 }
 
 export interface TeamStateView {
@@ -94,13 +88,6 @@ export interface TeamStateView {
   tasks: TeamTaskView[]
 }
 
-export const TEAM_TASK_WORDS: Record<TeamTaskState, string> = {
-  starting: 'Starting', working: 'Working', 'waiting-reset': 'Out of usage', done: 'Done', failed: 'Failed', stopped: 'Stopped',
-}
-
-/** Still under way, so worth asking again. */
-export const teamTaskActive = (state: TeamTaskState) => state === 'starting' || state === 'working' || state === 'waiting-reset'
-
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const words = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 
@@ -109,12 +96,16 @@ export function parseTeamState(value: unknown): TeamStateView | null {
   if (!record(value) || !words(value.sessionId) || !words(value.name) || typeof value.lead !== 'string' || !Array.isArray(value.tasks)) return null
   const tasks = value.tasks.filter(record).flatMap((task): TeamTaskView[] => {
     if (!words(task.id) || typeof task.title !== 'string' || typeof task.role !== 'string' || typeof task.who !== 'string') return []
-    if (typeof task.state !== 'string' || !(task.state in TEAM_TASK_WORDS)) return []
+    if (typeof task.state !== 'string' || !(task.state in taskStateWords)) return []
     return [{
       id: task.id, title: task.title, role: task.role, who: task.who, state: task.state as TeamTaskState,
       ...(words(task.conversationId) ? { conversationId: task.conversationId } : {}),
       ...(words(task.summary) ? { summary: task.summary } : {}),
       ...(typeof task.waiting === 'number' && task.waiting > 0 ? { waiting: task.waiting } : {}),
+      ...(words(task.client) ? { client: task.client } : {}),
+      ...(words(task.now) ? { now: task.now } : {}),
+      ...(typeof task.createdAt === 'number' ? { createdAt: task.createdAt } : {}),
+      ...(typeof task.endedAt === 'number' ? { endedAt: task.endedAt } : {}),
     }]
   })
   return { sessionId: value.sessionId, name: value.name, lead: value.lead, tasks }

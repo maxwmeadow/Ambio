@@ -2968,9 +2968,12 @@ test('keeps canvas utility chrome screen-sized, legible, and interactive', async
   await expect(infraTab).toBeVisible()
 
   const minimapBox = (await minimap.boundingBox())!
-  expect(minimapBox.width).toBeCloseTo(160, 0)
+  // It has the shape of the map on screen.
+  const mapBox = (await page.locator('.react-flow').first().boundingBox())!
+  expect(Math.abs(minimapBox.width - Math.min(200, Math.max(56, 100 * mapBox.width / mapBox.height)))).toBeLessThan(1.5)
   expect(minimapBox.height).toBeCloseTo(100, 0)
   const controlsBox = (await controls.boundingBox())!
+  expect(minimapBox.x - controlsBox.x - controlsBox.width).toBeCloseTo(8, 0)
   const fitBox = (await fit.boundingBox())!
   expect(controlsBox.y).toBeCloseTo(minimapBox.y, 0)
   expect(controlsBox.height).toBeCloseTo(minimapBox.height, 0)

@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Panel } from '@xyflow/react'
+import { Panel, useStore } from '@xyflow/react'
 import { emitCommand } from '../app/commands'
-import { CANVAS_MINIMAP_HEIGHT, CANVAS_MINIMAP_WIDTH } from './minimapGeometry'
+import { CANVAS_MINIMAP_HEIGHT, minimapWidth } from './minimapGeometry'
 
 const AUTO_DEPTH = -1
 const TICK_SPACING = 17
@@ -216,9 +216,10 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
 }
 
 export const CanvasViewControls = memo(function CanvasViewControls({ depth, maxDepth, onDepthChange }: DepthProps) {
+  const besideMinimap = useStore(minimapWidth) + 8
   return <Panel position="top-right" className="ambio-canvas-view nopan nodrag nowheel"
     role="group" aria-label="Canvas view"
-    style={{ height: CANVAS_MINIMAP_HEIGHT, right: CANVAS_MINIMAP_WIDTH + 8, gap: CONTROL_GAP }}>
+    style={{ height: CANVAS_MINIMAP_HEIGHT, right: besideMinimap, gap: CONTROL_GAP }}>
     <DepthRuler depth={depth} maxDepth={maxDepth} onDepthChange={onDepthChange} />
     <button type="button" className="ambio-canvas-view__fit" aria-label="Fit view" title="Fit map to window"
       style={{ height: FIT_SIZE }} onClick={() => emitCommand('view.fitView')}>

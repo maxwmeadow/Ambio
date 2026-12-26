@@ -133,6 +133,9 @@ export function useDraftAttachments(workspaceId: string) {
     add([{ uri, name: `Photo ${at}.jpg`, type: 'image/jpeg', kind: 'image' }])
   }, [add])
 
+  /** An image already in the conversation, from its copy on this phone. */
+  const addImage = useCallback((image: { uri: string; name: string; type?: string }) => add([{ ...image, kind: 'image' }]), [add])
+
   const remove = useCallback((id: string) => {
     files.current.delete(id)
     setItems(current => current.filter(item => item.id !== id))
@@ -152,7 +155,7 @@ export function useDraftAttachments(workspaceId: string) {
   const uploading = items.some(item => item.state === 'uploading')
   const failed = items.some(item => item.state === 'failed')
   const ready = items.filter(item => item.state === 'ready').map(item => item.id)
-  return { items, notice, pick, addPhoto, remove, retry, clear, uploading, failed, ready }
+  return { items, notice, pick, addPhoto, addImage, remove, retry, clear, uploading, failed, ready }
 }
 
 export type DraftAttachments = ReturnType<typeof useDraftAttachments>

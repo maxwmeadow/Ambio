@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { AGENT_ACCESS, CHAT_DELIVERY, accessAtMost, type AgentAccess, type ModelOption } from '../src/shared/agentDelivery.ts'
-import { requestTitle, sessionMessage, sessionNews, sessionRequest, type SessionLink, type SessionNews } from '../src/shared/agentSessions.ts'
+import { requestTitle, saidRequest, sessionMessage, sessionNews, type SessionLink, type SessionNews } from '../src/shared/agentSessions.ts'
 import type { ConversationHit } from '../src/shared/conversationSearch.ts'
 import type { ConversationSummary, EffectiveCapability } from '../src/shared/remote/changes.ts'
 import { effectiveCapability, within } from '../src/shared/remote/routes.ts'
@@ -726,7 +726,7 @@ function turnView(turn: TurnState, max: number, full: boolean) {
   const changed = [...new Set(turn.items.flatMap(item => (item.fileTargets ?? []).filter(target => target.operation !== 'read').map(target => target.path)))]
   return {
     turn: turn.id, at: new Date(turn.at).toISOString(),
-    asked: cut(sessionRequest(turn.request.text).text, full ? max : 2000),
+    asked: cut(saidRequest(turn.request.text).text, full ? max : 2000),
     answer: cut(turn.ended?.answer ?? said.at(-1) ?? '', max),
     ...(turn.ended ? turn.ended.outcome === 'completed' ? {} : { outcome: turn.ended.outcome } : { outcome: 'working' }),
     ...(changed.length ? { changed: changed.slice(0, 40) } : {}),

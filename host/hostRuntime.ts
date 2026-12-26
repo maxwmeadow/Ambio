@@ -15,7 +15,7 @@ import { ChatEngine, chatConversationId, type ChatEngineOptions, type ChatSource
 import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
 import type { EffectHandler } from './effects/effectWorker.ts'
 import type { EffectKind } from './store/hostStore.ts'
-import { isChatConversation, type ConversationSummary } from '../src/shared/remote/changes.ts'
+import { deskConversationId, isChatConversation, type ConversationSummary } from '../src/shared/remote/changes.ts'
 import { AuditLog } from './remote/audit.ts'
 import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
 import { DeviceRegistry } from './remote/devices.ts'
@@ -97,6 +97,8 @@ export class HostRuntime {
   private gateway: RemoteGateway | undefined
   private identity: HostIdentity | undefined
   private problem: string | undefined
+  /** Each team task's conversation, as devices last heard of it. */
+  private readonly delegations = new Map<string, string>()
 
   private constructor(options: HostRuntimeOptions) {
     this.options = options
@@ -128,13 +130,28 @@ export class HostRuntime {
     if (id && title) this.service.report({ kind: 'engine.titled', conversationId: id, title })
   }
 
-  /** A team took a conversation over or left it, or changed (host ids): every client hears who leads it. */
+  /** A team took a conversation over or left it, or changed (host ids): every client hears who leads it, and how its tasks stand. */
   teamed(workspaceId: string, conversationId: string) {
+    this.delegated(workspaceId, conversationId)
     const summary = this.store.summary(conversationId)
     if (summary?.workspaceId !== workspaceId) return
     const team = this.options.team?.(workspaceId, conversationId) ?? null
     // Learning who leads it is not activity: the conversation keeps its place in the lists.
     this.service.reportAll([{ kind: 'engine.teamed', conversationId, team }], summary.updatedAt)
+  }
+
+  /** How a task stands is the team's to know, not its conversation's: lists hear it from here, and its name. */
+  private delegated(workspaceId: string, leadId: string) {
+    for (const task of this.options.teams?.leads(workspaceId).find(lead => lead.conversationId === leadId)?.tasks ?? []) {
+      const summary = this.store.summary(task.conversationId)
+      if (summary?.workspaceId !== workspaceId) continue
+      const stands = JSON.stringify(task)
+      if (this.delegations.get(task.conversationId) === stands) continue
+      this.delegations.set(task.conversationId, stands)
+      const title = this.options.title?.(workspaceId, deskConversationId(task.conversationId))
+      if (title && title !== summary.title) this.service.reportAll([{ kind: 'engine.titled', conversationId: task.conversationId, title }], summary.updatedAt)
+      else this.gateway?.relist(task.conversationId)
+    }
   }
 
   /** Conversations in these projects that match, for the desktop. */

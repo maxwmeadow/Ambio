@@ -374,6 +374,12 @@ person hands it back. Commenting on a page runs a picker in isolated world
 name, a short selector, text) or dragged area, and does not count as taking
 control; the panel captures that area with `capturePage`, saves it as an
 attachment and sends it with the note through `ambio:open-agent-dispatch`.
+Images and files in a conversation reach the message the same way
+(`components/messageFiles.ts`), from their right-click menu (`fileMenu.tsx`) or by
+dragging them to the message box. *Copy image* puts a PNG on the clipboard through
+`clipboard:write-image`. On the phone, holding an image offers the same
+(`mobile/src/ui/ImageMenu.tsx`). An image opens large in `ImageStage.tsx`, whole at
+first, with zoom and pan worked out in `imageView.ts`; the phone uses `ZoomImage.tsx`.
 Only http and https addresses open, plus HTML files on this computer: another
 scheme is refused rather than searched for, and `file:` never opens. An HTML
 file (from a reply's `![caption](page.html)`, `browser:open-page`, or the
@@ -885,12 +891,16 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   through `classifyFailure`. `DeliveryRun.failure` and `conversation.failure`
   carry it; `electron/resumeScheduler.ts` (`~/.ambio/resume.json`) continues the
   conversation after the reset, and the turn shows `UsageLimitNotice`.
-- **View** (`src/renderer/components/TeamView.tsx`): the lead's conversation
-  shows a `TeamTaskCard` after the turn that started each task
-  (`tasksOfTurn`), with the child's live turn (`AgentRunTurn` or the chat's
-  `AgentTurnCard`); results going back to the lead are not shown again. Task
-  conversations leave the conversation list (`childThreads`); the lead's row
-  speaks for them in the Sessions list. Settings → Teams is `AgentTeams.tsx`. Every
+- **View** ([AGENT_TEAMS_PLAN §8](AGENT_TEAMS_PLAN.md)): `src/shared/teamTasks.ts`
+  decides for both apps what a delegation's line says, which turn it follows,
+  the tasks' order and the count line. The desktop draws it with `TeamView.tsx`
+  (lines in the lead's chat), `RunningNow.tsx` (what is under way, with
+  background tasks) and `TeamTasks` in `SessionList.tsx`; the phone with
+  `Team.tsx`, `RunningNow.tsx` and `ConversationRow.tsx`. Every one opens the
+  task's own conversation. The host sends a task's summary with `delegation`
+  (its lead, role, state and times), apart from `parentId`; `homeSections`
+  lists those under the lead. A `moved` delegation went on in another
+  conversation, which is the one listed. Settings → Teams is `AgentTeams.tsx`. Every
   Settings page starts with `SettingsHead` (`components/SettingsPage.tsx`) and
   takes its cards and group headings from `styles/settingsPages.css`.
 
@@ -2252,7 +2262,7 @@ reply takes no message until it exits (`tasksHold`). Team tasks and mapping
 turns are never held. Quitting stops everything; `recoverTasks` ends what a
 crash left running. Each task keeps the message whose turn started it
 (`origin`) and the step that started it (`step`), so that turn shows it running
-after its reply; the composer's Background tasks button lists what runs. A phone
+after its reply; the composer's Running now button lists what runs, with the team's tasks. A phone
 uses `task.list` (with `all` for ended ones), `task.output` and `task.stop`;
 `remoteTasks` (`src/shared/remote/changes.ts`) renames each step to the phone's
 turn item id. Edits made by background agents between turns are not in Review
@@ -3302,7 +3312,8 @@ Electron input/frame/process-memory measurements live in
 SQLite query/JSON benchmark is `internal/db/canvas_scale_bench_test.go`.
 See [testing/CANVAS_SCALE_BASELINES.md](testing/CANVAS_SCALE_BASELINES.md).
 `CanvasMiniMap.tsx` has one React Flow store subscription and renders only admitted
-marks from `minimapGeometry.ts`. Camera updates reuse their geometry. Pointer
+marks from `minimapGeometry.ts`. Its width comes from the map's size in that store
+(`minimapWidth`), which `CanvasViewControls.tsx` reads too to stay beside it. Camera updates reuse their geometry. Pointer
 and wheel navigation translate client coordinates through the SVG transform and
 send the shared camera-navigation event before setting the viewport. A captured
 drag freezes that SVG transform while the viewport mask follows the camera. Native

@@ -81,15 +81,33 @@
 
 /* An image or video at full size. */
 .ambio-lightbox { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 32px; background: light-dark(rgba(12, 18, 16, .72), rgb(0 0 0 / 72%)); }
-/* One size whatever the image, so stepping between images moves nothing; each image fits inside it at its own proportions. */
+/* A video plays in a frame. */
 .ambio-lightbox__frame { display: flex; flex-direction: column; width: min(92vw, 1400px); height: 88vh; margin: 0; border: 1px solid light-dark(#1d2925, var(--dark-stroke)); background: light-dark(#f0eee6, var(--dark-surface)); box-shadow: 0 24px 70px rgba(0, 0, 0, .45); }
 .ambio-lightbox__frame figcaption { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; background: linear-gradient(180deg, light-dark(#4a5a56, var(--dark-surface-hover)) 0%, light-dark(#2c3935, var(--dark-surface)) 100%); color: #fffdf5; font: 600 12px var(--font-ui, sans-serif); }
 .ambio-lightbox__frame figcaption > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-lightbox__frame figcaption button { padding: 3px 9px; border: 1px solid light-dark(#6f807a, var(--dark-stroke)); background: light-dark(#3b4a46, var(--dark-surface-raised)); color: light-dark(#e9efe8, var(--dark-ink)); font: 600 11px var(--font-ui, sans-serif); cursor: pointer; }
 .ambio-lightbox__frame figcaption button:hover { background: light-dark(#4c5d58, var(--dark-surface-raised)); }
 .ambio-lightbox__frame .ambio-lightbox__close { display: grid; place-items: center; width: 26px; height: 24px; padding: 0; }
-.ambio-lightbox__image { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; padding: 8px; background: light-dark(#dcdad2, var(--dark-surface)); }
-.ambio-lightbox__image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ambio-lightbox__image { position: relative; flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: hidden; padding: 8px; background: light-dark(#dcdad2, var(--dark-surface)); }
+/* An image has the whole window, in its own shape, below the title bar's buttons. */
+.ambio-lightbox[data-kind='image'] { display: block; padding: 36px 0 0; background: rgb(8 12 11 / 90%); }
+.ambio-lightbox[data-kind='image'] .ambio-lightbox__frame { width: 100%; height: 100%; border: 0; background: none; box-shadow: none; }
+.ambio-lightbox[data-kind='image'] figcaption { min-height: 44px; margin-bottom: 10px; padding: 0 14px 0 18px; background: #121917; }
+.ambio-lightbox[data-kind='image'] .ambio-lightbox__image { padding: 0; background: none; }
+.ambio-lightbox[data-kind='image'] .ambio-lightbox__image p { color: #c9d4cf; }
+.ambio-image-stage { position: absolute; inset: 0 14px 54px; overflow: hidden; touch-action: none; user-select: none; }
+.ambio-image-stage[data-larger] { cursor: grab; }
+.ambio-image-stage[data-larger]:active { cursor: grabbing; }
+.ambio-image-stage img { position: absolute; top: 0; left: 0; display: block; max-width: none; }
+.ambio-image-zoom { position: absolute; bottom: 10px; left: 50%; display: flex; align-items: center; height: 34px; padding: 0 4px; border: 1px solid rgb(255 255 255 / 18%); border-radius: 4px; background: rgb(24 32 30 / 90%); color: #f0f1ec; translate: -50% 0; }
+.ambio-image-zoom button { display: grid; place-items: center; min-width: 28px; height: 26px; padding: 0 7px; border: 0; border-radius: 3px; background: none; color: inherit; font: 600 12px var(--font-ui, sans-serif); cursor: pointer; }
+.ambio-image-zoom button:hover:not(:disabled) { background: rgb(255 255 255 / 12%); }
+.ambio-image-zoom button:disabled { opacity: .4; cursor: default; }
+.ambio-image-zoom button:focus-visible { outline: 2px solid var(--dark-focus, #9de3cd); outline-offset: -1px; }
+.ambio-image-zoom output { min-width: 46px; font: 600 12px var(--font-ui, sans-serif); font-variant-numeric: tabular-nums; text-align: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-image-stage img[data-gliding] { transition: width 160ms ease-out, height 160ms ease-out, transform 160ms ease-out; }
+}
 .ambio-lightbox__image p { margin: 0; color: light-dark(#5f6f67, var(--dark-ink-muted)); font: 12px var(--font-ui, sans-serif); }
 .ambio-inbox__targets span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-inbox__targets .ambio-inbox__chip { overflow: visible; }

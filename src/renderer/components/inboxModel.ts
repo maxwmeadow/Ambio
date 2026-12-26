@@ -112,10 +112,10 @@ export function requestText(text: string): string {
  * A turn as the person wrote it, and whether it was a /plan turn. A mapping
  * turn reads as its title and is labelled as nothing in particular.
  */
-export function turnRequest(message: { note: string; plan?: boolean }): { plan: boolean; text: string; forked?: boolean; from?: SessionSender } {
+export function turnRequest(message: { note: string; plan?: boolean }): { plan: boolean; text: string; forked?: boolean; from?: SessionSender; lead?: { tookOver?: string } } {
   if (message.note.startsWith(MAPPING_CONTRACT)) return { plan: false, text: MAPPING_TITLE }
-  const { text, forked, from } = saidRequest(message.note)
-  return { plan: message.plan === true, text, ...(forked ? { forked } : {}), ...(from ? { from } : {}) }
+  const { text, forked, from, lead } = saidRequest(message.note)
+  return { plan: message.plan === true, text, ...(forked ? { forked } : {}), ...(from ? { from } : {}), ...(lead ? { lead } : {}) }
 }
 
 /**

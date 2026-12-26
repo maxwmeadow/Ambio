@@ -5,8 +5,9 @@
  * The effective capability of a new turn is computed here from its route,
  * never taken from the client.
  */
-import { deskConversationId, type CommittedChange, type ConversationSummary, type Principal } from '../../src/shared/remote/changes.ts'
+import { deskConversationId, type CommittedChange, type ConversationDelegation, type ConversationSummary, type Principal } from '../../src/shared/remote/changes.ts'
 import type { InstructionFileText, InstructionSaveResult, MemoryNoteText, MemorySaveResult, MemoryView, TurnSavedNotes } from '../../src/shared/memory.ts'
+import type { Delegation } from '../../src/shared/teamTasks.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
@@ -120,8 +121,8 @@ export interface ComputerReads {
     /** The team that leads a conversation (by its host id), with who leads it now and the levels its members were given. */
     leading?(workspaceId: string, conversationId: string): LeadingTeam | undefined
     stop(sessionId: string, taskId: string): Promise<unknown>
-    /** Every lead conversation in a project, with its tasks' conversations (desktop ids). */
-    leads(workspaceId: string): Array<{ conversationId: string; tasks: string[] }>
+    /** Every lead conversation in a project, with each conversation its tasks ran in (host ids). */
+    leads(workspaceId: string): Array<{ conversationId: string; tasks: LeadTask[] }>
     /** A saved team in full, to change it from another device. */
     get?(id: string): AgentTeam | undefined
     /**
@@ -131,6 +132,9 @@ export interface ComputerReads {
     save?(team: AgentTeam, access?: Record<string, AgentAccess>): TeamOffer
   }
 }
+
+/** A conversation a team's task ran in: the task, and whether it went on in another one. */
+export type LeadTask = Delegation & { conversationId: string; moved?: boolean }
 
 /** The team that leads a conversation now. */
 export interface LeadingTeam {
@@ -902,28 +906,35 @@ export class RemoteCommands {
     const reader = ownerOf(principal)
     const seen = this.service.store.seen(reader)
     const floor = principal.kind === 'device' ? this.service.store.devicePairedAt(principal.deviceId) ?? 0 : 0
-    const leads = new Map<string, Map<string, string[]>>()
-    const tasksOf = (summary: ConversationSummary) => {
-      if (!this.computer.teams) return []
-      let ofProject = leads.get(summary.workspaceId)
-      if (!ofProject) {
-        ofProject = new Map(this.computer.teams.leads(summary.workspaceId).map(lead => [lead.conversationId, lead.tasks]))
-        leads.set(summary.workspaceId, ofProject)
+    // Per project: the tasks each lead handed out, and the task each conversation is.
+    const projects = new Map<string, { led: Map<string, LeadTask[]>; delegations: Map<string, ConversationDelegation> }>()
+    const teamsIn = (workspaceId: string) => {
+      let found = projects.get(workspaceId)
+      if (!found) {
+        const leads = this.computer.teams?.leads(workspaceId) ?? []
+        found = {
+          led: new Map(leads.map(lead => [lead.conversationId, lead.tasks])),
+          delegations: new Map(leads.flatMap(lead => lead.tasks.map(({ conversationId, ...task }) => [conversationId, { ...task, leadId: lead.conversationId }] as const))),
+        }
+        projects.set(workspaceId, found)
       }
-      return ofProject.get(summary.id) ?? []
+      return found
     }
     return summaries.map(summary => {
       const ended = summary.lastEndedAt
-      const unread = !!ended && summary.status === 'idle' && ended > Math.max(floor, seen.get(summary.id) ?? 0)
-      const teamWaiting = tasksOf(summary).reduce((sum, task) => sum + (this.service.store.summary(task)?.waiting ?? 0), 0)
+      const { led, delegations } = teamsIn(summary.workspaceId)
+      const delegation = delegations.get(summary.id)
+      // A task's lead reports its result, so its end is not news of its own.
+      const unread = !delegation && !!ended && summary.status === 'idle' && ended > Math.max(floor, seen.get(summary.id) ?? 0)
+      const teamWaiting = (led.get(summary.id) ?? []).reduce((sum, task) => sum + (this.service.store.summary(task.conversationId)?.waiting ?? 0), 0)
       const parentId = this.computer.startedBy?.(summary.workspaceId, summary.id)
-      return { ...summary, rev: this.service.store.rev(summary.id), ...(unread ? { unread } : {}), ...(teamWaiting ? { teamWaiting } : {}), ...(parentId ? { parentId } : {}) }
+      return { ...summary, rev: this.service.store.rev(summary.id), ...(unread ? { unread } : {}), ...(teamWaiting ? { teamWaiting } : {}), ...(parentId ? { parentId } : {}), ...(delegation ? { delegation } : {}) }
     })
   }
 
   /** The lead conversation a team task's conversation belongs to, if any. */
   teamLeadOf(workspaceId: string, conversationId: string): string | undefined {
-    return this.computer.teams?.leads(workspaceId).find(lead => lead.tasks.includes(conversationId))?.conversationId
+    return this.computer.teams?.leads(workspaceId).find(lead => lead.tasks.some(task => task.conversationId === conversationId))?.conversationId
   }
 
   /** Whether something other than the person started it: a team's task, or a session an agent started. */

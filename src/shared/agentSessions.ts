@@ -6,6 +6,7 @@
 import { answersLine, questionAnswers } from './agentQuestions.ts'
 import { isTaskWake } from './backgroundTasks.ts'
 import { forkedRequest } from './conversationFork.ts'
+import { readLeadMessage } from './teamTasks.ts'
 
 /** One session another one started. Ids are the host's (`chat:<id>` for Ambio chat). */
 export interface SessionLink {
@@ -66,10 +67,12 @@ export function sessionNewsLine(text: string): string {
 /** A turn nobody wrote, as the one line that says what began it: a finished background task, or news from other sessions. */
 export const turnNotice = (text: string): string | undefined => isTaskWake(text) ? text : isSessionNews(text) ? sessionNewsLine(text) : undefined
 
-/** What was said in a message, without what Ambio put around it. */
-export function saidRequest(text: string): { text: string; forked: boolean; from?: SessionSender } {
+/** What was said in a message, without what Ambio put around it. `lead`: a team's lead wrote it, to the agent doing its task. */
+export function saidRequest(text: string): { text: string; forked: boolean; from?: SessionSender; lead?: { tookOver?: string } } {
   const { text: said, forked } = forkedRequest(text)
   const answers = questionAnswers(said)
   if (answers) return { text: answersLine(answers), forked }
+  const brief = readLeadMessage(said)
+  if (brief) return { text: brief.text, forked, lead: brief.tookOver ? { tookOver: brief.tookOver } : {} }
   return { ...sessionRequest(said), forked }
 }

@@ -1,0 +1,41 @@
+/* What this conversation started that is under way (components/RunningNow.tsx):
+   the button beside the client, and the list it opens. */
+.ambio-running { flex: none; }
+.ambio-inbox .ambio-inbox__icon.ambio-running__toggle { display: inline-flex; align-items: center; gap: 4px; width: auto; min-width: 25px; height: 28px; padding: 0 5px; color: var(--inbox-accent); }
+.ambio-inbox .ambio-inbox__icon.ambio-running__toggle[aria-expanded='true'] { background: light-dark(#d2ded2, var(--dark-surface)); color: var(--inbox-accent); }
+.ambio-inbox .ambio-inbox__icon.ambio-running__toggle[data-gold] { color: light-dark(#7d5a10, var(--dark-gold)); }
+.ambio-running__count { font: 700 10px var(--font-mono, monospace); }
+/* Placed in the message box, over the client, so a narrow panel holds it whole. */
+.ambio-running__panel { position: absolute; z-index: 20; bottom: 44px; left: 44px; box-sizing: border-box; width: min(390px, calc(100% - 52px)); max-height: 360px; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; padding: 8px 6px 6px; border: 1px solid light-dark(#cfd7cc, var(--dark-stroke)); border-radius: 6px; background: light-dark(#f6f5ef, var(--dark-surface-raised)); box-shadow: 0 10px 28px -14px light-dark(#2f4c4066, rgb(0 0 0 / 0.6)); }
+.ambio-running__panel h3 { margin: 2px 8px 4px; color: light-dark(#53635a, var(--dark-ink-muted)); font: 700 9px var(--font-mono, monospace); letter-spacing: .06em; text-transform: uppercase; }
+.ambio-running__panel section + h3 { margin-top: 8px; }
+.ambio-running__head { display: flex; align-items: center; border-radius: 5px; }
+.ambio-running__head:hover { background: light-dark(#e4e9df, var(--dark-surface-hover)); }
+.ambio-inbox .ambio-running__open { display: grid; flex: 1; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 0 9px; min-width: 0; min-height: 42px; padding: 5px 8px; border: 0; background: none; color: light-dark(#1f332c, var(--dark-ink)); text-align: left; cursor: pointer; }
+.ambio-inbox .ambio-running__open:disabled { cursor: default; opacity: 1; }
+.ambio-running__mark { display: grid; grid-row: 1 / span 2; place-items: center; color: light-dark(#5f7a6d, var(--dark-ink-muted)); }
+.ambio-running__mark .ambio-connector-logo { display: contents; }
+.ambio-running__logo { display: block; width: 16px; height: 16px; object-fit: contain; }
+.ambio-running__open strong { grid-column: 2; overflow: hidden; font: 600 12.5px/1.35 var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; }
+.ambio-running__open small { grid-column: 2; overflow: hidden; color: light-dark(#5a6d63, var(--dark-ink-muted)); font: 400 11.5px/1.35 var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; }
+.ambio-running__open small[data-gold] { color: light-dark(#7d5a10, var(--dark-gold)); }
+.ambio-running__open time { grid-row: 1 / span 2; grid-column: 3; color: light-dark(#5a6d63, var(--dark-ink-muted)); font: 500 11.5px var(--font-ui, sans-serif); font-variant-numeric: tabular-nums; }
+/* With nothing under it, the title sits level with the mark. */
+.ambio-running__open strong:not(:has(+ small)) { grid-row: 1 / span 2; }
+.ambio-inbox .ambio-running__stop { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin-right: 4px; padding: 0; border: 0; border-radius: 4px; background: none; color: light-dark(#5f7a6d, var(--dark-ink-muted)); cursor: pointer; }
+.ambio-inbox .ambio-running__stop:hover:not(:disabled) { background: light-dark(#f3e2da, var(--dark-surface-red)); color: light-dark(#9b3a2a, var(--dark-red)); }
+.ambio-inbox .ambio-running__stop:disabled { opacity: .5; cursor: default; }
+.ambio-inbox .ambio-running__open:focus-visible, .ambio-inbox .ambio-running__stop:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: -2px; }
+.ambio-running__body { padding: 2px 8px 8px 33px; }
+.ambio-running__output { max-height: 180px; margin: 0; padding: 7px 9px; overflow: auto; border-radius: 4px; color: light-dark(#2f4c40, var(--dark-ink)); background: light-dark(#eef0e8, var(--dark-surface)); font: 11px/1.45 var(--font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ambio-running__quiet { margin: 0; color: light-dark(#5a6d63, var(--dark-ink-muted)); font-size: 12px; }
+.ambio-running__error { margin: 0; padding: 0 8px 6px 33px; color: light-dark(#9b3a2a, var(--dark-red)); font-size: 12px; }
+/* It arrives when something starts running, and its list rises from it, the
+   way menus arrive: once, by opacity and translate only, so the compositor
+   moves it and nothing is laid out again. It leaves at once. */
+@keyframes ambioRunningIn { from { opacity: 0; translate: -6px 0; } }
+@keyframes ambioRunningPanelIn { from { opacity: 0; translate: 0 4px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-running { animation: ambioRunningIn var(--panel-enter) backwards; }
+  .ambio-running__panel { animation: ambioRunningPanelIn var(--panel-enter) backwards; }
+}

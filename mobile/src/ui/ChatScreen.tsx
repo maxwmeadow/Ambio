@@ -14,7 +14,7 @@ import { MatchStepper, RevealMatch } from './Marks'
 import { useMatches, type WantedMatch } from './useMatches'
 import { tap } from './feedback'
 import { useAutoFollow, useFollowAction } from '../remote/lookout'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated'
 import { router } from 'expo-router'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native'
@@ -47,10 +47,13 @@ import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
 import { AgentTodosButton, useAgentTodos } from './AgentTodos'
 import { type SavedNoteActions, useMayEdit, useReloadOnReturn, useSavedNotes } from './Memory'
-import { BackgroundTasksButton, taskEndWords, useBackgroundTasks } from './BackgroundTasks'
+import { RunningNowButton, taskEndWords, useBackgroundTasks } from './RunningNow'
 import { ContextGauge } from './ContextGauge'
 import { isTaskWake, taskRunning } from '@shared/backgroundTasks.ts'
-import { TeamTasks } from './TeamTasks'
+import { TeamTaskLine, useTeam } from './Team'
+import { AttachImage } from './ImageMenu'
+import { CHAT_DELIVERY } from '@shared/agentDelivery.ts'
+import { delegationLive, delegationOrder, delegationsByTurn } from '@shared/teamTasks.ts'
 import { agentsFor, continuesConversation, leavesTeam, runClient, waitsForTeam } from '@shared/remote/teams.ts'
 import { type, usePalette } from './theme'
 
@@ -209,6 +212,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   // Past the relay allowance: reading, stopping and deciding still work; new messages wait.
   const paused = status.kind === 'online' ? status.paused : undefined
   const canConverse = !!paired?.grants.converse
+  const canAttach = canConverse && !!workspaceId && !!agent && agent.client !== CHAT_DELIVERY
   const project = projects.find(item => item.id === workspaceId)?.name ?? (isNew && canPickProject ? 'Choose a project' : 'Project unavailable')
   const host = paired?.host.name ?? 'your computer'
 
@@ -221,6 +225,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   useReloadOnReturn(reloadSaved)
   const mayEdit = useMayEdit()
   const tasks = useBackgroundTasks(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended, working)
+  const team = useTeam(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended, working)
+  // Each delegation stays under the turn that handed it out.
+  const handed = useMemo(() => delegationsByTurn(team?.tasks ?? [], turns), [team?.tasks, turns])
   const todos = useAgentTodos(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, turns.length, ended, working)
   // Each running task shows on the turn that started it; an ended one is a note after the turn it ended in.
   const taskViews = useMemo(() => {
@@ -372,8 +379,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const marker = useReadMarker(conversationId, state, stale, !!explorer || handoff || search || renaming || !!selected, transcript.away)
 
   const summary = state?.summary ?? (conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined)
-  // Only the list says which session started one.
-  const parentId = conversationId ? remote?.feedSummary(workspaceId, conversationId)?.parentId : undefined
+  // Only the list says which session started one, or which lead handed it out.
+  const listed = conversationId ? remote?.feedSummary(workspaceId, conversationId) : undefined
+  const parentId = listed?.delegation?.leadId ?? listed?.parentId
   const parent = parentId ? remote?.feedSummary(workspaceId, parentId) : undefined
   const title = isNew && fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
   const loading = !!conversationId && !state && !opening && online
@@ -448,21 +456,18 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {!!refused && <Text accessibilityRole="alert" style={[type.small, { color: palette.muted }]}>{refused.message}</Text>}
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
-            {state && <RevealMatch.Provider value={transcript.reveal}>
-              {turns.map(turn => <TurnView key={turn.id} turn={turn} old={!turn.ended && (updating || (behind && phase === 'idle'))} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
+            {state && <AttachImage.Provider value={canAttach ? attachments.addImage : undefined}><RevealMatch.Provider value={transcript.reveal}>
+              {turns.map((turn, index) => <Fragment key={turn.id}><TurnView turn={turn} index={index} old={!turn.ended && (updating || (behind && phase === 'idle'))} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => !item.pinned && (item.kind === 'permission' || item.kind === 'question'))}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
-                resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
+                resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />
+                {handed[index]?.map(task => <TeamTaskLine key={task.id} task={task} workspaceId={workspaceId} />)}
+              </Fragment>)}
               {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
                 <View style={styles.resume}>
                   <Button label="Continue now" kind="secondary" disabled={busy || !online || !!paused} onPress={() => { void resumeAct('resume.now') }} />
                   {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
                 </View>
-              )}
-              {!isNew && !!conversationId && (
-                <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
-                  canStop={!!paired?.grants.converse && online}
-                  onStop={task => { tap(); void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
               )}
               {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
                 attention === custom
@@ -475,7 +480,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               ))}
               {unread.map(entry => <AnswerRecord key={entry.id} received={false} agent={agentName(client ?? '')}
                 answer={{ id: entry.id, question: entry.question, answer: entry.text, ...entry.pinned }} />)}
-            </RevealMatch.Provider>}
+            </RevealMatch.Provider></AttachImage.Provider>}
           </ScrollView>
           {/* What scrolls under the header fades out instead of being cut off. */}
           <View pointerEvents="none" style={[styles.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${paper}, ${paper}cc 35%, ${paper}00)` }]} />
@@ -532,7 +537,8 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
                   placeholder={paused ? `Relay paused until ${new Date(paused.until).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}` : isNew ? (agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : agent ? `Message ${agent.team ? agent.label : agentName(agent.client)}` : `Work on ${host}`}
                   accessNote={agent ? accessNote(agent, preferences) : undefined}
                   attachments={workspaceId && !sendingFirst ? attachments : undefined} commands={fork || reply || attachedFile ? undefined : commands.data}
-                  beside={!isNew && !!workspaceId && !!conversationId && <><AgentTodosButton list={todos} working={working} /><BackgroundTasksButton workspaceId={workspaceId} conversationId={conversationId}
+                  beside={!isNew && !!workspaceId && !!conversationId && <><AgentTodosButton list={todos} working={working} /><RunningNowButton workspaceId={workspaceId} conversationId={conversationId}
+                    team={delegationOrder(team?.tasks.filter(delegationLive) ?? [])} onStopTeam={task => { tap(); void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }}
                     tasks={tasks.filter(taskRunning)} working={working} busy={busy} canStop={!!paired?.grants.converse && online}
                     onStop={task => { tap(); void run('task.stop', { workspaceId, conversationId, taskId: task.id }) }} /></>} />
               )}
@@ -562,12 +568,12 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   top: { position: 'absolute', top: 0 },
   fade: { position: 'absolute', top: 0, left: 0, right: 0, height: FADE },
-  content: { paddingHorizontal: 20, paddingTop: FADE - 4, paddingBottom: 16, gap: 20 },
+  content: { paddingHorizontal: 14, paddingTop: FADE - 4, paddingBottom: 16, gap: 20 },
   empty: { flex: 1, paddingHorizontal: 20 },
   balance: { flex: 0.24 },
   welcome: { flex: 1, justifyContent: 'center', width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center' },
   prompt: { marginTop: 16, letterSpacing: -1 },
   projectCard: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   projectTitle: { flexShrink: 1, textAlign: 'center' },
-  footer: { paddingHorizontal: 14, paddingTop: 6, gap: 8 },
+  footer: { paddingHorizontal: 8, paddingTop: 6, gap: 8 },
 })

@@ -135,12 +135,13 @@
 }
 
 /* A map too narrow for the buttons and its own controls side by side puts the
-   controls below the buttons. 350px is both and their margins. */
+   controls below the buttons. 260px is both and their margins, with the
+   narrow minimap a map that narrow has. */
 .ambio-project-workbench {
   --drawer-map-width: calc(100vw - var(--drawer-inset) - var(--workbench-sidebar-inset) - var(--detail-panel-inset, 0px));
 }
 .ambio-map-workspace :is(.ambio-canvas-minimap, .ambio-canvas-view) {
-  translate: 0 clamp(0px, calc((350px - var(--drawer-map-width)) * 100), var(--drawer-plate-height));
+  translate: 0 clamp(0px, calc((260px - var(--drawer-map-width)) * 100), var(--drawer-plate-height));
 }
 
 /* The right panel covers the map: the drawer stays, and closed its buttons

@@ -17,8 +17,12 @@ import '../styles/agentCursors.css'
 function sessionHome(cursorId: string): Element | null {
   if (!cursorId.startsWith('thread:')) return null
   const id = cursorId.slice('thread:'.length)
-  if (!useAgentSessionStore.getState().sessions.some(session => session.id === id)) return null
-  return document.querySelector(`.ambio-map-workspace [data-session="${CSS.escape(id)}"] .ambio-session-row__logo`)
+  const { sessions } = useAgentSessionStore.getState()
+  // A team's delegation has a row of its own only while its lead's are unfolded.
+  const lead = sessions.find(session => session.team?.some(task => task.rowId === id))
+  if (!lead && !sessions.some(session => session.id === id)) return null
+  const row = (of: string) => document.querySelector(`.ambio-map-workspace [data-session="${CSS.escape(of)}"] :is(.ambio-session-row__logo, .ambio-delegation__dot)`)
+  return row(id) ?? (lead && row(lead.id))
     ?? document.querySelector('.ambio-map-workspace .ambio-drawer-buttons [data-drawer="sessions"]')
 }
 

@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { TeamEngine, TeamEndpoint } from './agentTeams.ts'
+import { readLeadMessage } from '../src/shared/teamTasks.ts'
 
 const CLIENTS = new Set(['claude-code', 'codex', 'antigravity-cli', 'ambio-chat'])
 const member = (client, model) => ({ client, ...(model ? { model } : {}) })
@@ -85,12 +86,14 @@ test('a saved custom role gives its message to the lead and every attempt from t
   assert.match(f.engine.leadBrief(session), /migration-reviewer \(Migration Reviewer\): Check rolling deployments\.\n  Report rollback risks/)
   assert.deepEqual(f.engine.roles(session.id).roles, [{ id: role.id, name: role.name, purpose }])
   await f.engine.delegate(session.id, { role: 'Migration Reviewer', task: 'Review the users migration.' })
-  assert.ok(f.turns[0].text.includes(`Role message:\n${purpose}\n\nReview the users migration.`))
+  assert.ok(f.turns[0].text.includes(`Role message:\n${purpose}\n`))
+  assert.deepEqual(readLeadMessage(f.turns[0].text), { text: 'Review the users migration.' })
 
   f.engine.save({ ...team, roles: [{ ...role, purpose: 'Use for a new conversation.' }] })
   await f.end(f.turns[0].threadId, { state: 'failed', failure: usage })
   assert.equal(f.turns[1].member.client, 'codex')
-  assert.ok(f.turns[1].text.includes(`Role message:\n${purpose}\n\nThe task:\nReview the users migration.`))
+  assert.ok(f.turns[1].text.includes(`Role message:\n${purpose}\n`))
+  assert.deepEqual(readLeadMessage(f.turns[1].text), { text: 'Review the users migration.', tookOver: 'antigravity-cli gemini-4-hydrogen ran out of usage' })
 })
 
 test('a lead cannot name a model, and runs at most the team\'s tasks at once', async t => {

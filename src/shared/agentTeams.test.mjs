@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   canTakeOver,
-  AMBIO_CHAT_CLIENT, TEAM_LIMITS, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, taskPlaces, teamClientIds, teamIdOf, teamLead, validateTeam, wakeTaskIds,
+  AMBIO_CHAT_CLIENT, TEAM_LIMITS, delegationIn, delegationOf, isTeamChoice, isTeamWake, newTeam, sessionLedBy, teamClientIds, teamIdOf, teamLead, validateTeam,
 } from './agentTeams.ts'
 
 const clients = new Set(['claude-code', 'codex', 'antigravity-cli', AMBIO_CHAT_CLIENT])
@@ -46,44 +46,25 @@ test('a team choice names its team, and a conversation starts on its first lead 
   assert.equal(teamLead(team, () => false), undefined)
 })
 
-test('a finished task sits above the lead’s reply to the results that report it, else after the turn it finished during', () => {
-  const done = (id, endedAt) => ({ ...task(id, 50, [{ endedAt }]), state: 'done', updatedAt: endedAt })
-  const tasks = [done('b', 250), done('a', 120), done('c', 400), task('working', 100)]
-  const turns = [
-    { createdAt: 100, text: 'Build it.' },
-    { createdAt: 260, text: 'Results from your team.\n\n### b (Executor, task b)\nDone.\n\n### a (Executor, task a)\nDone.' },
-    { createdAt: 300, text: 'And the docs.' },
-  ]
-  const ids = place => ({ before: place.before.map(item => item.id), after: place.after.map(item => item.id) })
-  assert.deepEqual(taskPlaces(tasks, turns).map(ids), [
-    { before: [], after: [] },
-    { before: ['a', 'b'], after: [] },
-    // Not reported yet, and the pending one is left for the pinned rows.
-    { before: [], after: ['c'] },
-  ])
-  const sessions = [{ lead: { threadId: 'lead' }, tasks }]
+test('a task as the person follows it, and the session a conversation leads or belongs to', () => {
+  const tried = task('a', 50, [{ threadId: 'x', member: { client: 'claude-code' }, endedAt: 90 }, { threadId: '', member: { client: 'codex' }, endedAt: 120 }])
+  assert.deepEqual(delegationOf({ ...tried, state: 'done' }), { id: 'a', title: tried.title, role: tried.roleName, state: 'done', createdAt: 50, client: 'codex', endedAt: 120, conversationId: 'x' })
+  assert.equal(delegationOf({ ...tried, state: 'working' }, 2).endedAt, undefined)
+  assert.equal(delegationOf({ ...tried, state: 'working' }, 2).waiting, 2)
+  const sessions = [{ lead: { threadId: 'lead' }, tasks: [tried] }]
+  assert.equal(delegationIn(sessions, 'x').task, tried)
+  assert.equal(delegationIn(sessions, 'lead'), undefined)
+  assert.equal(delegationIn(sessions, null), undefined)
   assert.equal(sessionLedBy(sessions, 'lead'), sessions[0])
   assert.equal(sessionLedBy(sessions, 'other'), undefined)
   assert.equal(sessionLedBy(sessions, null), undefined)
 })
 
-test('a wake message is known by how it starts, and names its tasks', () => {
+test('a wake message is known by how it starts', () => {
   const text = 'Results from your team.\n\n### Add login (Executor, task t1)\nDone by Codex.\n\n### Review it (Migration Reviewer (SQL), task t2)\nDone.'
   assert.equal(isTeamWake(text), true)
   assert.equal(isTeamWake('An update from your team.\n\nThe executor is out of usage.'), true)
   assert.equal(isTeamWake('Results from the tests are in'), false)
-  assert.deepEqual(wakeTaskIds(text), ['t1', 't2'])
-})
-
-test('a task that changed hands says who ran out and who continued', () => {
-  const name = member => member.client
-  const one = task('a', 0, [{ candidate: 0, member: { client: 'codex' }, threadId: 'x', state: 'working', startedAt: 0 }])
-  assert.equal(handoffWords(one, name), undefined)
-  const two = task('b', 0, [
-    { candidate: 0, member: { client: 'antigravity-cli' }, threadId: 'x', state: 'out-of-usage', startedAt: 0 },
-    { candidate: 1, member: { client: 'codex' }, threadId: 'x', state: 'working', startedAt: 1 },
-  ])
-  assert.equal(handoffWords(two, name), 'antigravity-cli ran out of usage; codex continued.')
 })
 
 test('a team’s logo is split between its lead and each role’s first usable agent, without repeats', () => {

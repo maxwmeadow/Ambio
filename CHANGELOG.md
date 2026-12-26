@@ -11,13 +11,22 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### New
+
+- **Use images from a conversation.** Right-click an image to copy it or add it to your message, or drag it to the message box. On your phone, hold it to copy, add or share it.
+
 ### Changed
+
+- **A clearer view of your team's work,** on the desktop and your phone. Each task the lead hands out is one line in its chat that opens the task's own conversation, where you see what the lead asked for. Running now, beside the agent, lists everything under way, with a Stop for each. Sessions counts a team's tasks on one line you can open.
+- **More room on your phone.** Session titles stay on one line with their status under them, started sessions hang on a tree, and lists, chats and the message box use more of the screen's width.
+- **The minimap matches the shape of your map,** without dark bars beside the view, and follows as you move the side panels.
 
 - **A quieter branch menu.** The toolbar shows your branch with a light: green when everything is committed, gold when you have changes, red when you need to merge. Arrows show commits to push and pull. Each worktree keeps all its buttons, without the extra labels and red warnings. Commit and Push sit side by side, and the branch is the menu's title.
 - **One mark for new replies:** a small dot on Sessions, gold when an agent is waiting for you. Message Agent no longer shows a number.
 
 ### Fixed
 
+- **Images open whole, and you can zoom and move them.** Tall images used to be cut off. Scroll or pinch to zoom, drag to move, and double-click to go closer. On your phone, double-tap goes closer too.
 - **Sessions always shows every conversation,** in an order that stays put. Older ones could be missing until you loaded earlier messages, and started sessions could change places.
 - **Links to files on your computer** in an agent's reply open: videos and images large in Ambio, pages in the Browser panel, documents in their own app. Links to files outside the project used to do nothing. Right-click any link, picture or video to open it, show it in its folder or copy its path.
 - **Load earlier messages** loads only the conversation you are reading.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentsFor, continuesConversation, leavesTeam, parseTeamState, runClient, teamTaskActive, waitsForTeam } from './teams.ts'
+import { agentsFor, continuesConversation, leavesTeam, parseTeamState, runClient, waitsForTeam } from './teams.ts'
 import { parseAgentRoutes } from './routes.ts'
 
 test('a team state keeps the tasks it can read and drops the rest', () => {
@@ -12,7 +12,9 @@ test('a team state keeps the tasks it can read and drops the rest', () => {
     ],
   })
   assert.deepEqual(state.tasks.map(task => task.id), ['task-1'])
-  assert.equal(teamTaskActive(state.tasks[0].state), true)
+  // A newer computer also says when each was handed out and what its agent does.
+  const [now] = parseTeamState({ ...state, tasks: [{ ...state.tasks[0], client: 'codex', createdAt: 5, endedAt: 'soon', now: 'Edit a.ts', waiting: 1 }] }).tasks
+  assert.deepEqual(now, { ...state.tasks[0], client: 'codex', createdAt: 5, now: 'Edit a.ts', waiting: 1 })
   assert.equal(parseTeamState(null), null)
   assert.equal(parseTeamState({ name: 'No session' }), null)
 })

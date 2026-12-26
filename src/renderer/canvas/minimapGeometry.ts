@@ -1,7 +1,13 @@
 import type { Node } from '@xyflow/react'
 
-export const CANVAS_MINIMAP_WIDTH = 160
 export const CANVAS_MINIMAP_HEIGHT = 100
+const MINIMAP_NARROWEST = 56, MINIMAP_WIDEST = 200
+
+/** The minimap has the shape of the map on screen, so the view fills it; a very wide or tall map stops at a usable width. */
+export function minimapWidth(map: { width: number; height: number }) {
+  if (!(map.width > 0 && map.height > 0)) return 160
+  return Math.min(MINIMAP_WIDEST, Math.max(MINIMAP_NARROWEST, CANVAS_MINIMAP_HEIGHT * map.width / map.height))
+}
 
 export interface MinimapRect { id: string; x: number; y: number; width: number; height: number; color: string; selected: boolean }
 export interface MinimapBounds { x: number; y: number; width: number; height: number }
@@ -23,16 +29,16 @@ export function minimapScene(nodes: readonly Node[], geometry: (id: string) => M
   return { rects, bounds: rects.length ? { x: left, y: top, width: right - left, height: bottom - top } : null }
 }
 
-/** Match the React Flow minimap's aspect ratio, padding and viewport mask. */
-export function minimapView(bounds: MinimapBounds | null, viewport: MinimapBounds) {
+/** The part of the world the minimap shows: every mark and the view, with a margin around them. */
+export function minimapView(bounds: MinimapBounds | null, viewport: MinimapBounds, panelWidth: number) {
   const left = Math.min(bounds?.x ?? viewport.x, viewport.x)
   const top = Math.min(bounds?.y ?? viewport.y, viewport.y)
   const right = Math.max(bounds ? bounds.x + bounds.width : viewport.x + viewport.width, viewport.x + viewport.width)
   const bottom = Math.max(bounds ? bounds.y + bounds.height : viewport.y + viewport.height, viewport.y + viewport.height)
-  const scale = Math.max((right - left) / CANVAS_MINIMAP_WIDTH, (bottom - top) / CANVAS_MINIMAP_HEIGHT, .0001)
+  const scale = Math.max((right - left) / panelWidth, (bottom - top) / CANVAS_MINIMAP_HEIGHT, .0001)
   const offset = 5 * scale
-  const x = left - (scale * CANVAS_MINIMAP_WIDTH - (right - left)) / 2 - offset
+  const x = left - (scale * panelWidth - (right - left)) / 2 - offset
   const y = top - (scale * CANVAS_MINIMAP_HEIGHT - (bottom - top)) / 2 - offset
-  const width = scale * CANVAS_MINIMAP_WIDTH + offset * 2, height = scale * CANVAS_MINIMAP_HEIGHT + offset * 2
-  return { x, y, width, height, offset }
+  const width = scale * panelWidth + offset * 2, height = scale * CANVAS_MINIMAP_HEIGHT + offset * 2
+  return { x, y, width, height, offset, panelWidth }
 }

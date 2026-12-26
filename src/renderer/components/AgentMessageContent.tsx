@@ -6,7 +6,9 @@ import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
 import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, localMediaUrl, messageMediaSource, safeMessageUrl, unshownImageText, type MessageImageSource } from '../../shared/agentMessageFormat'
 import { ImageLightbox, useAttachmentPreview } from './AttachmentImage'
-import { FileLink, fileEntries, useLinkMenu, WebLink } from './MessageLinks'
+import { FileLink, WebLink } from './MessageLinks'
+import { fileEntries, useFileMenu } from './fileMenu'
+import { dragFile } from './messageFiles'
 import { resumeVideo, videoMoment, VideoLightbox, VideoPlayer, type VideoMoment } from './VideoPlayer'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '../../shared/codeReference'
 import { resolveFileChipAction } from './fileChipAction'
@@ -97,11 +99,11 @@ function LocalMessageImage({ path, caption }: { path: string; caption: string })
   const { src, failed } = useAttachmentPreview(path)
   const name = path.split('/').pop() ?? path
   const label = caption || name
-  const { onContextMenu, menu } = useLinkMenu(name, () => fileEntries(path, () => setOpen(true)))
+  const { onContextMenu, menu } = useFileMenu(name, () => fileEntries(path, { open: () => setOpen(true) }))
   if (failed) return <span className="ambio-inbox__image" data-missing="true" title={path}>{name} is not on this computer.</span>
   return <>
     <button type="button" className="ambio-inbox__image" title={path} aria-label={`Show ${label} large`} onClick={() => setOpen(true)} onContextMenu={onContextMenu}>
-      {src ? <img src={src} alt={caption} draggable={false} /> : <span aria-hidden="true" />}
+      {src ? <img src={src} alt={caption} onDragStart={event => dragFile(event.dataTransfer, path)} /> : <span aria-hidden="true" />}
     </button>
     {menu}
     {open && <ImageLightbox images={[{ path, label }]} start={0} onClose={() => setOpen(false)} />}
@@ -116,7 +118,7 @@ function MessagePage({ path, caption }: { path: string; caption: string }) {
   const [missing, setMissing] = useState(false)
   const name = path.split('/').pop() ?? path
   const open = () => { void window.ambio.browser.openPage(path).catch(() => setMissing(true)) }
-  const { onContextMenu, menu } = useLinkMenu(name, () => fileEntries(path, open))
+  const { onContextMenu, menu } = useFileMenu(name, () => fileEntries(path, { open: open }))
   if (missing) return <span className="ambio-inbox__image" data-missing="true" title={path}>{name} is not on this computer.</span>
   return <><button type="button" className="ambio-inbox__page" title={path} onClick={open} onContextMenu={onContextMenu}>
     <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" /><path d="M1.5 5.5h13" stroke="currentColor" /></svg>
@@ -139,7 +141,7 @@ function LocalMessageVideo({ path, caption }: { path: string; caption: string })
   const [large, setLarge] = useState<VideoMoment>()
   const player = useRef<HTMLVideoElement>(null)
   const name = path.split('/').pop() ?? path
-  const { onContextMenu, menu } = useLinkMenu(name, () => fileEntries(path, () => enlarge()))
+  const { onContextMenu, menu } = useFileMenu(name, () => fileEntries(path, { open: () => enlarge() }))
   const failed = () => {
     void window.ambio.describeAttachments([path]).then(found => setProblem(found.length ? 'unplayable' : 'missing'), () => setProblem('missing'))
   }

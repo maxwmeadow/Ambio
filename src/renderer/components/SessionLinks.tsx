@@ -19,7 +19,8 @@ export function useSessionLinks(workspaceId: string | undefined): ReadonlyMap<st
   return useMemo(() => new Map(links.map(link => [rowId(link.id), rowId(link.parentId)])), [links])
 }
 
-/** Who wrote a message: the person, or the session that sent it. */
-export function Sender({ from }: { from?: SessionSender }) {
+/** Who wrote a message: the person, the session that sent it, or the lead whose task this is. */
+export function Sender({ from, lead }: { from?: SessionSender; lead?: boolean }) {
+  if (lead) return <>FROM THE LEAD</>
   return from ? <span className="ambio-inbox__sender" title={from.title}>{from.title}</span> : <>YOU</>
 }

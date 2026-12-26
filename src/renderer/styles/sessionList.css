@@ -5,12 +5,13 @@
 .ambio-session-list {
   --session-ink: light-dark(#26332f, var(--dark-ink));
   --session-hover: light-dark(#efede6, var(--dark-surface-hover));
-  --session-line: light-dark(#aab0aa, var(--dark-rule));
+  --session-line: light-dark(#9aa39b, #55605a);
   --session-selected: light-dark(#3c7d76, var(--dark-surface-selected));
   --session-selected-edge: light-dark(#a9dbcb, var(--dark-accent));
   --session-unread: light-dark(#2d6f62, var(--dark-accent));
   --session-alarm: light-dark(#b0412c, var(--dark-red));
   --session-alarm-ink: light-dark(#fff, #2a0d0a);
+  --session-gold: light-dark(#7d5a10, var(--dark-gold));
   padding-bottom: 12px;
   color: var(--session-ink);
   font-family: var(--font-ui);
@@ -18,21 +19,51 @@
 .source-explorer .ambio-session-list {
   --session-ink: light-dark(#d6dfd8, var(--dark-ink));
   --session-hover: light-dark(#303e38, var(--dark-surface-hover));
-  --session-line: light-dark(#567068, var(--dark-rule));
+  --session-line: light-dark(#567068, #55605a);
   --session-selected: light-dark(#38514a, var(--dark-surface-hover));
   --session-selected-edge: light-dark(#84bbaa, var(--dark-accent));
   --session-unread: light-dark(#84bbaa, var(--dark-accent));
   --session-alarm: light-dark(#f08a80, var(--dark-red));
   --session-alarm-ink: #2a0d0a;
+  --session-gold: light-dark(#e0bd6c, var(--dark-gold));
 }
 .ambio-session-list ul { margin: 0; padding: 0; list-style: none; }
 /* Lines join a session to the ones it started. */
-.ambio-session-list ul ul { margin-left: 16px; }
+.ambio-session-list ul ul { margin-left: 16px; padding-top: 5px; }
 .ambio-session-list ul ul > li { position: relative; }
 .ambio-session-list ul ul > li::before, .ambio-session-list ul ul > li::after { position: absolute; left: 0; background: var(--session-line); content: ''; pointer-events: none; }
 .ambio-session-list ul ul > li::before { top: 0; bottom: 0; width: 1px; }
 .ambio-session-list ul ul > li:last-child::before { bottom: auto; height: 16px; }
 .ambio-session-list ul ul > li::after { top: 16px; width: 7px; height: 1px; }
+.ambio-session-list ul ul > li:first-child::before { top: -5px; }
+
+/* A team's line hangs where a started session does; its tasks one level deeper. */
+.ambio-session-team__line { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; height: 30px; padding: 0 9px; border: 0; background: none; color: var(--session-ink); font: 400 12px var(--font-ui); text-align: left; cursor: pointer; }
+.ambio-session-team__line:hover { background: var(--session-hover); }
+.ambio-session-team__line:focus-visible { outline: 2px solid var(--session-selected-edge); outline-offset: -2px; }
+.ambio-session-team__line .ambio-connector-logo { display: contents; }
+.ambio-session-team__logo { flex: none; width: 14px; height: 14px; object-fit: contain; }
+.ambio-session-team__line span:not(.ambio-connector-logo) { overflow: hidden; opacity: .85; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-session-team__line[data-gold] span { color: var(--session-gold); opacity: 1; }
+.ambio-session-team__line .ambio-chevron { flex: none; opacity: .7; }
+.ambio-session-list ul ul > li.ambio-session-team::after, .ambio-session-list ul ul ul.ambio-session-team__tasks > li::after { top: 15px; }
+.ambio-session-list ul ul > li.ambio-session-team:last-child::before { height: 20px; }
+.ambio-session-list ul ul.ambio-session-team__tasks { padding-top: 0; }
+.ambio-session-list ul ul.ambio-session-team__tasks > li:first-child::before { top: 0; }
+.ambio-session-list ul ul.ambio-session-team__tasks > li:last-child::before { height: 15px; }
+.ambio-session-team__tasks .ambio-session-row { height: 29px; }
+.ambio-session-team__tasks .ambio-session-row__open { padding-left: 15px; }
+.ambio-session-team__tasks .ambio-session-row__open:disabled { cursor: default; }
+.ambio-session-team__tasks .ambio-session-row__title { font-size: 12px; }
+.ambio-session-team__tasks .ambio-session-row time { flex: none; font: 400 11px var(--font-ui); font-variant-numeric: tabular-nums; opacity: .8; }
+.ambio-session-team__tasks .ambio-session-row time:is([data-mark='needs-you'], [data-mark='out-of-usage']) { color: var(--session-gold); opacity: 1; }
+.ambio-session-team__tasks .ambio-session-row[data-over]:not([data-selected]) .ambio-session-row__title { opacity: .8; }
+.ambio-session-team__tasks .ambio-session-row[data-selected] .ambio-delegation__dot { background: currentColor; }
+.ambio-session-team__tasks .ambio-session-row[data-selected] time { color: inherit; opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-session-team__tasks { animation: ambioSessionTeamIn 140ms ease-out; }
+  @keyframes ambioSessionTeamIn { from { opacity: 0; } }
+}
 
 .ambio-session-row { position: relative; display: flex; align-items: center; gap: 6px; height: 32px; padding-right: 9px; }
 .ambio-session-row:hover { background: var(--session-hover); }

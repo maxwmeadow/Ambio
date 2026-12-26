@@ -17,6 +17,7 @@ import { chatRequest } from '../../src/shared/agentChat.ts'
 import { CHAT_DELIVERY, currentClientId } from '../../src/shared/agentDelivery.ts'
 import { isTeamWake } from '../../src/shared/agentTeams.ts'
 import { isSessionNews, sessionRequest } from '../../src/shared/agentSessions.ts'
+import { readLeadMessage } from '../../src/shared/teamTasks.ts'
 import { isTaskWake } from '../../src/shared/backgroundTasks.ts'
 import { forkedRequest } from '../../src/shared/conversationFork.ts'
 import type { ConversationHit } from '../../src/shared/conversationSearch.ts'
@@ -49,7 +50,7 @@ export function saidRequest(text: string): string {
   const bare = forkedRequest(chatRequest(text).text).text
   const answers = questionAnswers(bare)
   if (answers) return answersLine(answers)
-  const said = sessionRequest(bare).text
+  const said = readLeadMessage(bare)?.text ?? sessionRequest(bare).text
   return isTeamWake(said) || isTaskWake(said) || isSessionNews(said) ? '' : said
 }
 

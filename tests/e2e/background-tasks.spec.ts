@@ -92,13 +92,12 @@ test('background tasks outlive the reply, let the conversation go on, and report
     const send = async (text: string) => { await box.fill(text); await box.press('Enter') }
 
     // Nothing runs yet: no button beside the client.
-    await expect(inbox.getByRole('button', { name: /^Background tasks/ })).toHaveCount(0)
+    await expect(inbox.getByRole('button', { name: /^Running now/ })).toHaveCount(0)
     await expect(inbox.getByRole('button', { name: /^To-do/ })).toHaveCount(0)
     await send('Start the tests and the server.')
     await expect(inbox.getByText('Both are running.').first()).toBeVisible({ timeout: 30_000 })
     // The reply is over: the box sends, it does not queue, and nothing is pinned below the conversation.
     await expect(inbox.getByRole('button', { name: 'Queue next message' })).toHaveCount(0)
-    await expect(inbox.locator('.ambio-team__dock')).toHaveCount(0)
     // The turn that started them folds shut but keeps moving, and says what still runs.
     const started = inbox.locator('.ambio-turn').first()
     const still = started.locator('.ambio-turn__working-summary[data-live="true"]')
@@ -119,7 +118,7 @@ test('background tasks outlive the reply, let the conversation go on, and report
     // An open list stays inside the panel and the buttons clear of each other, also when the panel is at its narrowest.
     const fits = (list: string) => inbox.evaluate((el, list) => {
       const box = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
-      const panel = el.getBoundingClientRect(), open = box(list), row = ['.ambio-todos__toggle', '.ambio-tasks__toggle', '.ambio-inbox__dictate'].map(box)
+      const panel = el.getBoundingClientRect(), open = box(list), row = ['.ambio-todos__toggle', '.ambio-running__toggle', '.ambio-inbox__dictate'].map(box)
       return open.left >= panel.left && open.right <= panel.right && open.bottom <= row[0].top && row.every((item, index) => item.right <= (row[index + 1]?.left ?? panel.right))
     }, list)
     await expect.poll(() => fits('.ambio-todos__panel')).toBe(true)
@@ -131,8 +130,8 @@ test('background tasks outlive the reply, let the conversation go on, and report
     await expect.poll(() => fits('.ambio-todos__panel')).toBe(true)
     await expect(todo).toHaveText(/1\/3/)
     await page.screenshot({ path: 'test-results/agent-todos-narrow.png' })
-    await inbox.getByRole('button', { name: /^Background tasks/ }).click()
-    await expect.poll(() => fits('.ambio-tasks__panel')).toBe(true)
+    await inbox.getByRole('button', { name: /^Running now/ }).click()
+    await expect.poll(() => fits('.ambio-running__panel')).toBe(true)
     await page.keyboard.press('Escape')
     await resize.dblclick()
     await page.emulateMedia({ colorScheme: 'dark' })
@@ -144,13 +143,13 @@ test('background tasks outlive the reply, let the conversation go on, and report
     await expect(steps).toHaveCount(0)
 
     // Beside the client, a button lists them, each with its output and its own Stop.
-    const button = inbox.getByRole('button', { name: 'Background tasks, 2 running' })
+    const button = inbox.getByRole('button', { name: 'Running now, 2' })
     // It arrives with an entrance that ends: opacity and translate, once, leaving nothing behind.
-    const entrance = await inbox.locator('.ambio-tasks').evaluate(el => el.getAnimations().map(a => ({ name: (a as CSSAnimation).animationName, iterations: a.effect?.getTiming().iterations, state: a.playState })))
-    expect(entrance.every(a => a.name === 'ambioTasksIn' && a.iterations === 1)).toBe(true)
-    await expect.poll(() => inbox.locator('.ambio-tasks').evaluate(el => el.getAnimations().length)).toBe(0)
+    const entrance = await inbox.locator('.ambio-running').evaluate(el => el.getAnimations().map(a => ({ name: (a as CSSAnimation).animationName, iterations: a.effect?.getTiming().iterations, state: a.playState })))
+    expect(entrance.every(a => a.name === 'ambioRunningIn' && a.iterations === 1)).toBe(true)
+    await expect.poll(() => inbox.locator('.ambio-running').evaluate(el => el.getAnimations().length)).toBe(0)
     await button.click()
-    const panel = inbox.getByRole('dialog', { name: 'Background tasks' })
+    const panel = inbox.getByRole('dialog', { name: 'Running now' })
     const build = panel.getByRole('region', { name: 'Background task: npm test' })
     const server = panel.getByRole('region', { name: 'Background task: npm run dev' })
     await expect(build).toBeVisible()
@@ -174,13 +173,13 @@ test('background tasks outlive the reply, let the conversation go on, and report
     await expect(inbox.getByText('A background task has finished: npm test')).toBeVisible()
     await expect(inbox.locator('.ambio-inbox__user')).toHaveCount(2)
     await expect(still).toHaveText('1 background task running')
-    await expect(inbox.getByRole('button', { name: 'Background tasks, 1 running' })).toBeVisible()
+    await expect(inbox.getByRole('button', { name: 'Running now, 1' })).toBeVisible()
 
     // The other is stopped from the list. Only a note of it stays, and nothing moves any more.
-    await inbox.getByRole('button', { name: 'Background tasks, 1 running' }).click()
+    await inbox.getByRole('button', { name: 'Running now, 1' }).click()
     await panel.getByRole('button', { name: 'Stop npm run dev' }).click()
     // With nothing running the button, and its list, are gone.
-    await expect(inbox.getByRole('button', { name: /^Background tasks/ })).toHaveCount(0)
+    await expect(inbox.getByRole('button', { name: /^Running now/ })).toHaveCount(0)
     await expect(panel).toHaveCount(0)
     await expect(inbox.getByText('A background task was stopped: npm run dev')).toBeVisible()
     await expect(inbox.locator('.ambio-turn__working-summary[data-live="true"]')).toHaveCount(0)

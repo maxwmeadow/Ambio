@@ -220,6 +220,13 @@ export function stepInWords(text: string): string {
   return target ? `${verb} ${target}` : row.tool
 }
 
+/** What an agent is doing now, from its latest step or sentence: "Edit ik.py", "Building the widget." */
+export function nowDoing(events: readonly { kind: string; text: string }[] = []): string | undefined {
+  const last = events.findLast(event => event.kind === 'tool' || (event.kind === 'text' && event.text.trim()))
+  if (!last) return undefined
+  return last.kind === 'text' ? last.text.trim().split(/\r?\n/)[0].replace(/^#+\s*/, '') : stepInWords(last.text)
+}
+
 export function toolActivityLabel(text: string): string {
   return text.replaceAll(' \u00b7 ', ', ')
 }

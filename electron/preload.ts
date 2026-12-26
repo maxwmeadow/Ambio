@@ -437,6 +437,8 @@ contextBridge.exposeInMainWorld('ambio', {
     return () => { ipcRenderer.removeListener('menu:open-recent', handler) }
   },
   copyText: (text: string): Promise<void> => ipcRenderer.invoke('clipboard:write', text),
+  /** Puts a picture, given as PNG, on the clipboard. */
+  copyImage: (png: Uint8Array): Promise<void> => ipcRenderer.invoke('clipboard:write-image', png),
   // Pastes into whatever has focus, as the keyboard shortcut would; the
   // clipboard's contents never pass through the renderer.
   pasteIntoFocus: (): Promise<void> => ipcRenderer.invoke('clipboard:paste'),
@@ -826,6 +828,7 @@ declare global {
       clearRecentProjects: () => Promise<void>
       onOpenRecent: (callback: (projectId: string) => void) => () => void
       copyText: (text: string) => Promise<void>
+      copyImage: (png: Uint8Array) => Promise<void>
       pasteIntoFocus: () => Promise<void>
       takeOpenRequest: () => Promise<EditorOpenRequest[]>
       onOpenRequest: (callback: () => void) => () => void

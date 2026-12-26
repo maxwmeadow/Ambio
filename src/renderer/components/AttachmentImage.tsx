@@ -1,7 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { InboxIcon } from './InboxIcon'
+import { dragFile } from './messageFiles'
+import { fileEntries, useFileMenu } from './fileMenu'
 import { Chevron } from './ui/Chevron'
+import { ImageStage } from './ImageStage'
 
 /**
  * Attached images, seen in the message box and in sent messages: a thumbnail,
@@ -11,7 +14,7 @@ import { Chevron } from './ui/Chevron'
 
 const previews = new Map<string, Promise<string>>()
 
-function loadPreview(path: string): Promise<string> {
+export function loadPreview(path: string): Promise<string> {
   let preview = previews.get(path)
   if (!preview) {
     preview = window.ambio.previewAttachment(path)
@@ -37,7 +40,7 @@ export function useAttachmentPreview(path: string): { src?: string; failed: bool
 export function AttachmentThumbnail({ path }: { path: string }) {
   const { src } = useAttachmentPreview(path)
   return <span className="ambio-inbox__thumb" aria-hidden="true">
-    {src ? <img src={src} alt="" draggable={false} /> : <InboxIcon name="image" size={18} />}
+    {src ? <img src={src} alt="" onDragStart={event => dragFile(event.dataTransfer, path)} /> : <InboxIcon name="image" size={18} />}
   </span>
 }
 
@@ -45,8 +48,9 @@ export function AttachmentThumbnail({ path }: { path: string }) {
  * The frame images and videos are seen large in, over everything. Escape, the
  * close button or a click outside closes it.
  */
-export function Lightbox({ path, label, kind, note, onClose, children }: { path: string; label: string; kind: 'image' | 'video'; note?: ReactNode; onClose: () => void; children: ReactNode }) {
+export function Lightbox({ path, label, kind, note, menuOpen, onClose, children }: { path: string; label: string; kind: 'image' | 'video'; note?: ReactNode; /** A menu is over it, and takes the keys. */ menuOpen?: boolean; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
+    if (menuOpen) return
     const keys = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       // Nothing behind the viewer hears it. A video that fills the screen leaves that first.
@@ -57,8 +61,8 @@ export function Lightbox({ path, label, kind, note, onClose, children }: { path:
     }
     window.addEventListener('keydown', keys, true)
     return () => window.removeEventListener('keydown', keys, true)
-  }, [onClose])
-  return createPortal(<div className="ambio-lightbox" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget) onClose() }}>
+  }, [onClose, menuOpen])
+  return createPortal(<div className="ambio-lightbox" data-kind={kind} role="presentation" onPointerDown={event => { if (event.target === event.currentTarget) onClose() }}>
     <figure className="ambio-lightbox__frame" role="dialog" aria-modal="true" aria-label={label}>
       <figcaption>
         <span title={path}>{label}</span>
@@ -72,7 +76,7 @@ export function Lightbox({ path, label, kind, note, onClose, children }: { path:
 }
 
 /**
- * Attached images at full size over everything, one at a time: the arrows (or
+ * Images large over everything, one at a time: the arrows (or
  * the arrow keys) step through the others attached alongside.
  */
 export function ImageLightbox({ images, start, onClose }: { images: ReadonlyArray<{ path: string; label: string }>; start: number; onClose: () => void }) {
@@ -80,6 +84,7 @@ export function ImageLightbox({ images, start, onClose }: { images: ReadonlyArra
   const { path, label } = images[index]
   const { src, failed } = useAttachmentPreview(path)
   const many = images.length > 1
+  const { onContextMenu, menu } = useFileMenu(label, () => fileEntries(path, { attached: onClose }))
   const step = (by: number) => setIndex(current => (current + by + images.length) % images.length)
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
@@ -88,9 +93,10 @@ export function ImageLightbox({ images, start, onClose }: { images: ReadonlyArra
     window.addEventListener('keydown', keys, true)
     return () => window.removeEventListener('keydown', keys, true)
   }, [many])
-  return <Lightbox path={path} label={label} kind="image" onClose={onClose}
+  return <Lightbox path={path} label={label} kind="image" onClose={onClose} menuOpen={!!menu}
     note={many && <small aria-live="polite">{index + 1} of {images.length}</small>}>
-    {src ? <img src={src} alt={label} /> : <p>{failed ? 'This image is no longer on this computer.' : 'Loading…'}</p>}
+    {src ? <ImageStage src={src} label={label} held={!!menu} onContextMenu={onContextMenu} onClose={onClose} /> : <p>{failed ? 'This image is no longer on this computer.' : 'Loading…'}</p>}
+    {menu}
     {many && <>
       <button type="button" className="ambio-lightbox__step" data-side="previous" aria-label="Previous image" onClick={() => step(-1)}><Chevron size={18} direction="left" /></button>
       <button type="button" className="ambio-lightbox__step" data-side="next" aria-label="Next image" onClick={() => step(1)}><Chevron size={18} direction="right" /></button>
