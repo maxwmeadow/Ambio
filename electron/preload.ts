@@ -470,6 +470,8 @@ contextBridge.exposeInMainWorld('ambio', {
   describeAttachments: (paths: string[]): Promise<Attachment[]> => ipcRenderer.invoke('attachments:describe', paths),
   pickAttachments: (kind: 'files' | 'folder'): Promise<Attachment[]> => ipcRenderer.invoke('attachments:pick', kind),
   openAttachment: (path: string): Promise<void> => ipcRenderer.invoke('attachments:open', path),
+  openLinkedFile: (path: string): Promise<boolean> => ipcRenderer.invoke('linked-file:open', path),
+  revealLinkedFile: (path: string): Promise<boolean> => ipcRenderer.invoke('linked-file:reveal', path),
   previewAttachment: (path: string): Promise<string> => ipcRenderer.invoke('attachments:preview', path),
   listAgentCommands: (workspaceId: string, hostId: string, scope?: AgentCommandScope): Promise<AgentCommand[]> => ipcRenderer.invoke('agent:commands', workspaceId, hostId, scope),
   onAgentCommandsChanged: (callback: (scope: { workspaceId: string; hostId: string; threadId: string }) => void) => {
@@ -847,6 +849,9 @@ declare global {
       describeAttachments: (paths: string[]) => Promise<Attachment[]>
       pickAttachments: (kind: 'files' | 'folder') => Promise<Attachment[]>
       openAttachment: (path: string) => Promise<void>
+      /** Opens a file an agent linked in its own app, or shows it in its folder when opening it could run it. False when it is gone. */
+      openLinkedFile: (path: string) => Promise<boolean>
+      revealLinkedFile: (path: string) => Promise<boolean>
       previewAttachment: (path: string) => Promise<string>
       listAgentCommands: (workspaceId: string, hostId: string, scope?: AgentCommandScope) => Promise<AgentCommand[]>
       onAgentCommandsChanged: (callback: (scope: { workspaceId: string; hostId: string; threadId: string }) => void) => () => void

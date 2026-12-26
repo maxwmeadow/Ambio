@@ -190,27 +190,27 @@ function escapeParagraphAsterisks(paragraph: string): string {
 }
 
 /**
- * Code, which is shown as written, or an image link up to the end of its
+ * Code, which is shown as written, or a link or image up to the end of its
  * target: one in <>, a file name that may hold spaces and paired parentheses,
  * or anything else without a space.
  */
-const CODE_OR_IMAGE = /(?:^|\n)[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t]*\1[`~]*(?=\s|$)|$)|(?<!`)(`+)(?!`)[\s\S]*?[^`]\2(?!`)|(!\[(?:[^\]\\]|\\.){0,1000}\]\(\s*)(<[^>\n]*>|(?:[^\n<>()]|\([^\n<>()]{0,300}\)){1,1000}?\.\w{1,5}(?=\s*(?:\s(?:"[^"\n]*"|'[^'\n]*')\s*)?\))|[^\s)]+)/g
+const CODE_OR_IMAGE = /(?:^|\n)[ \t]*(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)??(?:\n[ \t]*\1[`~]*(?=\s|$)|$)|(?<!`)(`+)(?!`)[\s\S]*?[^`]\2(?!`)|((?:!\[(?:[^\]\\]|\\.){0,1000}|\[(?:[^[\]\\]|\\.){0,1000})\]\(\s*)(<[^>\n]*>|(?:[^\n<>()]|\([^\n<>()]{0,300}\)){1,1000}?\.\w{1,5}(?=\s*(?:\s(?:"[^"\n]*"|'[^'\n]*')\s*)?\))|[^\s)]+)/g
 
 /**
- * Image paths as Markdown can read them. A backslash before punctuation is an
+ * Paths in links and images as Markdown can read them. A backslash before punctuation is an
  * escape to it (C:\Users\me\.codex loses one) and the others are
  * percent-encoded, so Windows paths get forward slashes. A target with a space
- * is no image at all unless it is in <>, so a file named that way is put there.
+ * is no link at all unless it is in <>, so a file named that way is put there.
  */
 export function repairImagePaths(text: string): string {
-  if (!text.includes('![')) return text
+  if (!text.includes('](')) return text
   return text.replace(CODE_OR_IMAGE, (whole, _fence, _ticks, opening?: string, target?: string) => {
     if (!opening || !target) return whole
     let path = target.replace(/^<|>$/g, '')
     if (/^(?!file:)[a-z][a-z0-9+.-]+:/i.test(path)) return whole
     // Not a name with only Markdown's own escapes (my\_chart.png).
     if (/\\[a-z0-9.]/i.test(path)) path = path.replace(/\\+(?![()<>])/g, '/')
-    const bracketed = target.startsWith('<') || /\s/.test(path) && (isImagePath(path) || isVideoPath(path) || isPagePath(path))
+    const bracketed = target.startsWith('<') || /\s/.test(path) && (isImagePath(path) || isVideoPath(path) || isHtmlPath(path) || !opening.startsWith('!') && /^(?:file:|[a-z]:[\\/]|\/).*\.\w{1,5}$/i.test(path))
     return opening + (bracketed ? `<${path}>` : path)
   })
 }
@@ -240,6 +240,9 @@ export function normalizeAgentText(text: string, projectRoot?: string): string {
   return escapeUnpairedInnerAsterisks(repairImagePaths(result))
 }
 
+/** C:/x or C:\x: a path, though it reads like an address whose scheme is "c:". */
+const WINDOWS_PATH = /^[a-z]:[\\/]/i
+
 export interface FileLinkTarget {
   /** The path inside the project, with forward slashes; absent when outside it. */
   relPath?: string
@@ -248,21 +251,41 @@ export interface FileLinkTarget {
   lines?: string
 }
 
-/** What a file:// link points at, relative to the project when it is inside it. */
+/**
+ * The file a link points at: a file:// address, an absolute path, or a path
+ * inside the project, which is what is left of one normalizeAgentText took the
+ * project's folder off. A web address, any other scheme and a place in the
+ * page (#top) are no file.
+ */
 export function fileLinkTarget(href: string | undefined, projectRoot?: string): FileLinkTarget | null {
-  if (!href || !/^file:/i.test(href)) return null
-  const [address, anchor = ''] = href.split('#')
+  const written = href?.trim()
+  if (!written || /^[#?]/.test(written)) return null
+  const isFile = /^file:/i.test(written)
+  if (!isFile && !WINDOWS_PATH.test(written) && /^[a-z][a-z0-9+.-]*:/i.test(written)) return null
+  let [, address, anchor = ''] = /^([^#]*)(?:#(.*))?$/s.exec(written)!
+  // A file may have # in its name; what follows it then ends like a file does.
+  if (/\.\w{1,5}$/.test(anchor)) { address = written; anchor = '' }
   let path: string
-  try { path = decodeURIComponent(address.replace(/^file:\/*/i, '')) } catch { return null }
-  // file:///C:/x -> C:/x on Windows; file:///home/x -> /home/x elsewhere.
-  if (!/^[a-z]:\//i.test(path)) path = `/${path}`
+  try { path = decodeURIComponent(address.replace(/^file:\/*/i, '')).replace(/\\/g, '/') } catch { return null }
+  const root = projectRoot?.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (isFile) {
+    // file:///C:/x -> C:/x on Windows; file:///home/x -> /home/x elsewhere.
+    if (!WINDOWS_PATH.test(path)) path = `/${path}`
+  } else {
+    // src/a.ts:12 and src/a.ts:12-20 name lines too.
+    const at = /^(.*[^:]):(\d+)(?:-(\d+))?$/s.exec(path)
+    if (at) { path = at[1]; anchor = `L${at[2]}${at[3] ? `-L${at[3]}` : ''}` }
+    // From a project on a Windows drive, /src/a.ts starts at the project.
+    const absolute = WINDOWS_PATH.test(path) || path.startsWith('/') && !WINDOWS_PATH.test(root ?? '')
+    if (!absolute) {
+      if (!root) return null
+      path = `${root}/${path.replace(/^(?:\.?\/)+/, '')}`
+    }
+  }
   const range = /^L(\d+)(?:-L?(\d+))?$/i.exec(anchor)
   const lines = range ? (range[2] ? `${range[1]}-${range[2]}` : range[1]) : undefined
   const target: FileLinkTarget = { absolute: path, ...(lines ? { lines } : {}) }
-  if (projectRoot) {
-    const root = projectRoot.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-    if (path.toLowerCase().startsWith(`${root}/`)) target.relPath = path.slice(root.length + 1)
-  }
+  if (root && path.toLowerCase().startsWith(`${root.toLowerCase()}/`)) target.relPath = path.slice(root.length + 1)
   return target
 }
 
@@ -303,7 +326,7 @@ export function messageImageSource(src: string | undefined, projectRoot?: string
 }
 
 /** Whether a path names an HTML file, which opens in the Browser panel. */
-const isPagePath = (path: string) => /\.html?$/i.test(path)
+export const isHtmlPath = (path: string) => /\.html?$/i.test(path)
 
 /** An image or a video an agent linked in its reply, as the desktop shows them. */
 export type MessageMediaSource = MessageImageSource & { media: 'image' | 'video' | 'page' }
@@ -320,7 +343,7 @@ export function messageMediaSource(src: string | undefined, projectRoot?: string
   const named = source.kind === 'file' ? source.path : (() => { try { return new URL(source.url).pathname } catch { return '' } })()
   if (isVideoPath(named)) return { ...source, media: 'video' }
   // An HTML file (a chart or mockup) opens in the Browser panel.
-  if (source.kind === 'file' && isPagePath(named)) return { ...source, media: 'page' }
+  if (source.kind === 'file' && isHtmlPath(named)) return { ...source, media: 'page' }
   return source.kind === 'web' || isImagePath(named) ? { ...source, media: 'image' } : null
 }
 
@@ -361,12 +384,6 @@ export function generatedImageMarkdown(images: ReadonlyArray<{ path: string; cap
     return `![${alt}](<${path.replace(/\\/g, '/').replace(/[<>]/g, encodeURIComponent)}>)`
   }).join('\n\n')
 }
-
-/**
- * The reply's own address filter, which also lets an image be named by a
- * Windows path (C:/...): it is read from disk, never opened as a link.
- */
-export const safeMessageUrlFor = (url: string, key: string) => key === 'src' && /^[a-z]:[\\/]/i.test(url) ? url : safeMessageUrl(url)
 
 type MarkdownNode = { type: string; value?: string; url?: string; children?: MarkdownNode[] }
 /** Parse only Ambio's artifact links; custom schemes need no browser URL handling. */
@@ -598,4 +615,4 @@ export function remarkArchitectureNames(references: Array<{ id: string; name: st
  * links (shown as files) and Ambio's own. Anything else, such as javascript:,
  * is dropped; every client renders a reply's links through this.
  */
-export const safeMessageUrl = (url: string) => /^(https?:|mailto:|file:|ambio:)/i.test(url) || !/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : ''
+export const safeMessageUrl = (url: string) => /^(https?:|mailto:|file:|ambio:)/i.test(url) || WINDOWS_PATH.test(url) || !/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : ''

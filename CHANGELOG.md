@@ -19,6 +19,7 @@ leave out details they would never look for.
 ### Fixed
 
 - **Sessions always shows every conversation,** in an order that stays put. Older ones could be missing until you loaded earlier messages, and started sessions could change places.
+- **Links to files on your computer** in an agent's reply open: videos and images large in Ambio, pages in the Browser panel, documents in their own app. Links to files outside the project used to do nothing. Right-click any link, picture or video to open it, show it in its folder or copy its path.
 - **Load earlier messages** loads only the conversation you are reading.
 - **Ctrl+K in the search bar** sits evenly between its divider and the edge.
 - **Switching branches right after a commit** no longer fails with "The checkout changed".

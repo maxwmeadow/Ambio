@@ -4,8 +4,9 @@ import { isDocumentationFile } from '../../shared/fileKinds'
 import type { DbFile } from '../../shared/types'
 import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
-import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, localMediaUrl, messageMediaSource, safeMessageUrlFor, unshownImageText, type MessageImageSource } from '../../shared/agentMessageFormat'
+import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, localMediaUrl, messageMediaSource, safeMessageUrl, unshownImageText, type MessageImageSource } from '../../shared/agentMessageFormat'
 import { ImageLightbox, useAttachmentPreview } from './AttachmentImage'
+import { FileLink, fileEntries, useLinkMenu, WebLink } from './MessageLinks'
 import { resumeVideo, videoMoment, VideoLightbox, VideoPlayer, type VideoMoment } from './VideoPlayer'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '../../shared/codeReference'
 import { resolveFileChipAction } from './fileChipAction'
@@ -20,12 +21,6 @@ import { filePathIndex, systemNameIndex } from './messageReferences'
 function CodeBlock({ text, language }: { text: string; language?: string }) {
   const [status, setStatus] = useState('Copy code')
   return <div className="ambio-inbox__code"><div><span>{language || 'Code'}</span><button type="button" aria-label={status} onClick={() => { void navigator.clipboard.writeText(text).then(() => setStatus('Copied'), () => setStatus('Copy unavailable')) }}><InboxIcon name={status === 'Copied' ? 'check' : 'copy'} size={13} />{status}</button></div><pre><code>{text}</code></pre></div>
-}
-
-/** A file outside what Ambio indexed: shown in the system's file manager. */
-function FileChip({ relPath, absolute, lines }: { relPath?: string; absolute: string; lines?: string }) {
-  const label = `${relPath ?? absolute.split('/').pop()}${lines ? `:${lines.replace('-', '–')}` : ''}`
-  return <button type="button" className="ambio-inbox__file-link" title={absolute} onClick={() => window.ambio?.showInFolder(absolute)}>{label}</button>
 }
 
 /**
@@ -94,7 +89,7 @@ function MessageImage({ source, caption }: { source: MessageImageSource; caption
  * (RENDERER_CSP), so it is a link that opens in the browser.
  */
 function WebMedia({ url, caption }: { url: string; caption: string }) {
-  return <a href={url} target="_blank" rel="noreferrer" title={url}>{caption || url}</a>
+  return <WebLink href={url}>{caption || url}</WebLink>
 }
 
 function LocalMessageImage({ path, caption }: { path: string; caption: string }) {
@@ -102,11 +97,13 @@ function LocalMessageImage({ path, caption }: { path: string; caption: string })
   const { src, failed } = useAttachmentPreview(path)
   const name = path.split('/').pop() ?? path
   const label = caption || name
+  const { onContextMenu, menu } = useLinkMenu(name, () => fileEntries(path, () => setOpen(true)))
   if (failed) return <span className="ambio-inbox__image" data-missing="true" title={path}>{name} is not on this computer.</span>
   return <>
-    <button type="button" className="ambio-inbox__image" title={path} aria-label={`Show ${label} large`} onClick={() => setOpen(true)}>
+    <button type="button" className="ambio-inbox__image" title={path} aria-label={`Show ${label} large`} onClick={() => setOpen(true)} onContextMenu={onContextMenu}>
       {src ? <img src={src} alt={caption} draggable={false} /> : <span aria-hidden="true" />}
     </button>
+    {menu}
     {open && <ImageLightbox images={[{ path, label }]} start={0} onClose={() => setOpen(false)} />}
   </>
 }
@@ -118,12 +115,14 @@ function LocalMessageImage({ path, caption }: { path: string; caption: string })
 function MessagePage({ path, caption }: { path: string; caption: string }) {
   const [missing, setMissing] = useState(false)
   const name = path.split('/').pop() ?? path
+  const open = () => { void window.ambio.browser.openPage(path).catch(() => setMissing(true)) }
+  const { onContextMenu, menu } = useLinkMenu(name, () => fileEntries(path, open))
   if (missing) return <span className="ambio-inbox__image" data-missing="true" title={path}>{name} is not on this computer.</span>
-  return <button type="button" className="ambio-inbox__page" title={path} onClick={() => { void window.ambio.browser.openPage(path).catch(() => setMissing(true)) }}>
+  return <><button type="button" className="ambio-inbox__page" title={path} onClick={open} onContextMenu={onContextMenu}>
     <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" /><path d="M1.5 5.5h13" stroke="currentColor" /></svg>
     <span>{caption || name}</span>
     <small>Open in the Browser panel</small>
-  </button>
+  </button>{menu}</>
 }
 
 /**
@@ -140,6 +139,7 @@ function LocalMessageVideo({ path, caption }: { path: string; caption: string })
   const [large, setLarge] = useState<VideoMoment>()
   const player = useRef<HTMLVideoElement>(null)
   const name = path.split('/').pop() ?? path
+  const { onContextMenu, menu } = useLinkMenu(name, () => fileEntries(path, () => enlarge()))
   const failed = () => {
     void window.ambio.describeAttachments([path]).then(found => setProblem(found.length ? 'unplayable' : 'missing'), () => setProblem('missing'))
   }
@@ -155,7 +155,8 @@ function LocalMessageVideo({ path, caption }: { path: string; caption: string })
     player.current.pause()
   }
   return <>
-    <VideoPlayer video={player} src={src} label={label} onEnlarge={enlarge} onError={failed} />
+    <VideoPlayer video={player} src={src} label={label} onEnlarge={enlarge} onError={failed} onContextMenu={onContextMenu} />
+    {menu}
     {large && <VideoLightbox path={path} src={src} label={label} from={large} onClose={at => { setLarge(undefined); if (player.current) resumeVideo(player.current, at) }} />}
   </>
 }
@@ -197,7 +198,7 @@ function MessageMarkdown({ text, showOnMap, isFileOnMap }: { text: string; showO
   latest.current = { root, byPath, paths, documents, references, workspaceId, showOnMap, isFileOnMap }
   const components = useMemo(() => componentsFor(latest), [])
   return <div className="ambio-inbox__prose">
-    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeMessageUrlFor}>{normalizeAgentText(text, root)}</Markdown>
+    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeMessageUrl}>{normalizeAgentText(text, root)}</Markdown>
   </div>
 }
 
@@ -237,9 +238,8 @@ function componentsFor(latest: { current: MessageContext }): Components {
         } catch { return <span>{children}</span> }
       }
       const target = fileLinkTarget(href, root)
-      if (target) return <FileChip {...target} />
-      // Web links open in the browser (the window's open handler), never inside Ambio.
-      return <a href={href} target="_blank" rel="noreferrer">{children}</a>
+      if (target) return <FileLink target={target} label={textOf(children).trim()}>{children}</FileLink>
+      return <WebLink href={href}>{children}</WebLink>
     },
     pre: ({ children }) => {
       const code = Array.isArray(children) ? children[0] : children

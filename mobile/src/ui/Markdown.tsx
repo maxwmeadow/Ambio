@@ -1,18 +1,20 @@
 import { CodeBlock } from './CodeBlock'
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
-import { ActivityIndicator, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
+import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { Image as ImageNode, Nodes, Parents, Root, RootContent, PhrasingContent, Table } from 'mdast'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
 import { fileLinkTarget, messageMediaSource, normalizeAgentText, remarkCodeReferences, safeMessageUrl, unshownImageText } from '@shared/agentMessageFormat.ts'
+import { copyText } from './feedback'
 import { useReplyImage } from '../remote/replyImages'
 import { Icon } from './Icon'
 import { SideScroll } from './SideScroll'
 import { MarkedRuns, MatchPlace } from './Marks'
 import { markPieces, type MarkedRun, type Marks } from '@shared/remote/turnMatches.ts'
 import { columnWidths } from '@shared/remote/tableWidths.ts'
+import { isVideoPath } from '@shared/attachments.ts'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '@shared/codeReference.ts'
 import { mono, usePalette, type Palette } from './theme'
 
@@ -161,7 +163,7 @@ function inline(nodes: PhrasingContent[], key: string, context: Context): ReactN
       case 'delete': return <Text key={id} style={styles.delete}>{inline(node.children, id, context)}</Text>
       case 'inlineCode': return <Text key={id} style={[styles.inlineCode, { backgroundColor: palette.code }]}>{lit(node, context)}</Text>
       case 'break': return '\n'
-      case 'link': return <LinkText key={id} url={node.url} context={context}>{inline(node.children, id, context)}</LinkText>
+      case 'link': return <LinkText key={id} url={node.url} words={textOf(node).trim()} context={context}>{inline(node.children, id, context)}</LinkText>
       case 'image': return node.alt ? `[${node.alt}]` : ''
       case 'html': return node.value
       default: return textOf(node as Nodes)
@@ -171,10 +173,10 @@ function inline(nodes: PhrasingContent[], key: string, context: Context): ReactN
 
 /**
  * A link: the web and mail open outside the app; a project file reads as its
- * path; an Ambio link to the map reads as its name. Anything the shared rule
+ * path, or as the agent's words with where it is on a tap; an Ambio link to the map reads as its name. Anything the shared rule
  * refuses is plain text.
  */
-function LinkText({ url, context, children }: { url: string; context: Context; children: ReactNode }) {
+function LinkText({ url, words, context, children }: { url: string; words: string; context: Context; children: ReactNode }) {
   const { palette, rootPath, files } = context
   // A symbol: which definition it means needs the map, which is on the computer.
   if (url.startsWith('ambio://symbol/')) return <Text style={[styles.inlineCode, { backgroundColor: palette.code }]}>{children}</Text>
@@ -192,7 +194,14 @@ function LinkText({ url, context, children }: { url: string; context: Context; c
   // A system or sheet the reply names reads as its name; the map is on the computer.
   if (safe && /^ambio:/i.test(safe)) return <Text style={styles.strong}>{children}</Text>
   const file = fileLinkTarget(safe || undefined, rootPath)
-  if (file) return <Text style={[styles.inlineCode, { backgroundColor: palette.code }]}>{file.relPath ?? file.absolute.split('/').pop()}{file.lines ? `:${file.lines}` : ''}</Text>
+  if (file) {
+    const name = file.absolute.split('/').pop() ?? file.absolute
+    const bare = !words || [name, file.relPath, file.absolute].some(own => own?.toLowerCase() === words.replace(/\\/g, '/').toLowerCase())
+    const where = () => Alert.alert(name, `This ${isVideoPath(file.absolute) ? 'video' : 'file'} is on your computer. Open it from this conversation there.\n\n${file.absolute}`,
+      [{ text: 'Copy path', onPress: () => { void copyText(file.absolute) } }, { text: 'OK', style: 'cancel' }])
+    return bare ? <Text accessibilityRole="link" onPress={where} style={[styles.inlineCode, { backgroundColor: palette.code }]}>{file.relPath ?? name}{file.lines ? `:${file.lines}` : ''}</Text>
+      : <Text accessibilityRole="link" accessibilityHint="Says where the file is on your computer" onPress={where} style={{ color: palette.accent, textDecorationLine: 'underline' }}>{children}</Text>
+  }
   if (!safe || !/^(https?:|mailto:)/i.test(safe)) return <Text>{children}</Text>
   return (
     <Text accessibilityRole="link" style={{ color: palette.accent, textDecorationLine: 'underline' }} onPress={() => { void Linking.openURL(safe) }}>

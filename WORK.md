@@ -691,6 +691,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-26 `dead-file-links` A reply's link to `C:/…` was dropped as an address whose scheme is "c:", and a `file://` link outside the project was refused by `shell:show-item`, both silently. `fileLinkTarget` reads every way agents write a path; `MessageLinks.tsx` opens by kind through `linked-file:*`, which never runs a program, with a right-click menu. The phone says where the file is. (`main`)
 - 2026-12-26 `sessions-from-loaded-page` Sessions was derived from the newest 50 messages of all conversations together, so quiet ones were missing, *Load earlier messages* paged the whole project, and started sessions sorted by their oldest *loaded* message. The daemon now lists conversations (`inbox_conversations.go`) with the newest page, and an open conversation pages its own messages (`sheetStore.ts`). The phone reads the host's list and was not affected. Tests: `session-list.spec.ts`, `sheetStore.inbox.test.mjs`. (`main`)
 - 2026-12-26 `search-shortcut-spacing` Ctrl+K in the toolbar's search sits midway between its divider and the edge, 9px each side. (`main`)
 - 2026-12-26 `switch-after-commit` A branch switch pressed while a commit finished was refused against the old commit. Branch and sync actions wait for writes to be read back, and a replaced checkouts read resolves with the one that replaced it (`checkoutStore.ts`). Commit and Push share a row; the branch is the menu's title. (`main`)

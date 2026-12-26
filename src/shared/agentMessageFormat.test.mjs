@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { architectureLinkTarget, fileLinkTarget, localMediaPath, localMediaUrl, messageImageSource, messageMediaSource, normalizeAgentText, safeMessageUrlFor, repairImagePaths, splitInlineNumberedLists, unshownImageText } from './agentMessageFormat.ts'
+import { architectureLinkTarget, fileLinkTarget, localMediaPath, localMediaUrl, messageImageSource, messageMediaSource, normalizeAgentText, safeMessageUrl, repairImagePaths, splitInlineNumberedLists, unshownImageText } from './agentMessageFormat.ts'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown from 'react-markdown'
@@ -57,7 +57,7 @@ test('an image named by a Windows path survives Markdown', () => {
   const shown = target => {
     let source
     const img = ({ src }) => { source = messageImageSource(src, root); return null }
-    renderToStaticMarkup(createElement(Markdown, { components: { img }, urlTransform: safeMessageUrlFor }, normalizeAgentText(`Look: ![A front](${target})`, root)))
+    renderToStaticMarkup(createElement(Markdown, { components: { img }, urlTransform: safeMessageUrl }, normalizeAgentText(`Look: ![A front](${target})`, root)))
     return source?.path
   }
   assert.equal(shown('C:\\Users\\me\\AppData\\Local\\Temp\\shots\\front.png'), 'C:/Users/me/AppData/Local/Temp/shots/front.png')
@@ -83,7 +83,7 @@ test('an image path with spaces needs no brackets', () => {
   for (const text of ['![a](x) and (see b.png)', '![a](not a file.) (b.png)', '![a](<out/a b.png>)', '![a](a.png "T")', '![a](https://x.test/a.png)', '`![a](a b.png)`']) assert.equal(repairImagePaths(text), text)
   let source
   const img = ({ src }) => { source = messageImageSource(src); return null }
-  renderToStaticMarkup(createElement(Markdown, { components: { img }, urlTransform: safeMessageUrlFor }, normalizeAgentText('![a](C:\\My Shots (new)\\.x\\a b.png)')))
+  renderToStaticMarkup(createElement(Markdown, { components: { img }, urlTransform: safeMessageUrl }, normalizeAgentText('![a](C:\\My Shots (new)\\.x\\a b.png)')))
   assert.equal(source.path, 'C:/My Shots (new)/.x/a b.png')
 })
 
@@ -132,11 +132,28 @@ test('a video the agent linked plays from disk through Ambio\'s media address', 
   for (const url of ['ambio-media://file/', 'ambio-media://other/x.mp4', 'https://file/x.mp4', 'ambio-media://file/a/b']) assert.equal(localMediaPath(url), null, url)
 })
 
-test('an image may be named by a Windows path, which the link filter otherwise drops', () => {
-  assert.equal(safeMessageUrlFor('C:/Temp/shot.png', 'src'), 'C:/Temp/shot.png')
-  assert.equal(safeMessageUrlFor('C:/Temp/shot.png', 'href'), '')
-  assert.equal(safeMessageUrlFor('javascript:alert(1)', 'src'), '')
-  assert.equal(safeMessageUrlFor('https://example.com/a.png', 'src'), 'https://example.com/a.png')
+test('a Windows path is a file, not an address with an unknown scheme', () => {
+  assert.equal(safeMessageUrl('C:/Temp/shot.png'), 'C:/Temp/shot.png')
+  assert.equal(safeMessageUrl('javascript:alert(1)'), '')
+  assert.equal(safeMessageUrl('c:alert(1)'), '')
+  assert.equal(safeMessageUrl('https://example.com/a.png'), 'https://example.com/a.png')
+})
+
+test('a link names a file by any path an agent writes, and only a file', () => {
+  const root = 'C:\\Users\\me\\shop'
+  assert.deepEqual(fileLinkTarget('C:/Users/me/Videos/Real%20speed.mp4', root), { absolute: 'C:/Users/me/Videos/Real speed.mp4' })
+  for (const [href, relPath, lines] of [['out/clip.mp4', 'out/clip.mp4'], ['./out/a%5Cb.txt', 'out/a/b.txt'], ['/src/a.ts#L3', 'src/a.ts', '3'], ['src/a.ts:12-20', 'src/a.ts', '12-20'], ['out/a#1.mp4', 'out/a#1.mp4'], ['docs/x.md#setup', 'docs/x.md']]) {
+    assert.deepEqual(fileLinkTarget(href, root), { absolute: `C:/Users/me/shop/${relPath}`, ...(lines ? { lines } : {}), relPath }, href)
+  }
+  assert.equal(fileLinkTarget('/home/me/Videos/a.mp4', '/home/me/shop')?.absolute, '/home/me/Videos/a.mp4')
+  for (const href of ['#top', '?q=1', 'mailto:a@b.c', 'https://x.test/a.mp4', 'ambio://code/a.ts', '', undefined]) assert.equal(fileLinkTarget(href, root), null, String(href))
+  assert.equal(fileLinkTarget('out/clip.mp4'), null)
+})
+
+test('a link to a path with spaces or backslashes is still a link', () => {
+  assert.equal(repairImagePaths('[clip](C:\\Users\\me\\.shots\\Real speed.mp4)'), '[clip](<C:/Users/me/.shots/Real speed.mp4>)')
+  assert.equal(repairImagePaths('[notes](C:/My files/plan.docx)'), '[notes](<C:/My files/plan.docx>)')
+  for (const text of ['[a](b c)', '[a](https://x.test/a b.mp4)', '[a](src/a.ts "T")', '[x](y) and (z.md)']) assert.equal(repairImagePaths(text), text)
 })
 
 test('inline code naming an indexed file is recognised, in either slash style', () => {

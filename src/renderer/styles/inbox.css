@@ -473,7 +473,9 @@
 .ambio-inbox__prose li > ul, .ambio-inbox__prose li > ol { margin: 3px 0 0; }
 .ambio-inbox__prose hr { margin: 12px 0; border: 0; border-top: 1px solid light-dark(#d3dccf, var(--dark-rule)); }
 .ambio-inbox__prose blockquote { margin: 0 0 10px; padding: 2px 10px; border-left: 3px solid light-dark(#b9c7bd, var(--dark-rule)); color: light-dark(#4f6159, var(--dark-ink-muted)); }
-.ambio-inbox__prose a { color: light-dark(#2f6a5d, var(--dark-accent)); text-decoration: underline; text-underline-offset: 2px; }
+/* A file on this computer behind an agent's words reads as the link it is. */
+.ambio-inbox__prose .ambio-inbox__link { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: inherit; cursor: pointer; }
+.ambio-inbox__prose :is(a, .ambio-inbox__link) { color: light-dark(#2f6a5d, var(--dark-accent)); text-decoration: underline; text-underline-offset: 2px; }
 .ambio-inbox__prose pre code { padding: 0; border: 0; background: none; }
 .ambio-inbox__table { margin: 0 0 10px; overflow-x: auto; }
 .ambio-inbox__table table { border-collapse: collapse; font-size: 12px; }

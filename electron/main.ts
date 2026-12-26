@@ -44,7 +44,7 @@ import { ChatProviderProxy } from './chatProviderProxy'
 import { chatProviderUsable, chatRouteModel, chatRouteModelParts, chatRouteModels, type ChatProviderInput, type ChatSendInput } from '../src/shared/agentChat'
 import { readWindowState, restorableBounds, writeWindowState } from './windowState'
 import { initUpdates } from './updates'
-import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './fileAccess'
+import { chooseEditor, detectEditors, isInside, opensAsDocument, safeForSystemOpen } from './fileAccess'
 import { ScopeScanner } from './scopeScanner'
 import type { ScopeProgress } from './scopeDefaults'
 import { cloneCodebase } from './projectClone'
@@ -65,7 +65,7 @@ import { startRemoteHost } from './remoteHost'
 import type { HostRuntime } from '../host/hostRuntime'
 import { parsePreferencesPatch, type AgentPreferences } from '../src/shared/remote/preferences'
 import { openTutorialProject, TUTORIAL_PROJECT_ID } from './tutorialProject'
-import { dirname, isAbsolute, join, relative } from 'path'
+import { dirname, isAbsolute, join, normalize, relative } from 'path'
 import { spawn, ChildProcess } from 'child_process'
 import os from 'os'
 import fs from 'fs'
@@ -1884,6 +1884,19 @@ function setupIPC(): void {
     if (typeof target !== 'string' || !target || !fs.existsSync(target)) throw new Error('This attachment is no longer on this computer.')
     const failure = await shell.openPath(target)
     if (failure) throw new Error(failure)
+  })
+  // A file an agent linked, wherever it is on this computer. The words of the
+  // link are the agent's, so nothing that could run is opened by a click.
+  const linkedFile = (target: unknown): target is string => typeof target === 'string' && isAbsolute(target) && fs.existsSync(target)
+  ipcMain.handle('linked-file:open', async (_event, target: string) => {
+    if (!linkedFile(target)) return false
+    if (!opensAsDocument(target) || await shell.openPath(target)) shell.showItemInFolder(normalize(target))
+    return true
+  })
+  ipcMain.handle('linked-file:reveal', (_event, target: string) => {
+    if (!linkedFile(target)) return false
+    shell.showItemInFolder(normalize(target))
+    return true
   })
 
   const checkEditorSender = (event: Electron.IpcMainInvokeEvent) => {

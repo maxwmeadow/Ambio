@@ -18,6 +18,12 @@ export function safeForSystemOpen(file: string): boolean {
   return DOCUMENT_EXTENSIONS.has(extname(file).toLowerCase())
 }
 
+/** Files people read, not run, whose own app a link in a reply may open. */
+const LINKED_EXTENSIONS = new Set([...DOCUMENT_EXTENSIONS, '.pdf', '.csv', '.tsv', '.json', '.log', '.rtf', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp',
+  '.mp3', '.wav', '.m4a', '.ogg', '.flac', '.mkv', '.avi', '.tif', '.tiff', '.psd', '.zip'])
+
+export const opensAsDocument = (file: string): boolean => LINKED_EXTENSIONS.has(extname(file).toLowerCase())
+
 /** True when `target` is inside one of `roots` (or is one of them). */
 export function isInside(target: string, roots: readonly string[], platform: NodeJS.Platform = process.platform): boolean {
   if (!isAbsolute(target)) return false

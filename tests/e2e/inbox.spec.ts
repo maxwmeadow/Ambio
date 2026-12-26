@@ -194,7 +194,7 @@ test('images, videos and pages the agent links in its reply show there, and miss
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1400, height: 900 })
     const now = Date.now()
-    const body = `Here are the bundle sizes.\n\n![Bundle sizes](<${chart.replace(/\\/g, '/')}>)\n\n![Old chart](<${path.join(dir, 'gone.png').replace(/\\/g, '/')}>)\n\n![The repro](<${clip.replace(/\\/g, '/')}>)\n\n![Old run](<${path.join(dir, 'gone.mp4').replace(/\\/g, '/')}>)\n\n![Size badge](https://example.com/badge.png)\n\n![Checkout mockup](<${mockup.replace(/\\/g, '/')}>)\n\n![Rain front](${shot})\n\n![Layered plan](out/plan.psd)`
+    const body = `Here are the bundle sizes.\n\n![Bundle sizes](<${chart.replace(/\\/g, '/')}>)\n\n![Old chart](<${path.join(dir, 'gone.png').replace(/\\/g, '/')}>)\n\n![The repro](<${clip.replace(/\\/g, '/')}>)\n\n![Old run](<${path.join(dir, 'gone.mp4').replace(/\\/g, '/')}>)\n\n![Size badge](https://example.com/badge.png)\n\n![Checkout mockup](<${mockup.replace(/\\/g, '/')}>)\n\n![Rain front](${shot})\n\n![Layered plan](out/plan.psd)\n\nWatch the [two second clip](<${clip.replace(/\\/g, '/')}>), the [lost clip](<${path.join(dir, 'lost clip.mp4').replace(/\\/g, '/')}>) or [the site](https://example.com/demo).`
     const message = { id: 'image-1', workspaceId: 'demo', sheetId: null, note: 'Chart the bundle sizes', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
       status: 'answered', threadId: 'image-1', createdAt: now - 60_000, deliveredTo: null, answerAnnotationId: null,
       reply: { agent: 'codex', body, createdAt: now - 30_000 } }
@@ -278,6 +278,25 @@ test('images, videos and pages the agent links in its reply show there, and miss
     await expect(lightbox.locator('img')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(lightbox).toHaveCount(0)
+    // A link to a file outside the project, which reads like an address whose scheme is "c:".
+    const link = panel.getByRole('button', { name: 'two second clip' })
+    await expect(link).toHaveAttribute('title', clip.replace(/\\/g, '/'))
+    await link.click()
+    const linked = page.getByRole('dialog', { name: 'two second clip' })
+    await expect.poll(() => linked.locator('video').evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+    await page.keyboard.press('Escape')
+    await expect(linked).toHaveCount(0)
+    await link.click({ button: 'right' })
+    const menu = page.getByRole('menu', { name: 'repro run.webm' })
+    await expect(menu.getByRole('menuitem')).toHaveText(['Open', /Explorer|Finder|Folder/, 'Copy path'])
+    await page.screenshot({ path: 'test-results/reply-link-menu.png' })
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(panel).toBeVisible()
+    await panel.getByRole('button', { name: 'lost clip' }).click()
+    await expect(page.getByText('lost clip.mp4 is not on this computer')).toBeVisible()
+    await panel.getByRole('link', { name: 'the site' }).click({ button: 'right' })
+    await expect(page.getByRole('menu', { name: 'Link' }).getByRole('menuitem')).toHaveText(['Open link', 'Copy link address'])
   } finally {
     await app.close()
     fs.rmSync(dir, { recursive: true, force: true })

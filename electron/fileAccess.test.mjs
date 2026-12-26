@@ -4,12 +4,14 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './fileAccess.ts'
+import { chooseEditor, detectEditors, isInside, opensAsDocument, safeForSystemOpen } from './fileAccess.ts'
 
 test('only plain documents go to the system default application', () => {
   assert.ok(safeForSystemOpen('/r/README.md'))
+  for (const document of ['/r/README.md', '/r/report.PDF', '/r/data.csv']) assert.ok(opensAsDocument(document), document)
   for (const risky of ['/r/tool.js', '/r/run.sh', '/r/a.py', '/r/b.bat', '/r/c.ps1', '/r/app.exe', '/r/x.command']) {
     assert.equal(safeForSystemOpen(risky), false, risky)
+    assert.equal(opensAsDocument(risky), false, risky)
   }
 })
 

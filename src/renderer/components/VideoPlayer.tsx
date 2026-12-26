@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
+import { localMediaUrl } from '../../shared/agentMessageFormat'
 import { Lightbox } from './AttachmentImage'
 import { InboxIcon } from './InboxIcon'
 import { videoTime } from './videoTime'
@@ -27,8 +28,8 @@ const STEP_SECONDS = 5
  * in (`onEnlarge`); in the viewer itself it fills the screen. A click on the
  * picture plays or pauses, and a double-click is the larger button.
  */
-export function VideoPlayer({ video, src, label, onEnlarge, onError }: {
-  video: RefObject<HTMLVideoElement>; src: string; label: string; onEnlarge?: () => void; onError?: () => void
+export function VideoPlayer({ video, src, label, onEnlarge, onError, onContextMenu }: {
+  video: RefObject<HTMLVideoElement>; src: string; label: string; onEnlarge?: () => void; onError?: () => void; onContextMenu?: (event: MouseEvent) => void
 }) {
   const frame = useRef<HTMLSpanElement>(null)
   const position = useRef<HTMLInputElement>(null)
@@ -113,7 +114,7 @@ export function VideoPlayer({ video, src, label, onEnlarge, onError }: {
 
   const largerLabel = onEnlarge ? 'Open large' : full ? 'Leave full screen' : 'Full screen'
   return <span ref={frame} className="ambio-video" data-large={!onEnlarge || undefined} data-resting={playing && resting || undefined}
-    onPointerMove={wake} onPointerLeave={() => setResting(true)} onFocus={wake} onKeyDown={keys}>
+    onPointerMove={wake} onPointerLeave={() => setResting(true)} onFocus={wake} onKeyDown={keys} onContextMenu={onContextMenu}>
     <video ref={video} src={src} preload="metadata" tabIndex={0} aria-label={label} onError={onError} onClick={toggle} onDoubleClick={larger}
       onLoadedMetadata={event => { setDuration(event.currentTarget.duration); read() }} onDurationChange={event => setDuration(event.currentTarget.duration)}
       onPlay={() => { setPlaying(true); wake() }} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
@@ -139,5 +140,16 @@ export function VideoLightbox({ path, src, label, from, onClose }: { path: strin
   }, []) // Only where it starts: from then on this player leads.
   return <Lightbox path={path} label={label} kind="video" onClose={() => onClose(video.current ? videoMoment(video.current) : from)}>
     <VideoPlayer video={video} src={src} label={label} />
+  </Lightbox>
+}
+
+/** A video on this computer opened large by itself: it plays at once, and one that cannot play here says so. */
+export function LocalVideoLightbox({ path, label, onClose }: { path: string; label: string; onClose: () => void }) {
+  const video = useRef<HTMLVideoElement>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { if (video.current) { video.current.focus({ preventScroll: true }); void video.current.play().catch(() => {}) } }, [])
+  return <Lightbox path={path} label={label} kind="video" onClose={onClose}>
+    {failed ? <p>This video cannot play here. Open shows it in your video player.</p>
+      : <VideoPlayer video={video} src={localMediaUrl(path)} label={label} onError={() => setFailed(true)} />}
   </Lightbox>
 }
