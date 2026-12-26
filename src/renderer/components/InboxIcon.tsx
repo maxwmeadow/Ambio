@@ -1,8 +1,13 @@
 import { Chevron } from './ui/Chevron'
 
-type IconName = 'close' | 'enlarge' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'open' | 'copy' | 'help' | 'search' | 'agent' | 'system-open' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic' | 'fork' | 'tasks'
+type IconName = 'close' | 'enlarge' | 'shrink' | 'play' | 'pause' | 'sound' | 'muted' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'open' | 'copy' | 'help' | 'search' | 'agent' | 'system-open' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic' | 'fork' | 'tasks'
 
 const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
+  shrink: <path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5" />,
+  play: <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />,
+  pause: <path d="M8.5 5.5v13M15.5 5.5v13" strokeWidth="3" />,
+  sound: <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />,
+  muted: <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5" />,
   enlarge: <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   attach: <path d="m21.72 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18.28 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />,

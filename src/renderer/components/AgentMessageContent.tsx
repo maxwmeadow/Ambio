@@ -5,7 +5,8 @@ import type { DbFile } from '../../shared/types'
 import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
 import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, localMediaUrl, messageMediaSource, safeMessageUrlFor, unshownImageText, type MessageImageSource } from '../../shared/agentMessageFormat'
-import { ImageLightbox, resumeVideo, useAttachmentPreview, videoMoment, VideoLightbox, type VideoMoment } from './AttachmentImage'
+import { ImageLightbox, useAttachmentPreview } from './AttachmentImage'
+import { resumeVideo, videoMoment, VideoLightbox, VideoPlayer, type VideoMoment } from './VideoPlayer'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '../../shared/codeReference'
 import { resolveFileChipAction } from './fileChipAction'
 import { useSheetStore } from '../store/sheetStore'
@@ -127,8 +128,7 @@ function MessagePage({ path, caption }: { path: string; caption: string }) {
 
 /**
  * A video the agent linked: played in the reply, from disk through Ambio's
- * media address so it can seek, and large on the button or a double-click, as
- * an image is. One that will not play says whether it is
+ * media address so it can seek, and large in the viewer images open in. One that will not play says whether it is
  * gone or only unplayable here, and the latter opens in the system's player.
  */
 function MessageVideo({ source, caption }: { source: MessageImageSource; caption: string }) {
@@ -154,12 +154,8 @@ function LocalMessageVideo({ path, caption }: { path: string; caption: string })
     setLarge(videoMoment(player.current))
     player.current.pause()
   }
-  // The player's own full screen button would skip Ambio's viewer, which has one.
   return <>
-    <span className="ambio-inbox__video">
-      <video ref={player} src={src} controls controlsList="nofullscreen" preload="metadata" aria-label={label} title={label} onError={failed} onDoubleClick={enlarge} />
-      <button type="button" aria-label={`Show ${label} large`} title="Show large" onClick={enlarge}><InboxIcon name="enlarge" size={15} /></button>
-    </span>
+    <VideoPlayer video={player} src={src} label={label} onEnlarge={enlarge} onError={failed} />
     {large && <VideoLightbox path={path} src={src} label={label} from={large} onClose={at => { setLarge(undefined); if (player.current) resumeVideo(player.current, at) }} />}
   </>
 }

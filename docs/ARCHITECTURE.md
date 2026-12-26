@@ -848,6 +848,9 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   and `team roles` result, and in each worker's initial or continuation
   prompt. The optional `leadInstructions` goes in the brief for the lead and
   backup leads. Both come from the team session.
+- **Names**: `autoName` says whether Ambio named a team (`suggestedTeamName`), and
+  then its name follows the lineup in both editors. A team saved without it is
+  told by how its name is worded and the models there are (`namedByAmbio`).
 - **Changing a team** (`adopt`): saving a team updates every session that has it,
   and one in a closed project when it opens (`follow`); choosing another team in
   the message box uses the same path. Unfinished and finished tasks keep the role
@@ -2205,8 +2208,9 @@ JSON stays in Ambio) and (for a fresh session) the conversation and a note that
 images it links are shown in its prompt (`electron/directTurn.ts`;
 `IMAGE_INSTRUCTION` and `messageImageSource` in `src/shared/agentMessageFormat.ts`
 say what it may link and how a reply reads it; videos play from disk through
-the `ambio-media:` scheme, `electron/mediaProtocol.ts`, and open large in the
-viewer images use, the one place the page may go full screen; HTML files open in the
+the `ambio-media:` scheme, `electron/mediaProtocol.ts`, in Ambio's own
+player, `VideoPlayer.tsx`, and open large in the viewer images use, the one place
+the page may go full screen; HTML files open in the
 Browser panel through `ambio-page:`) → when the run completes, its last text is recorded as
 the reply (`/api/canvas/reply`); a run that stops or fails without one releases
 the claim (`/api/canvas/release`). Ambio compares the sent structure with the
