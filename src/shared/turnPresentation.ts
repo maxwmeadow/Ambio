@@ -5,6 +5,7 @@
  * DOM, no React, no Node (the phone bundles it).
  */
 import { questionAnswers, type QuestionAnswer } from './agentQuestions.ts'
+import { isTeamWake } from './agentTeams.ts'
 import { isTodoTool } from './agentTodos.ts'
 import { activityBeforeAnswer, activityWhileWorking, inputSummary, isGenericTool, isLiveState, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords, type ActivityBadge } from './agentActivity.ts'
 import type { ChatPart } from './agentChat.ts'
@@ -150,10 +151,12 @@ function withoutEchoes<T extends WorkItem>(items: T[]): T[] {
  * The work shown above a turn's answer or ending: without the streamed copy
  * of the answer, without the error its ending already says, and, while it may
  * still become the answer, without trailing prose. A compaction stays where it
- * happened, between the steps before and after it.
+ * happened, between the steps before and after it. A team's results handed to
+ * its lead mid-turn are left out, as when they begin a turn: they are the
+ * delegation's own, one line in the lead's chat.
  */
 export function turnWork<T extends WorkItem>(items: T[], { answer, ending, settling }: { answer?: string; ending?: TurnEnding; settling: boolean }): T[] {
-  const said = withoutEchoes(items).filter(item => !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
+  const said = withoutEchoes(items).filter(item => !(item.kind === 'sent' && isTeamWake(item.text)) && !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
   const work = activityBeforeAnswer(said, answer)
   // What the person answered stays outside the folded work too (answeredInTurn).
   return settling ? activityWhileWorking(work) : work.filter(item => item.kind !== 'sent' || !questionAnswers(item.text))

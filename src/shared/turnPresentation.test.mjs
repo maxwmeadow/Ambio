@@ -111,3 +111,9 @@ test('a command the agent is still writing is not waiting', () => {
   assert.deepEqual([step.verb, step.name, step.state, step.live], ['Run', 'a command', 'being written', true])
   assert.equal(stepView({ key: '1', kind: 'tool', text: 'Bash', status: 'writing' }, undefined, false).state, 'interrupted')
 })
+
+test('a team’s results handed to its lead mid-turn are not shown as something the person said', () => {
+  const items = [{ key: '1', kind: 'tool', text: 'Bash' }, { key: '2', kind: 'sent', text: 'Results from your team. ### Items (Executor, task t1) Done by Codex.' },
+    { key: '3', kind: 'text', text: 'It is back.' }, { key: '4', kind: 'sent', text: 'Use the new names' }, { key: '5', kind: 'tool', text: 'Read' }]
+  for (const settling of [true, false]) assert.deepEqual(turnWork(items, { settling }).map(item => item.key), ['1', '3', '4', '5'])
+})

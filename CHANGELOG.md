@@ -29,6 +29,7 @@ leave out details they would never look for.
 ### Fixed
 
 - **An agent that is thinking no longer looks stopped.** Ambio shows what Claude is thinking, says when it is still writing a long command, and always says how long it has been quiet, on the desktop and your phone. Its cursor stays on the map until its turn ends.
+- **Your team's results no longer appear as a long message from you** when they reach the lead while it works. The task's own line has them.
 - **"Could not load notes"** no longer appears when a project is slow to open. Your sticky notes load once the map does, and again after a lost connection.
 - **Projects with large folders you left out open faster.** Ambio no longer looks for services and databases inside them.
 - **Images open whole, and you can zoom and move them.** Tall images used to be cut off. Scroll or pinch to zoom, drag to move, and double-click to go closer. On your phone, double-tap goes closer too.

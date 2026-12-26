@@ -56,7 +56,7 @@ export function saidRequest(text: string): string {
 
 /** What a step did, as its row says it: a command or a file, without the tool's name. */
 function stepText(item: TurnItem): string {
-  if (item.kind === 'thinking') return ''
+  if (item.kind === 'thinking' || item.kind === 'sent' && isTeamWake(item.text)) return ''
   if (item.kind !== 'tool') return item.text
   // Drivers label a row `Tool · target` (src/shared/agentActivity.ts).
   const parts = item.text.split(' · ')

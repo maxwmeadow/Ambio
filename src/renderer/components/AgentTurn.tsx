@@ -16,6 +16,7 @@ import { SavedNotes } from './MemoryPanel'
 import { activityBlocks } from '../../shared/agentActivity'
 import { questionAnswers } from '../../shared/agentQuestions'
 import { AnswerRecord } from './PinnedQuestion'
+import { turnNotice } from '../../shared/agentSessions'
 import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
@@ -64,7 +65,10 @@ function TimelineEntry({ item, agent, rootPath, working, mapLinks }: { item: Wor
     }
     case 'sent': {
       const answers = questionAnswers(item.text)
-      return answers ? <div className="ambio-turn__answered">{answers.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agent} />)}</div> : <p><small>You</small>{item.text}</p>
+      return answers ? <div className="ambio-turn__answered">{answers.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agent} />)}</div>
+        // A finished background task, or news from another session: nobody's words.
+        : turnNotice(item.text) ? <p className="ambio-inbox__notice">{turnNotice(item.text)}</p>
+          : <p><small>You</small>{item.text}</p>
     }
     case 'compacted': return <p className="ambio-inbox__notice">{item.text}</p>
     case 'error': return <p>{errorLine(item.text, rootPath)}</p>
