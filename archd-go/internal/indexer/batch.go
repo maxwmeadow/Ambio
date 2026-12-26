@@ -68,7 +68,6 @@ func ReindexBatch(sqlDB *sql.DB, h *hub.Hub, root db.Root, changed, removed []st
 	// switched branches, whose changes are not journaled at all.
 	personal := map[string]bool{}
 	switched := false
-	touched := map[string]struct{}{}
 
 	for _, absPath := range removed {
 		relPath := relativeTo(root, absPath)
@@ -112,10 +111,8 @@ func ReindexBatch(sqlDB *sql.DB, h *hub.Hub, root db.Root, changed, removed []st
 			moveMu.Unlock()
 		}
 		var prev *db.File
-		var prevSyms []db.Symbol
 		if p, ok := existing[relPath]; ok {
 			prev = &p
-			prevSyms, _ = db.GetSymbolsByFile(sqlDB, p.ID)
 		}
 		result := parsed[absPath]
 		if result == nil {
@@ -133,12 +130,8 @@ func ReindexBatch(sqlDB *sql.DB, h *hub.Hub, root db.Root, changed, removed []st
 			continue
 		}
 		existing[relPath] = *file
-		newSyms, _ := db.GetSymbolsByFile(sqlDB, file.ID)
 		move := gitWrote(sqlDB, root, relPath, absPath, false)
 		contentChanged := file.ContentHash != "" && (prev == nil || prev.ContentHash != file.ContentHash)
-		for key := range changedSymbolTouches(file.ID, prevSyms, newSyms, contentChanged) {
-			touched[key] = struct{}{}
-		}
 		if !contentChanged && prev != nil && movedFrom == "" {
 			continue
 		}
@@ -171,7 +164,7 @@ func ReindexBatch(sqlDB *sql.DB, h *hub.Hub, root db.Root, changed, removed []st
 	if err != nil {
 		return count, err
 	}
-	relationships := diffRelationshipChanges(beforeDeps, afterDeps, beforeCalls, afterCalls, touched)
+	relationships := diffRelationshipChanges(beforeDeps, afterDeps, beforeCalls, afterCalls)
 	// A relationship is a person's when it touches a file they changed. The
 	// rest changed only because Git rewrote other files: quiet for a branch
 	// switch, Git's for a pull or reset.

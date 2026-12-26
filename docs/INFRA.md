@@ -165,7 +165,7 @@ before inspection; evidence stores names and hosts, never values.
 | **Investigations** | infra activity as run evidence; side-effect findings; failure simulation; a pre-flight "can this run" check |
 | **Sheets and build plans** | planned infra becomes a build plan (client setup, env vars, local service), and comparing the sheet confirms the relationships exist |
 | **Morning Delta** | infra changes as high-signal claims: a new vendor, a new table written, a new required env var |
-| **Living canvas** | infra arrival, and relationship changes to infra, use the same activity choreography as files |
+| **Living canvas** | infra arrival uses the same activity choreography as files |
 
 ### Canvas placement (revised 2026-09-29)
 

@@ -463,20 +463,18 @@ export interface FileDeletePatch {
   traceId?: string
 }
 
-export interface LivingRelationshipChange {
+/** An import that came or went; what a selection draws is kept current from it. */
+export interface RelationshipChange {
   src: string
   dst: string
-  /** File whose watcher event caused this relationship delta. */
+  /** File whose watcher event caused this change. */
   originId?: string
   relationship: string
-  change: 'added' | 'updated' | 'removed'
-  callerSymbol?: string
-  calleeSymbol?: string
-  callCount?: number
-  animate: boolean
+  change: 'added' | 'removed'
+  /** The import, when added. */
   dependency?: DbDependency
+  /** The import that went, when removed. */
   dependencyId?: string
-  traceId?: string
 }
 
 // ─── Morning Delta ───────────────────────────────────────────────────────────
@@ -695,7 +693,7 @@ export interface DbGraphPatch {
     | 'floor:layouts'
   payload:
     | DbSystem | DbFile | FileUpdatePatch | FileDeletePatch
-    | LivingRelationshipChange
+    | RelationshipChange
     | DbInfraNode | DbDependency | { id: string }
     | { fileId: string; systemId: string }
     | { revision: number; layouts: FloorLayout[] }

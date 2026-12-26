@@ -5,7 +5,7 @@
  * DOM, no React, no Node (the phone bundles it).
  */
 import { questionAnswers, type QuestionAnswer } from './agentQuestions.ts'
-import { isTeamWake } from './agentTeams.ts'
+import { isTeamWake, teamWakeTasks } from './agentTeams.ts'
 import { isTodoTool } from './agentTodos.ts'
 import { activityBeforeAnswer, activityWhileWorking, inputSummary, isGenericTool, isLiveState, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords, type ActivityBadge } from './agentActivity.ts'
 import type { ChatPart } from './agentChat.ts'
@@ -139,6 +139,22 @@ export function turnEnding({ agent, outcome, answered, failure, items, detail, r
 
 // ─── The work ────────────────────────────────────────────────────────────────
 
+const NO_TASKS: ReadonlySet<string> = new Set()
+
+/**
+ * The team tasks that came back to their lead during a turn, by the item that
+ * brought them. One that came back twice, after a follow-up, is at the last.
+ */
+export function tasksReturned(items: readonly WorkItem[], teamTasks: ReadonlySet<string>): ReadonlyMap<string, string[]> {
+  const at = new Map<string, string>()
+  if (teamTasks.size) for (const item of items) {
+    if (item.kind === 'sent') for (const id of teamWakeTasks(item.text)) if (teamTasks.has(id)) at.set(id, item.key)
+  }
+  const returned = new Map<string, string[]>()
+  for (const [id, key] of at) returned.set(key, [...returned.get(key) ?? [], id])
+  return returned
+}
+
 /** A client that prints an error and then reports it says it once: the report. */
 function withoutEchoes<T extends WorkItem>(items: T[]): T[] {
   return items.filter((item, index) => {
@@ -151,12 +167,13 @@ function withoutEchoes<T extends WorkItem>(items: T[]): T[] {
  * The work shown above a turn's answer or ending: without the streamed copy
  * of the answer, without the error its ending already says, and, while it may
  * still become the answer, without trailing prose. A compaction stays where it
- * happened, between the steps before and after it. A team's results handed to
- * its lead mid-turn are left out, as when they begin a turn: they are the
- * delegation's own, one line in the lead's chat.
+ * happened, between the steps before and after it, and so does a team task
+ * whose results reached its lead mid-turn (`teamTasks`, the ones the view can
+ * draw): the item stands for the task's line, never for its words.
  */
-export function turnWork<T extends WorkItem>(items: T[], { answer, ending, settling }: { answer?: string; ending?: TurnEnding; settling: boolean }): T[] {
-  const said = withoutEchoes(items).filter(item => !(item.kind === 'sent' && isTeamWake(item.text)) && !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
+export function turnWork<T extends WorkItem>(items: T[], { answer, ending, settling, teamTasks = NO_TASKS }: { answer?: string; ending?: TurnEnding; settling: boolean; teamTasks?: ReadonlySet<string> }): T[] {
+  const returned = tasksReturned(items, teamTasks)
+  const said = withoutEchoes(items).filter(item => !(item.kind === 'sent' && isTeamWake(item.text) && !returned.has(item.key)) && !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
   const work = activityBeforeAnswer(said, answer)
   // What the person answered stays outside the folded work too (answeredInTurn).
   return settling ? activityWhileWorking(work) : work.filter(item => item.kind !== 'sent' || !questionAnswers(item.text))

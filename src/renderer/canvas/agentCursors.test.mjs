@@ -281,3 +281,14 @@ test('an agent waiting for an answer keeps its cursor, and leaves or goes on onc
   assert.equal(on.asking, undefined)
   assert.equal(on.verb, 'thinking')
 })
+
+test('a cursor whose turn is known to be over leaves soon, even if nothing said it ended', () => {
+  const cursors = applyActionToCursors({}, { id: 1, agent: 'claude-code', kind: 'write', status: 'ok', summary: 'x', targets: [], threadId: 't' }, () => undefined, 1, 0)
+  const over = new Set(['thread:t'])
+  assert.ok(nextCursorChangeIn(cursors, 3990, new Set(), over) <= 10)
+  const done = settleCursors(cursors, 4000, new Set(), over)
+  assert.equal(done['thread:t'].verb, 'done')
+  assert.deepEqual(settleCursors(done, 6400, new Set(), over), {})
+  // Still working or asking: it stays.
+  assert.notEqual(settleCursors(cursors, 4000, over, new Set())['thread:t'].verb, 'done')
+})

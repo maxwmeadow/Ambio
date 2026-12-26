@@ -588,9 +588,15 @@ Each step also names its agent host, and a turn's end is published as a step
 with `ended` and no targets. The store folds steps and MCP actions into one
 cursor per agent thread (`canvas/agentCursors.ts`; an MCP call joins the
 thread of the same agent that was active in the last minute, otherwise it
-gets its own). `AgentCursorLayer` draws them in screen space inside the flow:
+gets its own). `AgentCursorLayer` draws them in screen space inside the flow.
 A cursor whose turn is running (`workingCursors` in `graphStore`) or that asks
-something is never let go for being quiet.
+something is never let go for being quiet; one whose listed session runs no
+turn (`overCursors`) leaves after four seconds. One subscription times every
+cursor change, so no caller can leave one untimed. Steps and actions play as
+beats (`enqueue`, `runTimelines`) only while the window can be seen: hidden,
+its timers are throttled to as little as one a minute, so `catchUp` shows them
+at once. An `ended` step leaves its queue three beats. `placeAction` turns a
+system named by path or name into its id before its beat plays.
 `agentCursorPlan.ts` resolves each cursor's targets to visible nodes, hidden
 paths and boundaries, and `agentCursorMotion.ts` holds the spring, the edge
 clamp and the peek placement. Positions are flow coordinates projected

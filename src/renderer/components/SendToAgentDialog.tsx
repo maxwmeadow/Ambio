@@ -20,7 +20,7 @@ import { InboxSheetPicker } from './InboxSheetPicker'
 import { AgentMessageContent } from './AgentMessageContent'
 import { agentTurnDetails } from './AgentTurnDetails'
 import { AgentDeliveryDestination, DeliveryReadiness, deliveryAction, runWorking, useAgentDelivery, useAgentToolSetup } from './AgentDelivery'
-import { AgentRunTurn, FileStepFocusContext } from './AgentTurn'
+import { AgentRunTurn, FileStepFocusContext, FinishedTasksContext } from './AgentTurn'
 import { buildTurnRetryPlan } from './agentTurnRetry'
 import { MessageTools } from './MessageTools'
 import type { AgentFileStep } from '../../shared/agentFileActivity'
@@ -67,6 +67,7 @@ import { rowId, Sender, useSessionLinks } from './SessionLinks'
 import { nowDoing } from '../../shared/agentActivity'
 import { resetWords } from '../../shared/agentFailure'
 import { delegationMark, delegationOrder, delegationsByTurn } from '../../shared/teamTasks'
+import { deliveryWorkItems, tasksReturned, type WorkItem } from '../../shared/turnPresentation'
 import { turnNotice } from '../../shared/agentSessions'
 import { useComposerDictation } from './useComposerDictation'
 import { dictatedDraft } from '../../shared/dictation'
@@ -522,14 +523,19 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // Its tasks stay in the conversation after one agent takes it back from the team.
   const taskSession = sessionIn(teamSessions, leadThread)
   const openTeamThread = (id: string) => { setCaseTarget(null); setThreadId(id) }
-  // Each delegation is one line under the turn that handed it out, and stays there.
-  const delegationLines = (turns: { at?: number }[], earlier = false) => taskSession
-    ? delegationsByTurn(taskSession.tasks, turns, earlier).map(tasks => tasks.map(task => {
-      const shown = delegation(taskSession, task), thread = task.attempts.findLast(attempt => attempt.threadId)?.threadId
-      return <DelegationLine key={task.id} task={shown} onOpen={shown.rowId ? () => openTeamThread(shown.rowId!) : undefined}
-        problem={!thread && task.state === 'failed' ? task.result?.summary : undefined}
-        requests={thread && requestsIn(thread).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)} />
-    }))
+  const latestRun = (messageId: string) => delivery.runs.filter(run => run.messageId === messageId).sort((a, b) => b.startedAt - a.startedAt)[0]
+  // Each delegation is one line: in the turn's work where it came back, or, until then, under the turn that handed it out.
+  const delegationLine = (session: TeamSession, task: TeamTask) => {
+    const shown = delegation(session, task), thread = task.attempts.findLast(attempt => attempt.threadId)?.threadId
+    return <DelegationLine key={task.id} task={shown} onOpen={shown.rowId ? () => openTeamThread(shown.rowId!) : undefined}
+      problem={!thread && task.state === 'failed' ? task.result?.summary : undefined}
+      requests={thread && requestsIn(thread).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)} />
+  }
+  const finishedTasks = new Map((taskSession?.tasks ?? []).filter(task => !taskPending(task)).map(task => [task.id, delegationLine(taskSession!, task)]))
+  const finishedIds = new Set(finishedTasks.keys())
+  const delegationLines = (turns: { at?: number; items?: readonly WorkItem[] }[], earlier = false) => taskSession
+    ? delegationsByTurn(taskSession.tasks, turns.map(({ at, items = [] }) => ({ at, returned: new Set([...tasksReturned(items, finishedIds).values()].flat()) })), earlier)
+      .map(tasks => tasks.map(task => delegationLine(taskSession, task)))
     : []
   // The panel keeps the messages of the conversation it shows. One opened at a
   // search match or a file step is read whole, since that can be anywhere in it.
@@ -541,7 +547,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   useEffect(() => () => showInboxThreads('', []), [])
   const hasEarlier = !tutorial && !chatCurrent && !!currentThreadId
     && (sheet.conversations.find(item => item.id === currentThreadId)?.turns ?? 0) > loadedTurns(sheet.messages, currentThreadId)
-  const shownDelegations = delegationLines(shown.map(message => ({ at: message.createdAt })), hasEarlier)
+  const shownDelegations = delegationLines(shown.map(message => {
+    const run = latestRun(message.id)
+    return { at: message.createdAt, ...(run && taskSession ? { items: deliveryWorkItems(delivery.events[run.key] ?? [], 0, run.key) } : {}) }
+  }), hasEarlier)
   const runningTeam: RunningDelegation[] = !taskSession ? [] : delegationOrder(taskSession.tasks.filter(taskPending).map(task => delegation(taskSession, task))).map(task => {
     const { attempts, waitingUntil } = taskSession.tasks.find(item => item.id === task.id)!
     const until = task.state === 'waiting-reset' ? resetWords(waitingUntil) : undefined
@@ -733,7 +742,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   }, [commandTyped])
 
   const effectiveSheetId = retry.current ? retry.current.sheetId : attachedSheetId
-  const latestRun = (messageId: string) => delivery.runs.filter(run => run.messageId === messageId).sort((a, b) => b.startedAt - a.startedAt)[0]
   const attachedSheet = sheet.sheets.find(item => item.id === effectiveSheetId)
   const planned = Object.values(sheet.layers).flatMap(layer => layer.planned)
   const selection = selectedReferences.flatMap((ref, index) => {
@@ -1181,7 +1189,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       </div>
     </header>
     {!tutorial && (error || sheet.error || chat.error) && <div role="alert" className="ambio-inbox__error"><span>{error || sheet.error || chat.error}</span><button type="button" onClick={() => { setError(null); chat.setError(''); void refreshInbox(graph.workspaceId) }}>Refresh</button></div>}
-    <FileStepFocusContext.Provider value={fileStep?.threadId === currentThreadId ? fileStep : null}>
+    <FileStepFocusContext.Provider value={fileStep?.threadId === currentThreadId ? fileStep : null}><FinishedTasksContext.Provider value={finishedTasks}>
     {find && find.threadId === currentThreadId && <ConversationFind history={history} match={find} onClose={() => setFind(null)} />}
     <div className="ambio-inbox__thread">
       <div ref={history} className={`ambio-inbox__history${shown.length || transcript.snapshot?.messages.length ? ' ambio-inbox__history--messages' : ''}`} aria-label="Messages" data-tutorial-target="agent-conversation" onScroll={() => { const el = history.current!; nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; if (nearBottom.current) { setUnseen(false); if (document.hasFocus()) readReply() } }}>
@@ -1289,7 +1297,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       </div>
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>
-    </FileStepFocusContext.Provider>
+    </FinishedTasksContext.Provider></FileStepFocusContext.Provider>
     {usageOpen && <UsagePanel {...(usageOpen === 'current' ? { hostId, agent: deliveryHost?.label } : {})}
       onClose={() => { setUsageOpen(null); textarea.current?.focus() }} />}
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}

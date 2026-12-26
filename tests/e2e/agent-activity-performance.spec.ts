@@ -63,7 +63,7 @@ async function playAgents(ms: number) {
           const current = store.getState().files.find((candidate: any) => candidate.id === file.id)
           store.getState().applyDbPatch({ type: 'file:updated', payload: { file: { ...current, lineCount: (current.lineCount ?? 10) + 1 }, change: 'updated', animate: true } })
           const other = files[(n * 11 + 3) % files.length]
-          store.getState().applyDbPatch({ type: 'relationship:changed', payload: { src: file.id, dst: other.id, originId: file.id, relationship: 'CALLS', change: n % 2 ? 'added' : 'removed', animate: true } })
+          store.getState().applyDbPatch({ type: 'relationship:changed', payload: { src: file.id, dst: other.id, originId: file.id, relationship: 'IMPORTS', change: n % 2 ? 'added' : 'removed' } })
         }
       }
       n++

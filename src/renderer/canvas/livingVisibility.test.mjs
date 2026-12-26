@@ -97,7 +97,7 @@ test('concurrent hidden descendants each get a window, and none covers the syste
   ])
   const projected = surfaceLivingNodeFx(nodes, {
     'file-a': { kind: 'edit', key: 7 },
-    inner: { kind: 'flow-add', key: 8 },
+    inner: { kind: 'edit', key: 8 },
   }, { labelById })
   assert.equal(projected.find(node => node.id === 'file-a').data.livingReveal, false)
   assert.equal(projected.find(node => node.id === 'inner').data.livingReveal, false)

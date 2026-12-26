@@ -83,15 +83,18 @@ export function delegationOrder<T extends Delegation>(tasks: readonly T[]): T[] 
 /**
  * The delegations each of the lead's turns handed out, in order. One handed
  * out before the first turn shown belongs to messages not loaded yet, and
- * comes with them; without `earlier` messages it goes with the first.
+ * comes with them; without `earlier` messages it goes with the first. One that
+ * came back while its own turn still ran (`returned`) is in that turn's work,
+ * where it finished, and not said again after it.
  */
-export function delegationsByTurn<T extends { createdAt?: number }>(tasks: readonly T[], turns: readonly { at?: number }[], earlier = false): T[][] {
+export function delegationsByTurn<T extends { id: string; createdAt?: number }>(tasks: readonly T[], turns: readonly { at?: number; returned?: ReadonlySet<string> }[], earlier = false): T[][] {
   const places = turns.map((): T[] => [])
   for (const task of [...tasks].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))) {
     // A computer that does not say when is an older one: its tasks go with the last turn, as they did.
     const turn = task.createdAt === undefined ? turns.length - 1 : turns.findLastIndex(item => item.at !== undefined && item.at <= task.createdAt!)
     if (turn < 0 && earlier) continue
-    places[Math.max(0, turn)]?.push(task)
+    const place = Math.max(0, turn)
+    if (!turns[place]?.returned?.has(task.id)) places[place]?.push(task)
   }
   return places
 }

@@ -207,7 +207,7 @@ for (const scenario of ['floor', 'sheet', 'proposal', 'navigation', 'fallback'] 
         await page.evaluate(() => {
           const store = (window as any).__ambioGraphStore
           for (let i = 0; i < 20; i++) store.setState({
-            nodeFx: {}, runtimeNodes: {}, relationshipFx: [], agentAttention: {}, activeWorkSessions: [],
+            nodeFx: {}, runtimeNodes: {}, agentAttention: {}, activeWorkSessions: [],
           })
         })
         await page.waitForTimeout(100)

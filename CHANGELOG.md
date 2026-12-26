@@ -23,13 +23,16 @@ leave out details they would never look for.
 - **More room on your phone.** Session titles stay on one line with their status under them, started sessions hang on a tree, and lists, chats and the message box use more of the screen's width.
 - **The minimap matches the shape of your map,** without dark bars beside the view, and follows as you move the side panels.
 
+- **No more lines racing between systems** when an agent edits code. Changed connections are in Review Changes.
 - **A quieter branch menu.** The toolbar shows your branch with a light: green when everything is committed, gold when you have changes, red when you need to merge. Arrows show commits to push and pull. Each worktree keeps all its buttons, without the extra labels and red warnings. Commit and Push sit side by side, and the branch is the menu's title.
 - **One mark for new replies:** a small dot on Sessions, gold when an agent is waiting for you. Message Agent no longer shows a number.
 
 ### Fixed
 
 - **An agent that is thinking no longer looks stopped.** Ambio shows what Claude is thinking, says when it is still writing a long command, and always says how long it has been quiet, on the desktop and your phone. Its cursor stays on the map until its turn ends.
-- **Your team's results no longer appear as a long message from you** when they reach the lead while it works. The task's own line has them.
+- **Your team's results no longer appear as a long message from you** when they reach the lead while it works. The finished task shows as one line in the lead's work, at the point it came back, on the desktop and your phone.
+- **Agents no longer stay on the map after they finish.** An agent could sit there thinking, without its session's name, when you came back to Ambio after a while in another app.
+- **An agent changing a system goes to that system** on the map, also when it names it instead of pointing at it.
 - **"Could not load notes"** no longer appears when a project is slow to open. Your sticky notes load once the map does, and again after a lost connection.
 - **Projects with large folders you left out open faster.** Ambio no longer looks for services and databases inside them.
 - **Images open whole, and you can zoom and move them.** Tall images used to be cut off. Scroll or pinch to zoom, drag to move, and double-click to go closer. On your phone, double-tap goes closer too.

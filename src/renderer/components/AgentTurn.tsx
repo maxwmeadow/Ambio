@@ -1,7 +1,7 @@
 import { modelName } from '../../shared/agentVersions'
 import { agentName } from '../../shared/agentDelivery'
 import { Chevron, DisclosureSummary } from './ui/Chevron'
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
 import { normalizeThinkingText } from '../../shared/agentChat'
 import type { AgentFileStep } from '../../shared/agentFileActivity'
@@ -17,7 +17,7 @@ import { activityBlocks } from '../../shared/agentActivity'
 import { questionAnswers } from '../../shared/agentQuestions'
 import { AnswerRecord } from './PinnedQuestion'
 import { turnNotice } from '../../shared/agentSessions'
-import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, tasksReturned, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
 
@@ -35,6 +35,8 @@ export const FileStepFocusContext = createContext<Pick<AgentFileStep, 'itemId' |
 /** Steps whose command or subagent still runs in the background after the reply. */
 const BackgroundStepsContext = createContext<ReadonlySet<string>>(new Set())
 const NO_STEPS: ReadonlySet<string> = new Set()
+/** A lead's finished delegations, each as its line, for the work it came back in the middle of. */
+export const FinishedTasksContext = createContext<ReadonlyMap<string, ReactNode>>(new Map())
 const isFocusedStep = (item: WorkItem, focus: Pick<AgentFileStep, 'itemId' | 'runId'> | null) =>
   !!focus && item.key === focus.itemId && item.runId === focus.runId
 
@@ -42,10 +44,13 @@ const isFocusedStep = (item: WorkItem, focus: Pick<AgentFileStep, 'itemId' | 'ru
  * The same timeline streams live and remains available on the finished turn.
  */
 function AgentWork({ items, agent, rootPath, working = false, mapLinks }: { agent: string; items: WorkItem[]; rootPath?: string; working?: boolean; mapLinks?: boolean }) {
+  const finished = useContext(FinishedTasksContext)
   if (!items.length) return null
+  const returned = tasksReturned(items, new Set(finished.keys()))
   return <ol className="ambio-inbox__activity ambio-turn__work" aria-label="What the agent is doing">
     {activityBlocks(items).map(block => block.kind === 'group'
       ? <li key={block.key} data-kind="steps"><AgentSteps items={block.items} rootPath={rootPath} working={working} /></li>
+      : returned.has(block.item.key) ? <li key={block.item.key} data-kind="tasks">{returned.get(block.item.key)!.map(id => <Fragment key={id}>{finished.get(id)}</Fragment>)}</li>
       : <li key={block.item.key} data-kind={block.item.kind} data-live={working && block.item.kind === 'text' && block.item.live ? 'true' : undefined}>
         <TimelineEntry item={block.item} agent={agent} rootPath={rootPath} working={working} mapLinks={mapLinks} />
       </li>)}
@@ -254,7 +259,8 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
   const foldBody = useRef<HTMLDivElement>(null)
   // The saved reply can arrive before the final activity snapshot. Keep
   // unclassified trailing prose out of the disclosure until it closes.
-  const work = turnWork(items, { answer: answer?.text, ending, settling: working || answerMode === 'pending' && (completed || hasAnswer) })
+  const finished = useContext(FinishedTasksContext)
+  const work = turnWork(items, { answer: answer?.text, ending, teamTasks: new Set(finished.keys()), settling: working || answerMode === 'pending' && (completed || hasAnswer) })
   const containsFocus = work.some(item => isFocusedStep(item, focus))
   useLayoutEffect(() => {
     if (!working) return

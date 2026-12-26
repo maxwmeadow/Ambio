@@ -305,9 +305,10 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `symbol-body-hash-unread` The indexer still writes each symbol's `body_hash`, and nothing reads it since the connection pulses went. Dropping it needs a schema bump. (2026-12-26)
+- ⬜ `nameless-agent-cursor` Max's leftover cursor (0.2.7) said "Claude" where its session's title belongs, though the lead's launch passes AMBIO_THREAD_ID. The cursor no longer outlives its turn; why it had no title is not known. (2026-12-26)
 - ⬜ `mid-turn-lead-message` A team lead's follow-up steered into a task's running turn (`agentTeams.send`) is shown in that task's chat as "You": it is sent without `leadMessage`. (2026-12-26)
 - ⬜ `raw-mcp-tool-names` Tool lines show raw names for another server's tools through Ambio ("mcp__ambio-tools__unity-mcp__Unity_RunCommand", "select:mcp__…"). (Max's screenshot, 2026-12-26)
-- ⬜ `living-flow-noise` Saving a file sends a pulse along every existing call from the functions it touched, though no connection changed: 86 for two saves of one test file in Project Radial, the second with unchanged content. Waiting for Max to say whether these lines go. (2026-12-26)
 - ⬜ `slow-first-open` The first open after the PC wakes can take 30 s for a project on a hard disk (Max, 2026-12-26: archd took 7 s to listen, the map came about 24 s later). Infrastructure detection read left-out folders for 42 s of it; that is fixed, but the gain has not been measured on that disk. Registration may still wait on Git checks: serve the saved map before the catch-up work starts. (2026-12-26)
 - ⬜ `fork-loaded-only` *Fork from here* carries the turns the panel has read, so forking a long conversation before loading its earlier messages leaves them out of the fork without saying so (`forkAt` in `SendToAgentDialog.tsx`). Read the conversation whole first. (2026-12-26)
 - ⬜ `relay-test-flake` `relay/src/relay.test.mjs` failed as a whole file once in a full `test:renderer` run on Windows, with no assertion shown; it passed alone three times after. (2026-12-26)
@@ -691,6 +692,9 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-26 `connection-pulses` The pulses between files are gone, app and daemon: a changed connection updates the map's data and draws nothing. (`main`)
+- 2026-12-26 `leftover-agent-cursor` Beats kept playing one by one on throttled timers while the window was covered, a turn's end did not clear its queue, and the settle timer hung on each caller remembering it. Hidden plays at once, an ended turn keeps its last three beats, a listed session with no turn running has no cursor, and any cursor change is timed. Calls naming a system by path find it. (`main`)
+- 2026-12-26 `finished-task-inline` A team task that comes back while its lead works is a line in that work, on the desktop and the phone. (`main`)
 - 2026-12-26 `team-results-mid-turn` A team's results steered into the lead's running turn showed as the person's own message; `turnWork` leaves them out, as when they begin a turn, on the desktop and the phone, and search skips them. (`main`)
 - 2026-12-26 `lane-notice-audit` Every notice in the interruption lane restyled to one line and reworded (`InterruptionLane`, `plainReason`), failures leave once read, a plain `info` kind, the first-map panel folded in, `AgentConnectBanner` deleted. (`main`)
 - 2026-12-26 `ask-on-cursor` Agents' questions, permissions and `inject_value` are one kind of ask, on the agent's cursor or in a notice when its map is not in front (`agentAskStore`, `AgentAskNotices`, `inject_permission.go`). (`main`)

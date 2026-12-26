@@ -55,7 +55,7 @@ function sessionHome(cursorId: string): Element | null {
  *
  * Nothing is drawn on the systems it passes through: the cursor and its
  * bubble say where it is and what it does (Max, 2026-11-30). A change to a
- * dependency between files is the living-flow trace between them, not a card.
+ * dependency between files is told in Review Changes, not here.
  */
 
 interface Tendril { cursorId: string; rects: LivingRect[]; color: string; born: number }

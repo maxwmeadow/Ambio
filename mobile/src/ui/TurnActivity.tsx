@@ -1,9 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated, Easing, Image, Pressable, StyleSheet, Text, useColorScheme, View, type StyleProp, type TextStyle } from 'react-native'
 import Motion, { FadeIn, LinearTransition, useReducedMotion } from 'react-native-reanimated'
 import { activityBlocks } from '@shared/agentActivity.ts'
 import { normalizeThinkingText } from '@shared/agentChat.ts'
-import { betweenSteps, errorLine, stepGroup, stepLabel, stepView, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
+import { betweenSteps, errorLine, stepGroup, stepLabel, stepView, tasksReturned, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
 import { turnNotice } from '@shared/agentSessions.ts'
 import { activityTime } from '@shared/remote/activity.ts'
 import { AgentMark, agentName } from './Artwork'
@@ -165,6 +165,9 @@ function StepGroup({ items, context }: { items: WorkItem[]; context: WorkContext
   </View>
 }
 
+/** A lead's finished tasks, and how one is drawn, for the work it came back in the middle of. */
+export const FinishedTasks = createContext<{ ids: ReadonlySet<string>; line: (id: string) => ReactNode }>({ ids: new Set(), line: () => null })
+
 /** What the agent thought, said or was told between its tool calls. */
 function Said({ item, context }: { item: WorkItem; context: WorkContext }) {
   const { palette, rootPath, images } = context
@@ -219,6 +222,8 @@ export function TurnActivity({ client, start, end, answered, rootPath, images, w
     : still ? still === 1 ? '1 background task running' : `${still} background tasks running`
       : workSummary(work, start, end)
   const blocks = useMemo(() => open ? activityBlocks(work) : [], [open, work])
+  const finished = useContext(FinishedTasks)
+  const returned = tasksReturned(work, finished.ids)
   const context: WorkContext = { palette, rootPath, images, marks, working, old, background: working ? undefined : background?.steps }
   return <View>
     <View style={styles.heading}>
@@ -240,6 +245,7 @@ export function TurnActivity({ client, start, end, answered, rootPath, images, w
         const key = block.kind === 'group' ? block.key : block.item.key
         return <Motion.View key={key} layout={live && working ? move : undefined} entering={live && working ? appear : undefined}>
           {block.kind === 'group' ? <StepGroup items={block.items} context={context} />
+            : returned.has(key) ? <View style={styles.tasks}>{returned.get(key)!.map(id => <Fragment key={id}>{finished.line(id)}</Fragment>)}</View>
             : block.item.kind === 'tool' ? <Step item={block.item} context={context} />
               : <Said item={block.item} context={context} />}
         </Motion.View>
@@ -257,6 +263,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.65 },
   fold: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, minHeight: 44, paddingRight: 12 },
   summary: { fontSize: 15, fontWeight: '500' },
+  tasks: { gap: 6, paddingVertical: 2 },
   work: { gap: 6, marginLeft: 5, paddingLeft: 13, borderLeftWidth: 2, marginBottom: 6 },
   said: { fontSize: 15.5, lineHeight: 22 },
   sent: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 16, borderBottomRightRadius: 5, paddingHorizontal: 12, paddingVertical: 7 },

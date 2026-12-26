@@ -1611,34 +1611,28 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
           src: 'file_filenode',
           dst: 'file_systemnode',
           originId: 'file_systemnode',
-          relationship: 'CALLS',
-          change: 'updated',
-          callerSymbol: 'FileNode',
-          calleeSymbol: 'SystemNode',
-          animate: true,
-          traceId,
+          relationship: 'IMPORTS',
+          change: 'added',
         },
       })
     }, { traceId, lineCount })
   }
 
-  const assertTopFlow = async (traceId: string) => {
-    // Both files sit inside the same collapsed system. No line is drawn
-    // between files nobody can see (contract, Living relationships), and no
-    // card pops off the system: cards belong to an agent's cursor. The
+  const assertQuietChange = async (traceId: string) => {
+    // Both files sit inside the same collapsed system. A changed connection
+    // draws nothing by itself (contract, Changed connections), and no card pops off the system: cards belong to an agent's cursor. The
     // system's own edge says something inside changed.
     await expect(page.locator('.ambio-living-inspection-layer').first()).toBeVisible()
     await expect(
       page.locator('.react-flow__node[data-id="file_systemnode"] .ambio-living-file-signal'),
     ).toHaveCount(0)
-    await expect(page.locator('.ambio-living-flow-overlay .ambio-living-flow')).toHaveCount(0)
     await expect.poll(() => page.locator('.react-flow__node').count()).toBeGreaterThanOrEqual(baselineNodeCount)
     await expect(page.getByText('This view hit an error and stopped drawing.')).toHaveCount(0)
     expect(pageErrors, `page errors after ${traceId}`).toEqual([])
   }
 
   await emitUpdate('E2E-LIVING-1', 156)
-  await assertTopFlow('E2E-LIVING-1')
+  await assertQuietChange('E2E-LIVING-1')
   const continuousInspectionLayer = page.locator('.ambio-living-inspection-layer').first()
   await expect(continuousInspectionLayer).toBeVisible()
   await continuousInspectionLayer.evaluate(element => {
@@ -1648,12 +1642,10 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
     'data-choreography-instance',
     'origin-window',
   )
-  await expect(page.locator('.ambio-living-flow')).toHaveCount(0, { timeout: 4_000 })
   await expect(page.locator('.react-flow')).toBeVisible()
 
   await emitUpdate('E2E-LIVING-2', 155)
-  await assertTopFlow('E2E-LIVING-2')
-  await expect(page.locator('.ambio-living-flow')).toHaveCount(0, { timeout: 4_000 })
+  await assertQuietChange('E2E-LIVING-2')
   await expect(page.locator('.react-flow')).toBeVisible()
   await expect.poll(() => page.locator('.react-flow__node').count()).toBe(baselineNodeCount)
 
@@ -1792,13 +1784,9 @@ test('never commits an empty canvas frame during rapid save and resync bursts', 
           src: 'file_canvas',
           dst: 'file_systemnode',
           originId: 'file_systemnode',
-          relationship: 'CALLS',
-          change: 'updated',
+          relationship: 'IMPORTS',
+          change: 'added',
           dependency: { ...dependency },
-          callerSymbol: 'renderCanvas',
-          calleeSymbol: 'SystemNode',
-          animate: true,
-          traceId,
         },
       })
     }, index)

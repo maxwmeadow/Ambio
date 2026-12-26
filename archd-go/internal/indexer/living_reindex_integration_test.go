@@ -11,7 +11,7 @@ import (
 	"ambio.local/archd/internal/hub"
 )
 
-func TestReindexFileBroadcastsOnlyTruthfulCrossFileCallChanges(t *testing.T) {
+func TestReindexFileBroadcastsImportsAndJournalsCalls(t *testing.T) {
 	sqlDB, err := db.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -64,52 +64,53 @@ def run(value):
 		}
 	})
 
-	// Editing the callee body keeps the topology but must animate the incoming
-	// relationship because that exact participating function changed.
-	writeLivingFixture(t, calleePath, `def transform(value):
-    return value + 2
-`)
-	if err := ReindexFile(sqlDB, eventHub, root, calleePath); err != nil {
-		t.Fatal(err)
+	save := func(path, content string) {
+		t.Helper()
+		relationships = nil
+		writeLivingFixture(t, path, content)
+		if err := ReindexFile(sqlDB, eventHub, root, path); err != nil {
+			t.Fatal(err)
+		}
 	}
-	assertSingleLivingRelationship(t, relationships, caller.ID, callee.ID, callee.ID, "updated")
-	relationships = nil
+	callEvents := func() int {
+		t.Helper()
+		var count int
+		if err := sqlDB.QueryRow(`SELECT COUNT(*) FROM structural_events WHERE kind IN (?, ?) AND detail LIKE '%"relationship":"CALLS"%'`,
+			db.EventEdgeAdded, db.EventEdgeRemoved).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
 
-	// A module comment is a real file edit, but it does not change transform.
-	// The file card should animate while the call edge stays quiet.
-	writeLivingFixture(t, calleePath, `# Worker implementation.
-def transform(value):
-    return value + 2
-`)
-	if err := ReindexFile(sqlDB, eventHub, root, calleePath); err != nil {
-		t.Fatal(err)
-	}
-	if len(relationships) != 0 {
-		t.Fatalf("unrelated edit broadcast %d relationship changes: %#v", len(relationships), relationships)
+	// Editing a function others call changes no connection.
+	save(calleePath, "def transform(value):\n    return value + 2\n")
+	if len(relationships) != 0 || callEvents() != 0 {
+		t.Fatalf("a body edit reported relationship changes: %#v", relationships)
 	}
 
 	// Removing and restoring the callee symbol must re-resolve callers across
 	// the project, even though caller.py itself never received a watcher event.
-	writeLivingFixture(t, calleePath, `VALUE = 2
-`)
-	if err := ReindexFile(sqlDB, eventHub, root, calleePath); err != nil {
-		t.Fatal(err)
-	}
-	assertSingleLivingRelationship(t, relationships, caller.ID, callee.ID, callee.ID, "removed")
+	// The calls are journaled, not broadcast.
+	save(calleePath, "VALUE = 2\n")
 	assertLivingCallGraph(t, sqlDB, root.ID, caller.ID, callee.ID, false)
-	relationships = nil
-
-	writeLivingFixture(t, calleePath, `def transform(value):
-    return value + 3
-`)
-	if err := ReindexFile(sqlDB, eventHub, root, calleePath); err != nil {
-		t.Fatal(err)
-	}
-	assertSingleLivingRelationship(t, relationships, caller.ID, callee.ID, callee.ID, "added")
+	save(calleePath, "def transform(value):\n    return value + 3\n")
 	assertLivingCallGraph(t, sqlDB, root.ID, caller.ID, callee.ID, true)
+	if len(relationships) != 0 || callEvents() != 2 {
+		t.Fatalf("calls: broadcast %#v, journaled %d, want none and 2", relationships, callEvents())
+	}
+
+	// An import that goes and comes back reaches the renderer both times.
+	save(callerPath, "def run(value):\n    return value\n")
+	if len(relationships) != 1 || relationships[0].Change != "removed" || relationships[0].DependencyID == "" || relationships[0].OriginID != caller.ID {
+		t.Fatalf("removed import = %#v", relationships)
+	}
+	save(callerPath, "from worker import transform\n\ndef run(value):\n    return transform(value)\n")
+	if len(relationships) != 1 || relationships[0].Change != "added" || relationships[0].Dependency == nil || relationships[0].Dst != callee.ID {
+		t.Fatalf("added import = %#v", relationships)
+	}
 }
 
-func TestTaskStorePopTypoProducesTwoFilePulsesAndNoFlows(t *testing.T) {
+func TestTaskStorePopTypoAnimatesOnlyTheFile(t *testing.T) {
 	sqlDB, err := db.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -214,22 +215,6 @@ func requiredLivingFile(t *testing.T, sqlDB *sql.DB, rootID, relPath string) db.
 		t.Fatalf("%s was not indexed", relPath)
 	}
 	return *file
-}
-
-func assertSingleLivingRelationship(
-	t *testing.T,
-	relationships []RelationshipChange,
-	src, dst, originID, change string,
-) {
-	t.Helper()
-	if len(relationships) != 1 {
-		t.Fatalf("got %d relationship changes, want 1: %#v", len(relationships), relationships)
-	}
-	got := relationships[0]
-	if got.Src != src || got.Dst != dst || got.OriginID != originID ||
-		got.Relationship != "CALLS" || got.Change != change || !got.Animate {
-		t.Fatalf("relationship = %#v, want origin %s with %s -> %s CALLS %s", got, originID, src, dst, change)
-	}
 }
 
 func assertLivingCallGraph(

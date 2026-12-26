@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { TeamEngine, TeamEndpoint } from './agentTeams.ts'
+import { teamWakeTasks } from '../src/shared/agentTeams.ts'
 import { readLeadMessage } from '../src/shared/teamTasks.ts'
 
 const CLIENTS = new Set(['claude-code', 'codex', 'antigravity-cli', 'ambio-chat'])
@@ -164,6 +165,7 @@ test('a finished task wakes an idle lead with its result, once', async t => {
   assert.equal(wake.threadId, 'lead')
   assert.equal(wake.member.client, 'claude-code')
   assert.match(wake.text, /Results from your team/)
+  assert.deepEqual(teamWakeTasks(wake.text), [f.engine.session(session.id).tasks[0].id])
   assert.match(wake.text, /Parser fix \(Executor/)
   assert.match(wake.text, /Files changed: src\/parser.ts/)
   assert.match(wake.text, /Fixed the parser. Tests pass./)

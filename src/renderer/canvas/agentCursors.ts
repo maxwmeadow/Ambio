@@ -111,6 +111,9 @@ export const CURSOR_RUNNING_STALE_MS = 20000
 /** An MCP call within this long of a thread's last step belongs to that thread. */
 const THREAD_CLAIMS_MCP_MS = 60000
 
+/** A cursor whose turn is known to be over leaves after this little quiet, whatever kept it. */
+export const CURSOR_OVER_MS = 4000
+
 const NONE: ReadonlySet<string> = new Set()
 
 const AGENTS: Array<{ match: RegExp; id: string; name: string; color: string }> = [
@@ -346,13 +349,19 @@ export function applyWaitingToCursors(cursors: AgentCursors, waiting: readonly {
  * Moves time forward: quiet agents are thinking, finished ones leave, and an
  * agent that went silent without saying it was done is let go. One whose turn
  * is still running (`working`, by cursor id) is never let go: a long think or
- * a long command is quiet, not over.
+ * a long command is quiet, not over. One whose turn is known not to run
+ * (`over`) says done and leaves, even if nothing ever told the cursor so.
  */
-export function settleCursors(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE): AgentCursors {
+export function settleCursors(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE, over: ReadonlySet<string> = NONE): AgentCursors {
   let changed = false
   const next: AgentCursors = {}
   for (const [id, original] of Object.entries(cursors)) {
     const quiet = now - original.at
+    if (original.verb !== 'done' && !original.asking && over.has(id) && quiet >= CURSOR_OVER_MS) {
+      next[id] = { ...original, verb: 'done', subject: '', running: false, at: now }
+      changed = true
+      continue
+    }
     const stale = original.running && quiet >= CURSOR_RUNNING_STALE_MS
     const cursor = stale ? { ...original, running: false } : original
     if (stale) changed = true
@@ -372,7 +381,7 @@ export function settleCursors(cursors: AgentCursors, now: number, working: Reado
 }
 
 /** The soonest a cursor's state changes on its own, for the store's timer. */
-export function nextCursorChangeIn(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE): number | null {
+export function nextCursorChangeIn(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE, over: ReadonlySet<string> = NONE): number | null {
   let soonest: number | null = null
   for (const cursor of Object.values(cursors)) {
     // Held where it is for as long as it works or asks; looked at again later, in case neither is said to end.
@@ -382,7 +391,8 @@ export function nextCursorChangeIn(cursors: AgentCursors, now: number, working: 
       : cursor.verb === 'done' ? cursor.at + CURSOR_DONE_LINGER_MS
       : cursor.verb === 'thinking' ? cursor.at + CURSOR_IDLE_FORGET_MS
         : cursor.at + CURSOR_THINKING_AFTER_MS
-    const wait = Math.max(0, due - now)
+    const ends = cursor.verb !== 'done' && !cursor.asking && over.has(cursor.id) ? cursor.at + CURSOR_OVER_MS : Infinity
+    const wait = Math.max(0, Math.min(due, ends) - now)
     if (soonest === null || wait < soonest) soonest = wait
   }
   return soonest

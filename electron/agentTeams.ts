@@ -674,7 +674,8 @@ export class TeamEngine {
       ].join('\n')
     })
     return [
-      tasks.length ? TEAM_WAKE_OPENERS[0] : TEAM_WAKE_OPENERS[1],
+      // Several are named up front: the chat keeps only the start of a long message, and shows a line for each.
+      tasks.length ? `${TEAM_WAKE_OPENERS[0]}${tasks.length > 1 ? ` Finished: ${tasks.map(task => task.id).join(', ')}` : ''}` : TEAM_WAKE_OPENERS[1],
       ...notes,
       ...parts,
       tasks.length ? 'Check the work before you answer the person. Use `team` op `send` for follow-ups.' : '',

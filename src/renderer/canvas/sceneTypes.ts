@@ -14,7 +14,6 @@ export type SheetChange = 'addition' | 'move' | 'rename' | 'move rename'
 export interface NodeFx {
   kind:
     | 'enter' | 'edit' | 'classify' | 'exit'
-    | 'flow-add' | 'flow-update' | 'flow-remove'
     | 'surface-add' | 'surface-update' | 'surface-remove'
     // A system's own life on the map: renamed, given a new member, removed.
     | 'rename' | 'receive' | 'dissolve'

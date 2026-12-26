@@ -11,8 +11,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -262,47 +260,6 @@ func symbolResolutionChanged(before, after []db.Symbol) bool {
 	return false
 }
 
-func symbolHashesByName(symbols []db.Symbol) map[string][]string {
-	result := make(map[string][]string)
-	for _, symbol := range symbols {
-		if symbol.Kind != "function" && symbol.Kind != "method" {
-			continue
-		}
-		result[symbol.Name] = append(result[symbol.Name], symbol.BodyHash)
-	}
-	for name := range result {
-		sort.Strings(result[name])
-	}
-	return result
-}
-
-// changedSymbolTouches returns stable file+symbol identities for functions
-// whose definitions actually changed. Relationship updates use this evidence
-// instead of promoting every retained call after any file write.
-func changedSymbolTouches(fileID string, before, after []db.Symbol, contentChanged bool) map[string]struct{} {
-	left := symbolHashesByName(before)
-	right := symbolHashesByName(after)
-	names := make(map[string]struct{}, len(left)+len(right))
-	for name := range left {
-		names[name] = struct{}{}
-	}
-	for name := range right {
-		names[name] = struct{}{}
-	}
-	result := make(map[string]struct{})
-	for name := range names {
-		if !slices.Equal(left[name], right[name]) {
-			result[touchedSymbolKey(fileID, name)] = struct{}{}
-		}
-	}
-	// Calls outside a named function carry an empty CallerSymbol. They have no
-	// symbol body to hash, so a real file edit is the narrowest available proof.
-	if contentChanged {
-		result[touchedSymbolKey(fileID, "")] = struct{}{}
-	}
-	return result
-}
-
 // duringReindex runs while ReindexFile is between storing a file and
 // broadcasting it, where the project-wide rebuilds can take seconds. Tests use
 // it to stand in for an agent editing the map in that window.
@@ -410,23 +367,7 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 	if err != nil {
 		return err
 	}
-	touchedSymbols := changedSymbolTouches(file.ID, prevSyms, newSyms, contentChanged)
-	relationships := diffRelationshipChanges(
-		beforeDeps, afterDeps, beforeCalls, afterCalls, touchedSymbols,
-	)
-	for i := range relationships {
-		relationships[i].TraceID = traceID
-		relationships[i].OriginID = file.ID
-	}
-	touchedNames := make([]string, 0, len(touchedSymbols))
-	for key := range touchedSymbols {
-		_, name, _ := strings.Cut(key, "\x00")
-		if name == "" {
-			name = "<module>"
-		}
-		touchedNames = append(touchedNames, name)
-	}
-	sort.Strings(touchedNames)
+	relationships := diffRelationshipChanges(beforeDeps, afterDeps, beforeCalls, afterCalls)
 
 	// Reconcile planned UML elements against the new reality - this is how
 	// the user's drawn boxes turn green as the agent builds them.
@@ -478,27 +419,13 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 			File: file, Change: change, Animate: contentChanged || prev == nil, TraceID: traceID,
 		},
 	})
-	log.Printf(
-		"[living-flow] stage=backend-save trace=%s file=%s change=%s contentChanged=%t touched=%v relationships=%d",
-		traceID, relPath, change, contentChanged, touchedNames, len(relationships),
-	)
-	for _, relationship := range relationships {
-		log.Printf(
-			"[living-flow] stage=backend-emit trace=%s origin=%s relationship=%s/%s semantic=%s->%s caller=%q callee=%q animate=%t",
-			traceID, relationship.OriginID, relationship.Relationship, relationship.Change,
-			relationship.Src, relationship.Dst,
-			relationship.CallerSymbol, relationship.CalleeSymbol, relationship.Animate,
-		)
-		h.BroadcastPatch(map[string]any{"workspaceId": root.WorkspaceID,
-			"type": "relationship:changed", "payload": relationship,
-		})
-	}
+	log.Printf("[indexer] saved %s trace=%s change=%s contentChanged=%t relationships=%d", relPath, traceID, change, contentChanged, len(relationships))
+	broadcastImportChanges(h, root, relationships, file.ID)
 	return nil
 }
 
 // RemoveFile removes one watcher-deleted source file and broadcasts the
-// relationship exits before the file tombstone, allowing the renderer to draw
-// red directional pulses while both endpoints still exist on the Floor.
+// imports that went with it, then the file tombstone.
 func RemoveFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error {
 	defer lockRoot(root.ID)()
 	started := time.Now()
@@ -553,17 +480,8 @@ func RemoveFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error {
 		return err
 	}
 
-	relationships := diffRelationshipChanges(
-		beforeDeps, afterDeps, beforeCalls, afterCalls, nil,
-	)
-	log.Printf(
-		"[living-flow] stage=backend-delete trace=%s file=%s relationships=%d",
-		traceID, relPath, len(relationships),
-	)
-	for i := range relationships {
-		relationships[i].TraceID = traceID
-		relationships[i].OriginID = file.ID
-	}
+	relationships := diffRelationshipChanges(beforeDeps, afterDeps, beforeCalls, afterCalls)
+	log.Printf("[indexer] removed %s trace=%s relationships=%d", relPath, traceID, len(relationships))
 
 	actor := activity.ActorFor(root.WorkspaceID)
 	done := journalAsGit(sqlDB, root, relPath, absPath, true, &actor)
@@ -571,17 +489,7 @@ func RemoveFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error {
 	journalFileDeleted(sqlDB, root, lostSystemID, lostSystemName, file, actor, traceID)
 	done()
 
-	for _, relationship := range relationships {
-		log.Printf(
-			"[living-flow] stage=backend-emit trace=%s origin=%s relationship=%s/%s semantic=%s->%s caller=%q callee=%q animate=%t",
-			traceID, relationship.OriginID, relationship.Relationship, relationship.Change,
-			relationship.Src, relationship.Dst,
-			relationship.CallerSymbol, relationship.CalleeSymbol, relationship.Animate,
-		)
-		h.BroadcastPatch(map[string]any{"workspaceId": root.WorkspaceID,
-			"type": "relationship:changed", "payload": relationship,
-		})
-	}
+	broadcastImportChanges(h, root, relationships, file.ID)
 	h.BroadcastPatch(map[string]any{"workspaceId": root.WorkspaceID,
 		"type": "file:deleted",
 		"payload": FileDeletePatch{

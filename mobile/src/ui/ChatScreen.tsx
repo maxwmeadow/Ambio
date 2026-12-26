@@ -54,6 +54,8 @@ import { TeamTaskLine, useTeam } from './Team'
 import { AttachImage } from './ImageMenu'
 import { CHAT_DELIVERY } from '@shared/agentDelivery.ts'
 import { delegationLive, delegationOrder, delegationsByTurn } from '@shared/teamTasks.ts'
+import { remoteWorkItems, tasksReturned } from '@shared/turnPresentation.ts'
+import { FinishedTasks } from './TurnActivity'
 import { agentsFor, continuesConversation, leavesTeam, runClient, waitsForTeam } from '@shared/remote/teams.ts'
 import { type, usePalette } from './theme'
 
@@ -226,8 +228,14 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const mayEdit = useMayEdit()
   const tasks = useBackgroundTasks(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended, working)
   const team = useTeam(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended, working)
-  // Each delegation stays under the turn that handed it out.
-  const handed = useMemo(() => delegationsByTurn(team?.tasks ?? [], turns), [team?.tasks, turns])
+  // Each delegation is in the turn's work where it came back, or, until then, under the turn that handed it out.
+  const finishedTasks = useMemo(() => {
+    const done = new Map((team?.tasks ?? []).filter(task => !delegationLive(task)).map(task => [task.id, task]))
+    return { ids: new Set(done.keys()), line: (id: string) => { const task = done.get(id); return task && workspaceId ? <TeamTaskLine task={task} workspaceId={workspaceId} /> : null } }
+  }, [team?.tasks, workspaceId])
+  const handed = useMemo(() => delegationsByTurn(team?.tasks ?? [], turns.map(turn => ({
+    at: turn.at, returned: new Set([...tasksReturned(remoteWorkItems(turn.items), finishedTasks.ids).values()].flat()),
+  }))), [team?.tasks, turns, finishedTasks])
   const todos = useAgentTodos(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, turns.length, ended, working)
   // Each running task shows on the turn that started it; an ended one is a note after the turn it ended in.
   const taskViews = useMemo(() => {
@@ -456,7 +464,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {!!refused && <Text accessibilityRole="alert" style={[type.small, { color: palette.muted }]}>{refused.message}</Text>}
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
-            {state && <AttachImage.Provider value={canAttach ? attachments.addImage : undefined}><RevealMatch.Provider value={transcript.reveal}>
+            {state && <AttachImage.Provider value={canAttach ? attachments.addImage : undefined}><RevealMatch.Provider value={transcript.reveal}><FinishedTasks.Provider value={finishedTasks}>
               {turns.map((turn, index) => <Fragment key={turn.id}><TurnView turn={turn} index={index} old={!turn.ended && (updating || (behind && phase === 'idle'))} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => !item.pinned && (item.kind === 'permission' || item.kind === 'question'))}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
@@ -480,7 +488,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               ))}
               {unread.map(entry => <AnswerRecord key={entry.id} received={false} agent={agentName(client ?? '')}
                 answer={{ id: entry.id, question: entry.question, answer: entry.text, ...entry.pinned }} />)}
-            </RevealMatch.Provider></AttachImage.Provider>}
+            </FinishedTasks.Provider></RevealMatch.Provider></AttachImage.Provider>}
           </ScrollView>
           {/* What scrolls under the header fades out instead of being cut off. */}
           <View pointerEvents="none" style={[styles.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${paper}, ${paper}cc 35%, ${paper}00)` }]} />

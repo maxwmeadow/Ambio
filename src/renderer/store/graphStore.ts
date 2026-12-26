@@ -22,7 +22,7 @@ import type {
   DeltaSummary,
   FileDeletePatch,
   FileUpdatePatch,
-  LivingRelationshipChange,
+  RelationshipChange,
   DeltaWorkSession,
   IndexingProgress,
 } from '../../shared/types'
@@ -71,11 +71,18 @@ function workingCursors(): ReadonlySet<string> {
     ...(session.team ?? []).flatMap(task => task.rowId && ['working', 'needs-you'].includes(delegationMark(task)) ? [task.rowId] : []),
   ]).map(id => `thread:${id}`))
 }
+/** The cursors of listed conversations with no turn running: nothing they show is happening now. */
+function overCursors(): ReadonlySet<string> {
+  const working = workingCursors()
+  return new Set(useAgentSessionStore.getState().sessions
+    .flatMap(session => [session.id, ...(session.team ?? []).flatMap(task => task.rowId ?? [])])
+    .map(id => `thread:${id}`).filter(id => !working.has(id) && !timelines.has(id)))
+}
 let cursorSettleTimer: ReturnType<typeof setTimeout> | undefined
 /** Wakes the store when a cursor next changes on its own (thinking, done, gone). */
 function scheduleCursorSettle(): void {
   clearTimeout(cursorSettleTimer)
-  const wait = nextCursorChangeIn(useGraphStore.getState().agentCursors, Date.now(), workingCursors())
+  const wait = nextCursorChangeIn(useGraphStore.getState().agentCursors, Date.now(), workingCursors(), overCursors())
   if (wait !== null) cursorSettleTimer = setTimeout(() => useGraphStore.getState().settleAgentCursors(), wait + 20)
 }
 // Recent actions kept in memory for the visual log; archd holds the full log.
@@ -84,15 +91,7 @@ const FILE_ACTIVITY_WINDOW = 100
 
 import { handleSheetPatch, refreshInbox, useSheetStore } from './sheetStore.ts'
 import type { NodeFx } from '../canvas/sceneTypes'
-import {
-  editNodeFxKind,
-  livingFlowEndpoints,
-  relationshipVisual,
-} from '../canvas/livingChoreography.ts'
-import {
-  activeLivingFlowDiagnostics,
-  recordLivingFlowDiagnostic,
-} from '../canvas/livingDiagnostics.ts'
+import { editNodeFxKind } from '../canvas/livingChoreography.ts'
 import { archdApi, archdWs } from '../archdEndpoint.ts'
 
 export interface CallTraceStep {
@@ -103,14 +102,6 @@ export interface CallTraceStep {
   callCount: number
   /** The callee is what the query or run is about; drawn with emphasis. */
   focus?: boolean
-}
-
-export type LivingRelationshipFx = LivingRelationshipChange & {
-  key: number
-  startedAt: number
-  delayMs: number
-  travelMs: number
-  eventCount: number
 }
 
 // ─── Runtime layer types (mirror archd-go/internal/runtime) ─────────────────
@@ -301,8 +292,6 @@ interface GraphState {
   // the canvas visibly reacts to real code edits. Not persisted.
   nodeFx: Record<string, NodeFx>
   clearNodeFx: (id: string, key: number) => void
-  relationshipFx: LivingRelationshipFx[]
-  clearRelationshipFx: (key: number) => void
   pendingFileDeletions: Record<string, number>
   finalizeFileDeletion: (id: string, key: number) => void
   /** A removed system stays briefly so it can dissolve; then it goes. */
@@ -591,13 +580,14 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const write = !step.phase && step.targets.some(target => target.operation !== 'read')
     return { agentAttention, agentCursors,
       agentFileSteps: write ? [step, ...state.agentFileSteps].slice(0, FILE_ACTIVITY_WINDOW) : state.agentFileSteps }
-  }); scheduleCursorSettle() },
+  }) },
   applyAgentAction: (action) => {
     if (action.mapping) return
     if (get().replay) { get().performAgentAction(action); return }
     enqueueAgentAction(action)
   },
-  performAgentAction: (action) => { if (action.mapping) return; set(state => {
+  performAgentAction: (named) => { if (named.mapping) return; set(state => {
+    const action = placeAction(named, state.systems)
     const found = agentAttentionFor(action, nextFxKey())
     const attention = found && { ...found, color: agentIdentity(action.agent).color }
     const labelOf = (id: string) => state.systems.find(system => system.id === id)?.name
@@ -616,28 +606,30 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       agentAttention: mergeAttention(state.agentAttention, attention),
       agentCursors,
     }
-  }); scheduleCursorSettle() },
+  }) },
   agentCursors: {},
   showAgentAsking: question => {
     const { about } = question
     if (about?.kind !== 'system') return
     set(state => state.replay || !state.systems.some(system => system.id === about.id) ? state
       : { agentCursors: applyQuestionToCursors(state.agentCursors, { ...question, about, threadId: question.threadId.replace(/^chat:/, '') }, nextFxKey(), Date.now()) })
-    scheduleCursorSettle()
   },
   showAgentsWaiting: waiting => {
     set(state => {
       const agentCursors = state.replay ? state.agentCursors : applyWaitingToCursors(state.agentCursors, waiting, workingCursors(), nextFxKey(), Date.now())
       return agentCursors === state.agentCursors ? state : { agentCursors }
     })
-    scheduleCursorSettle()
   },
   settleAgentCursors: () => {
-    set(state => {
-      const agentCursors = settleCursors(state.agentCursors, Date.now(), workingCursors())
-      return agentCursors === state.agentCursors ? state : { agentCursors }
-    })
-    scheduleCursorSettle()
+    try {
+      set(state => {
+        const agentCursors = settleCursors(state.agentCursors, Date.now(), workingCursors(), overCursors())
+        return agentCursors === state.agentCursors ? state : { agentCursors }
+      })
+    } finally {
+      // Held cursors change nothing, and are still looked at again.
+      scheduleCursorSettle()
+    }
   },
 
   clearAgentAttention: (key) => set(state => {
@@ -832,7 +824,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   runtimeNodes: {},
   runtimeInjections: {},
   nodeFx: {},
-  relationshipFx: [],
   pendingFileDeletions: {},
   layoutGliding: 0,
 
@@ -944,7 +935,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       infraPickerNodeId: null,
       selectedInfraId: null,
       nodeFx: {},
-      relationshipFx: [],
       pendingFileDeletions: {},
       delta: null,
       activeWorkSessions: [],
@@ -977,7 +967,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       // A full snapshot is the resting baseline - drop any pending enter/edit
       // intents so a reload doesn't animate the whole map as if freshly built.
       nodeFx: {},
-      relationshipFx: [],
       pendingFileDeletions: {},
     }))
   }, (snap.systems?.length ?? 0) + (snap.files?.length ?? 0)),
@@ -1061,26 +1050,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     return { nodeFx: rest }
   }),
 
-  clearRelationshipFx: (key) => set((state) => {
-    const event = state.relationshipFx.find(candidate => candidate.key === key)
-    if (event) {
-      const endpoints = livingFlowEndpoints(event)
-      recordLivingFlowDiagnostic('renderer-expired', {
-        traceId: event.traceId ?? 'legacy',
-        key,
-        route: `${endpoints.source}->${endpoints.target}`,
-        semanticRoute: `${event.src}->${event.dst}`,
-        relationship: event.relationship,
-        change: event.change,
-        eventCount: event.eventCount,
-        active: activeLivingFlowDiagnostics(
-          state.relationshipFx.filter(candidate => candidate.key !== key),
-        ),
-      })
-    }
-    return { relationshipFx: state.relationshipFx.filter(event => event.key !== key) }
-  }),
-
   finalizeFileDeletion: (id, key) => set((state) => {
     if (state.pendingFileDeletions[id] !== key) return state
     const { [id]: _dropped, ...restFx } = state.nodeFx
@@ -1089,7 +1058,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       files: state.files.filter(file => file.id !== id),
       dependencies: state.dependencies.filter(dep => dep.src !== id && dep.dst !== id),
       floorLayouts: state.floorLayouts.filter(layout => !(layout.nodeType === 'file' && layout.nodeId === id)),
-      relationshipFx: state.relationshipFx.filter(event => event.src !== id && event.dst !== id),
       selectedNodeId: state.selectedNodeId === id ? null : state.selectedNodeId,
       inspectedNodeId: state.inspectedNodeId === id ? null : state.inspectedNodeId,
       nodeFx: restFx,
@@ -1232,131 +1200,17 @@ export const useGraphStore = create<GraphState>((set, get) => ({
             pendingFileDeletions: { ...state.pendingFileDeletions, [id]: key },
           }
         }
+        // Keeps the imports a selection shows current. Nothing is drawn for it
+        // (Max, December 26, 2026).
         case 'relationship:changed': {
-          const relationship = patch.payload as LivingRelationshipChange
-          const traceId = relationship.traceId ?? 'legacy'
-          const visualEndpoints = livingFlowEndpoints(relationship)
-          const route = `${visualEndpoints.source}->${visualEndpoints.target}`
-          recordLivingFlowDiagnostic('renderer-intake', {
-            traceId,
-            route,
-            semanticRoute: `${relationship.src}->${relationship.dst}`,
-            relationship: relationship.relationship,
-            change: relationship.change,
-            reason: relationship.animate ? 'animate=true' : 'animate=false',
-            active: activeLivingFlowDiagnostics(state.relationshipFx),
-          })
-          let dependencies = state.dependencies
-          if (relationship.dependency && relationship.change !== 'removed') {
-            const dep = relationship.dependency
-            const exists = dependencies.some(item => item.id === dep.id ||
-              (item.src === dep.src && item.dst === dep.dst && item.dependencyType === dep.dependencyType))
-            dependencies = exists
-              ? dependencies.map(item =>
-                  item.id === dep.id ||
-                  (item.src === dep.src && item.dst === dep.dst && item.dependencyType === dep.dependencyType)
-                    ? dep : item)
-              : [...dependencies, dep]
-          } else if (relationship.change === 'removed' && relationship.dependencyId) {
-            dependencies = dependencies.filter(item => item.id !== relationship.dependencyId)
-          }
-          if (!relationship.animate) {
-            recordLivingFlowDiagnostic('renderer-ignored', {
-              traceId,
-              route,
-              semanticRoute: `${relationship.src}->${relationship.dst}`,
-              relationship: relationship.relationship,
-              change: relationship.change,
-              reason: 'animate=false',
-              active: activeLivingFlowDiagnostics(state.relationshipFx),
-            })
-            return { dependencies }
-          }
-          const now = Date.now()
-          // A save may report several symbol changes and more than one semantic
-          // relationship for the same pair. Those updates all reach the graph
-          // above, but the human sees one causal route per save. Coalescing by
-          // backend trace prevents stacked pulses and stacked arrival flashes.
-          // Legacy senders without a trace retain a narrow burst window.
-          const duplicate = state.relationshipFx.findLast(event =>
-            sameLivingSave(event, relationship, now) &&
-            sameLivingRoute(event, visualEndpoints)
-          )
-          if (duplicate) {
-            const preferIncoming =
-              livingRelationshipPriority(relationship.relationship) >
-              livingRelationshipPriority(duplicate.relationship)
-            recordLivingFlowDiagnostic('renderer-coalesced', {
-              traceId,
-              key: duplicate.key,
-              route,
-              semanticRoute: `${relationship.src}->${relationship.dst}`,
-              relationship: preferIncoming
-                ? relationship.relationship
-                : duplicate.relationship,
-              change: mergedLivingChange(duplicate.change, relationship.change),
-              eventCount: duplicate.eventCount + 1,
-              reason: preferIncoming
-                ? 'same-save-route/preferred-incoming'
-                : 'same-save-route/retained-existing',
-              active: activeLivingFlowDiagnostics(state.relationshipFx),
-            })
-            return {
-              dependencies,
-              relationshipFx: state.relationshipFx.map(event =>
-                event.key === duplicate.key
-                  ? {
-                      ...event,
-                      ...(preferIncoming ? relationship : {}),
-                      change: mergedLivingChange(event.change, relationship.change),
-                      key: event.key,
-                      startedAt: event.startedAt,
-                      delayMs: event.delayMs,
-                      travelMs: event.travelMs,
-                      eventCount: event.eventCount + 1,
-                    }
-                  : event
-              ),
-            }
-          }
-          const key = nextFxKey()
-          const sameTraceFlowCount = relationship.traceId
-            ? state.relationshipFx.filter(event => event.traceId === relationship.traceId).length
-            : state.relationshipFx.length
-          const delayMs = LIVING_FLOW_LEAD_IN_MS +
-            Math.min(sameTraceFlowCount, 5) * LIVING_FLOW_STAGGER_MS
-          const event: LivingRelationshipFx = {
-            ...relationship,
-            key,
-            startedAt: now,
-            delayMs,
-            travelMs: LIVING_FLOW_TRAVEL_MS,
-            eventCount: 1,
-          }
-          recordLivingFlowDiagnostic('renderer-scheduled', {
-            traceId,
-            key,
-            route,
-            semanticRoute: `${relationship.src}->${relationship.dst}`,
-            relationship: relationship.relationship,
-            change: relationship.change,
-            eventCount: 1,
-            reason: `trace-route-index=${sameTraceFlowCount}`,
-            active: activeLivingFlowDiagnostics([...state.relationshipFx, event]),
-            delayMs,
-            travelMs: LIVING_FLOW_TRAVEL_MS,
-          })
-          scheduleRelationshipFxExpiry(key, delayMs)
-          scheduleRelationshipArrival(
-            visualEndpoints.target,
-            key,
-            delayMs,
-            relationship.traceId,
-          )
-          return {
-            dependencies,
-            relationshipFx: [...state.relationshipFx, event],
-          }
+          const { change, dependency: dep, dependencyId } = patch.payload as RelationshipChange
+          // One the map does not have changes nothing: new state here would lay the map out again.
+          if (change === 'removed') return state.dependencies.some(item => item.id === dependencyId)
+            ? { dependencies: state.dependencies.filter(item => item.id !== dependencyId) } : state
+          if (!dep) return state
+          const same = (item: DbDependency) => item.id === dep.id ||
+            (item.src === dep.src && item.dst === dep.dst && item.dependencyType === dep.dependencyType)
+          return { dependencies: state.dependencies.some(same) ? state.dependencies.map(item => same(item) ? dep : item) : [...state.dependencies, dep] }
         }
         case 'file:assigned': {
           const { fileId, systemId } = patch.payload as { fileId: string; systemId: string | null }
@@ -1550,58 +1404,17 @@ function eventLabel(ev: RuntimeEvent): string {
 // window so the node returns to rest (a newer intent supersedes an older one).
 let fxKeyCounter = 0
 function nextFxKey(): number { return ++fxKeyCounter }
-export const LIVING_FLOW_TRAVEL_MS = 1250
-export const LIVING_FLOW_STAGGER_MS = 90
-export const LIVING_FLOW_LEAD_IN_MS = 240
-// The destination surfaces only when the travelling segment reaches the
-// destination perimeter. Revealing it earlier reads like the flow jumped from
-// the edge into the middle of the card.
-export const LIVING_FLOW_ARRIVAL_FRACTION = 0.96
 export const LIVING_NODE_SIGNAL_MS = 1900
-export const LIVING_ARRIVAL_MS = 1350
 // Exit durations are the single source of truth for both the unmount timer and
 // the CSS fade: the components publish them as custom properties, so the
 // stylesheet can never drift out of sync and unmount an element mid-fade. The
 // aperture outlasts the card inside it so the window is the last thing to close.
 export const LIVING_FILE_SIGNAL_CLOSE_MS = 340
 export const LIVING_WINDOW_CLOSE_MS = 440
-// A deleted file has to outlive its own severed relationships: archd emits the
-// fuse flows before the tombstone, and they radiate outward from this node. The
-// card must stay solid while they burn and dissolve exactly as it unmounts,
-// which is why the node's red exit animation is driven by this same number.
-export const LIVING_FILE_DELETE_MS =
-  LIVING_FLOW_TRAVEL_MS + LIVING_FLOW_STAGGER_MS * 5 + 250
-
-function sameLivingSave(
-  event: LivingRelationshipFx,
-  incoming: LivingRelationshipChange,
-  now: number,
-): boolean {
-  if (incoming.traceId) return event.traceId === incoming.traceId
-  return !event.traceId && now - event.startedAt <= 140
-}
-
-function sameLivingRoute(
-  event: LivingRelationshipFx,
-  incomingEndpoints: { source: string; target: string },
-): boolean {
-  const existingEndpoints = livingFlowEndpoints(event)
-  return existingEndpoints.source === incomingEndpoints.source &&
-    existingEndpoints.target === incomingEndpoints.target
-}
-
-function livingRelationshipPriority(relationship: string): number {
-  if (relationship === 'CALLS') return 3
-  if (relationship === 'IMPORTS') return 2
-  return 1
-}
-
-function mergedLivingChange(
-  existing: LivingRelationshipChange['change'],
-  incoming: LivingRelationshipChange['change'],
-): LivingRelationshipChange['change'] {
-  return existing === incoming ? existing : 'updated'
-}
+// A deleted file flares red and holds long enough to be read before it goes.
+// The node's exit animation is driven by this same number, so it dissolves
+// exactly as it unmounts.
+export const LIVING_FILE_DELETE_MS = 1950
 
 /** How long a system's own motion (rename, receive) plays. */
 const SYSTEM_MOTION_MS = 900
@@ -1635,65 +1448,8 @@ function receiveFx(nodeFx: Record<string, NodeFx>, systemId: string): Record<str
 function scheduleFxExpiry(id: string, key: number, durationMs = LIVING_NODE_SIGNAL_MS): void {
   setTimeout(() => useGraphStore.getState().clearNodeFx(id, key), durationMs)
 }
-function scheduleRelationshipFxExpiry(key: number, delayMs = 0): void {
-  setTimeout(
-    () => useGraphStore.getState().clearRelationshipFx(key),
-    delayMs + LIVING_FLOW_TRAVEL_MS + 250,
-  )
-}
-function scheduleRelationshipArrival(
-  id: string,
-  key: number,
-  delayMs: number,
-  traceId?: string,
-): void {
-  setTimeout(() => {
-    useGraphStore.setState((state) => {
-      const event = state.relationshipFx.find(event => event.key === key)
-      if (!event) {
-        recordLivingFlowDiagnostic('renderer-arrival-skipped', {
-          traceId: traceId ?? 'legacy',
-          key,
-          reason: 'flow-no-longer-active',
-          active: activeLivingFlowDiagnostics(state.relationshipFx),
-        })
-        return state
-      }
-      const endpoints = livingFlowEndpoints(event)
-      if (state.pendingFileDeletions[id] !== undefined) {
-        recordLivingFlowDiagnostic('renderer-arrival-skipped', {
-          traceId: event.traceId ?? traceId ?? 'legacy',
-          key,
-          route: `${endpoints.source}->${endpoints.target}`,
-          semanticRoute: `${event.src}->${event.dst}`,
-          relationship: event.relationship,
-          change: event.change,
-          reason: 'target-pending-deletion',
-          active: activeLivingFlowDiagnostics(state.relationshipFx),
-        })
-        return state
-      }
-      const kind = relationshipVisual(event).targetKind
-      recordLivingFlowDiagnostic('renderer-arrival', {
-        traceId: event.traceId ?? traceId ?? 'legacy',
-        key,
-        route: `${endpoints.source}->${endpoints.target}`,
-        semanticRoute: `${event.src}->${event.dst}`,
-        relationship: event.relationship,
-        change: event.change,
-        eventCount: event.eventCount,
-        reason: `target=${id};kind=${kind}`,
-        active: activeLivingFlowDiagnostics(state.relationshipFx),
-      })
-      return { nodeFx: { ...state.nodeFx, [id]: { kind, key, traceId } } }
-    })
-    scheduleFxExpiry(id, key, LIVING_ARRIVAL_MS)
-  }, delayMs + LIVING_FLOW_TRAVEL_MS * LIVING_FLOW_ARRIVAL_FRACTION)
-}
 function scheduleFileDeletion(id: string, key: number): void {
-  // Relationship removals are broadcast before the tombstone. Keep the
-  // endpoint in the React Flow model until the longest staggered exit has
-  // completed, while pendingFileDeletions independently guarantees cleanup.
+  // pendingFileDeletions independently guarantees cleanup.
   setTimeout(
     () => useGraphStore.getState().finalizeFileDeletion(id, key),
     LIVING_FILE_DELETE_MS,
@@ -2253,6 +2009,12 @@ useGraphStore.subscribe((state, previous) => {
   if (agentCursors !== state.agentCursors) useGraphStore.setState({ agentCursors })
 })
 
+// Whatever puts a cursor on the map or changes one, and whichever turn starts
+// or ends, the time it next changes by itself is worked out again. No caller
+// has to remember to: a cursor nobody timed would stay for good.
+useGraphStore.subscribe((state, previous) => { if (state.agentCursors !== previous.agentCursors) scheduleCursorSettle() })
+useAgentSessionStore.subscribe((state, previous) => { if (state.sessions !== previous.sessions) scheduleCursorSettle() })
+
 // ─── An agent's work plays on its session's timeline (DECISIONS 2026-11-30) ──
 //
 // Everything a session does joins its queue: a file it reads or edits, a map
@@ -2283,8 +2045,6 @@ const SHOW_WAIT_MS = 900
 const DWELL_MS = 450
 const DWELL_MIN_MS = 120
 const QUEUE_LIMIT = 14
-/** More connection lines than this from one file at once just say "busy". */
-const LINES_PER_FILE = 6
 
 const pathKey = (path: string | undefined) => path ? `path:${path.replace(/\\/g, '/').toLowerCase()}` : ''
 
@@ -2308,7 +2068,48 @@ function stepBeat(step: AgentFileStep): Beat {
   return { step, keys, read, write: !step.ended && step.targets.some(target => target.operation !== 'read') }
 }
 
+/** Shows what a beat brings: its cursor goes there and says so. */
+function performBeat(beat: Beat): void {
+  try {
+    if (beat.step) useGraphStore.getState().performAgentFileStep(beat.step)
+    else if (beat.action) useGraphStore.getState().performAgentAction(beat.action)
+  } catch (error) {
+    // One step that cannot be shown must not strand the ones behind it.
+    console.error('[agents] a step could not be shown', error)
+  }
+}
+
+/** Nobody is looking: the window is minimised or covered, and its timers all but stop. */
+const windowHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+
+/** Shows everything waiting on a timeline at once, down to its last `keep` beats. */
+function catchUp(cursorId: string, keep = 0): void {
+  const timeline = timelines.get(cursorId)
+  if (!timeline) return
+  if (!keep) timelines.delete(cursorId)
+  else if (timeline.queue.length > keep) timeline.playing = undefined
+  for (const beat of timeline.queue.splice(0, Math.max(0, timeline.queue.length - keep))) performBeat(beat)
+}
+
+/**
+ * The work plays for someone watching it. Hidden, there is nobody to play it
+ * to: what waits is shown at once, so coming back shows the map as it is now
+ * and never an agent still acting out work it finished long ago.
+ */
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (windowHidden()) {
+    for (const id of [...timelines.keys()]) catchUp(id)
+    releaseHeldPatches()
+  }
+  useGraphStore.getState().settleAgentCursors()
+})
+
 function enqueue(cursorId: string, beat: Beat): void {
+  if (windowHidden()) {
+    catchUp(cursorId)
+    performBeat(beat)
+    return
+  }
   const timeline = timelines.get(cursorId) ?? { queue: [] }
   const last = timeline.queue.at(-1)
   // Reads one after another are one look at several files.
@@ -2326,14 +2127,54 @@ function enqueue(cursorId: string, beat: Beat): void {
   scheduleTimelines(0)
 }
 
+/** A turn that is over plays only its last few steps out; the rest show at once. */
+const LAST_BEATS = 3
+
 function enqueueAgentStep(step: AgentFileStep): void {
-  enqueue(`thread:${step.threadId}`, stepBeat(step))
+  const id = `thread:${step.threadId}`
+  if (step.ended) {
+    // Calls that named no conversation play on a cursor of their own, which this step ends too.
+    const agent = agentIdentity(step.agent).id
+    const own = useGraphStore.getState().agentCursors
+    for (const key of [...timelines.keys()]) if (key.startsWith('mcp:') && own[key]?.agent === agent) catchUp(key)
+    catchUp(id, LAST_BEATS)
+  }
+  enqueue(id, stepBeat(step))
+}
+
+/**
+ * A call may name a system by its path ("Parent > Child") or its name, as
+ * agents write them. The map knows them by id: without it, an agent changing a
+ * system would be shown nowhere at all.
+ */
+export function placeAction(action: AgentAction, systems: readonly DbSystem[]): AgentAction {
+  if (!action.targets?.length) return action
+  const byId = new Map(systems.map(system => [system.id, system]))
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+  const idOf = (target: string): string => {
+    if (byId.has(target)) return target
+    const path = target.split(' > ')
+    const matches = systems.filter(system => {
+      let at: DbSystem | undefined = system
+      for (let index = path.length - 1; index >= 0; index--) {
+        if (!at || !same(at.name, path[index])) return false
+        at = at.parentId ? byId.get(at.parentId) : undefined
+      }
+      return true
+    })
+    // A full path starts at the top; a name on its own must be the only one.
+    const top = matches.filter(system => { let at = system; for (let up = 1; up < path.length; up++) at = byId.get(at.parentId!)!; return !at.parentId })
+    return (top.length === 1 ? top[0] : matches.length === 1 ? matches[0] : undefined)?.id ?? target
+  }
+  const targets = action.targets.map(idOf)
+  return targets.every((target, index) => target === action.targets[index]) ? action : { ...action, targets }
 }
 
 function enqueueAgentAction(action: AgentAction): void {
   const state = useGraphStore.getState()
   // Which session's cursor it moves, decided now, so it plays in that queue.
   const id = actionCursorId(state.agentCursors, action, Date.now())
+  action = placeAction(action, state.systems)
   const named = id.startsWith('thread:') ? { ...action, threadId: id.slice('thread:'.length) } : action
   const keys = new Set(action.targets ?? [])
   enqueue(id, { action: named, keys, read: action.kind === 'read', write: action.kind === 'write' })
@@ -2356,9 +2197,8 @@ function runTimelines(): void {
   for (const [id, timeline] of timelines) {
     if (!timeline.playing) {
       const beat = timeline.queue.shift()
-      if (!beat) { timelines.delete(id); continue }
-      if (beat.step) useGraphStore.getState().performAgentFileStep(beat.step)
-      else if (beat.action) useGraphStore.getState().performAgentAction(beat.action)
+      if (!beat) { timelines.delete(id); scheduleCursorSettle(); continue }
+      performBeat(beat)
       let cursor = useGraphStore.getState().agentCursors[id]
       // Behind: it flies faster rather than skipping the flight.
       if (cursor) {
@@ -2414,13 +2254,6 @@ function cursorChangeNodes(patch: DbGraphPatch, state: GraphState): string[] {
       const file = state.files.find(candidate => candidate.id === id)
       return [id, ...(file?.path ? [pathKey(file.path)] : [])]
     }
-    case 'relationship:changed': {
-      const relationship = patch.payload as LivingRelationshipChange
-      if (!relationship.animate) return []
-      const origin = relationship.originId ?? relationship.src
-      const file = state.files.find(candidate => candidate.id === origin)
-      return [origin, ...(file?.path ? [pathKey(file.path)] : [])]
-    }
     // Removed: the cursor goes to it first, then it dissolves.
     case 'system:deleted': {
       const { id } = patch.payload as { id: string }
@@ -2452,7 +2285,7 @@ const activeAgents = (state: GraphState) => Object.values(state.agentCursors).fi
 
 function holdForCursor(patch: DbGraphPatch): boolean {
   const state = useGraphStore.getState()
-  if (state.replay) return false
+  if (state.replay || windowHidden()) return false
   const keys = cursorChangeNodes(patch, state)
   const order = orderKeys(patch)
   const behind = order.length > 0 && heldPatches.some(held => held.order.some(key => order.includes(key)))
@@ -2464,6 +2297,7 @@ function holdForCursor(patch: DbGraphPatch): boolean {
 
 /** Whether a change may show: its beat has landed, or no beat will bring it. */
 function claimReady(keys: readonly string[], since: number, now: number): boolean {
+  if (windowHidden()) return true
   const names = (beat: Beat) => keys.some(key => beat.keys.has(key))
   for (const timeline of timelines.values()) {
     if (timeline.playing && timeline.playing.phase !== 'travel' && names(timeline.playing.beat)) return true
@@ -2517,7 +2351,6 @@ function releaseHeldPatches(): void {
   const now = Date.now()
   // Each thing keeps its own order; different things do not wait for each other.
   const blocked = new Set<string>()
-  const linesFrom = new Map<string, number>()
   for (let index = 0; index < heldPatches.length;) {
     const held = heldPatches[index]
     const waits = held.order.some(key => blocked.has(key)) || (held.keys.length > 0 && !claimReady(held.keys, held.since, now))
@@ -2527,17 +2360,7 @@ function releaseHeldPatches(): void {
       continue
     }
     heldPatches.splice(index, 1)
-    let patch = held.patch
-    // A burst of connection lines from one file: the first few run, the rest
-    // land quietly, so a big re-index reads as one change, not a storm.
-    if (patch.type === 'relationship:changed') {
-      const relationship = patch.payload as LivingRelationshipChange
-      const origin = relationship.originId ?? relationship.src
-      const count = (linesFrom.get(origin) ?? 0) + 1
-      linesFrom.set(origin, count)
-      if (count > LINES_PER_FILE && relationship.animate) patch = { ...patch, payload: { ...relationship, animate: false } }
-    }
-    applyAndVeil(patch)
+    applyAndVeil(held.patch)
   }
   revealArrivals(now)
 }

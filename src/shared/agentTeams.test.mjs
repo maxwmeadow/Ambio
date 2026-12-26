@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   canTakeOver,
-  AMBIO_CHAT_CLIENT, TEAM_LIMITS, delegationIn, delegationOf, isTeamChoice, isTeamWake, newTeam, sessionLedBy, teamClientIds, teamIdOf, teamLead, validateTeam,
+  AMBIO_CHAT_CLIENT, TEAM_LIMITS, delegationIn, delegationOf, isTeamChoice, isTeamWake, newTeam, sessionLedBy, teamClientIds, teamIdOf, teamLead, teamWakeTasks, validateTeam,
 } from './agentTeams.ts'
 
 const clients = new Set(['claude-code', 'codex', 'antigravity-cli', AMBIO_CHAT_CLIENT])
@@ -65,6 +65,15 @@ test('a wake message is known by how it starts', () => {
   assert.equal(isTeamWake(text), true)
   assert.equal(isTeamWake('An update from your team.\n\nThe executor is out of usage.'), true)
   assert.equal(isTeamWake('Results from the tests are in'), false)
+})
+
+test('a wake message says which tasks came back, also once the chat has cut it short', () => {
+  const text = 'Results from your team.\n\n### Add login (Executor, task task-1a)\nDone.\n\n### Review it (Migration Reviewer (SQL), task task-2b)\nDone.'
+  assert.deepEqual(teamWakeTasks(text), ['task-1a', 'task-2b'])
+  assert.deepEqual(teamWakeTasks(text.replace(/\s+/g, ' ')), ['task-1a', 'task-2b'])
+  assert.deepEqual(teamWakeTasks('Results from your team. Finished: task-1a, task-2b ### Add login (Executor, task task-1a) Do'), ['task-1a', 'task-2b'])
+  assert.deepEqual(teamWakeTasks('An update from your team. ### x (Executor, task task-1a)'), [])
+  assert.deepEqual(teamWakeTasks('Look at task task-1a) please'), [])
 })
 
 test('a team’s logo is split between its lead and each role’s first usable agent, without repeats', () => {

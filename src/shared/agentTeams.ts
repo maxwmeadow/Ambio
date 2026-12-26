@@ -293,6 +293,12 @@ export const sameMember = (a: TeamMember | undefined, b: TeamMember | undefined)
 /** How a wake message (the lead being given its team's results) starts, so the view leaves it out: its results show in their task rows. */
 export const TEAM_WAKE_OPENERS = ['Results from your team.', 'An update from your team.'] as const
 export const isTeamWake = (text: string | undefined) => !!text && TEAM_WAKE_OPENERS.some(opener => text.trimStart().startsWith(opener))
+/** Which tasks a wake message brings the results of, in its order. */
+export function teamWakeTasks(text: string | undefined): string[] {
+  if (!text?.trimStart().startsWith(TEAM_WAKE_OPENERS[0])) return []
+  return [...new Set([...text.matchAll(/### [^\n]*?, task (task-[\w-]+)\)|\bFinished: ((?:task-[\w-]+(?:, )?)+)/g)]
+    .flatMap(([, one, all]) => one ? [one] : all.split(', ')).map(id => id.trim()).filter(Boolean))]
+}
 
 /** A task still working or waiting for a reset: pinned below the conversation until it finishes. */
 export const taskPending = (task: TeamTask) => task.state === 'starting' || task.state === 'working' || task.state === 'waiting-reset'

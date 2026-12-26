@@ -53,8 +53,8 @@ export function livingVisibilityIndex(nodes: Node[], options: LivingVisibilityOp
 }
 
 function surfacedKind(kind: NodeFx['kind']): NodeFx['kind'] {
-  if (kind === 'enter' || kind === 'flow-add') return 'surface-add'
-  if (kind === 'exit' || kind === 'flow-remove') return 'surface-remove'
+  if (kind === 'enter') return 'surface-add'
+  if (kind === 'exit') return 'surface-remove'
   return 'surface-update'
 }
 

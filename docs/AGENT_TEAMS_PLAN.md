@@ -366,7 +366,8 @@ conversation. What a line says, where it goes and the order of tasks are
 shared by the desktop and the phone (`src/shared/teamTasks.ts`).
 
 - **In the lead's chat**: one line per delegation, under the turn that handed
-  it out (`delegationsByTurn`): agent logo, role, title, a still dot and time
+  it out (`delegationsByTurn`), or, once it came back while a turn still
+  worked, in that turn's work at that point (`tasksReturned`): agent logo, role, title, a still dot and time
   while it works, a tick and how long it took when done. Failed, stopped, needs
   you and out of usage say so in words. It never moves, docks or expands. A
   request it waits on shows its card under the line, so the person can answer

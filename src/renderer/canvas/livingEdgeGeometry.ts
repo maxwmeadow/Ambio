@@ -1,5 +1,3 @@
-import type { Node } from '@xyflow/react'
-
 export interface LivingRect {
   x: number
   y: number
@@ -24,70 +22,6 @@ export interface LivingBoundaryAnchors extends LivingAnchorPair {
 export interface LivingPoint {
   x: number
   y: number
-}
-
-export interface LivingPulseGeometry {
-  /** Approximate route length after the current viewport transform. */
-  screenLength: number
-  /** Normalized visible portion of a pathLength=1 SVG stroke. */
-  headFraction: number
-  /** Normalized gap behind the moving segment. Sized so the dash period stays
-   *  longer than the route and the pattern cannot tile a second pulse. */
-  tailFraction: number
-  /** stroke-dashoffset at 0%: pulse sits entirely before the origin. */
-  dashStart: number
-  /** stroke-dashoffset at 100%: pulse sits entirely past the destination. */
-  dashEnd: number
-}
-
-function positiveDimension(...values: unknown[]): number {
-  for (const value of values) {
-    const parsed = typeof value === 'number' ? value : Number.parseFloat(String(value ?? ''))
-    if (Number.isFinite(parsed) && parsed > 0) return parsed
-  }
-  return 1
-}
-
-/**
- * Resolves stable world-space geometry without React Flow's transient
- * measurement cache. Hidden nodes can briefly report measured=0 while their
- * authored style still contains the canonical dimensions.
- */
-export function absoluteLivingNodeRect(
-  nodeId: string,
-  nodes: readonly Node[],
-): LivingRect | null {
-  const byId = new Map(nodes.map(node => [node.id, node]))
-  return indexedLivingNodeRect(nodeId, byId)
-}
-
-/** Reuse a scene index when resolving many flow endpoints in one projection. */
-export function indexedLivingNodeRect(
-  nodeId: string,
-  byId: ReadonlyMap<string, Node>,
-): LivingRect | null {
-  const origin = byId.get(nodeId)
-  if (!origin) return null
-
-  let x = origin.position?.x ?? 0
-  let y = origin.position?.y ?? 0
-  let parentId = origin.parentId
-  const seen = new Set<string>([origin.id])
-  while (parentId && !seen.has(parentId)) {
-    seen.add(parentId)
-    const parent = byId.get(parentId)
-    if (!parent) return null
-    x += parent.position?.x ?? 0
-    y += parent.position?.y ?? 0
-    parentId = parent.parentId
-  }
-
-  return {
-    x,
-    y,
-    width: positiveDimension(origin.measured?.width, origin.style?.width),
-    height: positiveDimension(origin.measured?.height, origin.style?.height),
-  }
 }
 
 export function livingAnchorPoint(rect: LivingRect, side: LivingAnchorSide): LivingPoint {
@@ -180,45 +114,6 @@ export function chooseClosestLivingBoundaryAnchors(
       x: clamp(x.target, targetRect.x, targetRect.x + targetRect.width),
       y: clamp(y.target, targetRect.y, targetRect.y + targetRect.height),
     },
-  }
-}
-
-/**
- * Keeps the travelling segment visually useful at every scale. A fixed
- * normalized dash becomes a tiny spark on short routes and a giant bar on
- * long routes. This targets a 34-92px comet, while clamping its normalized
- * share so very short routes still visibly travel instead of looking solid.
- */
-export function livingPulseGeometry(
-  source: LivingPoint,
-  target: LivingPoint,
-  zoom: number,
-): LivingPulseGeometry {
-  const worldLength = Math.max(
-    1,
-    Math.abs(target.x - source.x) + Math.abs(target.y - source.y),
-  )
-  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1
-  const screenLength = worldLength * safeZoom
-  const targetPixels = Math.max(34, Math.min(92, screenLength * 0.22))
-  const headFraction = Math.max(0.1, Math.min(0.42, targetPixels / screenLength))
-
-  // An SVG dash pattern repeats forever along the path. A period of exactly 1
-  // (head + gap === the whole route) parks a duplicate dash one full route
-  // behind the travelling one, so it slides in from the origin as the real
-  // pulse leaves the destination and reads as a second, stunted shot. Any
-  // period above 1 + head keeps every neighbouring tile outside [0, 1] for the
-  // entire travel; the extra head of slack keeps the round linecap from
-  // grazing an endpoint.
-  const tailFraction = 1 + headFraction
-  const period = headFraction + tailFraction
-
-  return {
-    screenLength,
-    headFraction,
-    tailFraction,
-    dashStart: period + headFraction,
-    dashEnd: period - 1,
   }
 }
 

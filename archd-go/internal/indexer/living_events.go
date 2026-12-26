@@ -4,6 +4,7 @@ import (
 	"sort"
 
 	"ambio.local/archd/internal/db"
+	"ambio.local/archd/internal/hub"
 )
 
 // FileUpdatePatch preserves the semantic file payload and tells the Living
@@ -23,22 +24,19 @@ type FileDeletePatch struct {
 	TraceID string `json:"traceId,omitempty"`
 }
 
-// RelationshipChange is a transient, directional description of a real
-// cross-file relationship mutation. CALLS carries symbol names; IMPORTS uses
-// only the file endpoints. Dependency is included for semantic store updates.
+// RelationshipChange is a cross-file relationship that came or went, for the
+// journal. CALLS carries symbol names; IMPORTS uses only the file endpoints,
+// and carries what the renderer needs to keep its own imports current.
 type RelationshipChange struct {
 	Src          string         `json:"src"`
 	Dst          string         `json:"dst"`
 	OriginID     string         `json:"originId,omitempty"`
 	Relationship string         `json:"relationship"` // CALLS|IMPORTS
-	Change       string         `json:"change"`       // added|updated|removed
-	CallerSymbol string         `json:"callerSymbol,omitempty"`
-	CalleeSymbol string         `json:"calleeSymbol,omitempty"`
-	CallCount    int            `json:"callCount,omitempty"`
-	Animate      bool           `json:"animate"`
+	Change       string         `json:"change"`       // added|removed
+	CallerSymbol string         `json:"-"`
+	CalleeSymbol string         `json:"-"`
 	Dependency   *db.Dependency `json:"dependency,omitempty"`
 	DependencyID string         `json:"dependencyId,omitempty"`
-	TraceID      string         `json:"traceId,omitempty"`
 }
 
 func dependencyKey(dep db.Dependency) string {
@@ -50,77 +48,32 @@ func callKey(edge db.CallEdge) string {
 		edge.CalleeFile + "\x00" + edge.CalleeSymbol
 }
 
-func relationshipPair(src, dst string) string {
-	return src + "\x00" + dst
-}
-
-func touchedSymbolKey(fileID, symbol string) string {
-	return fileID + "\x00" + symbol
-}
-
-func relationshipTouchesChangedSymbol(edge db.CallEdge, touchedSymbols map[string]struct{}) bool {
-	if len(touchedSymbols) == 0 {
-		return false
-	}
-	_, callerChanged := touchedSymbols[touchedSymbolKey(edge.CallerFile, edge.CallerSymbol)]
-	_, calleeChanged := touchedSymbols[touchedSymbolKey(edge.CalleeFile, edge.CalleeSymbol)]
-	return callerChanged || calleeChanged
-}
-
-// diffRelationshipChanges describes both static import and resolved function
-// call changes. Retained call edges emit "updated" only when one of their
-// participating symbols changed, so an unrelated edit cannot spray false
-// relationship activity across every outgoing edge in the file.
-// IMPORTS for a pair with a CALLS event are suppressed to avoid drawing two
-// coincident pulses for the same code change.
+// diffRelationshipChanges lists the static imports and resolved function calls
+// that came or went. A call that is still there is no change, however much the
+// functions at its ends were edited.
 func diffRelationshipChanges(
 	beforeDeps, afterDeps []db.Dependency,
 	beforeCalls, afterCalls []db.CallEdge,
-	touchedSymbols map[string]struct{},
 ) []RelationshipChange {
-	beforeCallByKey := make(map[string]db.CallEdge, len(beforeCalls))
-	afterCallByKey := make(map[string]db.CallEdge, len(afterCalls))
-	for _, edge := range beforeCalls {
-		beforeCallByKey[callKey(edge)] = edge
-	}
-	for _, edge := range afterCalls {
-		afterCallByKey[callKey(edge)] = edge
-	}
-
 	var changes []RelationshipChange
-	callPairs := make(map[string]bool)
-	for key, edge := range afterCallByKey {
-		before, existed := beforeCallByKey[key]
-		change := ""
-		switch {
-		case !existed:
-			change = "added"
-		case before.CallCount != edge.CallCount || relationshipTouchesChangedSymbol(edge, touchedSymbols):
-			change = "updated"
+	callsNotIn := func(calls, others []db.CallEdge, change string) {
+		known := make(map[string]bool, len(others))
+		for _, edge := range others {
+			known[callKey(edge)] = true
 		}
-		if change == "" {
-			continue
+		for _, edge := range calls {
+			if key := callKey(edge); !known[key] {
+				known[key] = true
+				changes = append(changes, RelationshipChange{
+					Src: edge.CallerFile, Dst: edge.CalleeFile,
+					Relationship: "CALLS", Change: change,
+					CallerSymbol: edge.CallerSymbol, CalleeSymbol: edge.CalleeSymbol,
+				})
+			}
 		}
-		callPairs[relationshipPair(edge.CallerFile, edge.CalleeFile)] = true
-		changes = append(changes, RelationshipChange{
-			Src: edge.CallerFile, Dst: edge.CalleeFile,
-			Relationship: "CALLS", Change: change,
-			CallerSymbol: edge.CallerSymbol, CalleeSymbol: edge.CalleeSymbol,
-			CallCount: edge.CallCount, Animate: true,
-		})
 	}
-	for key, edge := range beforeCallByKey {
-		if _, exists := afterCallByKey[key]; exists {
-			continue
-		}
-		callPairs[relationshipPair(edge.CallerFile, edge.CalleeFile)] = true
-		changes = append(changes, RelationshipChange{
-			Src: edge.CallerFile, Dst: edge.CalleeFile,
-			Relationship: "CALLS", Change: "removed",
-			CallerSymbol: edge.CallerSymbol, CalleeSymbol: edge.CalleeSymbol,
-			CallCount: edge.CallCount, Animate: true,
-		})
-	}
+	callsNotIn(afterCalls, beforeCalls, "added")
+	callsNotIn(beforeCalls, afterCalls, "removed")
 
 	beforeDepByKey := make(map[string]db.Dependency, len(beforeDeps))
 	afterDepByKey := make(map[string]db.Dependency, len(afterDeps))
@@ -138,7 +91,6 @@ func diffRelationshipChanges(
 		changes = append(changes, RelationshipChange{
 			Src: dep.Src, Dst: dep.Dst, Relationship: dep.DependencyType,
 			Change: "added", Dependency: &copy,
-			Animate: !callPairs[relationshipPair(dep.Src, dep.Dst)],
 		})
 	}
 	for key, dep := range beforeDepByKey {
@@ -148,7 +100,6 @@ func diffRelationshipChanges(
 		changes = append(changes, RelationshipChange{
 			Src: dep.Src, Dst: dep.Dst, Relationship: dep.DependencyType,
 			Change: "removed", DependencyID: dep.ID,
-			Animate: !callPairs[relationshipPair(dep.Src, dep.Dst)],
 		})
 	}
 
@@ -160,4 +111,18 @@ func diffRelationshipChanges(
 		return left < right
 	})
 	return changes
+}
+
+// broadcastImportChanges tells the renderer which imports came or went. Calls
+// are journaled only: the renderer asks for a file's calls when it shows them.
+func broadcastImportChanges(h *hub.Hub, root db.Root, relationships []RelationshipChange, originID string) {
+	for _, relationship := range relationships {
+		if relationship.Dependency == nil && relationship.DependencyID == "" {
+			continue
+		}
+		relationship.OriginID = originID
+		h.BroadcastPatch(map[string]any{"workspaceId": root.WorkspaceID,
+			"type": "relationship:changed", "payload": relationship,
+		})
+	}
 }

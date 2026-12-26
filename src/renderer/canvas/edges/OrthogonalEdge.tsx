@@ -55,43 +55,31 @@ export function OrthogonalEdge({
 
   const isTraced = !!(data as any)?.isTraced
   const isSliced = !!(data as any)?.sliced
-  const isLiving = !!(data as any)?.living
-  const livingColor = String((data as any)?.color ?? style?.stroke ?? '#8b6fb3')
-  const livingDelayMs = Number((data as any)?.delayMs ?? 0)
-  const livingTravelMs = Number((data as any)?.travelMs ?? 1550)
-  const stroke = isLiving
-    ? livingColor
-    : isSliced
-      ? '#a855f7'
-      : isTraced
-        ? 'var(--trace-color)'
-        // A static edge may carry its own colour (a sheet's proposed relationship).
-        : String(style?.stroke ?? 'var(--border)')
+  const stroke = isSliced
+    ? '#a855f7'
+    : isTraced
+      ? 'var(--trace-color)'
+      // A static edge may carry its own colour (a sheet's proposed relationship).
+      : String(style?.stroke ?? 'var(--border)')
 
   return (
     <>
-      {!isLiving && !isTraced && !isSliced && style?.strokeDasharray ? <ClippedDashedEdge
+      {!isTraced && !isSliced && style?.strokeDasharray ? <ClippedDashedEdge
         id={id} path={pathD} markerEnd={markerEnd}
         style={{ ...style, stroke, transition: 'stroke 0.2s ease, stroke-width 0.2s ease' }} /> : <>
       <path
         id={id}
         d={pathD}
-        pathLength={isLiving ? 1 : undefined}
         className="react-flow__edge-path"
         fill="none"
         markerEnd={markerEnd}
-        strokeWidth={isLiving ? 2.5 : isTraced || isSliced ? 2 : 1}
-        strokeDasharray={isLiving ? '0.13 0.87' : isTraced ? '8 4' : undefined}
+        strokeWidth={isTraced || isSliced ? 2 : 1}
+        strokeDasharray={isTraced ? '8 4' : undefined}
         style={{
           ...style,
           stroke,
-          animation: isLiving
-            ? `ambioLivingFlowTravel ${livingTravelMs}ms cubic-bezier(0.22, 1, 0.36, 1) both`
-            : isTraced ? 'traceFlow 0.6s steps(12) infinite' : undefined,
-          animationDelay: isLiving ? `${livingDelayMs}ms` : undefined,
-          filter: isLiving
-            ? `drop-shadow(0 0 5px ${livingColor})`
-            : isTraced ? 'drop-shadow(0 0 4px var(--trace-color))' : undefined,
+          animation: isTraced ? 'traceFlow 0.6s steps(12) infinite' : undefined,
+          filter: isTraced ? 'drop-shadow(0 0 4px var(--trace-color))' : undefined,
           transition: 'stroke 0.2s ease, stroke-width 0.2s ease',
         }}
       />

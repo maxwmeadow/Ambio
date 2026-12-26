@@ -174,7 +174,7 @@ func TestDependencySnapshotExcludesConcurrentWritesFromAnotherRoot(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	changes := diffRelationshipChanges(before, after, nil, nil, nil)
+	changes := diffRelationshipChanges(before, after, nil, nil)
 	if len(changes) != 0 {
 		t.Fatalf("root B's concurrent dependency must not be attributed to root A: %#v", changes)
 	}

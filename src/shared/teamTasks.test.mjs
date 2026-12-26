@@ -44,6 +44,8 @@ test('each delegation stays under the turn that handed it out, whenever it ends'
   assert.deepEqual(ids(delegationsByTurn(tasks, turns)), [['before', 'first', 'second'], [], ['late']])
   assert.deepEqual(ids(delegationsByTurn([task('unknown', 'done', { createdAt: undefined })], turns)), [[], [], ['unknown']])
   assert.deepEqual(delegationsByTurn(tasks, []), [])
+  // One that came back within the turn that handed it out is in that turn's work.
+  assert.deepEqual(ids(delegationsByTurn(tasks, turns.map((turn, index) => index ? turn : { ...turn, returned: new Set(['first']) }), true)), [['second'], [], ['late']])
 })
 
 test('the lead’s words are read apart from Ambio’s instructions', () => {

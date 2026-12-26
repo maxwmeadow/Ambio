@@ -3,10 +3,10 @@ import { isTeamWake } from '@shared/agentTeams.ts'
 import { messagesOf, messageKey, splitReply } from '@shared/remote/messages.ts'
 import { MessageAttachments } from './MessageAttachments'
 import { MessageBody, type MessageActions } from './MessageTools'
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Motion, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import { StyleSheet, Text, View } from 'react-native'
-import { TurnActivity } from './TurnActivity'
+import { FinishedTasks, TurnActivity } from './TurnActivity'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnSavedNotes } from '@shared/memory.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
@@ -158,7 +158,8 @@ export const TurnView = memo(function TurnView({ turn, index = 0, marker, waitin
     agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer,
     failure: turn.ended?.failure, items, detail: turn.ended?.detail, ...(resume ? { resume } : {}),
   })
-  const work = turnWork(items, { answer, ending, settling: working }).filter(item => item.kind !== 'sent' || !questionAnswers(item.text))
+  const finished = useContext(FinishedTasks)
+  const work = turnWork(items, { answer, ending, settling: working, teamTasks: finished.ids }).filter(item => item.kind !== 'sent' || !questionAnswers(item.text))
   // Signed out: only the computer can sign the agent in again.
   const signedOut = !working && !answer && (turn.ended?.failure?.class === 'auth' || turn.items.some(item => item.signIn))
   const given = questionAnswers(turn.request.text)

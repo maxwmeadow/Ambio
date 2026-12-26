@@ -9,7 +9,7 @@ import type { AgentFailure } from '../../shared/agentFailure'
 import { CHAT_CONTEXT_MARK, chatMessageAnswer, chatRequest, type ChatConversation, type ChatMessage, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
 import { characters, CHAT_INPUT_LIMIT } from '../../shared/messageLimits'
 import { AgentTurnCard } from './AgentTurn'
-import { chatWorkItems } from '../../shared/turnPresentation'
+import { chatWorkItems, type WorkItem } from '../../shared/turnPresentation'
 
 import { agentTurnDetails } from './AgentTurnDetails'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
@@ -179,8 +179,8 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
   chat: AgentChatState; workspaceId: string; workOrders: CanvasMessage[]; agentLabel: string
   /** Start a new conversation carrying this one up to a reply, or up to a message with it back in the box. */
   onFork?: (transcript: string, draft?: string) => void
-  /** A team's lead: the delegations each turn handed out, shown after it (AGENT_TEAMS_PLAN §8). */
-  between?: (turns: { at?: number }[]) => ReactNode[]
+  /** A team's lead: the delegations each turn handed out and that did not come back within it, shown after it (AGENT_TEAMS_PLAN §8). */
+  between?: (turns: { at?: number; items?: WorkItem[] }[]) => ReactNode[]
 }) {
   const snapshot = chat.snapshot
   if (!snapshot) return null
@@ -203,7 +203,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
   }
   const forkAt = (index: number, fromMessage = false) => onFork?.(forkTranscript(turns.slice(0, fromMessage ? index : index + 1).map((turn, at) => ({ you: saidOf(turn.user)?.text ?? '', agent: agentLabel, reply: answerOf(at) }))),
     fromMessage ? saidOf(turns[index].user)?.text : undefined)
-  const places = between?.(turns.map(turn => ({ at: turn.user?.createdAt })))
+  const places = between?.(turns.map(turn => ({ at: turn.user?.createdAt, items: chatWorkItems(turn.replies.flatMap(reply => reply.parts)) })))
   return <>
     {turns.map((turn, index) => {
       const said = saidOf(turn.user)

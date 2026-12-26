@@ -3,8 +3,7 @@ import type { Node } from '@xyflow/react'
 /**
  * Scene-mutation tracing for the "nodes teleport for a frame during zoom" bug.
  *
- * The living-flow log answers "what did the backend send". This answers the
- * different question "who moved the scene, and when". Every controlled scene
+ * It answers "who moved the scene, and when". Every controlled scene
  * update stamps a source label, and this diffs consecutive scenes so a frame
  * where geometry jumps can be attributed to the code path that caused it
  * instead of being reconstructed from a screenshot.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { answerMessage } from './agentQuestions.ts'
-import { answeredInTurn, betweenSteps, deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
+import { answeredInTurn, betweenSteps, deliveryWorkItems, remoteWorkItems, stepView, tasksReturned, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
 import { classifyFailure, failureFrom } from './agentFailure.ts'
 
 const agent = 'Claude Code'
@@ -112,8 +112,15 @@ test('a command the agent is still writing is not waiting', () => {
   assert.equal(stepView({ key: '1', kind: 'tool', text: 'Bash', status: 'writing' }, undefined, false).state, 'interrupted')
 })
 
-test('a team’s results handed to its lead mid-turn are not shown as something the person said', () => {
-  const items = [{ key: '1', kind: 'tool', text: 'Bash' }, { key: '2', kind: 'sent', text: 'Results from your team. ### Items (Executor, task t1) Done by Codex.' },
+test('a team task that finished mid-turn stands where it came back, never as something the person said', () => {
+  const items = [{ key: '1', kind: 'tool', text: 'Bash' }, { key: '2', kind: 'sent', text: 'Results from your team. ### Items (Executor, task task-1a) Done by Codex.' },
     { key: '3', kind: 'text', text: 'It is back.' }, { key: '4', kind: 'sent', text: 'Use the new names' }, { key: '5', kind: 'tool', text: 'Read' }]
-  for (const settling of [true, false]) assert.deepEqual(turnWork(items, { settling }).map(item => item.key), ['1', '3', '4', '5'])
+  for (const settling of [true, false]) {
+    assert.deepEqual(turnWork(items, { settling, teamTasks: new Set(['task-1a']) }).map(item => item.key), ['1', '2', '3', '4', '5'])
+    assert.deepEqual(turnWork(items, { settling }).map(item => item.key), ['1', '3', '4', '5'], 'nothing raw where the view cannot draw it')
+  }
+  assert.deepEqual([...tasksReturned(items, new Set(['task-1a', 'task-2']))], [['2', ['task-1a']]])
+  // Back again after a follow-up: one line, at the last.
+  const again = [...items, { key: '6', kind: 'sent', text: 'Results from your team. Finished: task-1a, task-2 ### Items (Executor, task task-1a) Done' }]
+  assert.deepEqual([...tasksReturned(again, new Set(['task-1a', 'task-2']))], [['6', ['task-1a', 'task-2']]])
 })

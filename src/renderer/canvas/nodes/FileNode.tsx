@@ -38,10 +38,7 @@ function isLivingFileSignal(fx: NodeFx | null | undefined): fx is NodeFx {
   return !!fx && (
     fx.kind === 'edit' ||
     fx.kind === 'enter' ||
-    fx.kind === 'exit' ||
-    fx.kind === 'flow-add' ||
-    fx.kind === 'flow-update' ||
-    fx.kind === 'flow-remove'
+    fx.kind === 'exit'
   )
 }
 
@@ -776,14 +773,6 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
           position: 'absolute', inset: -3,
           border: '2px solid var(--accent)',
           animation: 'ambioEditPulse 0.75s ease-out 1 forwards',
-          pointerEvents: 'none',
-        }} />
-      )}
-      {d.fx?.kind.startsWith('flow-') && (
-        <div key={`fx-${d.fx.key}`} style={{
-          position: 'absolute', inset: -3,
-          border: `2px solid ${d.fx.kind === 'flow-add' ? '#2fa35d' : d.fx.kind === 'flow-remove' ? '#b6534b' : '#3c8f92'}`,
-          animation: 'ambioFlowArrival 0.8s ease-out 1 forwards',
           pointerEvents: 'none',
         }} />
       )}

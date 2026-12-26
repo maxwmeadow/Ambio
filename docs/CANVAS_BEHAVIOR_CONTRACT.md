@@ -531,8 +531,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   ancestor: its edge flashes in the change's colour. No card pops off a
   system (Max, November 30, 2026): a card for a hidden file belongs to the
   agent cursor working on it and folds down out of its bubble (Agent
-  cursors). A changed dependency between files is the living-flow trace
-  between them, never a card on a file that did not itself change.
+  cursors).
 - Nothing an agent does is drawn on the systems it passes through: no
   outline, scan or ripple on a system (Max, November 30, 2026).
 - A hidden file is never outlined where it sits: that marks something you
@@ -544,7 +543,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - An agent's work plays on its session's timeline (Max, November 30, 2026).
   Every file step and map call joins that session's queue, and a player takes
   one beat at a time: the cursor flies to the beat's targets, the beat shows
-  what it brings there (an edit and its connection lines, a system
+  what it brings there (an edit, a system
   materialising in green, one dissolving), then pauses briefly. A beat never
   shows while its cursor is still in flight; behind, the cursor flies faster
   (up to 1.8x), pauses shorten, consecutive reads fold together and the
@@ -552,12 +551,15 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   beat that brings them, however long the queue (a 30 s safety net); new
   nodes are placed at once but veiled so the cursor can fly to them; a
   change no beat claims shows within 0.6 s. Each thing keeps its own order;
-  one session never stalls another. At most six connection lines from one
-  file animate at once. An Ambio call names its conversation, so it plays in
+  one session never stalls another. An Ambio call names its conversation, so it plays in
   that session's queue even with two sessions of one agent. Work with no
   place on the map (a file in the Unsorted bin) is done in the open, never at
   the bin and never parked on an unrelated file. With no agent at work, every
   change shows at once.
+- The timeline plays for someone watching. While the window is minimised or
+  covered, every beat shows at once, so coming back shows the map as it is and
+  never an agent acting out work it finished long ago. A turn that ends plays
+  out its last three beats at most; the rest show at once.
 - Dimmed systems render at opacity `0.3`.
 - Each branch has its own map (DECISIONS 2026-11-24): the Floor shows the
   map of the branch it is on. Nothing on the map says what other branches are
@@ -1161,26 +1163,16 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   accounts for is never additionally faded.
 - A half-faded node never swallows clicks meant for the map.
 
-## Living relationships
+## Changed connections
 
-- Live reindexing diffs both file imports and the resolved symbol-level call
-  graph; it never deletes inbound relationships owned by another source file.
-- A created call travels source-to-target in green, every retained call touched
-  by a real content edit travels in teal, and a removed call travels in red
-  before fading. Choreography never depends on guessing who wrote the file.
-- Flow endpoints resolve to the nearest visible semantic ancestor at the
-  current zoom. An internal flow whose endpoints resolve to the same visible
-  container becomes one surfaced container signal instead of a self-loop:
-  no line is ever drawn between files you cannot see (Max, November 29, 2026).
-- Animated motion communicates direction; living and trace flows have no
-  arrowheads. While a pulse travels, its whole route is drawn faintly and
-  leaves with it, so a pulse never crosses empty canvas unexplained.
-- When an import and a resolved call change between the same files, both
-  semantic updates are retained but only the higher-value function-call pulse
-  renders, preventing coincident duplicate animation.
-- Living relationship traces are transient event choreography, not permanent
-  all-graph wiring. Persistent edges remain focus/selection driven so the
-  Floor cannot collapse into a spaghetti graph.
+- A connection between files that appears or goes draws nothing by itself: no
+  pulse, no line, no surfaced signal (Max, December 26, 2026). The map's
+  connections update in place, and what changed is read in Review Changes.
+- Live reindexing diffs file imports and the resolved call graph, and reports
+  only what was added or removed; it never deletes inbound relationships owned
+  by another source file.
+- Connections stay focus and selection driven, never permanent all-graph
+  wiring, so the Floor cannot collapse into a spaghetti graph.
 
 ### Systems change in view (Max, November 24, 2026)
 
@@ -1247,8 +1239,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   it has. The report needs topology at both boundaries to call a dependency
   new or gone. Otherwise it describes the observed link changes.
 - An IMPORTS that merely accompanies a resolved CALLS between the same files is
-  not separate evidence. This matches the living-relationship rule that one
-  code change reads as one signal.
+  not separate evidence: one code change reads as one claim.
 - Claims are titled by content, never by category: "Api now depends on
   Storage", not "New cross-boundary calls".
 - Claims are ranked by consequence, not recency. A coupling that closes a
@@ -1572,7 +1563,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   Ambio runs uses one cursor for its file steps and its MCP calls.
 - A cursor stays until its turn ends, however long the agent is quiet: a long
   thought or command is not the end. One whose turn Ambio does not run is let
-  go after a while without a word.
+  go after a while without a word. One whose conversation has no turn running
+  says done and leaves within a few seconds, whatever put it there (Max,
+  December 26, 2026): nothing on the map claims to work when nothing runs.
 - An agent that needs an answer asks from its cursor (Max, December 26, 2026):
   its tag says "Needs you" with the question, the command if there is one, and
   the buttons. A question of several parts opens the conversation. An agent
@@ -1613,7 +1606,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - It goes where the work is, including work the map does not show yet: a
   file being created takes it to the system holding that folder, and onto
   the file once it is indexed; a system it creates takes it there as the
-  system appears. A cursor without a square (an
+  system appears. A system a call names by its path ("Parent > Child") or its
+  name is found by it. A cursor without a square (an
   agent outside Ambio, or a square not shown) says done and fades where it
   is. Between tool calls it says thinking and a running step keeps it parked.
   An agent Ambio cannot see finish leaves after 45 s of quiet.

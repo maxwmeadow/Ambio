@@ -368,11 +368,11 @@
 .ambio-agent-peek__lines[data-change='edit'] i:nth-child(3),
 .ambio-agent-peek__lines[data-change='surface-update'] i:nth-child(3) { background: light-dark(#2fa35d, var(--dark-action)); opacity: 0.85; }
 /* Added: every line is new. */
-.ambio-agent-peek__lines:is([data-change='enter'], [data-change='surface-add'], [data-change='flow-add']) i { background: light-dark(#2fa35d, var(--dark-action)); opacity: 0.8; }
+.ambio-agent-peek__lines:is([data-change='enter'], [data-change='surface-add']) i { background: light-dark(#2fa35d, var(--dark-action)); opacity: 0.8; }
 /* Removed: every line goes. */
-.ambio-agent-peek__lines:is([data-change='exit'], [data-change='surface-remove'], [data-change='flow-remove']) i { background: light-dark(#b6534b, var(--dark-action-red)); opacity: 0.55; }
-/* Moved or touched by a change elsewhere: the lines stay, lit in the ink. */
-.ambio-agent-peek__lines:is([data-change='classify'], [data-change='flow-update']) i { background: color-mix(in srgb, var(--agent-ink) 45%, light-dark(#cfcabb, var(--dark-surface-raised))); }
+.ambio-agent-peek__lines:is([data-change='exit'], [data-change='surface-remove']) i { background: light-dark(#b6534b, var(--dark-action-red)); opacity: 0.55; }
+/* Moved: the lines stay, lit in the ink. */
+.ambio-agent-peek__lines[data-change='classify'] i { background: color-mix(in srgb, var(--agent-ink) 45%, light-dark(#cfcabb, var(--dark-surface-raised))); }
 
 @media (prefers-reduced-motion: no-preference) {
   .ambio-agent-peek__lines[data-change] i { transform-origin: left center; animation: ambioAgentPeekDiff 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
@@ -380,7 +380,7 @@
   .ambio-agent-peek__lines[data-change] i:nth-child(3) { animation-delay: 0.2s; }
   .ambio-agent-peek__lines[data-change] i:nth-child(4) { animation-delay: 0.3s; }
   .ambio-agent-peek__lines[data-change] i:nth-child(n + 5) { animation-delay: 0.4s; }
-  .ambio-agent-peek__lines:is([data-change='exit'], [data-change='surface-remove'], [data-change='flow-remove']) i { animation-name: ambioAgentPeekStrike; }
+  .ambio-agent-peek__lines:is([data-change='exit'], [data-change='surface-remove']) i { animation-name: ambioAgentPeekStrike; }
   .ambio-agent-peek__lines:is([data-change='edit'], [data-change='surface-update']) i:nth-child(2) { animation-name: ambioAgentPeekStrike; }
   .ambio-agent-peek__lines:is([data-change='edit'], [data-change='surface-update']) i:not(:nth-child(2), :nth-child(3)) { animation: none; }
 }

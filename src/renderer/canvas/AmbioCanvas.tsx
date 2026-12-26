@@ -131,7 +131,6 @@ import { useAgentSessionStore } from '../store/agentSessionStore'
 import { linkedFileChanges } from './agentFileActivity'
 import { useSheetPhase } from './sheetPhase'
 import { stampAgentPresence } from './agentPresence'
-import { LivingFlowOverlay } from './LivingFlowOverlay'
 import { RunTraceOverlay } from './RunTraceOverlay'
 import { InfraSidebarLinks } from './InfraSidebarLinks'
 import { hostsOnMap, incomingHostingParents } from './hostingPlan'
@@ -545,7 +544,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     activeTrace: [] as GraphState['activeTrace'],
     runtimeNodes: {} as GraphState['runtimeNodes'],
     nodeFx: {} as GraphState['nodeFx'],
-    relationshipFx: [] as GraphState['relationshipFx'],
     activeWorkSessions: [] as GraphState['activeWorkSessions'],
     agentAttention: {} as GraphState['agentAttention'],
     agentFileSteps: [] as GraphState['agentFileSteps'],
@@ -556,7 +554,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     dependencies: liveDependencies, floorLayouts: liveFloorLayouts,
     selectedNodeId: liveSelectedNodeId, infraPickerNodeId, selectionMode, placingNote,
     activeTrace: liveActiveTrace, runtimeNodes: liveRuntimeNodes,
-    dataFlow: liveDataFlow, nodeFx: liveNodeFx, relationshipFx: liveRelationshipFx,
+    dataFlow: liveDataFlow, nodeFx: liveNodeFx,
     delta: liveDelta, activeWorkSessions: liveActiveWorkSessions,
     deltaReviewing: liveDeltaReviewing, deltaClaimId: liveDeltaClaimId,
     agentAttention: liveAgentAttention, agentFileSteps, observedFileChanges, isIndexing: liveIsIndexing,
@@ -583,7 +581,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     runtimeNodes:    isolatedScene ? emptyReviewLiveState.runtimeNodes : settled(s.runtimeNodes, emptyReviewLiveState.runtimeNodes),
     dataFlow:        isolatedScene ? null : s.dataFlow,
     nodeFx:          isolatedScene ? emptyReviewLiveState.nodeFx : settled(s.nodeFx, emptyReviewLiveState.nodeFx),
-    relationshipFx:  isolatedScene ? emptyReviewLiveState.relationshipFx : settled(s.relationshipFx, emptyReviewLiveState.relationshipFx),
     isIndexing:      isolatedScene ? false : s.isIndexing,
   })))
 
@@ -680,7 +677,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const runtimeNodes = isolatedScene ? emptyReviewLiveState.runtimeNodes : liveRuntimeNodes
   const dataFlow = isolatedScene ? null : liveDataFlow
   const nodeFx = isolatedScene ? emptyReviewLiveState.nodeFx : liveNodeFx
-  const relationshipFx = isolatedScene ? emptyReviewLiveState.relationshipFx : liveRelationshipFx
   const delta = isolatedScene ? null : liveDelta
   const activeWorkSessions = isolatedScene ? emptyReviewLiveState.activeWorkSessions : liveActiveWorkSessions
   const deltaReviewing = isolatedScene ? false : liveDeltaReviewing
@@ -744,7 +740,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const hoveredSession = useAgentSessionStore(s => s.hoveredId)
   const hasAgentCursors = Object.keys(agentCursors).length > 0
   const livingVisibilityOptions = useMemo(() => {
-    if (!hasAgentCursors && !Object.keys(nodeFx).length && !relationshipFx.length && !Object.keys(agentAttention).length &&
+    if (!hasAgentCursors && !Object.keys(nodeFx).length && !Object.keys(agentAttention).length &&
         !Object.keys(runtimeNodes).length && !activeTrace?.length && !dataFlow && !caseRun && !activeWorkSessions.length) return {}
     const semanticParentById = new Map<string, string | null>()
     const labelById = new Map<string, string>()
@@ -761,7 +757,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       labelById.set(infra.id, infra.name)
     }
     return { semanticParentById, labelById }
-  }, [systems, files, infraNodes, nodeFx, relationshipFx, agentAttention, runtimeNodes, activeTrace, dataFlow, caseRun, activeWorkSessions, hasAgentCursors])
+  }, [systems, files, infraNodes, nodeFx, agentAttention, runtimeNodes, activeTrace, dataFlow, caseRun, activeWorkSessions, hasAgentCursors])
 
   const [candidateRfNodes, setRfNodes] = useState<Node[]>([])
   // An edit that changes only files' contents: those cards take the new
@@ -4717,11 +4713,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         <CanvasMiniMap key={`minimap:${sceneProjectId}:${overlaySheetId ?? 'floor'}`} setViewport={setViewport} />
         {(!isolatedScene || reviewMode) && <CanvasViewControls key={`controls:${sceneProjectId}:${overlaySheetId ?? 'floor'}`}
           depth={nestingDepth} maxDepth={maxNestingDepth} onDepthChange={changeNestingDepth} />}
-        <LivingFlowOverlay
-          events={relationshipFx}
-          nodes={livingDisplayNodes}
-          visibilityOptions={livingVisibilityOptions}
-        />
         <AgentCursorLayer
           cursors={agentCursors}
           emphasis={hoveredSession}
