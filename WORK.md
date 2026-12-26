@@ -305,6 +305,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `relay-test-flake` `relay/src/relay.test.mjs` failed as a whole file once in a full `test:renderer` run on Windows, with no assertion shown; it passed alone three times after. (2026-12-26)
 - ⬜ `multi-repo-relaunch-flake` Once in six runs, multi-repo.spec's replacement-clone test timed out right after relaunching the app: the Map button never counted as stable for its click (a window that was not painting?), before Source Control was opened. (2026-12-26)
 - ⬜ `collisions-finished-branches` A worktree with no commits beyond main and one untracked file is still counted as changing up to 31 systems and sharing some with other branches (seen in one of Max's projects), so "Changing on other branches" in Properties can warn about finished work. The branch menu no longer shows these counts. Check what `internal/collision` takes as a branch's side of a pair. (2026-12-26)
 - ⬜ `memory-spec-late-layout-notice` `memory.spec.ts` can fail on Linux (three tries in one run on 2026-12-24, passed in the next): the stand-in archd answers `/api/layout/batch` with `[]`, and the "Could not save the map layout" notice can arrive after the test dismissed the first one and cover Back to Memory. The stand-in should answer layout saves properly. (2026-12-24)

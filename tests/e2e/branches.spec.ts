@@ -281,8 +281,10 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   const projectBox = (await project.boundingBox())!
   const chipBox = (await chip.boundingBox())!
   expect(projectBox.x + projectBox.width).toBeLessThanOrEqual(chipBox.x)
-  // The branch and one thing about it, no more.
-  await expect(chip.locator('.ambio-branch-chip__line')).toHaveText('main2 changes')
+  // The branch, a light for its files and arrows for its commits, no more.
+  await expect(chip.locator('.ambio-branch-chip__line')).toHaveText('main↑1')
+  await expect(chip.locator('.ambio-branch-chip__light')).toHaveAttribute('data-light', 'changed')
+  await expect(chip).toHaveAttribute('title', /2 uncommitted changes. 1 commit to push/)
   // The floating lane this replaces never opens on its own.
   await expect(page.locator('.ambio-agent-lane')).toHaveCount(0)
   if (SHOTS) await page.locator('.ambio-toolbar').screenshot({ path: join(SHOTS, 'branch-chip.png') })
@@ -642,7 +644,7 @@ test('a folder of repositories shows each branch and can locate its frame', asyn
   })
   const chip = page.locator('.ambio-branch-chip')
   await expect(chip).toContainText('2 repos')
-  await expect(chip.locator('.ambio-branch-chip__note')).toHaveText('1 change')
+  await expect(chip.locator('.ambio-branch-chip__light')).toHaveAttribute('data-light', 'changed')
   await chip.click()
   const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
   await expect(popover).toContainText('Repositories')

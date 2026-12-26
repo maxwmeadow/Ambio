@@ -51,16 +51,37 @@ export interface BranchChipModel {
   /** A folder holding several repositories. */
   repositories: number
   label: string
-  /** The one thing worth saying beside the branch: "2 to pull", else "3 changes". */
-  note: string
+  /** Your files: all committed, some not, or a branch and remote that both moved. */
+  light?: 'clean' | 'changed' | 'merge'
+  /** Commits to push and to pull, as last confirmed with the remote. */
+  ahead: number
+  behind: number
+  /** The same in words, for the tooltip and screen readers. */
   title: string
 }
 
 const HIDDEN: BranchChipModel = {
-  visible: false, plain: false, repositories: 0, label: '', note: '', title: '',
+  visible: false, plain: false, repositories: 0, label: '', ahead: 0, behind: 0, title: '',
 }
 
-const changes = (count: number) => count > 0 ? `${count} change${count === 1 ? '' : 's'}` : ''
+/** What the chip's light and arrows mean for one checkout. */
+function chipStanding(checkout: CheckoutStatus): Pick<BranchChipModel, 'light' | 'ahead' | 'behind'> & { words: string[] } {
+  if (checkout.headState === 'none' || checkout.error) return { ahead: 0, behind: 0, words: [checkoutState(checkout)] }
+  const { ahead, behind } = checkout.remoteUnverified ? { ahead: 0, behind: 0 } : checkout
+  const files = checkout.changedFiles
+  return {
+    light: ahead > 0 && behind > 0 ? 'merge' : files > 0 ? 'changed' : 'clean',
+    ahead,
+    behind,
+    words: [
+      files > 0 ? `${files} uncommitted change${files === 1 ? '' : 's'}` : 'Everything is committed',
+      ahead > 0 ? `${commits(ahead)} to push` : '',
+      behind > 0 ? `${commits(behind)} to pull` : '',
+      ahead > 0 && behind > 0 ? 'Needs a merge' : '',
+      checkout.remoteUnverified && checkout.upstream ? 'Remote status unverified' : '',
+    ].filter(Boolean),
+  }
+}
 
 export function focusedCheckout(snapshot: CheckoutsSnapshot | null): CheckoutStatus | undefined {
   const checkouts = list(snapshot?.checkouts)
@@ -78,22 +99,22 @@ export function buildBranchChip(snapshot: CheckoutsSnapshot | null): BranchChipM
       visible: true,
       repositories: repositories.length,
       label: `${repositories.length} repos`,
-      note: changes(repositories.reduce((count, repository) => count + repository.changedFiles, 0)),
+      light: repositories.some(repository => repository.changedFiles > 0) ? 'changed' : 'clean',
       title: repositories.map(repository => `${repository.folder} on ${checkoutName(repository)}${repository.changedFiles ? ` (${repository.changedFiles} uncommitted)` : ''}`).join('. '),
     }
   }
   const plain = snapshot.vcs === 'none'
   const label = checkoutName(focused)
   const titleParts = [plain ? 'This folder is not a Git repository' : `The Floor shows ${label}`]
-  const state = checkoutState(focused)
-  if (!plain && state) titleParts.push(state)
+  const { words, ...standing } = chipStanding(focused)
+  if (!plain) titleParts.push(...words)
   if (checkouts.length > 1) titleParts.push(`${checkouts.length} checkouts`)
   return {
     visible: true,
     plain,
     repositories: 0,
     label,
-    note: focused.behind > 0 && !focused.remoteUnverified ? `${focused.behind} to pull` : changes(focused.changedFiles),
+    ...standing,
     title: titleParts.join('. '),
   }
 }

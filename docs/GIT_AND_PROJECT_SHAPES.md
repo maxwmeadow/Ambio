@@ -189,9 +189,10 @@ HTTP client to a detected service, or infrastructure both use (DECISIONS
 The goal: git state is always visible and never in the way. Nothing pops up.
 
 1. **Branch chip in the toolbar**, beside the project name, always shown:
-   `main`, and at most one note: `2 to pull` when the remote is ahead, else
-   `3 changes` when some are uncommitted. (Dots, arrows, worktree and shared
-   counts removed 2026-12-26, see DECISIONS.) In a multi-repo project it reads `3 repos` and
+   `main`, a light for its files (green all committed, gold uncommitted
+   changes, red when it and the remote both moved) and `↓2` `↑1` for commits to
+   pull and push, each only when there are any. The tooltip says it in words.
+   (Worktree and shared counts removed 2026-12-26, see DECISIONS.) In a multi-repo project it reads `3 repos` and
    opens the same popover. The status bar can be hidden, so it does not go
    there.
 2. **Checkouts popover** (click the chip, or `⇧⌘B` from `appMenu.ts`): one

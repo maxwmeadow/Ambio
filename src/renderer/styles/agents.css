@@ -63,7 +63,7 @@
   text-transform: uppercase;
 }
 
-/* The branch comes first: a note that does not fit beside it wraps out of sight. */
+/* The branch and its light come first: arrows that do not fit wrap out of sight. */
 .ambio-branch-chip__line {
   display: flex;
   overflow: hidden;
@@ -91,7 +91,13 @@
   font-weight: 500;
 }
 
-.ambio-branch-chip__note {
+.ambio-branch-chip__light { width: 7px; height: 7px; flex: 0 0 auto; margin-left: 1px; border-radius: 50%; background: light-dark(#3f8f63, var(--dark-green)); }
+.ambio-branch-chip__light[data-light='changed'] { background: light-dark(#c98a1e, var(--dark-gold)); }
+.ambio-branch-chip__light[data-light='merge'] { background: light-dark(#b23b2e, var(--dark-red)); }
+
+.ambio-branch-chip__arrows {
+  display: flex;
+  gap: 4px;
   flex: 0 0 auto;
   color: light-dark(#5d6964, var(--dark-ink-muted));
   font-family: var(--font-mono);

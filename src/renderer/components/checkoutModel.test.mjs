@@ -18,8 +18,8 @@ test('one clean checkout reads as just its branch', () => {
   const chip = buildBranchChip(snapshot([checkout()]))
   assert.equal(chip.visible, true)
   assert.equal(chip.label, 'main')
-  assert.equal(chip.note, '')
-  assert.equal(chip.title, 'The Floor shows main')
+  assert.deepEqual([chip.light, chip.ahead, chip.behind], ['clean', 0, 0])
+  assert.equal(chip.title, 'The Floor shows main. Everything is committed')
 })
 
 test('the chip follows the Floor’s checkout, not the first one listed', () => {
@@ -28,17 +28,20 @@ test('the chip follows the Floor’s checkout, not the first one listed', () => 
     checkout({ changedFiles: 2, ahead: 1, upstream: 'origin/main' }),
   ], [{ systemId: 'db', systemName: 'Storage', branches: [] }]))
   assert.equal(chip.label, 'main')
-  assert.equal(chip.note, '2 changes')
-  assert.match(chip.title, /2 uncommitted, 1 ahead of origin\/main/)
+  assert.deepEqual([chip.light, chip.ahead, chip.behind], ['changed', 1, 0])
+  assert.match(chip.title, /2 uncommitted changes\. 1 commit to push\. 2 checkouts/)
   assert.doesNotMatch(chip.title, /more than one branch/)
-  // Work waiting on the remote comes before the count of local changes.
-  assert.equal(buildBranchChip(snapshot([checkout({ changedFiles: 2, behind: 3, upstream: 'origin/main' })])).note, '3 to pull')
+  // Both sides moved: that needs a merge, whatever is uncommitted.
+  const merge = buildBranchChip(snapshot([checkout({ changedFiles: 2, ahead: 1, behind: 3, upstream: 'origin/main' })]))
+  assert.deepEqual([merge.light, merge.ahead, merge.behind], ['merge', 1, 3])
+  assert.match(merge.title, /3 commits to pull\. Needs a merge/)
+  assert.equal(buildBranchChip(snapshot([checkout({ error: 'broken' })])).light, undefined)
 })
 
 test('failed checks hide cached counts while keeping the local change count', () => {
   const chip = buildBranchChip(snapshot([checkout({ upstream: 'origin/main', remoteUnverified: true, ahead: 2, behind: 1, changedFiles: 3 })]))
-  assert.equal(chip.note, '3 changes')
-  assert.match(chip.title, /3 uncommitted, remote status unverified/)
+  assert.deepEqual([chip.light, chip.ahead, chip.behind], ['changed', 0, 0])
+  assert.match(chip.title, /3 uncommitted changes\. Remote status unverified/)
 })
 
 test('odd states are written as states, not errors', () => {
@@ -49,6 +52,7 @@ test('odd states are written as states, not errors', () => {
   assert.equal(checkoutState(checkout({ headState: 'none' })), 'This folder is not a Git repository.')
   const plain = buildBranchChip(snapshot([checkout({ headState: 'none', branch: '', headCommit: '' })], [], 'none'))
   assert.equal(plain.plain, true)
+  assert.equal(plain.light, undefined)
   assert.equal(plain.title, 'This folder is not a Git repository')
 })
 
@@ -102,7 +106,7 @@ test('a folder of repositories reads as how many, and lists each', () => {
   }
   const chip = buildBranchChip(repos)
   assert.equal(chip.label, '2 repos')
-  assert.equal(chip.note, '1 change')
+  assert.equal(chip.light, 'changed')
   assert.equal(chip.title, 'web on redesign (1 uncommitted). services/api on main')
   assert.deepEqual(buildRepositoryRows(repos).map(row => [row.folder, row.name, row.state]), [
     ['web', 'redesign', '1 uncommitted'],

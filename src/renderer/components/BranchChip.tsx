@@ -522,8 +522,12 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
             </svg>
           )}
           <strong>{recovery ? 'Review Git operation' : issue ? 'Review checkout' : chip.label}</strong>
+          {chip.light && !recovery && !issue && <span className="ambio-branch-chip__light" data-light={chip.light} />}
           </span>
-          {chip.note && !recovery && !issue && <span className="ambio-branch-chip__note">{chip.note}</span>}
+          {(chip.ahead > 0 || chip.behind > 0) && !recovery && !issue && <span className="ambio-branch-chip__arrows">
+            {chip.behind > 0 && <span>↓{chip.behind}</span>}
+            {chip.ahead > 0 && <span>↑{chip.ahead}</span>}
+          </span>}
         </span>
       </button>
 
