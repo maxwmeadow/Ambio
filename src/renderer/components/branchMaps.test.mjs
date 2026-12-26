@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { branchLabel, checkoutMapKey, goneBranches, liveConflicts, mapChangeSummary } from './branchMapModel.ts'
+import { branchLabel, checkoutMapKey, goneBranches, liveConflicts, mapChangeSummary, mapMatters } from './branchMapModel.ts'
 import { applyActionToCursors, applyStepToCursors, cursorOnFloor, floorCursors } from '../canvas/agentCursors.ts'
 import { checkoutAgentFile } from '../canvas/agentFileActivity.ts'
 
@@ -79,4 +79,13 @@ test('clashes and gone branches are for the person', () => {
   assert.deepEqual(goneBranches(view).map(branch => branch.branch), ['squashed'])
   assert.equal(mapChangeSummary(view.branches[2]), 'Renames a system to Core')
   assert.equal(mapChangeSummary(summary({ systems: ['a', 'b'], created: ['c'], files: 3 })), 'Changes 2 systems, adds 1 system, places 3 files differently')
+})
+
+test("the map's button says what a merge left, the most pressing first", () => {
+  const branch = (name, extra) => ({ branch: name, rootIds: [], systems: [], created: [], ...extra })
+  assert.deepEqual(mapMatters(null), [])
+  assert.deepEqual(mapMatters({ enabled: true, live: 'main', root: 'main', conflicts: [], branches: [branch('main', {})] }), [])
+  const paused = { enabled: true, live: 'main', root: 'main', conflicts: [], branches: [branch('rivers', { mergeError: 'Waiting.' }), branch('roads', { mergeError: 'Waiting.' })] }
+  assert.deepEqual(mapMatters(paused), [{ tone: 'red', words: '2 merges paused' }])
+  assert.deepEqual(mapMatters(paused, 'Could not be read.').map(matter => matter.words), ['Map problem', '2 merges paused'])
 })

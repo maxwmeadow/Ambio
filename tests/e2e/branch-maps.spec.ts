@@ -560,16 +560,19 @@ test('a clash a merge left is settled with one choice per system', async () => {
     into: 'main', from: 'codex/retry-checkout', subject: 'system', id: 'sys_canvas', label: 'Canvas Renderer',
     keys: ['s/sys_canvas/name'], revision: 'reviewed', ours: 'named Canvas Core', theirs: 'named Canvas Shell',
   }] })
+  const button = page.locator('button.ambio-floor-branch')
+  await expect(button).toContainText('1 clash to settle')
+  await button.click()
   const notice = page.locator('.ambio-branch-notice[data-kind="conflict"]')
   await expect(notice).toContainText('Map clash')
   await expect(notice).toContainText('1 change from codex/retry-checkout needs a choice')
-  await notice.getByRole('button', { expanded: false }).click()
   await expect(notice.getByRole('list', { name: 'Map clashes' })).toContainText('Canvas Renderer')
   await expect(notice.getByRole('button', { name: /Keep main's named Canvas Core/ })).toBeVisible()
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'map-clash.png') })
   await notice.getByRole('button', { name: /Take codex\/retry-checkout's named Canvas Shell/ }).click()
   await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'main', keys: ['s/sys_canvas/name'], revision: 'reviewed', choice: 'theirs' }])
   await expect(notice).toHaveCount(0)
+  await expect(button).toHaveCount(0)
 })
 
 test('a nested recovery and conflict target the exact reviewed version', async () => {
@@ -577,27 +580,41 @@ test('a nested recovery and conflict target the exact reviewed version', async (
     into: 'api / main', from: 'api / checkout', subject: 'system', id: 'sys_daemon', label: 'Payments',
     keys: ['s/sys_daemon/name'], revision: 'api-version', ours: 'named Payments', theirs: 'named Orders',
   }] })
+  await page.locator('button.ambio-floor-branch').click()
   const recovery = page.locator('.ambio-branch-notice[data-kind="gone"]').filter({ hasText: 'Later draft' })
   await recovery.getByRole('button', { name: 'Bring them in' }).click()
   await expect.poll(() => mergeRequests).toEqual([{ workspaceId: 'demo', branch: 'web / previous checkout', revision: 'version-1' }])
   const conflict = page.locator('.ambio-branch-notice[data-kind="conflict"]')
-  await conflict.getByRole('button', { expanded: false }).click()
   await conflict.getByRole('button', { name: /Keep api \/ main's named Payments/ }).click()
   await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'api / main', keys: ['s/sys_daemon/name'], revision: 'api-version', choice: 'ours' }])
 })
 
 test('a background merge failure is visible without claiming success', async () => {
   await launch({ mergeError: 'Two systems would be named Billing. Rename one and try again.' })
-  const notice = page.locator('.ambio-branch-notice[data-kind="error"]')
+  const button = page.locator('button.ambio-floor-branch'), notice = page.locator('.ambio-branch-notice[data-kind="error"]')
+  // It stays on the map's own button, and covers nothing until it is opened.
+  await expect(button).toContainText('Merge paused')
+  await expect(notice).toHaveCount(0)
+  if (SHOTS) {
+    await page.emulateMedia({ colorScheme: null }); await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' })); await page.waitForTimeout(400)
+    await page.screenshot({ path: join(SHOTS, 'merge-paused.png') })
+  }
+  await button.click()
+  if (SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: join(SHOTS, 'merge-paused-open.png') }) }
   await expect(notice).toContainText('Map merge paused')
   await expect(notice).toContainText('codex/retry-checkout into main')
   await expect(notice).toContainText('Rename one and try again.')
   await expect(page.locator('.ambio-branch-notice[data-kind="merged"]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(notice).toHaveCount(0)
+  await expect(button).toBeFocused()
+  await expect(button).toContainText('Merge paused')
 })
 
 test('a previous map can be recovered without selecting the new branch with its name', async () => {
   const previousMap = 'archive:1234:codex/retry-checkout'
   await launch({ gone: true, previousMap })
+  await page.locator('button.ambio-floor-branch').click()
   const notice = page.locator('.ambio-branch-notice[data-kind="gone"]')
   await expect(notice).toContainText('Previous map')
   await expect(notice).toContainText('previous codex/retry-checkout')
@@ -609,6 +626,7 @@ test('a previous map can be recovered without selecting the new branch with its 
 
 test('a branch Git no longer has can bring its map in or be set aside', async () => {
   await launch({ gone: true })
+  await page.locator('button.ambio-floor-branch').click()
   const notice = page.locator('.ambio-branch-notice[data-kind="gone"]')
   await expect(notice).toContainText('spike/old-idea is no longer in Git')
   await expect(notice).toContainText('Renames a system to Engine')
@@ -620,6 +638,7 @@ test('a branch Git no longer has can bring its map in or be set aside', async ()
 
   await app.close()
   await launch({ gone: true })
+  await page.locator('button.ambio-floor-branch').click()
   await page.locator('.ambio-branch-notice[data-kind="gone"]').getByRole('button', { name: 'Set aside' }).click()
   await expect.poll(() => dismissRequests).toEqual([{ workspaceId: 'demo', branch: 'spike/old-idea' }])
   await expect(page.locator('.ambio-branch-notice[data-kind="gone"]')).toHaveCount(0)

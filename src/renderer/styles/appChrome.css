@@ -92,7 +92,7 @@ body[data-detail-panel-state='closing'] {
   visibility: hidden;
   --workbench-sidebar-inset: 0px;
 }
-.ambio-project-workbench[data-map-collapsed] :is(.ambio-floor-branch, .ambio-branch-notices) { visibility: hidden; }
+.ambio-project-workbench[data-map-collapsed] :is(.ambio-floor-corner, .ambio-branch-notices) { visibility: hidden; }
 .ambio-project-workbench[data-map-collapsed] .ambio-workspace-overlays { inset-inline: 0 !important; }
 .ambio-project-workbench[data-map-collapsed] :is(.ambio-inbox, .ambio-terminal, .ambio-browser) { box-shadow: none; }
 .ambio-workbench-sidebar[data-closing] .ambio-workbench-sidebar__body { pointer-events: none; }

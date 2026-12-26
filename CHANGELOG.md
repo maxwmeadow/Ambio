@@ -24,6 +24,7 @@ leave out details they would never look for.
 - **The minimap matches the shape of your map,** without dark bars beside the view, and follows as you move the side panels.
 
 - **No more lines racing between systems** when an agent edits code. Changed connections are in Review Changes.
+- **Map merges stay out of your way.** A paused merge or a clash to settle shows on the map's button in the lower left, where you can open it whenever you like.
 - **A quieter branch menu.** The toolbar shows your branch with a light: green when everything is committed, gold when you have changes, red when you need to merge. Arrows show commits to push and pull. Each worktree keeps all its buttons, without the extra labels and red warnings. Commit and Push sit side by side, and the branch is the menu's title.
 - **One mark for new replies:** a small dot on Sessions, gold when an agent is waiting for you. Message Agent no longer shows a number.
 

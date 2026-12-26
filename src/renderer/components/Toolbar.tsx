@@ -16,7 +16,7 @@ import { currentPlatform, emitCommand, useCommandHandlers } from '../app/command
 import { ProposalDraftProgress } from './ProposalDraftProgress'
 import { ProjectActivity } from './ProjectActivity'
 import { BranchChip } from './BranchChip'
-import { BranchMapNotices, BranchMapSync, FloorBranchLabel, MapSwitchVeil } from './BranchMaps'
+import { BranchMapSync, FloorBranchLabel, MapMergedNotice, MapSwitchVeil } from './BranchMaps'
 import { ProjectSwitcher } from './ProjectSwitcher'
 import { ErrorBoundary } from './ErrorBoundary'
 import { CLOSE_AGENT_PANEL, CLOSE_TERMINAL_PANEL, MIN_WORKSPACE_WIDTH, useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
@@ -279,7 +279,7 @@ export function Toolbar({
       <BranchMapSync workspaceId={workspaceId} />
       <MapSwitchVeil />
       {!codeOpen && <FloorBranchLabel />}
-      <BranchMapNotices />
+      <MapMergedNotice />
       <ProposalDraftProgress key={`draft:${workspaceId}`} workspaceId={workspaceId} />
       <div className="ambio-workbench-sidebars" ref={stackRef} data-code-view={codeOpen || undefined} data-drawer-closed={!mapDrawer || undefined}>
         {order.map(sidebar => {

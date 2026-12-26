@@ -586,19 +586,23 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   name, "Previous map" offers to bring in the saved edits or set them
   aside. Both actions address the earlier map.
 - A merge that brought a branch's map in says so once at the foot of the
-  Floor, with a way to Review Changes. Clashes it left are one notice ("MAP
-  CLASH: 1 change from fix-login needs a choice") that opens to one choice per
-  system or file: keep this branch's or take the other's, each said in plain
+  Floor, with a way to Review Changes. Everything else a merge leaves lives in
+  the map's button in the lower left, which appears even when only one map is
+  in play. A dot and a few words say what waits, red for a paused merge or a
+  problem and gold for a choice ("Merge paused", "1 clash to settle",
+  "Changes left behind"), for as long as it is true. It cannot be dismissed
+  and covers nothing. Pressing it opens the details above it; pressing outside
+  or Escape closes them. Clashes there have one choice per system or file: keep this branch's or take the other's, each said in plain
   words. A branch Git no longer has whose map changes never came in (squash
   merged, rebased or deleted) offers to bring them in or set them aside.
-- A failed automatic map merge shows "Map merge paused" with both branches
-  and the reason. For a deleted branch the reason appears in its existing
+- A failed automatic map merge shows "Merge paused" on the map's button, and
+  opens to both branches and the reason. For a deleted branch the reason appears in its existing
   notice. A failed choice stays available. If either side changed, the
   Floor refreshes the choice for review. A second merge touching the same
   system or file waits until the first choice is settled.
 - "Map merge paused" also names a file when automatic map edits are
   waiting for matching committed versions. Unrelated edits can arrive
-  first. Ambio retries automatically and clears the notice on success.
+  first. Ambio retries automatically and clears the button on success.
 - A project holding several repositories has one Floor. Empty automatic
   top-level repository frames are hidden. Keep authored frames, frames
   with children or files, and deliberately nested frames visible. Retain

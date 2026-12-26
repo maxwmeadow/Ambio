@@ -692,6 +692,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-26 `map-merge-in-button` A paused map merge, a clash and a left-behind map show on the map's button and open from it, not over the map. (`main`)
 - 2026-12-26 `connection-pulses` The pulses between files are gone, app and daemon: a changed connection updates the map's data and draws nothing. (`main`)
 - 2026-12-26 `leftover-agent-cursor` Beats kept playing one by one on throttled timers while the window was covered, a turn's end did not clear its queue, and the settle timer hung on each caller remembering it. Hidden plays at once, an ended turn keeps its last three beats, a listed session with no turn running has no cursor, and any cursor change is timed. Calls naming a system by path find it. (`main`)
 - 2026-12-26 `finished-task-inline` A team task that comes back while its lead works is a line in that work, on the desktop and the phone. (`main`)

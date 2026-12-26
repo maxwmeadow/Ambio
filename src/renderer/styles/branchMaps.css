@@ -86,11 +86,13 @@
 /* ─── Which map ──────────────────────────────────────────────────────────── */
 
 /* The left corner's counterpart to the bins in the right one, on their line. */
-.ambio-floor-branch {
+.ambio-floor-corner {
   position: fixed;
   z-index: 60;
   left: calc(var(--drawer-inset, 0px) + 12px);
   bottom: 12px;
+}
+.ambio-floor-branch {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
@@ -122,6 +124,32 @@
   text-overflow: ellipsis;
   text-transform: uppercase;
 }
+/* Something about its merges waits: the button says what, and opens it. */
+button.ambio-floor-branch { grid-template-columns: auto minmax(0, 1fr) auto; font: inherit; text-align: left; cursor: pointer; }
+button.ambio-floor-branch:hover, .ambio-floor-branch[aria-expanded='true'] { background: light-dark(#2f3f38, var(--dark-surface-hover)); }
+button.ambio-floor-branch:focus-visible { outline: 2px solid light-dark(#61c2a4, var(--dark-focus)); outline-offset: 1px; }
+.ambio-floor-branch > .ambio-chevron { grid-area: 1 / 3 / 3 / 4; margin-left: 4px; opacity: 0.6; }
+.ambio-floor-branch[data-tone='red'] { --matter-ink: light-dark(#f0958a, var(--dark-red)); }
+.ambio-floor-branch[data-tone='gold'] { --matter-ink: light-dark(#e3b95c, var(--dark-gold)); }
+.ambio-floor-branch__matter { overflow: hidden; color: var(--matter-ink); font-size: 11px; font-weight: 600; line-height: 1.3; text-overflow: ellipsis; }
+.ambio-floor-branch__matter::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+
+.ambio-map-matters {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: min(400px, calc(100vw - var(--drawer-inset, 0px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px) - 24px));
+  max-height: min(60vh, 520px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg-raised);
+  box-shadow: 0 6px 22px light-dark(rgba(12, 18, 16, 0.28), var(--dark-shadow));
+  animation: ambioMapSwitchIn 0.16s ease-out both;
+}
+.ambio-map-matters .ambio-branch-notice { box-sizing: border-box; border: 0; border-radius: 0; background: none; box-shadow: none; overflow-wrap: anywhere; animation: none; }
+.ambio-map-matters .ambio-branch-notice + .ambio-branch-notice { border-top: 1px solid var(--border); }
+
 /* A branch keeps its own spelling. */
 .ambio-floor-branch__label b { font-weight: 600; letter-spacing: 0.02em; text-transform: none; }
 
@@ -165,38 +193,11 @@
   font-weight: 700;
   white-space: nowrap;
 }
-.ambio-branch-notice__summary {
-  display: flex;
-  width: 100%;
-  align-items: baseline;
-  gap: 10px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.ambio-branch-notice__summary::after {
-  content: '';
-  margin-left: auto;
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  rotate: 45deg;
-  translate: 0 -2px;
-  transition: rotate var(--motion-quick);
-}
-.ambio-branch-notice[data-open] .ambio-branch-notice__summary::after { rotate: 225deg; translate: 0 2px; }
 .ambio-branch-notice__clashes {
   display: grid;
   gap: 9px;
-  max-height: 46vh;
   margin: 10px 0 0;
   padding: 10px 0 0;
-  overflow: auto;
   border-top: 1px solid var(--border);
   list-style: none;
 }
@@ -238,9 +239,8 @@
   text-transform: uppercase;
 }
 .ambio-branch-notice__actions { display: flex; gap: 8px; margin-top: 8px; }
-.ambio-branch-notice :is(.ambio-branch-notice__actions, [data-kind='merged'], [data-kind='error']) button,
-.ambio-branch-notice[data-kind='merged'] > button,
-.ambio-branch-notice[data-kind='error'] > button {
+.ambio-branch-notice__actions button,
+.ambio-branch-notice[data-kind='merged'] > button {
   padding: 4px 10px;
   border: 1px solid var(--border);
   border-radius: 3px;
@@ -249,7 +249,6 @@
   font-size: 11px;
   cursor: pointer;
 }
-.ambio-branch-notice[data-kind='error'] > button { margin-top: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
   :root[data-map-switching] .react-flow__viewport,
@@ -257,6 +256,7 @@
   .ambio-map-switch,
   .ambio-map-switch[data-arrived],
   .ambio-branch-notice,
+  .ambio-map-matters,
   .ambio-floor-branch { animation: none; }
   .ambio-map-switch__icon::after { animation-duration: 3s; }
 }

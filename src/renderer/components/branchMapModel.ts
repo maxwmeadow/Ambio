@@ -45,3 +45,19 @@ export function mapChangeSummary(summary: BranchMapSummary): string {
   const sentence = parts.join(', ')
   return sentence[0].toUpperCase() + sentence.slice(1)
 }
+
+/** Branches whose map waits to come in by itself, each with why. */
+export function pausedMerges(view: BranchMapsView | null): BranchMapSummary[] {
+  return view?.branches.filter(branch => branch.mergeError && !branch.gone) ?? []
+}
+
+/** What the map's button says is wrong or waiting, the most pressing first. */
+export function mapMatters(view: BranchMapsView | null, error = ''): { tone: 'red' | 'gold'; words: string }[] {
+  const paused = pausedMerges(view).length, clashes = liveConflicts(view).length, gone = goneBranches(view).length
+  return [
+    ...(error ? [{ tone: 'red' as const, words: 'Map problem' }] : []),
+    ...(paused ? [{ tone: 'red' as const, words: paused === 1 ? 'Merge paused' : `${paused} merges paused` }] : []),
+    ...(clashes ? [{ tone: 'gold' as const, words: clashes === 1 ? '1 clash to settle' : `${clashes} clashes to settle` }] : []),
+    ...(gone ? [{ tone: 'gold' as const, words: gone === 1 ? 'Changes left behind' : `${gone} maps left behind` }] : []),
+  ]
+}

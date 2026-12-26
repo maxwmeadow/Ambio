@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CHECKOUTS_CHANGED, useCheckoutStore } from '../store/checkoutStore'
 import { BRANCH_MAPS_CHANGED, useBranchMapStore } from '../store/branchMapStore'
 import { GitIcon } from './GitIcon'
-import { branchLabel, goneBranches, liveConflicts, mapChangeSummary } from './branchMapModel'
+import { Chevron } from './ui/Chevron'
+import { branchLabel, goneBranches, liveConflicts, mapChangeSummary, mapMatters, pausedMerges } from './branchMapModel'
 import type { BranchMapConflict } from '../canvas/branchMapApi'
 import { emitCommand } from '../app/commands'
 import '../styles/branchMaps.css'
@@ -64,38 +65,125 @@ export function MapSwitchVeil() {
   )
 }
 
-/** Which map the Floor shows, when the project has more than one. */
+/**
+ * Which map the Floor shows, when the project has more than one, and the one
+ * place for what a merge left behind: a paused merge, clashes to settle, a
+ * branch Git no longer has. The button says so for as long as it is true and
+ * opens the details; nothing about it covers the map until it is asked for.
+ */
 export function FloorBranchLabel() {
   const view = useBranchMapStore(s => s.view)
   const switching = useBranchMapStore(s => s.switching)
-  if (!view?.enabled || !view.live || switching) return null
-  const others = view.branches.filter(branch => branch.branch !== view.live && !branch.mergedInto && !branch.dismissed &&
+  const error = useBranchMapStore(s => s.error)
+  const [open, setOpen] = useState(false)
+  const corner = useRef<HTMLDivElement>(null)
+  const matters = mapMatters(view, error)
+  const none = !matters.length
+  useEffect(() => { if (none) setOpen(false) }, [none])
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => { if (!corner.current?.contains(event.target as Node)) setOpen(false) }
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      setOpen(false)
+      corner.current?.querySelector<HTMLElement>('.ambio-floor-branch')?.focus()
+    }
+    window.addEventListener('pointerdown', outside, true)
+    window.addEventListener('keydown', key, true)
+    return () => { window.removeEventListener('pointerdown', outside, true); window.removeEventListener('keydown', key, true) }
+  }, [open])
+  if (!view?.enabled || switching || (!view.live && none)) return null
+  const live = view.live ?? ''
+  const others = view.branches.filter(branch => branch.branch !== live && !branch.mergedInto && !branch.dismissed &&
     (branch.rootIds.length || (!branch.branch.startsWith('@detached:') && (branch.systems.length || branch.created.length))))
-  if (view.live === view.root && others.length === 0) return null
-  const own = view.branches.find(branch => branch.branch === view.live)
+  if (none && live === view.root && others.length === 0) return null
+  const own = view.branches.find(branch => branch.branch === live)
+  const about = own && live !== view.root ? `${branchLabel(live)}'s map is ${view.root ? `${branchLabel(own.parent || view.root)}'s map with its own changes` : 'its own'}. ${mapChangeSummary(own)}.` : undefined
+  const face = <>
+    <GitIcon name="branch" size={20} />
+    <strong>{branchLabel(live) || 'Map'}</strong>
+    {none ? <span className="ambio-floor-branch__label">Map{own && live !== view.root && own.parent ? <> over <b>{branchLabel(own.parent)}</b></> : null}</span>
+      : <span className="ambio-floor-branch__matter" role="status">{matters[0].words}{matters.length > 1 ? ` and ${matters.length - 1} more` : ''}</span>}
+  </>
   return (
-    <div className="ambio-floor-branch" title={own && view.live !== view.root ? `${branchLabel(view.live)}'s map is ${view.root ? `${branchLabel(own.parent || view.root)}'s map with its own changes` : 'its own'}. ${mapChangeSummary(own)}.` : undefined}>
-      <GitIcon name="branch" size={20} />
-      <strong>{branchLabel(view.live)}</strong>
-      <span className="ambio-floor-branch__label">Map{own && view.live !== view.root && own.parent ? <> over <b>{branchLabel(own.parent)}</b></> : null}</span>
+    <div ref={corner} className="ambio-floor-corner nodrag nowheel">
+      {open && !none && <MapMatters />}
+      {none ? <div className="ambio-floor-branch" title={about}>{face}</div>
+        : <button type="button" className="ambio-floor-branch" data-tone={matters[0].tone} aria-expanded={open} title={[about, ...matters.map(matter => `${matter.words}.`)].filter(Boolean).join('\n')} onClick={() => setOpen(!open)}>
+          {face}<Chevron size={11} expanded={open} />
+        </button>}
     </div>
   )
 }
 
-/**
- * What a merge left for the person: clashes to settle, one choice per
- * system or file, and branches Git no longer has whose map changes never
- * came in. Also says once when a merge brought a branch's map in.
- */
-export function BranchMapNotices() {
+/** What a merge left for the person, one section each, open above the map's button. */
+function MapMatters() {
   const view = useBranchMapStore(s => s.view)
-  const merged = useBranchMapStore(s => s.merged)
   const error = useBranchMapStore(s => s.error)
-  const conflicts = liveConflicts(view)
-  const gone = goneBranches(view)
-  const blocked = view?.branches.filter(branch => branch.mergeError && !branch.gone) ?? []
-  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState('')
+  if (!view) return null
+  const conflicts = liveConflicts(view)
+  const act = async (key: string, run: () => Promise<unknown>) => {
+    setBusy(key)
+    try { await run() } finally { setBusy('') }
+  }
+  const settle = (conflict: BranchMapConflict, choice: 'ours' | 'theirs') => { void act(conflict.keys.join('|'), () => useBranchMapStore.getState().resolve(conflict, choice)) }
+  const from = [...new Set(conflicts.map(conflict => conflict.from))]
+  return (
+    <section className="ambio-map-matters" aria-label="Map merges">
+      {error && (
+        <div className="ambio-branch-notice" data-kind="error" role="alert">
+          <span className="ambio-branch-notice__label">Something went wrong</span>
+          <p>{error}</p>
+          <div className="ambio-branch-notice__actions"><button type="button" onClick={() => useBranchMapStore.setState({ error: '' })}>Dismiss</button></div>
+        </div>
+      )}
+      {pausedMerges(view).map(branch => (
+        <div key={branch.branch} className="ambio-branch-notice" data-kind="error">
+          <span className="ambio-branch-notice__label">Map merge paused</span>
+          <p><strong>{branchLabel(branch.branch)}</strong> into {branchLabel(branch.parent)}. {branch.mergeError}</p>
+        </div>
+      ))}
+      {conflicts.length > 0 && (
+        <div className="ambio-branch-notice" data-kind="conflict">
+          <span className="ambio-branch-notice__label">Map clash</span>
+          <p>{conflicts.length === 1 ? '1 change' : `${conflicts.length} changes`} from {from.map(branchLabel).join(', ')} {conflicts.length === 1 ? 'needs' : 'need'} a choice.</p>
+          <ul className="ambio-branch-notice__clashes" aria-label="Map clashes">
+            {conflicts.map(conflict => (
+              <li key={conflict.revision ?? conflict.keys.join('|')}>
+                <span className="ambio-branch-notice__subject">{conflict.subject === 'system' ? 'System' : 'File'} <strong>{conflict.label || conflict.id}</strong></span>
+                <div className="ambio-branch-notice__sides">
+                  <button type="button" disabled={!!busy} onClick={() => settle(conflict, 'ours')}>
+                    <em>Keep {branchLabel(conflict.into)}'s</em><span>{conflict.ours}</span>
+                  </button>
+                  <button type="button" disabled={!!busy} onClick={() => settle(conflict, 'theirs')}>
+                    <em>Take {branchLabel(conflict.from)}'s</em><span>{conflict.theirs}</span>
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {goneBranches(view).map(branch => (
+        <div key={branch.revision ?? branch.branch} className="ambio-branch-notice" data-kind="gone">
+          <span className="ambio-branch-notice__label">{branch.branch.startsWith('archive:') ? 'Previous map' : 'Branch gone'}</span>
+          <p><strong>{branchLabel(branch.branch)}</strong> {branch.branch.startsWith('archive:') ? 'has saved map changes outside' : 'is no longer in Git, and its map changes never reached'} {branchLabel(branch.parent || view.root || '')}. {mapChangeSummary(branch)}. {branch.mergeError}</p>
+          <div className="ambio-branch-notice__actions">
+            <button type="button" disabled={!!busy} onClick={() => { void act(branch.branch, () => useBranchMapStore.getState().merge(branch.branch, undefined, branch.revision)) }}>Bring them in</button>
+            <button type="button" disabled={!!busy} onClick={() => { void act(branch.branch, () => useBranchMapStore.getState().dismiss(branch.branch, branch.revision)) }}>Set aside</button>
+          </div>
+        </div>
+      ))}
+    </section>
+  )
+}
+
+/** Says once, for a moment, that a merge brought a branch's map in. */
+export function MapMergedNotice() {
+  const enabled = useBranchMapStore(s => s.view?.enabled)
+  const merged = useBranchMapStore(s => s.merged)
   const [shownMerge, setShownMerge] = useState<number | null>(null)
   useEffect(() => {
     if (!merged || merged.applied === 0) return
@@ -103,74 +191,14 @@ export function BranchMapNotices() {
     const timer = setTimeout(() => setShownMerge(current => current === merged.at ? null : current), 6000)
     return () => clearTimeout(timer)
   }, [merged])
-  useEffect(() => { if (!conflicts.length) setOpen(false) }, [conflicts.length])
-  if (!view?.enabled) return null
-  const settle = async (conflict: BranchMapConflict, choice: 'ours' | 'theirs') => {
-    setBusy(conflict.keys.join('|'))
-    try { await useBranchMapStore.getState().resolve(conflict, choice) } finally { setBusy('') }
-  }
-  const from = [...new Set(conflicts.map(conflict => conflict.from))]
-  if (!conflicts.length && !gone.length && !blocked.length && !(merged && shownMerge === merged.at) && !error) return null
+  if (!enabled || !merged || shownMerge !== merged.at) return null
   return (
     <div className="ambio-branch-notices nodrag nowheel">
-      {merged && shownMerge === merged.at && (
-        <div className="ambio-branch-notice" data-kind="merged" role="status">
-          <span className="ambio-branch-notice__label">Map merged</span>
-          <p><strong>{branchLabel(merged.from)}</strong>'s map is in <strong>{branchLabel(merged.into)}</strong>: {merged.applied} change{merged.applied === 1 ? '' : 's'}{merged.conflicts ? `, ${merged.conflicts} to settle` : ''}.</p>
-          <button type="button" onClick={() => emitCommand('view.reviewChanges')}>Review changes</button>
-        </div>
-      )}
-      {conflicts.length > 0 && (
-        <div className="ambio-branch-notice" data-kind="conflict" data-open={open || undefined}>
-          <button type="button" className="ambio-branch-notice__summary" aria-expanded={open} onClick={() => setOpen(!open)}>
-            <span className="ambio-branch-notice__label">Map clash</span>
-            <span>{conflicts.length === 1 ? '1 change' : `${conflicts.length} changes`} from {from.map(branchLabel).join(', ')} {conflicts.length === 1 ? 'needs' : 'need'} a choice</span>
-          </button>
-          {open && (
-            <ul className="ambio-branch-notice__clashes" aria-label="Map clashes">
-              {conflicts.map(conflict => {
-                const key = conflict.revision ?? conflict.keys.join('|')
-                return (
-                  <li key={key}>
-                    <span className="ambio-branch-notice__subject">{conflict.subject === 'system' ? 'System' : 'File'} <strong>{conflict.label || conflict.id}</strong></span>
-                    <div className="ambio-branch-notice__sides">
-                      <button type="button" disabled={!!busy} onClick={() => { void settle(conflict, 'ours') }}>
-                        <em>Keep {branchLabel(conflict.into)}'s</em><span>{conflict.ours}</span>
-                      </button>
-                      <button type="button" disabled={!!busy} onClick={() => { void settle(conflict, 'theirs') }}>
-                        <em>Take {branchLabel(conflict.from)}'s</em><span>{conflict.theirs}</span>
-                      </button>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
-      )}
-      {blocked.map(branch => (
-        <div key={branch.branch} className="ambio-branch-notice" data-kind="error" role="alert">
-          <span className="ambio-branch-notice__label">Map merge paused</span>
-          <p><strong>{branchLabel(branch.branch)}</strong> into {branchLabel(branch.parent)}. {branch.mergeError}</p>
-        </div>
-      ))}
-      {gone.map(branch => (
-        <div key={branch.revision ?? branch.branch} className="ambio-branch-notice" data-kind="gone">
-          <span className="ambio-branch-notice__label">{branch.branch.startsWith('archive:') ? 'Previous map' : 'Branch gone'}</span>
-          <p><strong>{branchLabel(branch.branch)}</strong> {branch.branch.startsWith('archive:') ? 'has saved map changes outside' : 'is no longer in Git, and its map changes never reached'} {branchLabel(branch.parent || view.root || '')}. {mapChangeSummary(branch)}. {branch.mergeError}</p>
-          <div className="ambio-branch-notice__actions">
-            <button type="button" disabled={!!busy} onClick={async () => { setBusy(branch.branch); try { await useBranchMapStore.getState().merge(branch.branch, undefined, branch.revision) } finally { setBusy('') } }}>Bring them in</button>
-            <button type="button" disabled={!!busy} onClick={async () => { setBusy(branch.branch); try { await useBranchMapStore.getState().dismiss(branch.branch, branch.revision) } finally { setBusy('') } }}>Set aside</button>
-          </div>
-        </div>
-      ))}
-      {error && (
-        <div className="ambio-branch-notice" data-kind="error" role="alert">
-          <span className="ambio-branch-notice__label">Map</span>
-          <p>{error}</p>
-          <button type="button" onClick={() => useBranchMapStore.setState({ error: '' })}>Dismiss</button>
-        </div>
-      )}
+      <div className="ambio-branch-notice" data-kind="merged" role="status">
+        <span className="ambio-branch-notice__label">Map merged</span>
+        <p><strong>{branchLabel(merged.from)}</strong>'s map is in <strong>{branchLabel(merged.into)}</strong>: {merged.applied} change{merged.applied === 1 ? '' : 's'}{merged.conflicts ? `, ${merged.conflicts} to settle` : ''}.</p>
+        <button type="button" onClick={() => emitCommand('view.reviewChanges')}>Review changes</button>
+      </div>
     </div>
   )
 }
