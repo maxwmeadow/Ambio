@@ -18,6 +18,7 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **Ctrl+K in the search bar** sits evenly between its divider and the edge.
 - **Switching branches right after a commit** no longer fails with "The checkout changed".
 - **Videos in a reply have one set of controls,** and all of them work: play, position, sound when there is any, and a button that opens the video large, then fills your screen.
 - **Automatic team names follow the team's models** for teams made in earlier versions too, on the desktop and the phone. A name you typed stays yours.

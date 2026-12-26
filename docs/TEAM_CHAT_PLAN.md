@@ -1,7 +1,8 @@
 # Team delegations in chats and Sessions: redesign plan
 
-Status: proposed 2026-12-26, waiting for Max to choose the Sessions look
-(WORK.md `team-chat-redesign`). Nothing here is built. Once built, fold this
+Status: proposed 2026-12-26. Max chose the count line for Sessions and is
+trying the clickable demo; build once Max says go (WORK.md
+`team-chat-redesign`). Nothing here is built. Once built, fold this
 into [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md) §8 and delete the file.
 
 Max: "On mobile, if a agent is delegated to in a chat, that agent is pinned on
@@ -41,18 +42,22 @@ line, and every place that shows it opens that conversation.
    above it as the way back, its own agent in the composer, and the lead's
    brief labelled "From the lead" without Ambio's instructions. Who took over
    after running out of usage, and where changes wait in a worktree, show here.
-4. **Sessions.** Started sessions keep their tree lines. Delegations look
-   different, in one of two ways:
-   - **A, team block (recommended):** a tinted block right under the lead with
-     smaller rows: working and waiting ones by name, the rest under
-     "6 finished", which unfolds. The open one is always shown.
-   - **B, count line:** one line, "1 of 7 team tasks working", which unfolds.
+4. **Sessions: one count line** (Max, 2026-12-26, over a tinted team block).
+   The first thing under the lead, "1 of 7 team tasks working", or
+   "7 team tasks" when none is, in gold when one needs you.
+   - It hangs on the same tree line as started sessions, with clear space
+     between it and the lead's highlight: 5px above a 30px row on the desktop,
+     a 46px row on the phone, which gains tree lines for started sessions too.
+   - A click unfolds the tasks one level deeper on a line of their own, without
+     logos: working and waiting first, then the newest finished, dimmer, each
+     with its time. 29px rows on the desktop, 42px on the phone (44px to touch).
+   - Opening a delegation unfolds it, and its row is highlighted.
 5. **Motion:** a line fades in once. No sweeping light, no pulsing, no sliding.
 
 ## Build order
 
 1. **Shared model.** Place each task by when it was handed out (replaces
-   `taskPlaces`, which places by finish). Team block rows, order and folding as
+   `taskPlaces`, which places by finish). The count line's words, order and folding as
    one tested function in `src/shared`, used by the desktop and the phone.
 2. **Host.** `TeamTaskView` gains `client`, `createdAt`, `endedAt` and what the
    agent does now. A task's `ConversationSummary` gains its lead's id, role and
@@ -61,7 +66,7 @@ line, and every place that shows it opens that conversation.
 3. **Delegation's conversation.** Title from the task; the brief split from
    `taskNote` by a marker stored with the message, not by matching words, with
    the known wording recognized for conversations already saved.
-4. **Desktop.** The line, the Running now list, the header, the team block.
+4. **Desktop.** The line, the Running now list, the header, the count line.
    Remove the dock, inline expansion, `ChatTaskActivity`, `CliTaskActivity` and
    their styles.
 5. **Phone.** The same four, in the same release. Remove `TeamTasks`.

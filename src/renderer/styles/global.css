@@ -2310,7 +2310,8 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-chrome-button__shortcut {
   margin-left: 4px;
-  padding: 1px 4px;
+  /* As far from its divider as the button's own padding keeps it from the edge. */
+  padding: 1px 0 1px 9px;
   border: 0;
   border-left: 1px solid light-dark(#a7ada8, var(--dark-rule));
   border-radius: 0;
