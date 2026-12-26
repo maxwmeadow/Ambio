@@ -52,6 +52,12 @@ line, and every place that shows it opens that conversation.
      logos: working and waiting first, then the newest finished, dimmer, each
      with its time. 29px rows on the desktop, 42px on the phone (44px to touch).
    - Opening a delegation unfolds it, and its row is highlighted.
+   - **Phone rows** (after Max found the first demo cramped; needs Max's yes).
+     Every title is one line, cut with an ellipsis. Under it go the status and
+     how long, or when it last spoke. The unread dot is on the right, so it
+     never moves the tree. A plain chevron folds, with no count or pill; a
+     folded row says "3 sessions" beside its status. Only sessions that start
+     nothing are separated by rules.
 5. **Motion:** a line fades in once. No sweeping light, no pulsing, no sliding.
 
 ## Build order
