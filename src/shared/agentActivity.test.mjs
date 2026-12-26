@@ -84,6 +84,11 @@ test('activity leaves thinking, updates and single calls in order between tool g
     { kind: 'item', item: moreThinking }, { kind: 'item', item: single }, { kind: 'item', item: update },
   ])
   assert.deepEqual(toolGroupSummary(result[1].items), { title: '2 tool calls', detail: '1 read, 1 command' })
+  // One kind is said once, and an unnamed tool among others is just another.
+  const command = { kind: 'tool', text: 'Bash · npm test' }, other = { kind: 'tool', text: 'mcp__unity__capture' }
+  assert.deepEqual(toolGroupSummary([command, command]), { title: '2 commands', detail: undefined })
+  assert.deepEqual(toolGroupSummary([other, other]), { title: '2 tool calls', detail: undefined })
+  assert.deepEqual(toolGroupSummary([other, command, command]), { title: '3 tool calls', detail: '2 commands, 1 other' })
 })
 
 test('only the final answer is removed from work, including multi-part answers and later diagnostics', () => {

@@ -53,6 +53,8 @@ function reveal(element: HTMLElement) {
   for (let fold = element.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true
   const steps = element.closest('.ambio-turn__steps:not([data-open])')
   steps?.querySelector<HTMLButtonElement>('.ambio-turn__steps-toggle')?.click()
+  // A step's words are cut to one line until it is opened.
+  if ([...element.children].some(part => part.scrollWidth > part.clientWidth)) element.closest<HTMLButtonElement>('button.ambio-turn__tool[aria-expanded="false"]')?.click()
 }
 
 function paint(found: Found[], current: number) {

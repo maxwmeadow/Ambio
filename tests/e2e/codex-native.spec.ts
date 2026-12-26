@@ -114,7 +114,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     const liveLabel = activity.locator('[data-live]')
     const command = inbox.locator('.ambio-turn__tool').filter({ hasText: 'fixture check' })
     await expect(activity).toHaveAttribute('aria-expanded', 'false')
-    await expect(liveLabel).toContainText('read app.ts')
+    await expect(liveLabel).toContainText('Read app.ts')
     await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' })
     await expect(liveLabel).toHaveCSS('animation-name', 'ambio-turn-shimmer')
     await expect(liveLabel).toHaveCSS('background-clip', 'text')
@@ -128,7 +128,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await activity.click()
     await expect(command).toBeVisible()
     await expect(command).toContainText('running')
-    // A command wraps inside the panel; the conversation never scrolls sideways.
+    // A command is cut to one line inside the panel; the conversation never scrolls sideways.
     // The one-line activity rule is applied last, as the development server
     // loads it, so the result cannot depend on stylesheet order.
     await page.addStyleTag({ content: ".ambio-inbox__activity li[data-kind='tool'] { white-space: nowrap; }" })

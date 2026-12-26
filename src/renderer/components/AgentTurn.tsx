@@ -1,7 +1,7 @@
 import { modelName } from '../../shared/agentVersions'
 import { agentName } from '../../shared/agentDelivery'
 import { Chevron, DisclosureSummary } from './ui/Chevron'
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
 import { normalizeThinkingText } from '../../shared/agentChat'
 import type { AgentFileStep } from '../../shared/agentFileActivity'
@@ -16,7 +16,7 @@ import { SavedNotes } from './MemoryPanel'
 import { activityBlocks, isLiveStep } from '../../shared/agentActivity'
 import { questionAnswers } from '../../shared/agentQuestions'
 import { AnswerRecord } from './PinnedQuestion'
-import { answeredInTurn, deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import { answeredInTurn, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
 
@@ -80,13 +80,13 @@ function AgentSteps({ items, rootPath, working }: { items: WorkItem[]; rootPath?
   const background = useContext(BackgroundStepsContext)
   const summary = stepGroup(items, rootPath, working)
   const still = !summary.running ? items.findLast(item => background.has(item.key)) : undefined
-  const running = summary.running ?? (still && stepView(still, rootPath, false).name)
+  const running = summary.running ?? (still && stepLabel(still, rootPath))
   return <div className="ambio-turn__steps" data-open={open ? 'true' : undefined} data-live={running ? 'true' : undefined}>
     <button type="button" className="ambio-turn__steps-toggle" aria-expanded={open} data-running={running ? 'true' : undefined} onClick={() => setOpen(!open)}>
-      <Chevron size={11} expanded={open} />
+      <Chevron size={10} expanded={open} />
       <span className="ambio-turn__steps-title">{summary.title}</span>
       {running && !open
-        ? <span className="ambio-turn__group-counts" data-live="true">{running}</span>
+        ? <span className="ambio-turn__group-counts" data-live="true" title={running}>{running}</span>
         : summary.detail && <span className="ambio-turn__group-counts" data-live={running ? 'true' : undefined}>{summary.detail}</span>}
     </button>
     {/* Closing eases the run shut instead of dropping everything below it at once. */}
@@ -119,7 +119,25 @@ function TurnAnswer({ text, reveal, mapLinks }: { text: string; reveal: boolean;
   return <AgentMessageContent text={reveal ? text.slice(0, end) : text} mapLinks={mapLinks} />
 }
 
-/** One step (turnPresentation.stepView). A step with more to it opens in place. */
+/** Whether a one-line row cuts any of its words short. */
+function useClipped(row: RefObject<HTMLDivElement | null>, watch: boolean): boolean {
+  const [clipped, setClipped] = useState(false)
+  useLayoutEffect(() => {
+    const what = watch ? row.current?.querySelector('.ambio-turn__what') : undefined
+    if (!what) return
+    const measure = () => setClipped([...what.children].some(part => part.scrollWidth > part.clientWidth))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(what)
+    return () => observer.disconnect()
+  }, [row, watch, clipped])
+  return clipped
+}
+
+/**
+ * One step (turnPresentation.stepView), on one line. A step with more to it,
+ * or more words than fit, opens in place.
+ */
 function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootPath?: string; revealed: boolean; working: boolean }) {
   const [open, setOpen] = useState(false)
   const focus = useContext(FileStepFocusContext)
@@ -129,7 +147,7 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
     if (!focused || !revealed) return
     setOpen(true)
     const frame = requestAnimationFrame(() => {
-      const target = row.current?.querySelector<HTMLButtonElement>('.ambio-turn__tool') ?? row.current
+      const target = row.current?.querySelector<HTMLElement>('.ambio-turn__tool') ?? row.current
       target?.focus({ preventScroll: true })
       target?.scrollIntoView({ block: 'nearest' })
     })
@@ -137,21 +155,24 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
   }, [focused, focus, revealed])
   const step = stepView(item, rootPath, working)
   const live = step.live || useContext(BackgroundStepsContext).has(item.key)
+  const clipped = useClipped(row, !step.details.length && !open)
   const line = <>
     <span className="ambio-turn__verb" data-badge={step.badge}>{step.verb}</span>
     <span className="ambio-turn__what">
       {step.subagent !== undefined && <span className="ambio-turn__subagent" title="Done by a subagent">{step.subagent}</span>}
-      <span className="ambio-turn__tool-name" data-live={live ? 'true' : undefined} title={step.fullName}>{step.name}</span>
+      <span className="ambio-turn__tool-name" data-live={live ? 'true' : undefined} title={step.fullName ?? step.name}>{step.name}</span>
       {step.about && <span className="ambio-turn__target" title={step.about}>{step.about}</span>}
+      {step.state && <span className="ambio-turn__state" data-failed={step.failed || undefined}>{step.state}</span>}
     </span>
-    {step.state && <span className="ambio-turn__state" data-failed={step.failed || undefined}>{step.state}</span>}
   </>
-  if (!step.details.length) return <div ref={row} tabIndex={focused ? -1 : undefined} className="ambio-turn__tool" data-live={live ? 'true' : undefined}><span className="ambio-turn__chevron-space" aria-hidden="true" />{line}</div>
+  if (!step.details.length && !clipped) return <div ref={row} className="ambio-turn__tool-item">
+    <div tabIndex={focused ? -1 : undefined} className="ambio-turn__tool" data-live={live ? 'true' : undefined}><span className="ambio-turn__chevron-space" aria-hidden="true" />{line}</div>
+  </div>
   return <div ref={row} className="ambio-turn__tool-item" data-open={open || undefined}>
     <button type="button" className="ambio-turn__tool" data-live={live ? 'true' : undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
       <Chevron size={10} expanded={open} />{line}
     </button>
-    {open && <div className="ambio-turn__tool-detail">
+    {open && !!step.details.length && <div className="ambio-turn__tool-detail">
       {step.details.map(section => <section key={section.label}><h4>{section.label}</h4><pre>{section.text}</pre></section>)}
     </div>}
   </div>

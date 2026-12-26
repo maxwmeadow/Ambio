@@ -186,7 +186,13 @@ export function stepGroup(items: WorkItem[], rootPath: string | undefined, worki
   const running = working
     ? items.findLast(item => isLiveStep(item) && statusLabel(item.status ?? '') === 'running') ?? items.findLast(isLiveStep)
     : undefined
-  return { ...toolGroupSummary(items), ...(running ? { running: errorLine(running.text, rootPath) } : {}) }
+  return { ...toolGroupSummary(items), ...(running ? { running: stepLabel(running, rootPath) } : {}) }
+}
+
+/** A step on one line of a group, in the words its own row leads with: "Run npm test". */
+export function stepLabel(item: WorkItem, rootPath: string | undefined): string {
+  const { verb, name } = stepView(item, rootPath, false)
+  return `${verb} ${name}`
 }
 
 // ─── One step ────────────────────────────────────────────────────────────────

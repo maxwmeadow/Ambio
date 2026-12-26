@@ -397,7 +397,8 @@ reports or feedback. Send feedback as a new message in the same conversation.
 All delivery clients and Ambio chat render through `AgentTurnCard`. A finished
 turn presents its final answer once. The activity disclosure opens to the
 ordered reasoning, interim updates and tool calls reported by the client.
-Only consecutive tool calls are grouped. Individual calls show their recorded
+Only consecutive tool calls are grouped. A call alone and a run of them share one
+row layout, on one line cut to fit; opening a row shows it in full. Individual calls show their recorded
 input, output or diff when available. Copilot's print fallback reads its JSON
 stream to keep tool calls and results in the same timeline. Ambio chat reads
 elapsed time from the harness timestamps and keeps older transcripts readable.

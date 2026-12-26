@@ -19,8 +19,10 @@ const context = () => {
   return { categories: [...categories, { id: 'autocompact_buffer', name: 'Autocompact buffer', tokens: 33_000, color: 'x', kind: 'buffer' }], totalTokens, maxTokens: 200_000, rawMaxTokens: 200_000, percentage: Math.round(totalTokens / 2000), isAutoCompactEnabled: true }
 }
 // One finished step, so the compaction has work on both sides of it.
-const step = (id, file) => {
-  out({ type: 'assistant', session_id: session, message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: file } }] } })
+const step = (id, file) => call(id, 'Read', { file_path: file })
+const text = said => out({ type: 'assistant', session_id: session, message: { role: 'assistant', content: [{ type: 'text', text: said }] } })
+const call = (id, name, input) => {
+  out({ type: 'assistant', session_id: session, message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } })
   out({ type: 'user', session_id: session, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
 }
 const say = text => {
@@ -38,6 +40,15 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   }
   if (message.type !== 'user') return
   if (!resumed) return say('Ported.')
+  if (JSON.stringify(message.message).includes('Tidy up')) {
+    const long = `cd services/download && node scripts/verify-retry.mjs --attempts 5 \\\n  --backoff exponential --report ${'reports/retry-'.repeat(8)}out.json`
+    text('First the calls that go together.')
+    call('t1', 'Read', { file_path: 'download.ts' }); call('t2', 'Bash', { command: long })
+    call('t3', 'mcp__unity__capture', { view: 'Scene' }); call('t4', 'Grep', { pattern: 'backoff' })
+    text('Then one on its own.')
+    call('t5', 'Bash', { command: long })
+    return say('Tidied.')
+  }
   step('s1', 'before.ts')
   out({ type: 'system', subtype: 'status', status: 'compacting' })
   const timer = setInterval(() => {

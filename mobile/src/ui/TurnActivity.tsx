@@ -3,7 +3,7 @@ import { Animated, Easing, Image, Pressable, StyleSheet, Text, useColorScheme, V
 import Motion, { FadeIn, LinearTransition, useReducedMotion } from 'react-native-reanimated'
 import { activityBlocks } from '@shared/agentActivity.ts'
 import { normalizeThinkingText } from '@shared/agentChat.ts'
-import { errorLine, stepGroup, stepView, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
+import { errorLine, stepGroup, stepLabel, stepView, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
 import { activityTime } from '@shared/remote/activity.ts'
 import { AgentMark, agentName } from './Artwork'
 import { Icon } from './Icon'
@@ -92,8 +92,12 @@ function marksOf(marks: TurnMarks | undefined, key: string): { here: boolean; ma
   return { here, ...(marks ? { marks: { query: marks.query, ...(here ? { at: 0 } : {}) } } : {}) }
 }
 
-/** One tool call: the word for what it did, what it acted on, and how it went when that needs saying. */
-function Step({ item, context }: { item: WorkItem; context: WorkContext }) {
+/**
+ * One tool call, on one line laid out like a group's: the word for what it
+ * did, what it acted on, and how it went when that needs saying. In a group's
+ * list (`listed`) the words share a column, so what each acted on lines up.
+ */
+function Step({ item, context, listed }: { item: WorkItem; context: WorkContext; listed?: boolean }) {
   const { palette, rootPath, working, old, background } = context
   const { here, marks } = marksOf(context.marks, item.key)
   const [open, setOpen] = useState(false)
@@ -103,14 +107,14 @@ function Step({ item, context }: { item: WorkItem; context: WorkContext }) {
   const state = old && step.live ? '' : step.state
   return <MatchPlace at={here ? item.key : undefined}>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-      onPress={() => { tick(); setOpen(value => !value) }} style={({ pressed }) => [styles.step, pressed && styles.pressed]}>
-      <Text style={[styles.verb, { color: step.badge === 'ambio' ? palette.accent : palette.muted }]}>{step.verb}</Text>
+      onPress={() => { tick(); setOpen(value => !value) }} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
+      <Icon name={open ? 'down' : 'next'} size={11} color={palette.muted} />
+      <Text style={[styles.rowTitle, listed && styles.listed, { color: step.badge === 'ambio' ? palette.accent : palette.muted }]}>{step.verb}</Text>
       <View style={styles.what}>
         {!!step.subagent && <Text numberOfLines={1} style={[styles.quiet, { color: palette.muted }]}>{step.subagent}</Text>}
         <LiveText live={live} style={[step.badge === 'ambio' ? styles.ambio : styles.code, { color: palette.ink }]}><MarkedText text={step.name} marks={marks} /></LiveText>
       </View>
       {!!state && <Text style={[styles.quiet, { color: step.failed ? palette.danger : palette.muted }]}>{state}</Text>}
-      <Icon name={open ? 'down' : 'next'} size={11} color={palette.muted} />
     </Pressable>
     {open && <View style={[styles.details, { backgroundColor: palette.surface }]}>
       <Text selectable style={[styles.code, { color: palette.ink }]}><MarkedText text={step.fullName ?? step.name} marks={marks} /></Text>
@@ -131,17 +135,17 @@ function StepGroup({ items, context }: { items: WorkItem[]; context: WorkContext
   useEffect(() => { if (wanted) setOpen(true) }, [wanted])
   const summary = stepGroup(items, rootPath, working && !old)
   const still = summary.running || old ? undefined : items.findLast(item => background?.has(item.key))
-  const running = summary.running ?? (still && stepView(still, rootPath, false).name)
+  const running = summary.running ?? (still && stepLabel(still, rootPath))
   const said = running && !open ? running : summary.detail
   return <View>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-      onPress={() => { tick(); setOpen(value => !value) }} style={({ pressed }) => [styles.group, pressed && styles.pressed]}>
+      onPress={() => { tick(); setOpen(value => !value) }} style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
       <Icon name={open ? 'down' : 'next'} size={11} color={running ? palette.accent : palette.muted} />
-      <Text style={[styles.groupTitle, { color: running ? palette.accent : palette.ink }]}>{summary.title}</Text>
+      <Text style={[styles.rowTitle, { color: running ? palette.accent : palette.ink }]}>{summary.title}</Text>
       {!!said && <View style={styles.what}><LiveText live={!!running && !open} style={[styles.quiet, { color: running && !open ? palette.accent : palette.muted }]}>{said}</LiveText></View>}
     </Pressable>
     {open && <View style={[styles.steps, { borderColor: palette.line }]}>
-      {items.map(item => <Step key={item.key} item={item} context={context} />)}
+      {items.map(item => <Step key={item.key} item={item} context={context} listed />)}
     </View>}
   </View>
 }
@@ -237,11 +241,12 @@ const styles = StyleSheet.create({
   work: { gap: 6, marginLeft: 5, paddingLeft: 13, borderLeftWidth: 2, marginBottom: 6 },
   said: { fontSize: 15.5, lineHeight: 22 },
   sent: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 16, borderBottomRightRadius: 5, paddingHorizontal: 12, paddingVertical: 7 },
-  group: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44 },
-  groupTitle: { fontSize: 14.5, fontWeight: '500' },
+  // Every tool line, alone or a run of them. A run's guide falls from its
+  // chevron and its rows start under its title (5 + 2 + 11 = 11 + 7).
+  row: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44 },
+  rowTitle: { fontSize: 14.5, fontWeight: '500' },
+  listed: { minWidth: 46 },
   steps: { marginLeft: 5, paddingLeft: 11, borderLeftWidth: 2 },
-  step: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
-  verb: { fontSize: 13, fontWeight: '600', minWidth: 42 },
   what: { flex: 1, minWidth: 0 },
   ambio: { fontSize: 14, fontWeight: '600' },
   quiet: { fontSize: 13 },

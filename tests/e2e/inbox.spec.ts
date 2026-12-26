@@ -152,7 +152,7 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
     const turn = panel.locator('.ambio-turn').filter({ hasText: 'The canvas is drawn by' })
     await expect(turn).toContainText('Cursor')
     await turn.getByText(/Worked for/).click()
-    await turn.getByRole('button', { name: /2 tool calls/, expanded: false }).click()
+    await turn.getByRole('button', { name: /2 Ambio calls/, expanded: false }).click()
     await expect(turn.locator('.ambio-turn__step-list > li')).toHaveCount(2)
     await expect(turn.locator('.ambio-turn__step-list > li').last()).toContainText('Get architecture')
 

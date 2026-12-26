@@ -26,6 +26,7 @@ leave out details they would never look for.
 - **"Compacted the conversation" stays where it happened** in an agent's work, on the desktop and the phone. It used to sit at the bottom of the turn.
 - **"Compacting the conversation" stays up until it is done.** It could vanish partway when the agent had just used a tool.
 - **A folder that becomes a Git repository just as it opens** tracks its branch at once.
+- **Tool calls in an agent's turn line up**, on the desktop and the phone. A single call and a run of them look the same, a long one stays on one line until you open it, and a run's calls start under its title.
 - **The close button in Memory** has its mark in the middle again.
 - **Claude Code's usage limits show again**, on the desktop and your phone, with its latest version.
 - **Team edits reach open conversations.** Change a team and the conversations using it follow from the next message. Tasks already under way keep their agents.

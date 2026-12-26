@@ -48,13 +48,13 @@ test('working turns mark Working…, Starting…, active groups, and pending or 
   assert.match(pendingGroupHtml, /class="ambio-turn__steps" data-live="true"/)
   assert.match(pendingGroupHtml, /class="ambio-turn__steps-toggle"[^>]*data-running="true"/)
   assert.match(pendingGroupHtml, /class="ambio-turn__steps-title">2 tool calls<\/span>/)
-  assert.match(pendingGroupHtml, /class="ambio-turn__group-counts" data-live="true">Bash, npm test<\/span>/)
+  assert.match(pendingGroupHtml, /class="ambio-turn__group-counts" data-live="true" title="Run npm test">Run npm test<\/span>/)
   // Only the group counts carries data-live inside the toggle, keeping strict locators unambiguous.
   const toggleChunk = pendingGroupHtml.slice(pendingGroupHtml.indexOf('class="ambio-turn__steps-toggle"'), pendingGroupHtml.indexOf('</button>'))
   assert.equal((toggleChunk.match(/data-live="true"/g) ?? []).length, 1)
   // Both pending and running tools inside the group carry data-live on the row and tool name.
   assert.match(pendingGroupHtml, /class="ambio-turn__tool" data-live="true"/)
-  assert.match(pendingGroupHtml, /class="ambio-turn__tool-name" data-live="true">npm test<\/span>/)
+  assert.match(pendingGroupHtml, /class="ambio-turn__tool-name" data-live="true" title="npm test">npm test<\/span>/)
   assert.match(pendingGroupHtml, /class="ambio-turn__state">waiting<\/span>/)
   // The completed tool in the same group does not carry data-live.
   assert.equal((pendingGroupHtml.match(/class="ambio-turn__tool" data-live="true"/g) ?? []).length, 1)
@@ -67,7 +67,7 @@ test('working turns mark Working…, Starting…, active groups, and pending or 
     ],
   }))
   assert.match(runningStandaloneHtml, /class="ambio-turn__tool" data-live="true"/)
-  assert.match(runningStandaloneHtml, /class="ambio-turn__tool-name" data-live="true">git status<\/span>/)
+  assert.match(runningStandaloneHtml, /class="ambio-turn__tool-name" data-live="true" title="git status">git status<\/span>/)
   assert.match(runningStandaloneHtml, /class="ambio-turn__state">running<\/span>/)
 
   const finishedGroupHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {

@@ -147,6 +147,31 @@ test('the top bar shows how full the context is, and a compaction leaves a note'
     await expect(work).toHaveText([/before\.ts/, note, /after\.ts/])
     await page.screenshot({ path: 'test-results/context-meter-compacted.png' })
 
+    // Every tool line is one row of the same height and type, alone or in a
+    // run, and a run's rows start under its title with their words lined up.
+    await send('Tidy up.')
+    await expect(inbox.getByText('Tidied.').first()).toBeVisible({ timeout: 30_000 })
+    const turn = inbox.locator('.ambio-turn').last()
+    await turn.locator('.ambio-turn__fold > summary').click()
+    const run = turn.locator('.ambio-turn__steps-toggle')
+    await expect(run).toHaveText('4 tool calls1 read, 1 command, 1 search, 1 other')
+    await run.click()
+    const alone = turn.locator('.ambio-turn__work > li[data-kind="tool"] .ambio-turn__tool')
+    const listed = turn.locator('.ambio-turn__step-list .ambio-turn__tool')
+    await expect(listed).toHaveCount(4)
+    const lefts = (selector: string) => turn.locator(selector).evaluateAll(all => all.map(one => Math.round(one.getBoundingClientRect().left)))
+    const heights = await turn.locator('.ambio-turn__steps-toggle, .ambio-turn__tool').evaluateAll(all => all.map(one => Math.round(one.getBoundingClientRect().height)))
+    expect(new Set(heights).size, `row heights ${heights}`).toBe(1)
+    expect(new Set(await lefts('.ambio-turn__step-list .ambio-turn__what')).size).toBe(1)
+    expect(new Set([...await lefts('.ambio-turn__step-list .ambio-turn__tool > svg, .ambio-turn__step-list .ambio-turn__chevron-space'), ...await lefts('.ambio-turn__steps-title'), ...await lefts('.ambio-turn__work > li[data-kind="tool"] .ambio-turn__verb')]).size).toBe(1)
+    await page.screenshot({ path: 'test-results/tool-lines.png' })
+    // Cut to fit, a command opens to all of its words.
+    await alone.click()
+    await expect(alone).toHaveAttribute('aria-expanded', 'true')
+    expect(await alone.locator('.ambio-turn__tool-name').evaluate(name => name.scrollWidth <= name.clientWidth)).toBe(true)
+    expect(await inbox.getByLabel('Messages').evaluate(list => list.scrollWidth <= list.clientWidth + 1)).toBe(true)
+    await page.screenshot({ path: 'test-results/tool-lines-open.png' })
+
     // A new conversation has nothing in it.
     await newConversation(page)
     await expect(gauge).toHaveCount(0)

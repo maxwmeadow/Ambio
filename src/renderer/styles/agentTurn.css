@@ -21,13 +21,14 @@
 .ambio-turn .ambio-turn__work > li[data-live='true']::after { content: none; }
 .ambio-turn__work > li[data-live='true'] .ambio-inbox__prose > :last-child::after { content: '▍'; margin-left: 1px; color: light-dark(#548b75, var(--dark-accent)); animation: ambio-inbox-caret 1s steps(2) infinite; }
 
-/* Consecutive calls share a disclosure. Thinking stays inline in the timeline. */
-.ambio-turn__steps { margin: 1px 0; }
-.ambio-turn .ambio-turn__steps-toggle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 2px 0; color: light-dark(#4f5f58, var(--dark-ink-muted)); font: 500 12px var(--font-ui, sans-serif); text-align: left; }
-.ambio-turn__group-counts { min-width: 0; color: light-dark(#64776d, var(--dark-ink-muted)); font-size: 11px; overflow-wrap: anywhere; }
+/* Every tool line, alone or a run of them, is one row of the same height and
+   type: a chevron, what it was, then what it acted on, cut short to fit. */
+.ambio-turn__steps { margin: 0; }
+.ambio-turn .ambio-turn__steps-toggle { display: grid; grid-template-columns: 10px max-content minmax(0, 1fr); align-items: baseline; column-gap: 6px; width: 100%; min-width: 0; padding: 2px 0; color: light-dark(#4f5f58, var(--dark-ink-muted)); font: 500 12px/20px var(--font-ui, sans-serif); text-align: left; }
+.ambio-turn__group-counts { min-width: 0; overflow: hidden; color: light-dark(#64776d, var(--dark-ink-muted)); font-size: 11.5px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-turn .ambio-turn__steps-toggle:hover:not(:disabled) { color: light-dark(#2f6a5d, var(--dark-accent)); }
 .ambio-turn__steps-toggle:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: 2px; }
-.ambio-turn__steps-toggle > svg { flex: none; }
+.ambio-turn__steps-toggle > svg { align-self: start; margin-top: 5px; }
 .ambio-turn__steps[data-live='true'] .ambio-turn__steps-toggle { color: light-dark(#2f5d50, var(--dark-accent)); }
 .ambio-turn__steps[data-live='true'] .ambio-turn__steps-toggle > svg { color: light-dark(#3d7a67, var(--dark-accent)); }
 .ambio-turn__steps[data-live='true'] .ambio-turn__group-counts { color: light-dark(#4a6b5e, var(--dark-accent)); }
@@ -49,15 +50,18 @@
   0% { background-position: 100% 0; }
   68%, 100% { background-position: 0 0; }
 }
-.ambio-turn__step-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 4px 0 4px 5px; padding: 2px 0 2px 10px; border-left: 2px solid light-dark(#d1d8ce, var(--dark-rule)); list-style: none; }
+/* The guide falls from the run's chevron and its rows start under its title.
+   The rows share their columns, so what each acted on lines up. */
+.ambio-turn__step-list { display: grid; grid-template-columns: 10px max-content minmax(0, 1fr); column-gap: 6px; margin: 0 0 4px 4px; padding: 0 0 0 10px; border-left: 2px solid light-dark(#d1d8ce, var(--dark-rule)); list-style: none; }
+.ambio-turn .ambio-turn__step-list :is(li, .ambio-turn__tool-item, .ambio-turn__tool) { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; }
 /* Open at once (the view follows the growing turn on its next update); closing
    eases the rows shut, then hides them from focus and assistive technology. */
 .ambio-turn__step-reveal { display: grid; grid-template-rows: minmax(0, 1fr); }
 .ambio-turn__step-reveal > div { min-height: 0; }
 .ambio-turn__step-reveal:not([data-open]) { grid-template-rows: minmax(0, 0fr); visibility: hidden; transition: grid-template-rows 180ms ease-out, visibility 0s linear 180ms; }
 .ambio-turn__step-reveal:not([data-open]) > div { overflow: hidden; }
-/* Steps wrap: the activity list's one-line, clipped tool rows don't apply here. */
-.ambio-turn .ambio-turn__work .ambio-turn__step-list > li { min-width: 0; overflow: visible; color: inherit; font: 11.5px/1.5 var(--font-ui, sans-serif); white-space: normal; text-overflow: clip; }
+/* The rows clip their own words; the activity list's clipping doesn't apply here. */
+.ambio-turn .ambio-turn__work .ambio-turn__step-list > li { min-width: 0; overflow: visible; color: inherit; font: 12px/20px var(--font-ui, sans-serif); white-space: normal; text-overflow: clip; }
 
 /* Thinking and updates appear directly as the agent's own words without repeated labels. */
 .ambio-turn__thinking, .ambio-turn__update { padding: 1px 0 3px; }
@@ -68,28 +72,32 @@
 .ambio-turn__thinking .ambio-inbox__prose p, .ambio-turn__update .ambio-inbox__prose p { margin: 0 0 2px; font: inherit; color: inherit; }
 .ambio-turn__thinking .ambio-inbox__prose :is(strong, h4) { font-weight: inherit; }
 
-/* A step: chevron (or its space), the word for what it did, what it acted on, and its state if any. */
-.ambio-turn__tool { display: grid; grid-template-columns: 10px 50px minmax(0, 1fr) auto; align-items: baseline; column-gap: 6px; width: 100%; min-width: 0; padding: 2px 0; border: 0; background: none; color: light-dark(#33433d, var(--dark-ink)); font: 11.5px/1.5 var(--font-ui, sans-serif); text-align: left; }
+/* A step: chevron (or its space), the word for what it did, what it acted on, and its state if any. Opened, its words wrap in full. */
+.ambio-turn .ambio-turn__tool { display: grid; grid-template-columns: 10px max-content minmax(0, 1fr); align-items: baseline; column-gap: 6px; width: 100%; min-width: 0; padding: 2px 0; border: 0; background: none; color: light-dark(#33433d, var(--dark-ink)); font: 12px/20px var(--font-ui, sans-serif); text-align: left; }
 button.ambio-turn__tool { cursor: pointer; }
 button.ambio-turn__tool:hover .ambio-turn__tool-name { color: light-dark(#1f5c50, var(--dark-accent)); }
 button.ambio-turn__tool:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: 1px; }
 /* The chevron sits on the first line, however many lines the step wraps to. */
-.ambio-turn__tool > svg { align-self: start; margin-top: 4px; color: light-dark(#6f7f77, var(--dark-ink-muted)); }
+.ambio-turn__tool > svg { align-self: start; margin-top: 5px; color: light-dark(#6f7f77, var(--dark-ink-muted)); }
 .ambio-turn__chevron-space { width: 10px; }
-.ambio-turn__verb { color: light-dark(#6a7a72, var(--dark-ink-muted)); font: 600 10px/1.6 var(--font-ui, sans-serif); white-space: nowrap; }
+.ambio-turn__verb { color: light-dark(#4f5f58, var(--dark-ink-muted)); font-weight: 500; white-space: nowrap; }
 .ambio-turn__verb[data-badge='ambio'] { color: light-dark(#2b6d58, var(--dark-accent)); }
 .ambio-turn__verb[data-badge='edit'] { color: light-dark(#8a4c1c, var(--dark-gold)); }
-.ambio-turn__what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; min-width: 0; }
+.ambio-turn__what { display: flex; align-items: baseline; gap: 0 8px; min-width: 0; }
+.ambio-turn__what > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-turn__tool-item[data-open] .ambio-turn__what { flex-wrap: wrap; }
+.ambio-turn__tool-item[data-open] .ambio-turn__what > * { overflow: visible; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ambio-turn__subagent { color: light-dark(#6d5e74, var(--dark-ink-muted)); font-style: italic; }
-.ambio-turn__tool-name { min-width: 0; color: light-dark(#26332e, var(--dark-ink)); font-family: var(--font-mono, monospace); font-size: 11px; overflow-wrap: anywhere; }
-.ambio-turn__verb[data-badge='ambio'] + .ambio-turn__what .ambio-turn__tool-name { font-family: var(--font-ui, sans-serif); font-size: 11.5px; font-weight: 600; }
-.ambio-turn__target { min-width: 0; color: light-dark(#5d6c65, var(--dark-ink-muted)); font-family: var(--font-mono, monospace); font-size: 10.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ambio-turn__state { color: light-dark(#6f7f77, var(--dark-ink-muted)); font: italic 10px var(--font-ui, sans-serif); white-space: nowrap; }
-.ambio-turn__tool[data-live='true'] .ambio-turn__state { color: light-dark(#3d7a67, var(--dark-accent)); }
-.ambio-turn__state[data-failed] { color: light-dark(#9b3d2a, var(--dark-red)); font-style: normal; font-weight: 600; }
+.ambio-turn__tool-name { color: light-dark(#26332e, var(--dark-ink)); font-family: var(--font-mono, monospace); font-size: 11.5px; }
+.ambio-turn__verb[data-badge='ambio'] + .ambio-turn__what .ambio-turn__tool-name { font-family: var(--font-ui, sans-serif); font-size: 12px; font-weight: 500; }
+/* Where it was gives way before what it was. */
+.ambio-turn__what > .ambio-turn__target { flex-shrink: 6; color: light-dark(#5d6c65, var(--dark-ink-muted)); font-family: var(--font-mono, monospace); font-size: 11px; }
+.ambio-turn__what > .ambio-turn__state { flex: none; color: light-dark(#6f7f77, var(--dark-ink-muted)); font-size: 11.5px; font-style: italic; }
+.ambio-turn__tool[data-live='true'] .ambio-turn__what > .ambio-turn__state { color: light-dark(#3d7a67, var(--dark-accent)); }
+.ambio-turn__what > .ambio-turn__state[data-failed] { color: light-dark(#9b3d2a, var(--dark-red)); font-style: normal; font-weight: 600; }
 
 /* What a step was asked and what came back, opened in place under it. */
-.ambio-turn__tool-detail { display: grid; gap: 6px; margin: 3px 0 4px 16px; }
+.ambio-turn__tool-detail { display: grid; grid-column: 1 / -1; min-width: 0; gap: 6px; margin: 3px 0 4px 16px; }
 .ambio-turn__tool-detail h4 { margin: 0 0 2px; color: light-dark(#5f6f67, var(--dark-ink-muted)); font: 700 9px var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
 .ambio-turn__tool-detail pre { margin: 0; padding: 6px 8px; max-height: 300px; overflow: auto; border-left: 2px solid light-dark(#d1d8ce, var(--dark-rule)); border-radius: 0 5px 5px 0; background: light-dark(#ecede5, var(--dark-surface)); color: light-dark(#26332e, var(--dark-ink)); white-space: pre-wrap; overflow-wrap: anywhere; font: 10.5px/1.5 var(--font-mono, monospace); }
 

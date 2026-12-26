@@ -193,9 +193,11 @@ export function toolGroupSummary(items: SummaryStep[]): { title: string; detail?
     counts.set(badge, (counts.get(badge) ?? 0) + 1)
   }
   const failed = items.filter(item => item.status && /fail|declin|error/i.test(item.status)).length
-  const title = counts.size === 1 && counts.has('Read') ? `${items.length} files read` : `${items.length} tool calls`
-  const breakdown = counts.size === 1 && counts.has('Read') ? []
-    : [...counts].map(([badge, count]) => `${count} ${CALL_COUNTS[badge][count === 1 ? 0 : 1]}`)
+  const counted = (badge: ActivityBadge, count: number) => `${count} ${CALL_COUNTS[badge][count === 1 ? 0 : 1]}`
+  // Calls of one kind are named once; among others, an unnamed kind is just the rest.
+  const [only] = counts.size === 1 ? counts.keys() : []
+  const title = only === 'Read' ? `${items.length} files read` : only ? counted(only, items.length) : `${items.length} tool calls`
+  const breakdown = only ? [] : [...counts].sort(([a], [b]) => Number(a === 'Tool') - Number(b === 'Tool')).map(([badge, count]) => badge === 'Tool' ? `${count} other` : counted(badge, count))
   if (failed) breakdown.push(`${failed} failed`)
   return { title, detail: breakdown.join(', ') || undefined }
 }
