@@ -305,6 +305,10 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `map-merge-skips-parent` **A branch's map never comes in when its code is merged past its parent.** A session starts on `ambio/<session>`, then makes `feature/x` there, so the map's parent is the placeholder branch. Merging `feature/x` into `main` is never noticed: `mergeReadyMaps` only checks whether the tip reached the parent. In Max's project three finished sessions' maps (34, 9 and 8 edits) wait this way with no notice. Merge into the nearest ancestor map that holds the commit. (2026-12-26)
+- ⬜ `team-brief-lost-on-compaction` The lead is told about its team once per session (`leadBrief`), so a summarised conversation keeps only a trace of it. Tell it again after a compaction, and say more firmly that building goes to the roles. (2026-12-26)
+- ⬜ `edit-systems-create-drops-files` `edit_systems` op `create` ignores `filePaths` and `fileIds` and still answers success, leaving an empty system. Assign them. (2026-12-26)
+- ⬜ `sheet-bind-misleading-error` Binding a planned item that is not approved answers "message not found" (`BindSheetNode`, `inboxError`). Say it waits for approval, and decide whether a yes in chat can approve a sheet. (2026-12-26)
 - ⬜ `symbol-body-hash-unread` The indexer still writes each symbol's `body_hash`, and nothing reads it since the connection pulses went. Dropping it needs a schema bump. (2026-12-26)
 - ⬜ `nameless-agent-cursor` Max's leftover cursor (0.2.7) said "Claude" where its session's title belongs, though the lead's launch passes AMBIO_THREAD_ID. The cursor no longer outlives its turn; why it had no title is not known. (2026-12-26)
 - ⬜ `mid-turn-lead-message` A team lead's follow-up steered into a task's running turn (`agentTeams.send`) is shown in that task's chat as "You": it is sent without `leadMessage`. (2026-12-26)
