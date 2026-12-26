@@ -58,6 +58,12 @@ line, and every place that shows it opens that conversation.
      never moves the tree. A plain chevron folds, with no count or pill; a
      folded row says "3 sessions" beside its status. Only sessions that start
      nothing are separated by rules.
+   - **Phone widths** (Max: horizontal space was still wasted). Cards sit 8px
+     from the screen's edges with 10px inside; icons are 24px, nested ones 20px.
+     A nested row's words start 60px into the card at every depth, so the
+     team's tasks cost no more width than started sessions. Chats keep 14px at
+     the sides, the composer 8px, with 2px between its buttons, so the agent's
+     name has room.
 5. **Motion:** a line fades in once. No sweeping light, no pulsing, no sliding.
 
 ## Build order
