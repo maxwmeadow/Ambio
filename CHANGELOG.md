@@ -11,6 +11,8 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-25
+
 ### New
 
 - **Agents can read each other's maps.** Ask your main session about the maps of the agents it started: it reads each one's branch, as it stands, without changing it or what you see.
