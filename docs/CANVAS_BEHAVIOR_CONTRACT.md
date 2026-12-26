@@ -451,8 +451,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   hemmed in by neighbours); frames above it never move. Every compression is
   anchored this way, including a frame compressing as new children arrive. A
   saved layout with a child sticking out, or shown under its parent's title,
-  is repaired the same way when it is next drawn. A top-level frame that
-  cannot fit by compressing moves to the nearest spot with the full root gap.
+  is repaired the same way when it is next drawn. A frame, at any
+  depth, that cannot fit by compressing grows and moves to the nearest spot
+  that keeps the gap from its siblings.
 - A frame closes gaps that departures leave among the members Ambio placed;
   positions you set are never moved. Every Floor layout row records who placed
   it (`placedBy`): a hand drag or resize writes `hand`; Ambio's own placement
@@ -997,6 +998,22 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   the frame); there is no separate information badge on the header ledge.
   Cards and Properties share the same metadata/legacy-notes fallback, including
   explicit description clearing.
+- A sheet never shows two systems, or anything else beside each other, on top
+  of one another (Max, 2026-12-26), and neither does the Floor when something
+  arrives: a system that cannot shrink its contents enough to stay clear of
+  its neighbours grows and moves to the nearest free place.
+- A sheet showing fewer than half of the Floor's top-level systems brings them
+  together (`sheetArrangement.ts`): each keeps the direction the Floor has it
+  in and closes in until it meets the others. A sheet with half of them or
+  more, such as a copy of the Floor, keeps the Floor's arrangement; what was
+  removed from it still counts.
+- A system shown without the one it sits in on the Floor is shown at full
+  size, as top-level systems are. A live system that takes in something new on
+  a sheet grows to show its contents at full size, and the systems around it
+  that hold it grow too. New systems drawn without a size match a system of a
+  few files, and a note written without a place goes beside the rest.
+- What a person or an agent placed on the sheet stays put, and moving one item
+  leaves the others where they are.
 - If an incoming proposal compresses an existing live context frame, sheet
   preparation refits its content subtree against each frame's canonical body
   insets, using the final inherited scale. Its children cannot shrink upward

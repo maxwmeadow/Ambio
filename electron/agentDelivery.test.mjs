@@ -300,3 +300,14 @@ test('a finished turn keeps the model it ran with and shows the agent works here
   assert.equal(restarted.hasWorked('codex'), true)
   assert.equal(restarted.hasWorked('grok'), false)
 })
+
+test('a summarised conversation is announced once, with the run it happened in', async t => {
+  const root = fixture(t), summarised = []
+  const runner = new DeliveryRunner(path.join(root, 'receipts'), testSpawn)
+  runner.onCompacted = run => summarised.push([run.workspaceId, run.threadId])
+  const code = `process.stdin.resume(); process.stdin.on('end',()=>{ console.log('compacted'); console.log('more') })`
+  const run = await runner.start(input(root, { threadId: 'lead', args: ['-e', code], driver: { resumable: false,
+    read: line => line.trim() === 'compacted' ? { events: [], compacted: { id: 'c', before: 180000, after: 20000 } } : { events: [] } } }))
+  await state(runner, 'ws', 'completed', run.key)
+  assert.deepEqual(summarised, [['ws', 'lead']])
+})

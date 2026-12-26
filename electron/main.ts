@@ -166,6 +166,7 @@ let agentUsageFor: ((hostId?: string) => Promise<ClientUsage[]>) | undefined
 let agentCommandsFor: ((workspaceId: string, hostId: string, scope?: AgentCommandScope) => Promise<AgentCommand[]>) | undefined
 let hostStartup: Promise<void> | undefined
 deliveryRunner.changed = (workspaceId, key) => hostRuntime?.engine.runChanged(workspaceId, key)
+deliveryRunner.onCompacted = run => { if (run.threadId) teamEngine?.compacted(run.workspaceId, run.threadId) }
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
 const ISSUES_URL = 'https://github.com/maxwmeadow/Ambio/issues/new'
@@ -2873,6 +2874,8 @@ function setupIPC(): void {
             filesChanged: [...new Set(events.flatMap(event => (event.fileTargets ?? []).filter(target => target.operation !== 'read').map(target => target.path)))],
             rootPath: workPath, ...(workPath !== project.rootPath ? { worktree: true } : {}),
           }
+          // Codex and Muse answer their own /compact instead of reporting a compaction.
+          if (compact && ended.state === 'completed') teamEngine?.compacted(project.id, threadId)
           const teamEnded = teamLink ? teamEngine?.turnEnded(project.id, threadId, turnEnded).catch(() => false) : undefined
           if (!mapping) tellSessions(project.id, threadId, turnEnded, teamEnded)
           if (teamEnded) void teamEnded.then(handled => {

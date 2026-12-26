@@ -334,6 +334,27 @@ test('a lead is owed the brief until a turn carries it, across restarts', async 
   assert.equal(f.engine.bindLead('ws', 'chat:one', team.id).lead.briefPending, undefined)
 })
 
+test('a lead whose conversation was summarised is told about its team again, once', async t => {
+  const f = fixture(t)
+  const team = f.engine.save(teamInput())
+  const session = f.engine.bindLead('ws', 'lead', team.id)
+  f.engine.briefed(session)
+  f.engine.compacted('ws', 'someone-else')
+  assert.equal(session.lead.briefPending, undefined)
+  f.engine.compacted('ws', 'lead')
+  assert.equal(new TeamEngine(f.dir, {}, () => CLIENTS).sessionsOf('ws')[0].lead.briefPending, 'compacted')
+  assert.match(f.engine.leadBrief(session), /^Your conversation was summarised, so here is your team again\.\n\nYou lead an Ambio team/)
+  f.engine.briefed(session)
+  assert.doesNotMatch(f.engine.leadBrief(session), /summarised/)
+  // A task's own agent leads nobody, and Ambio chat has the brief with every message.
+  await f.engine.delegate(session.id, { role: 'executor', task: 'Build it' })
+  f.engine.compacted('ws', f.turns[0].threadId)
+  assert.equal(session.lead.briefPending, undefined)
+  const chat = f.engine.bindLead('ws', 'chat:one', team.id)
+  f.engine.compacted('ws', 'chat:one')
+  assert.equal(chat.lead.briefPending, undefined)
+})
+
 test('editing a team reaches its conversations, and tasks under way keep their agents', async t => {
   const f = fixture(t)
   const team = f.engine.save(teamInput())

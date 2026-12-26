@@ -4,7 +4,7 @@ import { sameFileStructure, withLatestFileContents } from './fileStructure'
 import { SourcePreviewHost } from '../components/SourcePreviewHost'
 import { useCanvasNotes } from './hooks/useCanvasNotes'
 import { useNotePlacement } from './hooks/useNotePlacement'
-import type { NoteSize } from './noteGeometry'
+import { UNPLACED_NOTE_AT, type NoteSize } from './noteGeometry'
 import { scopeSheetScene } from './sheetSceneScope'
 import { sheetMembersFor, sheetSelectionLayouts } from './sheetFromSelection'
 /**
@@ -408,6 +408,9 @@ function sheetChangeOf(moved: boolean, renamed: boolean): SheetChange | undefine
  * A sheet member or planned node saved with no geometry at all carries no
  * layout opinion (the daemon's unplacedElement says the same).
  */
+/** A new system drawn without a size stands beside live ones as a system of a few files would. */
+const NEW_SYSTEM_SIZE = { width: 476, height: 270 }
+
 function isUnplaced(item: { positionX: number; positionY: number; width?: number | null; height?: number | null }): boolean {
   return item.width == null && item.height == null && item.positionX === 0 && item.positionY === 0
 }
@@ -1290,8 +1293,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         depth: 0,
         positionX: p.positionX,
         positionY: p.positionY,
-        width: p.width,
-        height: p.height,
+        width: p.width ?? (isUnplaced(p) ? NEW_SYSTEM_SIZE.width : null),
+        height: p.height ?? (isUnplaced(p) ? NEW_SYSTEM_SIZE.height : null),
         createdAt: 0,
         updatedAt: 0,
       }))
@@ -1359,6 +1362,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       ...files.map(file => [file.id, file.systemId] as const),
     ])
     const authored = new Set<string>()
+    // A note written without a place sits where the database puts it, which is nobody's choice.
+    const looseNotes = new Set(visibleLayers.flatMap(layer => layer.annotations
+      .filter(note => note.positionX == null && layer.layouts.some(row => row.nodeId === `note:${note.id}` && row.positionX === UNPLACED_NOTE_AT && row.positionY === UNPLACED_NOTE_AT))
+      .map(note => `note:${note.id}`)))
     for (const layer of visibleLayers) {
       for (const layout of layer.layouts) {
         authored.add(layout.nodeId)
@@ -1367,8 +1374,13 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           && layout.parentNodeId !== semanticParents.get(layout.nodeId)) admitted.add(layout.parentNodeId)
       }
     }
+    const placed = new Set([
+      ...[...authored].filter(id => !looseNotes.has(id)),
+      ...visibleLayers.flatMap(layer => layer.elements.flatMap(element => isUnplaced(element) ? [] : [element.systemId ?? element.fileId ?? element.infraId ?? ''])),
+      ...visiblePlanned.flatMap(node => isUnplaced(node) ? [] : [`planned:${node.id}`]),
+    ])
     const scoped = scopeSheetScene({ systems: virtualSystems, files: virtualFiles, infraNodes: virtualInfra,
-      dependencies, layouts: layeredLayouts }, admitted, sheetMoves, floorPreparation.value?.nodes ?? [], workspaceIdForOverlay)
+      dependencies, layouts: layeredLayouts }, admitted, sheetMoves, floorPreparation.value?.nodes ?? [], workspaceIdForOverlay, placed, sheetRemovedIds)
     const automatic = new Set([
       ...scoped.systems.filter(system => sheetMoves.has(system.id)).map(system => system.id),
       ...visiblePlanned.filter(node => node.kind === 'system' && isUnplaced(node)).map(node => `planned:${node.id}`),
@@ -1377,7 +1389,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     return { ...scoped, ...compact, notes: canvasNotes.sheetGeometryNotes,
       automaticSheetSystems: automatic, scope: `${sceneProjectId}:sheets:${sheetComposition}` }
   }, [overlaySheetId, visibleLayers, systems, files, liveInfraNodes, floorLayouts, floorPreparation.value, workspaceIdForOverlay,
-    canvasNotes.sheetGeometryNotes, dependencies, effectiveElements, overlayPlanned, overlayPlannedEdges, layeredLayouts, sheetMoves, sceneProjectId, sheetComposition])
+    canvasNotes.sheetGeometryNotes, dependencies, effectiveElements, overlayPlanned, overlayPlannedEdges, layeredLayouts, sheetMoves, sheetRemovedIds, sceneProjectId, sheetComposition])
   const sheetEffectiveLayouts = sheetModel?.layouts ?? floorLayouts
   const sheetSystemIds = useMemo(() => new Set(sheetModel?.systems.map(system => system.id)), [sheetModel])
   const sheetFileIds = useMemo(() => new Set(sheetModel?.files.map(file => file.id)), [sheetModel])

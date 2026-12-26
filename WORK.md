@@ -306,7 +306,6 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 ## Inbox
 
 - ⬜ `map-merge-skips-parent` **A branch's map never comes in when its code is merged past its parent.** A session starts on `ambio/<session>`, then makes `feature/x` there, so the map's parent is the placeholder branch. Merging `feature/x` into `main` is never noticed: `mergeReadyMaps` only checks whether the tip reached the parent. In Max's project three finished sessions' maps (34, 9 and 8 edits) wait this way with no notice. Merge into the nearest ancestor map that holds the commit. (2026-12-26)
-- ⬜ `team-brief-lost-on-compaction` The lead is told about its team once per session (`leadBrief`), so a summarised conversation keeps only a trace of it. Tell it again after a compaction, and say more firmly that building goes to the roles. (2026-12-26)
 - ⬜ `edit-systems-create-drops-files` `edit_systems` op `create` ignores `filePaths` and `fileIds` and still answers success, leaving an empty system. Assign them. (2026-12-26)
 - ⬜ `sheet-bind-misleading-error` Binding a planned item that is not approved answers "message not found" (`BindSheetNode`, `inboxError`). Say it waits for approval, and decide whether a yes in chat can approve a sheet. (2026-12-26)
 - ⬜ `symbol-body-hash-unread` The indexer still writes each symbol's `body_hash`, and nothing reads it since the connection pulses went. Dropping it needs a schema bump. (2026-12-26)
@@ -696,6 +695,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-26 `sheet-arrangement` Sheets gather their systems, show them at full size and never overlap them; a crowded system on the Floor moves clear instead of covering its neighbour. (`main`)
+- 2026-12-26 `team-brief-after-compaction` A lead is told about its team again with the first message after its conversation is summarised, and the brief leans towards handing work over. (`main`)
 - 2026-12-26 `map-merge-in-button` A paused map merge, a clash and a left-behind map show on the map's button and open from it, not over the map. (`main`)
 - 2026-12-26 `connection-pulses` The pulses between files are gone, app and daemon: a changed connection updates the map's data and draws nothing. (`main`)
 - 2026-12-26 `leftover-agent-cursor` Beats kept playing one by one on throttled timers while the window was covered, a turn's end did not clear its queue, and the settle timer hung on each caller remembering it. Hidden plays at once, an ended turn keeps its last three beats, a listed session with no turn running has no cursor, and any cursor change is timed. Calls naming a system by path find it. (`main`)

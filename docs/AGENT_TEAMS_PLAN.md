@@ -319,8 +319,9 @@ Short, given as the system/append text where the client has one (Claude SDK
 or prefixed to the first prompt for print/ACP clients:
 
 - You lead a team: <roles with purpose>. Use `team delegate` for work a role
-  fits; do small things yourself. Use your own subagents for quick
-  same-client exploration.
+  fits, and lean towards handing work over; keep what is quicker to do than
+  to describe and what needs the lead's judgement or tools. Use your own
+  subagents for quick same-client exploration.
 - Write each brief to stand alone: the goal, the files or systems, the
   constraints, how to check it, what to report. Attach the sheet when you
   drew the plan on one. Do not paste history.

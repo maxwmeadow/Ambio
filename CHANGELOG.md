@@ -33,6 +33,8 @@ leave out details they would never look for.
 - **An agent that is thinking no longer looks stopped.** Ambio shows what Claude is thinking, says when it is still writing a long command, and always says how long it has been quiet, on the desktop and your phone. Its cursor stays on the map until its turn ends.
 - **Your team's results no longer appear as a long message from you** when they reach the lead while it works. The finished task shows as one line in the lead's work, at the point it came back, on the desktop and your phone.
 - **Agents no longer stay on the map after they finish.** An agent could sit there thinking, without its session's name, when you came back to Ambio after a while in another app.
+- **Sheets are laid out like the map.** Systems on a sheet sit together at sizes you can read, and never cover each other. They used to be scattered across the space the rest of the map leaves, some of them tiny.
+- **A lead remembers its team in long conversations.** When its agent summarises the conversation to make room, your next message reminds it which roles it has. Leads also hand over a little more of the work.
 - **An agent changing a system goes to that system** on the map, also when it names it instead of pointing at it.
 - **"Could not load notes"** no longer appears when a project is slow to open. Your sticky notes load once the map does, and again after a lost connection.
 - **Projects with large folders you left out open faster.** Ambio no longer looks for services and databases inside them.

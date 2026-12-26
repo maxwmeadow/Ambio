@@ -3139,7 +3139,9 @@ canvas owns its own badges and camera. Performance regressions are covered by
 `tests/e2e/canvas-performance.spec.ts`; measurements and limits are documented in
 [testing/CANVAS_PERFORMANCE.md](testing/CANVAS_PERFORMANCE.md).
 
-`canvas/sheetSceneScope.ts` restricts the scene worker's sheet input to the
+`canvas/sheetArrangement.ts` arranges a sheet's top level inside the scene
+worker once every frame's size is known, from the homes and placed set the
+scope gives it. `canvas/sheetSceneScope.ts` restricts the scene worker's sheet input to the
 members of the visible layers, referenced live context, descendants, and
 dependencies within that scope. The Floor keeps its own model and viewport.
 New Sheet from Selection reads the projected Floor geometry, including nested

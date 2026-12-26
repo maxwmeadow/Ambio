@@ -310,9 +310,19 @@ export class TeamEngine {
     this.persist(session.workspaceId)
   }
 
+  /** The lead's session was summarised by its own agent, so its next message carries the brief again. */
+  compacted(workspaceId: string, threadId: string) {
+    const found = this.ofThread(workspaceId, threadId)
+    if (!found || found.task) return
+    const { session } = found
+    if (threadId.startsWith('chat:') || session.lead.briefPending) return
+    session.lead.briefPending = 'compacted'
+    this.persist(workspaceId)
+  }
+
   // ─── What the lead is told ─────────────────────────────────────────────────
 
-  /** The team brief: once per lead session, again after the lead changes (§7.4). */
+  /** The team brief: once per lead session, again after the lead or its team changes and after a compaction (§7.4). */
   leadBrief(session: TeamSession, options: { sessionArgument?: boolean } = {}): string {
     const roles = session.team.roles.map(role => {
       const purpose = role.purpose.trim().replace(/\r?\n/g, '\n  ')
@@ -321,9 +331,10 @@ export class TeamEngine {
     const instructions = session.team.leadInstructions?.trim()
     return [
       ...(session.lead.briefPending === 'changed' ? ['Your team in this conversation has changed. This replaces what you were told about it before.'] : []),
+      ...(session.lead.briefPending === 'compacted' ? ['Your conversation was summarised, so here is your team again.'] : []),
       `You lead an Ambio team ("${session.team.name}"). You think, plan and check; your team's agents do the work you hand them.`,
       `Roles, by the id you pass to Ambio's \`team\` tool:\n${roles}`,
-      'Hand work to a role with `team` op `delegate` when a role fits it; do small things yourself. For quick exploration in your own client, use your own subagents if you have them.',
+      'Hand work to a role with `team` op `delegate` when a role fits it. Look for such work as you plan, and lean towards handing it over: a well-defined change, its tests and its cleanup usually fit. Keep what is quicker to do than to describe, and what needs your own judgement or a tool only you can use. For quick exploration in your own client, use your own subagents if you have them.',
       'Write each task to stand alone: the goal, the files or systems involved, the constraints, how to check it, and what to report. If you drew the plan on an Ambio sheet, pass its id as `sheet`. Do not paste the conversation.',
       `Run at most ${session.team.maxChildren} tasks at once. Do not split work that touches the same files across tasks.`,
       'Do not poll. A finished task comes back to you as a message with its result. When you are only waiting for tasks, end your turn.',

@@ -46,11 +46,11 @@ test('an infrastructure member brings what it hosts, saved or placed by the Floo
 
 test('a blank scope excludes the entire Floor', () => {
   assert.deepEqual(scopeSheetScene(model, [], new Map(), [], 'workspace'), {
-    systems: [], files: [], infraNodes: [], dependencies: [], layouts: [],
+    systems: [], files: [], infraNodes: [], dependencies: [], layouts: [], sheetHomes: new Map(), sheetPlaced: new Set(),
   })
 })
 
-test('an unplaced nested member follows its Floor world geometry when its parent is outside the scope', () => {
+test('an unplaced nested member stands at full size when its parent is outside the scope', () => {
   const nodes = [
     { id: 'outside', type: 'system', position: { x: -60, y: 120 }, data: { contentScale: 0.5 } },
     { id: 'outside-file', type: 'file', position: { x: 18, y: 40 }, parentId: 'outside', style: { width: 110, height: 55 }, data: { frameScale: 1, worldScale: 0.5 } },
@@ -59,6 +59,21 @@ test('an unplaced nested member follows its Floor world geometry when its parent
   assert.deepEqual(scoped.systems, [])
   assert.deepEqual(scoped.layouts, [{
     nodeId: 'outside-file', nodeType: 'file', parentNodeId: null, parentNodeType: null, containmentKind: 'root',
-    positionX: -42, positionY: 160, width: 220, height: 110, scale: 0.5, interiorScale: 1, workspaceId: 'workspace', updatedAt: 0, placedBy: 'hand',
+    positionX: -42, positionY: 160, width: 220, height: 110, scale: 1, interiorScale: 1, workspaceId: 'workspace', updatedAt: 0, placedBy: 'hand',
   }])
+  assert.deepEqual([...scoped.sheetHomes], [['outside-file', { x: 13, y: 187.5, gather: true }]])
+})
+
+test('a sheet of a few systems gathers them; one with most of the Floor keeps its arrangement', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e']
+  const scene = { systems: ids.map(id => ({ id, parentId: null })), files: [], infraNodes: [], dependencies: [], layouts: ids.map((id, i) => ({ nodeId: id, parentNodeId: null, positionX: i * 2000, positionY: 0, width: 620, height: 420, scale: 1 })) }
+  const nodes = ids.map((id, i) => ({ id, type: 'system', position: { x: i * 2000, y: 0 }, style: { width: 620, height: 420 }, data: {} }))
+  const few = scopeSheetScene(scene, ['a', 'e'], new Map(), nodes, 'workspace', new Set(['e']))
+  assert.deepEqual([...few.sheetHomes.keys()], ['a', 'e'])
+  assert.ok(few.sheetHomes.get('a').gather)
+  // What the sheet placed stays where it was put.
+  assert.deepEqual([...few.sheetPlaced], ['e'])
+  assert.equal(scopeSheetScene(scene, ['a', 'b', 'c'], new Map(), nodes, 'workspace').sheetHomes.size, 0)
+  // Taking a system off a copy of the Floor does not rearrange the rest.
+  assert.equal(scopeSheetScene(scene, ['a', 'b'], new Map(), nodes, 'workspace', new Set(), new Set(['c', 'd'])).sheetHomes.size, 0)
 })

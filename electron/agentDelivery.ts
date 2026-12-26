@@ -452,6 +452,8 @@ export class DeliveryRunner {
   changed: (workspaceId: string, key: string) => void = () => {}
   /** Opens a turn for an agent that has begun one by itself: it must call start with `wake`. */
   onWake?: (run: DeliveryRun, input: RunInput) => Promise<void>
+  /** Told when a conversation's own agent summarised it to make room. */
+  onCompacted?: (run: DeliveryRun) => void
 
   constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
     onFileStep?: (step: AgentFileStep) => void, onTitle?: (title: ConversationTitle) => void,
@@ -1054,6 +1056,7 @@ export class DeliveryRunner {
       const compacted = ({ id, ...change }: Compaction & { id?: string }) => {
         // The gauge falls at once; the agent's next reading replaces this one, breakdown and all.
         if (change.after && run.context && run.context.used > change.after) inContext({ used: change.after, window: run.context.window, ...(run.context.compactsAt ? { compactsAt: run.context.compactsAt } : {}) })
+        this.onCompacted?.(run)
         report({ ...(id ? { id } : {}), kind: 'compacted', text: compactionNote(agentName(run.hostId), change) })
       }
       // What the host records outside its output, followed once the session is known.

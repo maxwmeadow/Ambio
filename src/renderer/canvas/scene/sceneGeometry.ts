@@ -1,7 +1,8 @@
 import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType } from '../../../shared/types'
 import { FRAME_ITEM_GAP, FRAME_ROOT_GAP, frameContentInsets, normalizeGeometry, type FrameGeometry } from '../frameGeometry.ts'
 import { packFrame, placeIncoming, placeNearest } from '../packing.ts'
-import { clearFrameChrome, compressFrameToContainChildren, fitFrameAmongSiblings, orderFramePlacementCandidates, placeInfraBand } from '../incrementalFrameLayout.ts'
+import { clearFrameChrome, compressFrameToContainChildren, fitFrameAmongSiblings, growFrameToContainChildren, moveFrameClear, orderFramePlacementCandidates, placeInfraBand } from '../incrementalFrameLayout.ts'
+import { arrangeSheetRoots, type SheetHome } from '../sheetArrangement.ts'
 import { INFRA_CARD_SIZE, PLATFORM_FRAME_SIZE } from '../infraRoles.ts'
 import type { FloorSceneDescriptor } from '../floorSceneProjection'
 
@@ -16,6 +17,10 @@ export interface FloorGeometryInput {
   systems: GeometrySystem[]; files: GeometryFile[]; infraNodes: GeometryInfra[]; notes?: GeometryFile[]
   dependencies: GeometryDependency[]; layouts: FloorLayout[]; placements: Map<string, GeneratedPlacement>
   incomingParents?: Map<string, string>
+  /** On a sheet: where the Floor has each top-level item. With any, the sheet arranges what is not in `sheetPlaced`. */
+  sheetHomes?: Map<string, SheetHome>
+  /** What a person or an agent placed on the sheet, or the sheet shows just as the Floor does. */
+  sheetPlaced?: Set<string>
 }
 export function numericGeometryInput(...args: Parameters<typeof numericGeometryInputSteps>): FloorGeometryInput {
   const steps = numericGeometryInputSteps(...args)
@@ -761,6 +766,8 @@ export function* prepareFloorGeometrySteps(
   generatedPlacements: Map<string, GeneratedPlacement> = new Map(),
   notes: GeometryFile[] = [],
   incomingParents: ReadonlyMap<string, string> = new Map(),
+  sheetHomes: ReadonlyMap<string, SheetHome> = new Map(),
+  sheetPlaced: ReadonlySet<string> = new Set(),
 ): Generator<void, PreparedFloorGeometry, void> {
   let work = 0
   files = [...files, ...notes]
@@ -1107,6 +1114,10 @@ export function* prepareFloorGeometrySteps(
     .filter((id): id is string => !!id)
     .map(id => ({ id, depth: nesting(id) }))
     .sort((a, b) => b.depth - a.depth || a.id.localeCompare(b.id))
+  const siblingRectsOf = (id: string) => (siblingsByParent.get(parentById.get(id) ?? null) ?? []).flatMap(siblingId => {
+    const sibling = siblingId === id ? undefined : geometryById.get(siblingId)
+    return sibling ? [{ x: sibling.x, y: sibling.y, width: sibling.width * sibling.scale, height: sibling.height * sibling.scale }] : []
+  })
   for (const { id: containerId } of containers) {
     const children = siblingsByParent.get(containerId) ?? []
     if ((++work & 255) === 0) yield
@@ -1138,6 +1149,18 @@ export function* prepareFloorGeometrySteps(
       })
       childFrames.splice(0, childFrames.length, ...cleared)
     }
+    // On a sheet nothing outside a frame is settled, so a frame that takes
+    // something in shows its contents at full size and grows, then moves clear
+    // of its neighbours. The frame around it grows in turn.
+    if (sheetHomes.size > 0 && !sheetPlaced.has(containerId)) {
+      const parentId = parentById.get(containerId) ?? null
+      const grown = growFrameToContainChildren({ ...container, interiorScale: hasIncomingChild ? Math.max(1, container.interiorScale) : container.interiorScale }, childFrames, insetsOf(containerId).right)
+      // Top-level frames are arranged together below, once every size is known.
+      const settled = parentId ? moveFrameClear(grown, siblingRectsOf(containerId), FRAME_ITEM_GAP, insetsOf(parentId)) : grown
+      geometryById.set(containerId, settled)
+      if (settled.x !== container.x || settled.y !== container.y || settled.width !== container.width || settled.height !== container.height || settled.interiorScale !== container.interiorScale) resizedContainerIds.add(containerId)
+      continue
+    }
     if (layoutsById.has(containerId) && !repacked.has(containerId) && !hasIncomingChild) {
       const placed = placedChildren
       const contained = compressFrameToContainChildren(container, placed.map(childId => geometryById.get(childId)!), insetsOf(containerId).right)
@@ -1157,19 +1180,11 @@ export function* prepareFloorGeometrySteps(
     // rather than growing over them - an agent assigning a batch of files to
     // a system used to push that system on top of the next one.
     const containerParent = parentById.get(containerId) ?? null
-    const siblingRects = layoutsById.has(containerId)
-      ? (siblingsByParent.get(containerParent) ?? []).flatMap(siblingId => {
-          if (siblingId === containerId) return []
-          const sibling = geometryById.get(siblingId)
-          return sibling
-            ? [{ x: sibling.x, y: sibling.y, width: sibling.width * sibling.scale, height: sibling.height * sibling.scale }]
-            : []
-        })
-      : []
+    const siblingRects = layoutsById.has(containerId) ? siblingRectsOf(containerId) : []
     let fitted = fitFrameAmongSiblings(
       container, childFrames, insetsOf(containerId).right, siblingRects,
       containerParent ? FRAME_ITEM_GAP : FRAME_ROOT_GAP,
-      !containerParent,
+      containerParent ? insetsOf(containerParent) : undefined,
     )
     // Hemmed in, it compresses its interior: anchored at where its children
     // start, so the first stays clear of the title (the contract's rule).
@@ -1187,6 +1202,29 @@ export function* prepareFloorGeometrySteps(
     if (fitted.width !== container.width || fitted.height !== container.height ||
         fitted.interiorScale !== container.interiorScale) {
       resizedContainerIds.add(containerId)
+    }
+  }
+
+  if (sheetHomes.size > 0) {
+    const roots = (siblingsByParent.get(null) ?? []).map(id => {
+      const { x, y, width, height, scale } = geometryById.get(id)!
+      const kept = generatedPlacements.get(id)
+      return { id, x, y, width: width * scale, height: height * scale, placed: sheetPlaced.has(id), home: sheetHomes.get(id), ...(kept?.arranged ? { kept } : {}) }
+    })
+    yield
+    const { spots, homeless, occupied } = arrangeSheetRoots(roots, FRAME_ROOT_GAP)
+    // New infrastructure keeps its band below everything else; other new items go beside the rest.
+    const infra = homeless.filter(root => infraById.has(root.id) && infraById.get(root.id)?.category !== 'platform')
+    for (const root of homeless) {
+      if (infra.includes(root)) continue
+      const spot = placeIncoming(root, occupied, { baseGap: FRAME_ROOT_GAP })
+      spots.set(root.id, spot)
+      occupied.push({ ...spot, width: root.width, height: root.height })
+    }
+    for (const [id, spot] of placeInfraBand(infra.map(root => ({ ...root, category: infraById.get(root.id)!.category })), occupied, FRAME_ROOT_GAP)) spots.set(id, spot)
+    for (const [id, spot] of spots) {
+      geometryById.set(id, { ...geometryById.get(id)!, ...spot })
+      if (!sheetHomes.has(id)) generatedPlacements.set(id, { parentId: null, ...spot, arranged: true })
     }
   }
 

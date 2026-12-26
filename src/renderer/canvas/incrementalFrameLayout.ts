@@ -145,8 +145,8 @@ export interface SiblingRect {
 }
 
 /**
- * Below this a frame's contents stop being worth compressing: growing into a
- * neighbour is the lesser harm than files too small to read.
+ * Below this a frame's contents stop being worth compressing: moving clear of
+ * its neighbours is the lesser harm than files too small to read.
  */
 export const LIVE_FIT_MIN_INTERIOR_SCALE = 0.4
 
@@ -158,8 +158,8 @@ export const LIVE_FIT_MIN_INTERIOR_SCALE = 0.4
  * sibling. When it would not, the frame keeps its size and compresses its
  * interior instead, which the canvas contract defines as touching nothing
  * outside the frame. Siblings are never moved: their positions are authored.
- * Only when compression would pass the legibility floor does the frame grow
- * anyway.
+ * When compression would pass the legibility floor, the frame grows and moves
+ * to the nearest place clear of its siblings: frames never overlap.
  */
 export function fitFrameAmongSiblings(
   frame: FrameGeometry,
@@ -167,10 +167,9 @@ export function fitFrameAmongSiblings(
   padding: number,
   siblings: readonly SiblingRect[],
   gap = 0,
-  /** A top-level frame has no container to shrink into: when its contents
-   *  cannot compress enough, it moves to the nearest place with the full gap
-   *  rather than growing into a neighbour. */
-  moveWhenCramped = false,
+  /** Where a nested frame's container starts, below its title: the frame may
+   *  not move past it. The container then makes room for its contents. */
+  within?: { left: number; top: number },
 ): FrameGeometry {
   const grown = growFrameToContainChildren(frame, children, padding)
   if (grown.width === frame.width && grown.height === frame.height) return grown
@@ -198,15 +197,20 @@ export function fitFrameAmongSiblings(
     right > 0 ? (frame.width - padding) / right : 1,
     bottom > 0 ? (frame.height - padding) / bottom : 1,
   )
-  if (!(fit >= LIVE_FIT_MIN_INTERIOR_SCALE)) {
-    if (!moveWhenCramped) return grown
-    const spot = placeNearest(
-      { id: 'grown', width: grown.width * scale, height: grown.height * scale },
-      siblings, { baseGap: gap, preferred: { x: grown.x, y: grown.y } },
-    )
-    return spot ? { ...grown, x: spot.x, y: spot.y } : grown
-  }
+  if (!(fit >= LIVE_FIT_MIN_INTERIOR_SCALE)) return moveFrameClear(grown, siblings, gap, within)
   return { ...frame, interiorScale: fit }
+}
+
+/** The frame at the nearest place that keeps the gap from every sibling. */
+export function moveFrameClear(frame: FrameGeometry, siblings: readonly SiblingRect[], gap: number, within?: { left: number; top: number }): FrameGeometry {
+  const spot = placeNearest(
+    { id: 'grown', width: frame.width * frame.scale, height: frame.height * frame.scale },
+    siblings, {
+      baseGap: gap, preferred: { x: frame.x, y: frame.y },
+      bounds: within ? { x: Math.min(frame.x, within.left), y: Math.min(frame.y, within.top), width: Infinity, height: Infinity } : null,
+    },
+  )
+  return spot ? { ...frame, x: spot.x, y: spot.y } : frame
 }
 
 /**

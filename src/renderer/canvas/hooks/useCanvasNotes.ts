@@ -7,7 +7,7 @@ import { raiseFailure, resolveInterruption } from '../../store/interruptionStore
 import { noteTitle } from '../../components/NoteMarkdown'
 import { createNoteAutosave, type NoteAutosave } from '../noteAutosave'
 import type { NoteNodeData } from '../nodes/NoteNode'
-import { NOTE_DEFAULT_HEIGHT, NOTE_DEFAULT_WIDTH, type NoteSize } from '../noteGeometry'
+import { NOTE_DEFAULT_HEIGHT, NOTE_DEFAULT_WIDTH, UNPLACED_NOTE_AT, type NoteSize } from '../noteGeometry'
 
 const NOTES_FAILED = 'canvas-notes-load'
 /** The waits between tries at reading the notes. */
@@ -18,7 +18,7 @@ type NoteSession = { note: SheetAnnotation; editor: NoteAutosave }
 const noteGeometrySignature = (notes: SheetAnnotation[]) => notes
   .map(note => [note.id, note.positionX, note.positionY, note.width, note.height].join(':')).join('|')
 const noteGeometry = (notes: SheetAnnotation[]) => notes.map(note => ({
-  id: `note:${note.id}`, systemId: null, positionX: note.positionX ?? 40, positionY: note.positionY ?? 40,
+  id: `note:${note.id}`, systemId: null, positionX: note.positionX ?? UNPLACED_NOTE_AT, positionY: note.positionY ?? UNPLACED_NOTE_AT,
   width: note.width, height: note.height,
 }))
 

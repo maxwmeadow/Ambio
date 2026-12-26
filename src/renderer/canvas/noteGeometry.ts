@@ -1,5 +1,7 @@
 import type { Point, Rect } from './frameGeometry'
 
+/** Where the database puts a note written without a place (archd's note_layouts.go). */
+export const UNPLACED_NOTE_AT = 40
 export const NOTE_DEFAULT_WIDTH = 260
 export const NOTE_DEFAULT_HEIGHT = 180
 // Canvas geometry normalizes authored dimensions to at least one unit.

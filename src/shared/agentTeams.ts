@@ -202,8 +202,8 @@ export interface TeamSession {
     access?: string
     /** Each member's own access level, by client, as the person set it for that agent (D3). */
     memberAccess?: Record<string, string>
-    /** Set until a turn carries the team's brief: a conversation that was under way continues a session that has not read it. Ambio chat is given it with every message. 'changed': its session may know an earlier brief. */
-    briefPending?: true | 'changed'
+    /** Set until a turn carries the team's brief: a conversation that was under way continues a session that has not read it. Ambio chat is given it with every message. 'changed': its session may know an earlier brief. 'compacted': its session was summarised, and the summary may have lost it. */
+    briefPending?: true | 'changed' | 'compacted'
     /** Earlier leads, when one ran out and a backup took over. */
     previous?: Array<{ member: TeamMember; failure?: import('./agentFailure').AgentFailure; at: number }>
   }
