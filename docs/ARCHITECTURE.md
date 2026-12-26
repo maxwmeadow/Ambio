@@ -1859,6 +1859,11 @@ to API-key billing or another account. Setup and live-account validation:
   the map), and the Sessions list
   (`SessionList.tsx` over `sessionListModel.ts`, fed by the agent panel through
   `agentSessionStore`; `SessionInput.parentId` nests a session under another).
+  Which conversations there are, their names, starts and latest activity come
+  from the daemon (`db.InboxConversations`, sent with the newest history page),
+  never from the messages a window has read. `sheetStore.ts` keeps the newest
+  page and what is read of the conversations on screen (`showInboxThreads`);
+  *Load earlier messages* pages the open conversation alone.
 - **Portable map** ([format and usage](CLOUD_MAP_SYNC.md)).
   `scripts/portable-map.mjs` handles the plaintext file. It sends the active
   workspace ID and working directory separately to the authenticated
@@ -3374,7 +3379,7 @@ they agree on what matches. A search stops after 150 ms with what it has.
 
 A result opens its conversation with `ConversationFind`, which lights the
 matches with the CSS Custom Highlight API and leaves React's nodes alone. A
-conversation outside the loaded history is read by itself
+conversation opened at a match is read to its first message
 (`/api/canvas/history?thread=`).
 
 Work-order updates arrive as `canvas:message` patches; while the window is

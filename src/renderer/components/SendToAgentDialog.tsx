@@ -10,9 +10,9 @@ import { useReactFlow, useStoreApi } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
 import { ConversationFind, type ConversationMatch } from './ConversationFind'
-import { useSheetStore, loadInboxThread, refreshInbox, cancelInboxMessage, deleteInboxConversation, type CanvasMessage } from '../store/sheetStore'
+import { useSheetStore, loadedTurns, loadEarlierInbox, refreshInbox, showInboxThreads, cancelInboxMessage, deleteInboxConversation, type CanvasMessage } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, turnLabel, conversations, requestText, turnRequest, forkedNote, forkTranscript } from './inboxModel'
+import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, turnLabel, conversations, listedConversations, requestText, turnRequest, forkedNote, forkTranscript } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
 import { InboxIcon } from './InboxIcon'
 import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
@@ -102,7 +102,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   }, [caseDraftKey, caseTarget])
   const [sendingCase, setSendingCase] = useState(false)
   const caseAvailable = !!caseTarget && caseFile?.id === caseTarget.id && caseFile.status === 'live'
-  const sheet = useSheetStore(useShallow(s => ({ sheets: s.sheets, activeSheetId: s.activeSheetId, layers: s.layersById, selected: s.selectedCanvasIds, messages: s.messages, error: s.inboxError, next: s.inboxNextCursor, send: s.sendToAgent })))
+  const sheet = useSheetStore(useShallow(s => ({ sheets: s.sheets, activeSheetId: s.activeSheetId, layers: s.layersById, selected: s.selectedCanvasIds, messages: s.messages, error: s.inboxError, conversations: s.inboxConversations, send: s.sendToAgent })))
   // The map selection as references, one per selected id ('' for one that is
   // not a file, system or infra): strings, so a save elsewhere changes nothing.
   const selectedReferences = useGraphStore(useShallow(s => sheet.selected.map(id => {
@@ -173,7 +173,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       setCaseTarget(null); setThreadId(requestedConversation.threadId); setFileStep(requestedConversation.step ? { ...requestedConversation.step } : null)
       const { match, threadId: opened } = requestedConversation
       setFind(match ? { ...match, threadId: opened } : null)
-      if (match) void loadInboxThread(graph.workspaceId, opened)
       if (requestedConversation.step || match) nearBottom.current = false
       const { file, ticket } = requestedConversation
       if (file) useSourcePreviewStore.getState().open({
@@ -332,10 +331,13 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const allThreads = conversations(sent.filter(message => !message.mapping && !mappingTurns.has(message.id)))
   // A built-in conversation's builds share its thread; they are shown inside it.
   const threads = allThreads.filter(thread => !thread.id.startsWith('chat:'))
+  // Which conversations there are, and since when, is the daemon's to say: the
+  // messages read here are only the newest ones and the open conversation's.
+  const listed = listedConversations(sheet.conversations.filter(item => !(item.turns === 1 && mappingTurns.has(item.lastId))), allThreads)
   const entries: ConversationEntry[] = [
-    ...threads.map(thread => ({ id: thread.id, title: agentTitles[thread.id] || thread.title, lastAt: thread.lastAt, replyAt: Math.max(0, ...thread.turns.map(turn => turn.reply?.createdAt ?? 0)), active: thread.stage === 'working' || thread.stage === 'waiting' })),
+    ...listed.filter(item => !item.id.startsWith('chat:')).map(item => ({ id: item.id, title: agentTitles[item.id] || item.title, lastAt: item.lastAt, replyAt: item.replyAt, active: item.stage === 'working' || item.stage === 'waiting' })),
     ...chat.conversations.filter(conversation => !conversation.mappingAttemptId).map(conversation => {
-      const builds = allThreads.find(thread => thread.id === chatThreadId(conversation.id))
+      const builds = listed.find(item => item.id === chatThreadId(conversation.id))
       return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
     }),
   ].filter(entry => !teamChildren.has('chat' in entry && entry.chat ? chatThreadId(entry.id) : entry.id)).map(entry => {
@@ -378,15 +380,15 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         asking: cards[0]?.title, parentId: startedBy.get(entry.id),
       }
     }
-    const thread = threads.find(item => item.id === entry.id)
+    const thread = threads.find(item => item.id === entry.id), item = listed.find(item => item.id === entry.id)
     const turnIds = new Set(thread?.turns.map(turn => turn.id) ?? [])
-    const run = delivery.runs.filter(item => item.threadId === entry.id || turnIds.has(item.messageId)).sort((a, b) => b.startedAt - a.startedAt)[0]
+    const run = delivery.runs.filter(item => (item.threadId ?? item.messageId) === entry.id || turnIds.has(item.messageId)).sort((a, b) => b.startedAt - a.startedAt)[0]
     const lastTurn = thread?.turns.at(-1)
     const cards = permissions.filter(request => request.conversationId ? request.conversationId === entry.id : request.messageId && turnIds.has(request.messageId))
     return {
       id: entry.id, title: entry.title,
-      agent: run?.hostId || lastTurn?.reply?.agent || lastTurn?.agent || lastTurn?.sessions?.at(-1)?.agent || 'agent',
-      startedAt: thread?.turns[0]?.createdAt ?? entry.lastAt, lastAt: Math.max(entry.lastAt, entry.replyAt),
+      agent: run?.hostId || lastTurn?.reply?.agent || lastTurn?.agent || lastTurn?.sessions?.at(-1)?.agent || item?.agent || 'agent',
+      startedAt: item?.startedAt ?? entry.lastAt, lastAt: Math.max(entry.lastAt, entry.replyAt),
       working: run ? runWorking(run) : entry.active, failed: !!run && !runWorking(run) && entry.active && (run.state === 'failed' || run.state === 'launch-failed'),
       unread: !!entry.unread, needs: cards.length, questions: asksOf(entry.id),
       rootPath: run?.rootPath,
@@ -457,6 +459,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     return () => window.removeEventListener('focus', read)
   }, [isOpen, currentThreadId, currentEntry?.replyAt])
   const current = threads.find(thread => thread.id === currentThreadId)
+  // One that exists is itself before its messages are read.
+  const continuing = !!current || !!currentEntry && !currentEntry.chat
   const chatCurrent = chat.conversations.find(conversation => conversation.id === currentThreadId)
   useEffect(() => { setChatActiveId(chatCurrent?.id ?? null) }, [chatCurrent?.id])
   const shown = current?.turns ?? []
@@ -495,6 +499,17 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const taskRows = (turns: { createdAt?: number; text?: string }[]) => taskSession
     ? taskPlaces(taskSession.tasks, turns).map(place => ({ before: place.before.map(task => taskCard(taskSession, task)), after: place.after.map(task => taskCard(taskSession, task)) }))
     : turns.map(() => ({ before: null, after: null }))
+  // The panel keeps the messages of what it shows: the open conversation, and tasks opened inside it.
+  // One opened at a search match or a file step is read whole, since that can be anywhere in it.
+  const onScreen = !leadThread ? [] : [
+    { id: leadThread, whole: !!chatCurrent || find?.threadId === currentThreadId || fileStep?.threadId === currentThreadId },
+    ...(taskSession?.tasks ?? []).filter(task => openTasks[task.id]).flatMap(task => task.attempts.slice(-1).map(attempt => ({ id: attempt.threadId, whole: false }))),
+  ]
+  const onScreenKey = JSON.stringify(onScreen)
+  useEffect(() => { if (!tutorial && graph.workspaceId) showInboxThreads(graph.workspaceId, JSON.parse(onScreenKey)) }, [tutorial, graph.workspaceId, onScreenKey])
+  useEffect(() => () => showInboxThreads('', []), [])
+  const hasEarlier = !tutorial && !chatCurrent && !!currentThreadId
+    && (sheet.conversations.find(item => item.id === currentThreadId)?.turns ?? 0) > loadedTurns(sheet.messages, currentThreadId)
   const shownRows = taskRows(shown.map(message => ({ createdAt: message.createdAt, text: turnRequest(message).text })))
   const pinnedTasks = ledSession?.tasks.filter(taskPending) ?? []
   // What this conversation's agent runs in the background, and the run it belongs to now.
@@ -513,7 +528,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   let hostId = delivery.hostId
   if (chatCurrent) hostId = CHAT_DELIVERY
   else if (retry.current) hostId = retry.current.hostId ?? ''
-  else if (current && (hostId === CHAT_DELIVERY || isTeamChoice(hostId))) hostId = threadRuns[0]?.hostId ?? ''
+  else if (continuing && (hostId === CHAT_DELIVERY || isTeamChoice(hostId))) hostId = threadRuns[0]?.hostId ?? ''
   if (tutorial) hostId = 'tutorial'
   // A team chosen for the open conversation takes it over with the next message,
   // as one agent chosen in a team's conversation takes it back; else it stays with its team.
@@ -532,7 +547,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   if (isTeamChoice(hostId)) hostId = !teamLeader ? '' : teamLeader.client === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : teamLeader.client
   const toChat = hostId === CHAT_DELIVERY
   // The open conversation, for which teams can take it over: a team's task keeps its own agent.
-  const openSeat = tutorial || taskHere || chatCurrent?.mappingAttemptId ? undefined : chatCurrent ? { client: AMBIO_CHAT_CLIENT, connection: chatCurrent.providerId } : current ? { client: threadRuns[0]?.hostId ?? hostId } : undefined
+  const openSeat = tutorial || taskHere || chatCurrent?.mappingAttemptId ? undefined : chatCurrent ? { client: AMBIO_CHAT_CLIENT, connection: chatCurrent.providerId } : continuing ? { client: threadRuns[0]?.hostId ?? hostId } : undefined
   // The team leading it stays on offer even once deleted.
   const teamChoices = (ledSession && !teams.some(team => team.id === ledSession.team.id) ? [ledSession.team, ...teams] : teams).map(team => {
     if (team.id === ledSession?.team.id) return { value: `team:${team.id}`, label: ledSession.team.name, clientId: ledSession.lead.member.client, clientIds: teamClientIds(ledSession.team, teamClients.usable), joins: true }
@@ -733,7 +748,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const sendLabel = tutorial ? 'Send' : caseTarget ? 'Send to investigation' : inProgress || waitsFor ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
   const startingInThread = !!launching && (launching.message.threadId ?? launching.message.id) === currentThreadId
   // A team conversation, or a new one about to go to a team, splits the badge between the team's clients.
-  const headerTeam = ledSession?.team ?? (!current && !chatCurrent ? chosenTeam : undefined)
+  const headerTeam = ledSession?.team ?? (!continuing && !chatCurrent ? chosenTeam : undefined)
   const headerClients = conversationClients({
     tutorial,
     hasChatTurns: !!chatCurrent,
@@ -1129,9 +1144,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     {find && find.threadId === currentThreadId && <ConversationFind history={history} match={find} onClose={() => setFind(null)} />}
     <div className="ambio-inbox__thread">
       <div ref={history} className={`ambio-inbox__history${shown.length || transcript.snapshot?.messages.length ? ' ambio-inbox__history--messages' : ''}`} aria-label="Messages" data-tutorial-target="agent-conversation" onScroll={() => { const el = history.current!; nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; if (nearBottom.current) { setUnseen(false); if (document.hasFocus()) readReply() } }}>
-        {!tutorial && !chatCurrent && sheet.next && <button className="ambio-inbox__earlier" type="button" disabled={loadingEarlier} onClick={() => {
+        {hasEarlier && <button className="ambio-inbox__earlier" type="button" disabled={loadingEarlier} onClick={() => {
           const el = history.current!; olderAnchor.current = { height: el.scrollHeight, top: el.scrollTop }; setLoadingEarlier(true)
-          void refreshInbox(graph.workspaceId, sheet.next).finally(() => { olderAnchor.current = null; setLoadingEarlier(false) })
+          void loadEarlierInbox(graph.workspaceId, currentThreadId!).finally(() => { olderAnchor.current = null; setLoadingEarlier(false) })
         }}>{loadingEarlier ? 'Loading…' : 'Load earlier messages'}</button>}
         {!tutorial && <OutsideAgents groups={outside} hosts={delivery.hosts} goals={sessionGoals} now={clock} />}
         {taskHere && <div className="ambio-team__child" role="note">
@@ -1139,7 +1154,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           <button type="button" onClick={() => openTeamThread(taskHere.session.lead.threadId)}>Back to the lead</button>
         </div>}
         {(chatCurrent || tutorial) && <ChatTranscript chat={transcript} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel={tutorial ? 'Tutorial' : 'Ambio chat'} between={taskSession ? taskRows : undefined} onFork={tutorial ? undefined : startFork} />}
-        {shown.length === 0 && !transcript.snapshot?.messages.length && <div className="ambio-inbox__empty"><h3>{threads.length ? 'New conversation' : 'Talk to your agent'}</h3><p>Ask a question, ask for a plan, or ask for a change. Follow-ups stay in this conversation, so the agent keeps what was said.</p></div>}
+        {continuing && !shown.length && !sheet.error && <p className="ambio-inbox__notice" role="status">Loading messages…</p>}
+        {!continuing && shown.length === 0 && !transcript.snapshot?.messages.length && <div className="ambio-inbox__empty"><h3>{entries.length ? 'New conversation' : 'Talk to your agent'}</h3><p>Ask a question, ask for a plan, or ask for a change. Follow-ups stay in this conversation, so the agent keeps what was said.</p></div>}
         {shown.map((message, index) => {
           const run = latestRun(message.id)
           const opening = launching?.message.id === message.id ? launching : undefined
@@ -1341,10 +1357,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             manage: manageChatConnections,
           } : undefined}
           // Ambio chat, and a team whose lead cannot take this conversation over, start a new one.
-          onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
+          onNewConversation={continuing ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
           fixed={tutorial ? { label: 'Tutorial', guideId: 'tutorial', disabled: true } : chatCurrent ? { label: chosenTeam?.name ?? 'Ambio chat', guideId: CHAT_DELIVERY, ...(chosenTeam ? { teamId: chosenTeam.id, clientIds: teamClientIds(chosenTeam, teamClients.usable) } : {}), offersTeams: teamChoices.length > 0 } : undefined}
           access={tutorial ? undefined : agentAccess} model={tutorial ? undefined : agentModel} modelDisabled={locked || inProgress}
-          beside={!tutorial && (current || chatCurrent) && <>
+          beside={!tutorial && (continuing || chatCurrent) && <>
             <AgentTodosButton key={currentThreadId} list={todos} working={todosWorking} />
             {!chatCurrent && <BackgroundTasksButton tasks={backgroundTasks} working={runWorking} />}
           </>} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}

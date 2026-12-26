@@ -7,6 +7,7 @@ import { plannedFilename } from '../canvas/plannedFileIdentity.ts'
 import type { SheetMember, SheetMemberLayout } from '../canvas/sheetFromSelection'
 import { conversationKey, useConversationPreferences } from './conversationPreferences.ts'
 import { workOrderNotice } from './workOrderNotice.ts'
+import { conversationTitle, type ConversationRecord } from '../components/inboxModel.ts'
 import type { CodeCheckResult, DeltaWorkSession, FloorLayout } from '../../shared/types'
 import { raiseFailure, raiseInvitation, resolveInterruption } from './interruptionStore.ts'
 import { archdApi } from '../archdEndpoint.ts'
@@ -394,7 +395,8 @@ interface SheetState {
   layouts: SheetLayout[]                 // active sheet's canonical geometry opinions
   messages: CanvasMessage[]              // recent canvas→agent messages (chips)
   inboxError: string | null
-  inboxNextCursor: string
+  /** Every conversation of the project, whatever messages are read. */
+  inboxConversations: ConversationRecord[]
   inboxAvailableCount: number
   selectedCanvasIds: string[]
 
@@ -537,12 +539,12 @@ export const useSheetStore = create<SheetState>((set, get) => ({
   layouts: [],
   messages: [],
   inboxError: null,
-  inboxNextCursor: '',
+  inboxConversations: [],
   inboxAvailableCount: 0,
   selectedCanvasIds: [],
 
   fetchSheets: async (workspaceId) => {
-    if (get().workspaceId !== workspaceId) set({ workspaceId, floorNotes: [], deletedNoteIds: {}, messages: [], inboxError: null, inboxNextCursor: '', inboxAvailableCount: 0, selectedCanvasIds: [], sheets: [], activeSheetId: null, visibleSheetIds: [], layersById: {}, elements: [], annotations: [], planned: [], plannedEdges: [], layouts: [] })
+    if (get().workspaceId !== workspaceId) set({ workspaceId, floorNotes: [], deletedNoteIds: {}, messages: [], inboxError: null, inboxConversations: [], inboxAvailableCount: 0, selectedCanvasIds: [], sheets: [], activeSheetId: null, visibleSheetIds: [], layersById: {}, elements: [], annotations: [], planned: [], plannedEdges: [], layouts: [] })
     void refreshInbox(workspaceId)
     const request = ++fetchSheetsRequest
     try {
@@ -1368,9 +1370,9 @@ export function handleSheetPatch(patch: { type: string; payload: unknown }): voi
       break
     }
     case 'canvas:conversation-deleted': {
-      inboxRequest++
+      inboxRequest++; inboxDeletions++
       const { workspaceId, threadId } = patch.payload as { workspaceId: string; threadId: string }
-      useSheetStore.setState(state => ({ messages: state.messages.filter(message => message.workspaceId !== workspaceId || (message.threadId || message.id) !== threadId) }))
+      useSheetStore.setState(state => withoutConversation(state, workspaceId, threadId))
       break
     }
     case 'canvas:message': {
@@ -1381,7 +1383,7 @@ export function handleSheetPatch(patch: { type: string; payload: unknown }): voi
         const title = useConversationPreferences.getState().items[conversationKey(m.workspaceId, threadId)]?.title
         const notice = workOrderNotice(s.messages.find(message => message.id === m.id), m, title)
         if (notice && typeof document !== 'undefined' && !document.hasFocus()) void window.ambio?.notify?.({ ...notice, workspaceId: m.workspaceId, threadId })
-        void refreshInbox(m.workspaceId)
+        void readAgain(m.workspaceId)
       }
       break
     }
@@ -1389,79 +1391,118 @@ export function handleSheetPatch(patch: { type: string; payload: unknown }): voi
 }
 
 let inboxRequest = 0
-const inboxLoads = new Map<string, { before: string; promise: Promise<void> }>()
-export function refreshInbox(workspaceId: string, before = ''): Promise<void> {
+/** Counts deletions, so a page read before one does not bring the conversation back. */
+let inboxDeletions = 0
+const inboxLoads = new Map<string, Promise<void>>()
+/** Conversations on screen, which keep every message read of them. `whole` reads them to their first. */
+let openThreads: readonly OpenThread[] = []
+export interface OpenThread { id: string; whole?: boolean }
+
+const messageOrder = (a: CanvasMessage, b: CanvasMessage) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+const threadOf = (message: CanvasMessage) => message.threadId || message.id
+
+interface InboxPage { messages: CanvasMessage[]; nextCursor: string; availableCount: number; conversations?: (Omit<ConversationRecord, 'title'> & { note: string })[] }
+async function inboxPage(workspaceId: string, signal: AbortSignal, thread = '', before = ''): Promise<InboxPage> {
+  const query = new URLSearchParams({ workspace: workspaceId, before, ...(thread ? { thread, limit: '50' } : {}) })
+  const response = await fetch(`${archdApi()}/api/canvas/history?${query}`, { signal })
+  if (!response.ok) throw new Error(await response.text())
+  return await response.json() as InboxPage
+}
+
+/**
+ * Reads the project's list of conversations, its newest messages, and the
+ * conversations on screen. The newest messages alone never say which
+ * conversations there are: one busy conversation can fill the page.
+ */
+export function refreshInbox(workspaceId: string): Promise<void> {
   const existing = inboxLoads.get(workspaceId)
-  if (existing) return existing.before === before ? existing.promise : existing.promise.then(() => refreshInbox(workspaceId, before))
-  const promise = loadInbox(workspaceId, before).finally(() => {
-    if (inboxLoads.get(workspaceId)?.promise === promise) inboxLoads.delete(workspaceId)
+  if (existing) return existing
+  const promise = loadInbox(workspaceId).finally(() => {
+    if (inboxLoads.get(workspaceId) === promise) inboxLoads.delete(workspaceId)
   })
-  inboxLoads.set(workspaceId, { before, promise })
+  inboxLoads.set(workspaceId, promise)
   return promise
 }
-/** Messages read for one old conversation, which refreshing the newest pages must not read back to. */
-const threadMessages = new Set<string>()
 
-/** Reads a whole conversation, however old: the pages behind it stay unread. */
-export async function loadInboxThread(workspaceId: string, threadId: string): Promise<void> {
+/** Says which conversations are on screen, and reads the messages they lack. */
+export function showInboxThreads(workspaceId: string, threads: readonly OpenThread[]): void {
+  openThreads = threads
+  if (threads.length) void readAgain(workspaceId)
+}
+
+/** A refresh that starts after now, not one already under way. */
+function readAgain(workspaceId: string): Promise<void> {
+  const running = inboxLoads.get(workspaceId)
+  return running ? running.then(() => refreshInbox(workspaceId)) : refreshInbox(workspaceId)
+}
+
+/** How many messages of a conversation are read. A mapping turn is not part of one. */
+export const loadedTurns = (messages: readonly CanvasMessage[], threadId: string): number =>
+  messages.filter(message => threadOf(message) === threadId && !message.mapping).length
+
+/** Reads the page before the oldest message read of one conversation. */
+export async function loadEarlierInbox(workspaceId: string, threadId: string): Promise<void> {
+  const deletions = inboxDeletions
   try {
-    const messages: CanvasMessage[] = []
-    let cursor = ''
-    do {
-      const response = await fetch(`${archdApi()}/api/canvas/history?workspace=${encodeURIComponent(workspaceId)}&thread=${encodeURIComponent(threadId)}&limit=100&before=${encodeURIComponent(cursor)}`, { signal: AbortSignal.timeout(15000) })
-      if (!response.ok) throw new Error(await response.text())
-      const data = await response.json() as { messages: CanvasMessage[]; nextCursor: string }
-      messages.push(...data.messages)
-      cursor = data.messages.length && data.nextCursor !== cursor ? data.nextCursor : ''
-    } while (cursor)
-    if (useSheetStore.getState().workspaceId !== workspaceId) return
+    const oldest = useSheetStore.getState().messages.find(message => message.workspaceId === workspaceId && threadOf(message) === threadId)
+    const page = await inboxPage(workspaceId, AbortSignal.timeout(15000), threadId, oldest?.id)
+    if (deletions !== inboxDeletions || useSheetStore.getState().workspaceId !== workspaceId) return
     useSheetStore.setState(state => {
-      const byId = new Map(state.messages.map(message => [message.id, message]))
-      for (const message of messages) {
-        if (!byId.has(message.id)) threadMessages.add(message.id)
-        byId.set(message.id, message)
-      }
-      return { messages: [...byId.values()].sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) }
+      const byId = new Map([...page.messages, ...state.messages].map(message => [message.id, message]))
+      return { messages: [...byId.values()].sort(messageOrder), inboxError: null }
     })
   } catch (error) {
     if (useSheetStore.getState().workspaceId === workspaceId) useSheetStore.setState({ inboxError: error instanceof Error ? error.message : 'Could not load messages' })
   }
 }
 
-async function loadInbox(workspaceId: string, before: string): Promise<void> {
+const withoutConversation = (state: Pick<SheetState, 'messages' | 'inboxConversations'>, workspaceId: string, threadId: string) => ({
+  messages: state.messages.filter(message => message.workspaceId !== workspaceId || threadOf(message) !== threadId),
+  inboxConversations: state.inboxConversations.filter(conversation => conversation.id !== threadId),
+})
+
+async function loadInbox(workspaceId: string): Promise<void> {
   const request = ++inboxRequest
+  const current = () => request === inboxRequest && useSheetStore.getState().workspaceId === workspaceId
   try {
-    const compare = (a: CanvasMessage, b: CanvasMessage) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-    const loaded = useSheetStore.getState().messages.filter(message => message.workspaceId === workspaceId && !threadMessages.has(message.id))
-    const oldest = before ? undefined : loaded.reduce<CanvasMessage | undefined>((prior, message) => !prior || compare(message, prior) < 0 ? message : prior, undefined)
     const signal = AbortSignal.timeout(15000)
-    const messages: CanvasMessage[] = []
-    let cursor = before
-    let data: { messages: CanvasMessage[]; nextCursor: string; availableCount: number }
-    do {
-      const response = await fetch(`${archdApi()}/api/canvas/history?workspace=${encodeURIComponent(workspaceId)}&before=${encodeURIComponent(cursor)}`, { signal })
-      if (!response.ok) throw new Error(await response.text())
-      data = await response.json()
-      if (request !== inboxRequest || useSheetStore.getState().workspaceId !== workspaceId) return
-      messages.push(...data.messages)
-      // Refresh every displayed page, including old requests that received a
-      // reply after the user loaded them. One deadline bounds the whole refresh.
-      if (!oldest || !data.nextCursor || !data.messages.length || data.messages.some(message => compare(message, oldest) <= 0)) break
-      if (cursor === data.nextCursor) throw new Error('Inbox history cursor did not advance')
-      cursor = data.nextCursor
-    } while (true)
-    if (request !== inboxRequest || useSheetStore.getState().workspaceId !== workspaceId) return
+    const newest = await inboxPage(workspaceId, signal)
+    if (!current()) return
+    const records = newest.conversations ?? []
+    const shown = openThreads
+    // A conversation on screen is read back to the oldest message it shows, so
+    // one answered late is seen and nothing is missing between two pages.
+    const threads = await Promise.all(shown.map(async ({ id, whole }) => {
+      const record = records.find(item => item.id === id)
+      if (record && loadedTurns(newest.messages, id) >= record.turns) return []
+      const oldest = useSheetStore.getState().messages.find(message => message.workspaceId === workspaceId && threadOf(message) === id)
+      const messages: CanvasMessage[] = []
+      let cursor = ''
+      do {
+        const page = await inboxPage(workspaceId, signal, id, cursor)
+        messages.push(...page.messages)
+        if (!page.nextCursor || !page.messages.length) break
+        if (cursor === page.nextCursor) throw new Error('Inbox history cursor did not advance')
+        cursor = page.nextCursor
+      } while (whole || (oldest && messageOrder(messages[messages.length - 1], oldest) > 0))
+      return messages
+    }))
+    if (!current()) return
+    const last = newest.nextCursor ? newest.messages[newest.messages.length - 1] : undefined
+    const open = new Set(shown.map(thread => thread.id))
     useSheetStore.setState(state => {
-      const byId = new Map(state.messages.filter(m => m.workspaceId === workspaceId).map(m => [m.id, m]))
-      for (const message of messages) { byId.set(message.id, message); threadMessages.delete(message.id) }
-      return { messages: [...byId.values()].sort(compare), inboxError: null,
-        inboxAvailableCount: data.availableCount ?? messages.filter(message => message.status === 'queued').length,
-        inboxNextCursor: data.nextCursor }
+      // Older messages of a conversation no longer on screen are let go: it
+      // could have a gap by now, and opening it reads it again.
+      const kept = state.messages.filter(message => message.workspaceId === workspaceId && (!last || open.has(threadOf(message)) || messageOrder(message, last) > 0))
+      const byId = new Map([...kept, ...threads.flat(), ...newest.messages].map(message => [message.id, message]))
+      return {
+        messages: [...byId.values()].sort(messageOrder), inboxError: null,
+        inboxConversations: records.map(({ note, ...record }) => ({ ...record, title: conversationTitle(note) })),
+        inboxAvailableCount: newest.availableCount ?? newest.messages.filter(message => message.status === 'queued').length,
+      }
     })
   } catch (error) {
-    if (request === inboxRequest && useSheetStore.getState().workspaceId === workspaceId) {
-      useSheetStore.setState({ inboxError: error instanceof Error ? error.message : 'Could not load messages' })
-    }
+    if (current()) useSheetStore.setState({ inboxError: error instanceof Error ? error.message : 'Could not load messages' })
   }
 }
 
@@ -1479,10 +1520,10 @@ useSheetStore.subscribe((state, previous) => {
 })
 
 export async function deleteInboxConversation(workspaceId: string, threadId: string): Promise<void> {
-  inboxRequest++
+  inboxRequest++; inboxDeletions++
   const response = await fetch(`${archdApi()}/api/canvas/conversation`, { method: 'DELETE', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, threadId }) })
   if (!response.ok) throw new Error(await refusalReason(response, "Couldn't delete conversation"))
   void window.ambio?.forgetConversation?.(threadId).catch(() => {})
-  useSheetStore.setState(state => ({ messages: state.messages.filter(message => message.workspaceId !== workspaceId || (message.threadId || message.id) !== threadId) }))
+  useSheetStore.setState(state => withoutConversation(state, workspaceId, threadId))
   await refreshInbox(workspaceId)
 }

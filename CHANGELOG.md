@@ -18,6 +18,8 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **Sessions always shows every conversation,** in an order that stays put. Older ones could be missing until you loaded earlier messages, and started sessions could change places.
+- **Load earlier messages** loads only the conversation you are reading.
 - **Ctrl+K in the search bar** sits evenly between its divider and the edge.
 - **Switching branches right after a commit** no longer fails with "The checkout changed".
 - **Videos in a reply have one set of controls,** and all of them work: play, position, sound when there is any, and a button that opens the video large, then fills your screen.

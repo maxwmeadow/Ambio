@@ -489,7 +489,7 @@ Endpoints (all require the local bearer token):
 | `POST /api/canvas/reply` | Resolve using `{workspaceId, msgId, leaseToken, body}` |
 | `POST /api/canvas/cancel` | Cancel unresolved work using `{workspaceId, msgId}` |
 | `POST /api/canvas/review` | Accept or reopen a submission using `{workspaceId, msgId, reviewId, decision, note?}` |
-| `GET /api/canvas/history?workspace=…&before=…&limit=…` | Newest-first history; stable `(createdAt,id)` pagination |
+| `GET /api/canvas/history?workspace=…&before=…&limit=…` | Newest-first history; stable `(createdAt,id)` pagination. With `thread` it is one conversation's. The first page of the whole project also has `conversations`: every conversation, with its first request, message count, start and latest activity |
 | `GET /api/canvas/message?workspace=…&messageId=…` | Inspect exactly one request for delivery, without claiming or exposing its lease token/context |
 | `GET /api/canvas/outbox?workspace=…&peek=1` | `queued` total and `open` count; only `open` drives generic discovery hints |
 | `GET /api/agent/workspace?cwd=…&workspace=…` | Resolve persisted project/root identity |

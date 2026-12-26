@@ -133,6 +133,53 @@ export interface Conversation<T> {
   stage: WorkOrderStage
 }
 
+/**
+ * A conversation as the daemon lists it: every one the project has, however
+ * few of its messages this window has read (archd-go inbox_conversations.go).
+ */
+export interface ConversationRecord {
+  id: string
+  /** The first request, as the person wrote it. */
+  title: string
+  turns: number
+  startedAt: number
+  lastAt: number
+  lastId: string
+  repliedAt?: number
+  status: string
+  leaseExpiresAt?: number
+  agent?: string
+}
+
+/** What a request is called in a list: its first line. */
+export const conversationTitle = (note: string) => requestText(note).split('\n')[0].trim()
+
+/** One conversation for the Sessions list. */
+export interface ListedConversation {
+  id: string; title: string; startedAt: number; lastAt: number; replyAt: number; stage: WorkOrderStage; agent?: string
+}
+
+/**
+ * Every conversation, the latest first. The daemon's list says which there are,
+ * what each is called and when it began. Loaded messages only add what the list
+ * does not have yet: a turn just sent, or a reply since it was read.
+ */
+export function listedConversations<T extends ConversationTurn & { reply?: { createdAt: number } }>(records: readonly ConversationRecord[], loaded: readonly Conversation<T>[], now = Date.now()): ListedConversation[] {
+  const threads = new Map(loaded.map(thread => [thread.id, thread]))
+  const replyAt = (thread?: Conversation<T>) => Math.max(0, ...(thread?.turns.map(turn => turn.reply?.createdAt ?? 0) ?? []))
+  const listed = records.map((record): ListedConversation => {
+    const thread = threads.get(record.id)
+    threads.delete(record.id)
+    return {
+      id: record.id, title: record.title, startedAt: record.startedAt, agent: record.agent,
+      lastAt: Math.max(record.lastAt, thread?.lastAt ?? 0), replyAt: Math.max(record.repliedAt ?? 0, replyAt(thread)),
+      stage: thread && thread.lastAt >= record.lastAt ? thread.stage : workOrderStage(record, now),
+    }
+  })
+  for (const thread of threads.values()) listed.push({ id: thread.id, title: thread.title, startedAt: thread.turns[0].createdAt, lastAt: thread.lastAt, replyAt: replyAt(thread), stage: thread.stage })
+  return listed.sort((a, b) => b.lastAt - a.lastAt || (a.id < b.id ? 1 : -1))
+}
+
 type ConversationTurn = Parameters<typeof workOrderStage>[0] & { id: string; threadId?: string; note: string; plan?: boolean; createdAt: number }
 
 export function conversations<T extends ConversationTurn>(messages: T[], now = Date.now()): Conversation<T>[] {
@@ -146,7 +193,7 @@ export function conversations<T extends ConversationTurn>(messages: T[], now = D
     const latest = [...turns].reverse().find(turn => turn.status !== 'cancelled') ?? turns[turns.length - 1]
     return {
       id, turns,
-      title: turnRequest(turns[0]).text.split('\n')[0].trim(),
+      title: conversationTitle(turns[0].note),
       lastAt: turns[turns.length - 1].createdAt,
       stage: workOrderStage(latest, now),
     }

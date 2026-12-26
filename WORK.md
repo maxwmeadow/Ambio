@@ -307,6 +307,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `fork-loaded-only` *Fork from here* carries the turns the panel has read, so forking a long conversation before loading its earlier messages leaves them out of the fork without saying so (`forkAt` in `SendToAgentDialog.tsx`). Read the conversation whole first. (2026-12-26)
 - ⬜ `relay-test-flake` `relay/src/relay.test.mjs` failed as a whole file once in a full `test:renderer` run on Windows, with no assertion shown; it passed alone three times after. (2026-12-26)
 - ⬜ `multi-repo-relaunch-flake` Once in six runs, multi-repo.spec's replacement-clone test timed out right after relaunching the app: the Map button never counted as stable for its click (a window that was not painting?), before Source Control was opened. (2026-12-26)
 - ⬜ `collisions-finished-branches` A worktree with no commits beyond main and one untracked file is still counted as changing up to 31 systems and sharing some with other branches (seen in one of Max's projects), so "Changing on other branches" in Properties can warn about finished work. The branch menu no longer shows these counts. Check what `internal/collision` takes as a branch's side of a pair. (2026-12-26)
@@ -690,6 +691,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-26 `sessions-from-loaded-page` Sessions was derived from the newest 50 messages of all conversations together, so quiet ones were missing, *Load earlier messages* paged the whole project, and started sessions sorted by their oldest *loaded* message. The daemon now lists conversations (`inbox_conversations.go`) with the newest page, and an open conversation pages its own messages (`sheetStore.ts`). The phone reads the host's list and was not affected. Tests: `session-list.spec.ts`, `sheetStore.inbox.test.mjs`. (`main`)
 - 2026-12-26 `search-shortcut-spacing` Ctrl+K in the toolbar's search sits midway between its divider and the edge, 9px each side. (`main`)
 - 2026-12-26 `switch-after-commit` A branch switch pressed while a commit finished was refused against the old commit. Branch and sync actions wait for writes to be read back, and a replaced checkouts read resolves with the one that replaced it (`checkoutStore.ts`). Commit and Push share a row; the branch is the menu's title. (`main`)
 - 2026-12-26 `quiet-branch-menu` Branch chip and menu cut to one note each, tools kept; one unread dot on Sessions replaces the Message Agent badge and the red count. Fixes `branch-chip-crowding`. The phone has no branch menu and already marks unread with a dot. (`main`)

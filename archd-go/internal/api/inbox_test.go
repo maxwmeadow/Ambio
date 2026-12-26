@@ -529,6 +529,18 @@ func TestInboxHistoryCountsPendingOutsideLoadedPage(t *testing.T) {
 	if len(result.Messages) != 1 || result.Messages[0].ID != "newer-cancelled" || result.AvailableCount != 1 {
 		t.Fatal(r.Body.String())
 	}
+	// The list of conversations comes with it, whole, and only with the newest page.
+	var listed struct {
+		Conversations []db.InboxConversationSummary `json:"conversations"`
+	}
+	if err := json.Unmarshal(r.Body.Bytes(), &listed); err != nil || len(listed.Conversations) != 2 || listed.Conversations[1].ID != "older-pending" {
+		t.Fatal(r.Body.String(), err)
+	}
+	for _, query := range []string{"&before=newer-cancelled", "&thread=older-pending"} {
+		if r := inboxHTTP(t, mux, "GET", "/api/canvas/history?workspace=ws"+query, nil); strings.Contains(r.Body.String(), `"conversations"`) {
+			t.Fatal(query, r.Body.String())
+		}
+	}
 }
 func TestAgentWorkspaceUsesPersistedRootsAndExplicitBinding(t *testing.T) {
 	_, mux, root := inboxServer(t)

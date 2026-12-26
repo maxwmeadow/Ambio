@@ -90,7 +90,16 @@ func (s *Server) handleInboxHistory(w http.ResponseWriter, r *http.Request) {
 		inboxError(w, err)
 		return
 	}
-	jsonOK(w, map[string]any{"messages": items, "nextCursor": next, "availableCount": available})
+	page := map[string]any{"messages": items, "nextCursor": next, "availableCount": available}
+	// The newest page of a project also says which conversations it has: the
+	// page alone shows only those that spoke lately.
+	if r.URL.Query().Get("thread") == "" && r.URL.Query().Get("before") == "" {
+		if page["conversations"], err = db.InboxConversations(d, r.URL.Query().Get("workspace"), time.Now().UnixMilli()); err != nil {
+			inboxError(w, err)
+			return
+		}
+	}
+	jsonOK(w, page)
 }
 
 // handleInboxSaid returns what was said in a project's conversations since a

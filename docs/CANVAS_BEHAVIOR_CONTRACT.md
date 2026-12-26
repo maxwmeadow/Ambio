@@ -1641,7 +1641,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Pinned rows come first, in the order pinned, then the latest to say
   something. A conversation started by another nests under it, to any depth,
   in the order started, and its parent folds; a folded parent shows the most
-  urgent state among the rows it hides.
+  urgent state among the rows it hides. Neither the rows nor their order depend
+  on which messages have been read: opening a conversation or loading its
+  earlier messages changes nothing in the list.
 - A click opens the conversation and, for another branch, shows that branch's
   map. Hovering a row makes its agent's cursor stand out on the map. A
   conversation that is working or asking cannot be deleted.

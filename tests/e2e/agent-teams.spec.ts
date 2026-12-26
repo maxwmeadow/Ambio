@@ -14,7 +14,7 @@ async function withTeamApp(run: (context: { app: ElectronApplication; page: Page
   fs.mkdirSync(root); fs.mkdirSync(bin); fs.mkdirSync(path.join(home, '.ambio'))
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Team fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
   fs.writeFileSync(path.join(home, '.ambio', 'teams.json'), JSON.stringify({ teams: [{
-    id: 'team-e2e', name: 'Opus plans', createdAt: 1, updatedAt: 1, maxChildren: 3, isolation: 'shared',
+    id: 'team-e2e', name: 'Opus plans', autoName: false, createdAt: 1, updatedAt: 1, maxChildren: 3, isolation: 'shared',
     lead: [{ client: 'claude-code', model: 'opus' }],
     roles: [{ id: 'executor', name: 'Executor', purpose: 'Builds what the lead plans.', candidates: [{ client: 'claude-code', model: 'tired' }, { client: 'claude-code', model: 'fresh' }] }],
   }] }))

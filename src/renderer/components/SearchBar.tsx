@@ -16,7 +16,7 @@ import {
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { fetchSheetLayer, useSheetStore } from '../store/sheetStore'
 import { useConversationPreferences } from '../store/conversationPreferences'
-import { conversations as threadsOf, turnRequest } from './inboxModel'
+import { conversations as threadsOf, listedConversations, turnRequest } from './inboxModel'
 import { apiGetInvestigation, apiListInvestigations } from '../canvas/arcdApi'
 import type { InvestigationDoc } from '../store/graphStore'
 import { PROJECT_SEARCH_LABEL } from '../../shared/appMenu'
@@ -65,6 +65,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
   const allSheets = useSheetStore(s => s.sheets)
   const floorNotes = useSheetStore(s => s.floorNotes)
   const messages = useSheetStore(s => s.messages)
+  const conversations = useSheetStore(s => s.inboxConversations)
   const sheets = useMemo(() => allSheets.filter(sheet => !sheet.resolvedAt), [allSheets])
   // What is on each sheet and saved investigations are not kept in the
   // stores; read them once when the window opens.
@@ -97,10 +98,14 @@ export function SearchBar({ onClose }: SearchBarProps) {
     ...onSheets.notes,
   ], [floorNotes, onSheets.notes])
   // A conversation is found by what the person asked and what the agent said.
-  const conversationIndex = useMemo(() => threadsOf(messages.filter(message => message.workspaceId === workspaceId)).map(thread => ({
-    id: thread.id, title: thread.title, turns: thread.turns.length,
-    said: thread.turns.flatMap(turn => [turnRequest(turn).text, ...(turn.reply?.body ? [turn.reply.body] : [])]),
-  })), [messages, workspaceId])
+  const conversationIndex = useMemo(() => {
+    const threads = threadsOf(messages.filter(message => message.workspaceId === workspaceId))
+    const counts = new Map(conversations.map(item => [item.id, item.turns])), loaded = new Map(threads.map(thread => [thread.id, thread.turns]))
+    return listedConversations(conversations, threads).map(({ id, title }) => {
+      const turns = loaded.get(id) ?? []
+      return { id, title, turns: Math.max(counts.get(id) ?? 0, turns.length), said: turns.flatMap(turn => [turnRequest(turn).text, ...(turn.reply?.body ? [turn.reply.body] : [])]) }
+    })
+  }, [messages, conversations, workspaceId])
 
   // Symbols live in archd, not the store: ask after a short pause in typing.
   useEffect(() => {
