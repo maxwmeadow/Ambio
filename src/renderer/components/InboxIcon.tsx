@@ -1,8 +1,9 @@
 import { Chevron } from './ui/Chevron'
 
-type IconName = 'close' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'open' | 'copy' | 'help' | 'search' | 'agent' | 'system-open' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic' | 'fork' | 'tasks'
+type IconName = 'close' | 'enlarge' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'open' | 'copy' | 'help' | 'search' | 'agent' | 'system-open' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic' | 'fork' | 'tasks'
 
 const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
+  enlarge: <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
   attach: <path d="m21.72 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18.28 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />,
   send: <path d="M12 19V5m-6 6 6-6 6 6" />,

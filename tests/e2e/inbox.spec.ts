@@ -223,6 +223,28 @@ test('images, videos and pages the agent links in its reply show there, and miss
     await expect(panel.locator('img[src^="https:"]')).toHaveCount(0)
     await video.scrollIntoViewIfNeeded()
     await page.screenshot({ path: 'test-results/reply-video.png' })
+    // It opens large where an image does, from the moment it had reached.
+    await panel.getByRole('button', { name: 'Show The repro large' }).click()
+    const viewer = page.getByRole('dialog', { name: 'The repro' })
+    const large = viewer.locator('video')
+    await expect.poll(() => large.evaluate(v => (v as HTMLVideoElement).currentTime)).toBeGreaterThan(1)
+    expect((await large.boundingBox())!.width).toBeGreaterThan((await video.boundingBox())!.width)
+    await page.screenshot({ path: 'test-results/reply-video-large.png' })
+    // There the player's own full screen button fills the screen; Escape comes back a step at a time.
+    const box = (await large.boundingBox())!
+    await large.hover()
+    await expect(async () => {
+      if (!await page.evaluate(() => document.fullscreenElement?.tagName)) await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2)
+      expect(await page.evaluate(() => document.fullscreenElement?.tagName)).toBe('VIDEO')
+    }).toPass({ timeout: 10_000 })
+    await page.screenshot({ path: 'test-results/reply-video-full-screen.png' })
+    await page.evaluate(() => document.exitFullscreen())
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true)
+    await expect(viewer).toBeVisible()
+    await large.evaluate(v => { (v as HTMLVideoElement).pause(); (v as HTMLVideoElement).currentTime = 0.5 })
+    await page.keyboard.press('Escape')
+    await expect(viewer).toHaveCount(0)
+    await expect.poll(() => video.evaluate(v => Math.round((v as HTMLVideoElement).currentTime * 10))).toBe(5)
     await page.screenshot({ path: 'test-results/reply-image.png' })
     // An HTML file opens in the Browser panel.
     await panel.getByRole('button', { name: /Checkout mockup.*Open in the Browser panel/ }).click()

@@ -3958,7 +3958,8 @@ app.whenReady().then(() => {
   // The composer opens its microphone stream during a user-initiated capture.
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const media = 'mediaTypes' in details ? details.mediaTypes : undefined
-    callback(permission === 'media' && dictation.wantsMicrophone && media?.length === 1 && media[0] === 'audio'
+    // A video in the large viewer may fill the screen; everything else is refused.
+    callback((permission === 'fullscreen' || permission === 'media' && dictation.wantsMicrophone && media?.length === 1 && media[0] === 'audio')
       && isMainRenderer(contents, details.requestingUrl, details.isMainFrame))
   })
   session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>

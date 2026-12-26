@@ -79,7 +79,7 @@
 .ambio-inbox__thumb img { width: 100%; height: 100%; object-fit: cover; }
 .ambio-inbox__chip[data-kind='image'] .ambio-inbox__chip-open > span:last-child { font-size: 8.5px; }
 
-/* An attached image at full size. */
+/* An image or video at full size. */
 .ambio-lightbox { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 32px; background: light-dark(rgba(12, 18, 16, .72), rgb(0 0 0 / 72%)); }
 /* One size whatever the image, so stepping between images moves nothing; each image fits inside it at its own proportions. */
 .ambio-lightbox__frame { display: flex; flex-direction: column; width: min(92vw, 1400px); height: 88vh; margin: 0; border: 1px solid light-dark(#1d2925, var(--dark-stroke)); background: light-dark(#f0eee6, var(--dark-surface)); box-shadow: 0 24px 70px rgba(0, 0, 0, .45); }
@@ -89,7 +89,7 @@
 .ambio-lightbox__frame figcaption button:hover { background: light-dark(#4c5d58, var(--dark-surface-raised)); }
 .ambio-lightbox__frame .ambio-lightbox__close { display: grid; place-items: center; width: 26px; height: 24px; padding: 0; }
 .ambio-lightbox__image { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; padding: 8px; background: light-dark(#dcdad2, var(--dark-surface)); }
-.ambio-lightbox__image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ambio-lightbox__image :is(img, video) { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ambio-lightbox__image p { margin: 0; color: light-dark(#5f6f67, var(--dark-ink-muted)); font: 12px var(--font-ui, sans-serif); }
 .ambio-inbox__targets span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-inbox__targets .ambio-inbox__chip { overflow: visible; }
@@ -170,7 +170,12 @@
 .ambio-inbox__image { display: block; width: fit-content; max-width: 100%; margin: 8px 0; padding: 0; border: 1px solid light-dark(#c2cdc0, var(--dark-rule)); border-radius: 6px; overflow: hidden; background: light-dark(#f2f1ea, var(--dark-surface)); cursor: zoom-in; }
 .ambio-inbox__image img { display: block; max-width: 100%; max-height: 420px; object-fit: contain; }
 .ambio-inbox__image > span[aria-hidden] { display: block; width: 240px; height: 140px; }
-.ambio-inbox__video { display: block; max-width: 100%; max-height: 420px; margin: 8px 0; border: 1px solid light-dark(#c2cdc0, var(--dark-rule)); border-radius: 6px; background: #000; }
+.ambio-inbox__video { position: relative; display: block; width: fit-content; max-width: 100%; margin: 8px 0; border: 1px solid light-dark(#c2cdc0, var(--dark-rule)); border-radius: 6px; overflow: hidden; background: #000; }
+.ambio-inbox__video video { display: block; max-width: 100%; max-height: 420px; }
+/* Over the picture, so it keeps its own dark ground in either theme. */
+.ambio-inbox__video > button { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 6px; background: rgb(0 0 0 / 58%); color: #fff; }
+.ambio-inbox__video > button:hover:not(:disabled) { background: rgb(0 0 0 / 82%); color: #fff; }
+.ambio-inbox__video > button:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: 1px; }
 .ambio-inbox__image[data-missing] { padding: 6px 10px; border-style: dashed; color: light-dark(#607266, var(--dark-ink-muted)); font-size: 12px; cursor: default; }
 .ambio-inbox__code { margin: 10px 0; border: 1px solid light-dark(#c2cdc0, var(--dark-rule)); border-radius: 6px; overflow: hidden; background: light-dark(#f2f1ea, var(--dark-surface)); }
 .ambio-inbox__code > div { display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; background: light-dark(#e3e8df, var(--dark-surface)); color: light-dark(#3c6251, var(--dark-ink-muted)); font: 9px var(--font-mono, monospace); text-transform: uppercase; }
