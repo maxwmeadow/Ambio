@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -382,5 +383,37 @@ func TestAnAgentsReadsReuseItsBranchMapUntilAMapChanges(t *testing.T) {
 	f.server.branchMaps.dropShadows("ws")
 	if kept() != nil {
 		t.Fatal("closing the project left a branch map open")
+	}
+}
+
+func TestABranchsMapIsReadByNameAndNeverAnother(t *testing.T) {
+	f := newBranchMapFixture(t)
+	named := func(branch string) (int, string) {
+		response := postBranchJSON(t, f.server.handleQuery, "/api/query", map[string]any{
+			"workspaceId": "ws", "sql": `SELECT name FROM systems WHERE id = ?`, "params": []any{f.platform},
+			// The reader's own folder does not matter once it names a branch.
+			"cwd": f.agent, "branch": branch,
+		})
+		return response.Code, response.Body.String()
+	}
+	reads := func(branch, name string) {
+		t.Helper()
+		if code, body := named(branch); code != http.StatusOK || !strings.Contains(body, `"`+name+`"`) {
+			t.Fatalf("%s's map = %d %s, want %s", branch, code, body, name)
+		}
+	}
+	editMap(t, f.server, f.agent, db.MeaningActor{Kind: "agent", Agent: "claude"},
+		db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Core"})
+	reads("agent", "Core")
+	reads("main", "Platform")
+
+	if code, body := named("gone"); code != http.StatusConflict || !strings.Contains(body, "agent, main") {
+		t.Fatalf("an unknown branch = %d %s", code, body)
+	}
+	// A folder that has just moved to another branch no longer speaks for the
+	// one it left, whichever of the two Ambio has recorded.
+	runWorktreeGit(t, f.agent, "checkout", "-b", "elsewhere")
+	if code, body := named("agent"); code != http.StatusConflict {
+		t.Fatalf("a branch its folder left = %d %s", code, body)
 	}
 }

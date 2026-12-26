@@ -218,14 +218,16 @@ async function getActiveProject(): Promise<ActiveProject> {
 }
 
 // Helper: Secure read-only SQL execution via Go daemon query gateway
-async function queryDb(workspaceId: string, sql: string, params: any[] = []): Promise<any[]> {
+async function queryDb(workspaceId: string, sql: string, params: any[] = [], branch?: string): Promise<any[]> {
   const res = await fetch(`${API_BASE}/api/query`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    // An agent working on another branch reads that branch's map.
-    body: JSON.stringify({ workspaceId, sql, params, cwd: process.cwd() }),
+    // An agent reads the map of the branch it works on, unless it names another.
+    body: JSON.stringify({ workspaceId, sql, params, cwd: process.cwd(), ...(branch ? { branch } : {}) }),
   })
   if (!res.ok) {
+    // Which branches can be read is archd's to say, in words for the agent.
+    if (branch && res.status === 409) throw new Error((await res.json() as { error: string }).error)
     throw new Error(`SQL query failed ${res.status}: ${await res.text()}`)
   }
   return res.json() as Promise<any[]>
@@ -234,7 +236,7 @@ async function queryDb(workspaceId: string, sql: string, params: any[] = []): Pr
 type IndexedFloorSystem = Pick<DbSystem, 'id' | 'name' | 'parentId' | 'description' | 'color' | 'source' | 'kind'>
 type IndexedFloorFile = { id: string; relPath: string; language: string; systemId: string | null; lineCount: number }
 
-async function loadFloorMap(workspaceId: string) {
+async function loadFloorMap(workspaceId: string, branch?: string) {
   // Read all placement inputs in one SQLite statement so an assignment cannot
   // land between reading the systems and their files.
   const [rows] = await queryDb(workspaceId, `
@@ -247,7 +249,7 @@ async function loadFloorMap(workspaceId: string) {
        FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?) AS files,
       (SELECT json_group_array(node_id) FROM floor_layouts
        WHERE workspace_id = ? AND node_type = 'file' AND containment_kind = 'root') AS looseFileIds
-  `, [workspaceId, workspaceId, workspaceId])
+  `, [workspaceId, workspaceId, workspaceId], branch)
   const indexedSystems = JSON.parse(rows.systems) as IndexedFloorSystem[]
   const indexedFiles = JSON.parse(rows.files) as IndexedFloorFile[]
   const systems = indexedSystems.filter(isShownSystem)
@@ -274,18 +276,18 @@ async function loadFloorMap(workspaceId: string) {
 }
 
 /** The map as one index: systems, files and the hosts top-level systems deploy to. */
-async function loadMap(workspaceId: string, useFloor = false): Promise<{ index: MapIndex; hostOf: Map<string, string> }> {
+async function loadMap(workspaceId: string, useFloor = false, branch?: string): Promise<{ index: MapIndex; hostOf: Map<string, string> }> {
   const population = useFloor
-    ? loadFloorMap(workspaceId).then(({ systems, files, unsorted }) => ({ systems, files, unsortedCount: unsorted.length }))
+    ? loadFloorMap(workspaceId, branch).then(({ systems, files, unsorted }) => ({ systems, files, unsortedCount: unsorted.length }))
     : Promise.all([
-      queryDb(workspaceId, 'SELECT id, name, parent_id AS parentId, description, color FROM systems WHERE workspace_id = ?', [workspaceId]),
-      queryDb(workspaceId, 'SELECT f.id, f.rel_path AS path, f.system_id AS systemId FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?', [workspaceId]),
+      queryDb(workspaceId, 'SELECT id, name, parent_id AS parentId, description, color FROM systems WHERE workspace_id = ?', [workspaceId], branch),
+      queryDb(workspaceId, 'SELECT f.id, f.rel_path AS path, f.system_id AS systemId FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?', [workspaceId], branch),
     ]).then(([systems, files]) => ({ systems, files }))
   const [map, hosts, nesting, deploys] = await Promise.all([
     population,
-    queryDb(workspaceId, "SELECT id, name, subtitle FROM infra_nodes WHERE workspace_id = ? AND category = 'platform' AND subtype != 'gateway' AND status != 'dismissed'", [workspaceId]),
-    queryDb(workspaceId, "SELECT node_id AS id, parent_node_id AS parentId FROM floor_layouts WHERE workspace_id = ? AND node_type = 'infra' AND parent_node_type = 'infra'", [workspaceId]),
-    queryDb(workspaceId, "SELECT src, dst FROM dependencies WHERE workspace_id = ? AND src_type = 'system' AND dst_type = 'infra' AND dependency_type = 'DEPLOYS_TO' AND status != 'dismissed'", [workspaceId]),
+    queryDb(workspaceId, "SELECT id, name, subtitle FROM infra_nodes WHERE workspace_id = ? AND category = 'platform' AND subtype != 'gateway' AND status != 'dismissed'", [workspaceId], branch),
+    queryDb(workspaceId, "SELECT node_id AS id, parent_node_id AS parentId FROM floor_layouts WHERE workspace_id = ? AND node_type = 'infra' AND parent_node_type = 'infra'", [workspaceId], branch),
+    queryDb(workspaceId, "SELECT src, dst FROM dependencies WHERE workspace_id = ? AND src_type = 'system' AND dst_type = 'infra' AND dependency_type = 'DEPLOYS_TO' AND status != 'dismissed'", [workspaceId], branch),
   ])
   const parentOf = new Map(nesting.map((row: any) => [row.id, row.parentId]))
   const hostIds = new Set(hosts.map((host: any) => host.id))
@@ -299,8 +301,18 @@ async function loadMap(workspaceId: string, useFloor = false): Promise<{ index: 
   return { index, hostOf }
 }
 
+/** An answer read from a named branch's map, saying whose it is and what it cannot show. */
+async function namedBranchAnswer(workspaceId: string, branch: string, call: string, result: unknown): Promise<unknown> {
+  if (typeof result !== 'string') return { branch, files: result }
+  const heading = `Branch ${branch}'s map:\n`
+  if (call !== 'map_system' && call !== 'map_cross') return heading + result
+  // Files are placed per branch, but links are read from the code on the Floor.
+  const [state] = await queryDb(workspaceId, 'SELECT live_branch AS live FROM branch_map_state WHERE workspace_id = ?', [workspaceId])
+  return heading + result + (!state || state.live === branch ? '' : `\n\nLinks come from the code of ${state.live}, the branch Ambio is showing. Links ${branch} adds or removes are not counted.`)
+}
+
 /** What a system's files import or call across its boundary, and the infrastructure they touch. */
-async function systemLinks(workspaceId: string, index: MapIndex, systemId: string): Promise<SystemLinks> {
+async function systemLinks(workspaceId: string, index: MapIndex, systemId: string, branch?: string): Promise<SystemLinks> {
   const inside = new Set(index.subtree(systemId))
   const marks = [...inside].map(() => '?').join(',')
   const [code, infra] = await Promise.all([
@@ -309,13 +321,13 @@ async function systemLinks(workspaceId: string, index: MapIndex, systemId: strin
       FROM dependencies d JOIN files f1 ON f1.id = d.src JOIN files f2 ON f2.id = d.dst
       WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'file' AND d.status != 'dismissed'
         AND (f1.system_id IN (${marks}) OR f2.system_id IN (${marks}))
-      GROUP BY f1.system_id, f2.system_id`, [workspaceId, ...inside, ...inside]),
+      GROUP BY f1.system_id, f2.system_id`, [workspaceId, ...inside, ...inside], branch),
     queryDb(workspaceId, `
       SELECT DISTINCT i.name AS name, d.dependency_type AS kind
       FROM dependencies d JOIN files f ON f.id = d.src JOIN infra_nodes i ON i.id = d.dst
       WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'infra' AND d.status != 'dismissed' AND i.status != 'dismissed'
         AND f.system_id IN (${marks})
-      ORDER BY i.name`, [workspaceId, ...inside]),
+      ORDER BY i.name`, [workspaceId, ...inside], branch),
   ])
   // Links are counted against the other system as the outline shows it: the
   // top-level system holding it, unless it sits inside this one's parent.
@@ -761,6 +773,7 @@ const CORE_TOOLS = [
         id: { type: 'string', description: 'branches: the branch to review' },
         limit: { type: 'number' },
         repository: { type: 'string', description: 'branches: nested repository folder' },
+        branch: { type: 'string', description: "Read this branch's map, not yours: outline, find, system, cross_dependencies, unclassified" },
       },
     },
   },
@@ -1085,20 +1098,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     switch (call) {
       // ── READS (Queried via Go REST API Query Gateway) ──────────────────────
       case 'map_outline': {
-        const { index } = await loadMap(project.workspaceId, true)
+        const { index } = await loadMap(project.workspaceId, true, args.branch)
         result = index.outline(args.path as string | undefined)
         break
       }
 
       case 'map_find': {
-        const { index } = await loadMap(project.workspaceId, true)
+        const { index } = await loadMap(project.workspaceId, true, args.branch)
         const files = Array.isArray(args.files) ? args.files as string[] : typeof args.files === 'string' ? [args.files] : []
         result = files.length ? index.owners(files) : index.find(String(args.query ?? ''), Number(args.limit) || 20)
         break
       }
 
       case 'map_cross': {
-        const { index } = await loadMap(project.workspaceId)
+        const { index } = await loadMap(project.workspaceId, false, args.branch)
         const at = args.path ? index.resolve(String(args.path)) : undefined
         if (at) callerArgs.systemId = at.id
         const pairs = await queryDb(project.workspaceId, `
@@ -1106,7 +1119,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
           FROM dependencies d JOIN files f1 ON f1.id = d.src JOIN files f2 ON f2.id = d.dst
           WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'file' AND d.status != 'dismissed'
             AND f1.system_id IS NOT f2.system_id
-          GROUP BY f1.system_id, f2.system_id`, [project.workspaceId])
+          GROUP BY f1.system_id, f2.system_id`, [project.workspaceId], args.branch)
         let fileLinks: any[] = []
         if (at) {
           const inside = index.subtree(at.id)
@@ -1116,7 +1129,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
             FROM dependencies d JOIN files f1 ON f1.id = d.src JOIN files f2 ON f2.id = d.dst
             WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'file' AND d.status != 'dismissed'
               AND COALESCE(f1.system_id IN (${marks}), 0) + COALESCE(f2.system_id IN (${marks}), 0) = 1
-            ORDER BY d.weight DESC, f1.rel_path LIMIT ?`, [project.workspaceId, ...inside, ...inside, Math.min(Number(args.limit) || 15, 100)])
+            ORDER BY d.weight DESC, f1.rel_path LIMIT ?`, [project.workspaceId, ...inside, ...inside, Math.min(Number(args.limit) || 15, 100)], args.branch)
         }
         result = crossDependencies(index, pairs.map((row: any) => ({ ...row, weight: Number(row.weight), links: Number(row.links) })), at, fileLinks)
         break
@@ -1124,11 +1137,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 
       case 'map_system': {
         if (!args.path) throw new Error('scope "system" needs path: the system, as the outline names it')
-        const { index, hostOf } = await loadMap(project.workspaceId)
+        const { index, hostOf } = await loadMap(project.workspaceId, false, args.branch)
         const system = index.resolve(String(args.path))
         // Logged with the system's ID so the canvas can light up what was read.
         callerArgs.systemId = system.id
-        result = systemDetail(index, system, await systemLinks(project.workspaceId, index, system.id), index.hostOfSystem(system.id, hostOf))
+        result = systemDetail(index, system, await systemLinks(project.workspaceId, index, system.id, args.branch), index.hostOfSystem(system.id, hostOf))
         break
       }
 
@@ -1158,7 +1171,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 
       case 'get_unclassified_files': {
         await postAgentActivity(project.workspaceId, 'Agent queried the Unsorted bin', 'info')
-        result = (await loadFloorMap(project.workspaceId)).unsorted
+        result = (await loadFloorMap(project.workspaceId, args.branch)).unsorted
         break
       }
 
@@ -2710,7 +2723,7 @@ Steps to execute:
         const snapshot = await res.json() as {
           vcs: string
           checkouts: Array<{
-            rootId: string; branch: string; headState: string; isFocused: boolean; changedFiles: number
+            rootId: string; path: string; branch: string; headState: string; isFocused: boolean; changedFiles: number
             ahead: number; behind: number; agents: Array<{ agent?: string; goal: string }>
             overlay: Array<{ path: string; change: string; systemId?: string }>
           }>
@@ -2765,6 +2778,7 @@ Steps to execute:
           }
           return {
             branch: checkout.branch || checkout.headState,
+            folder: checkout.path,
             ...(checkout.isFocused ? { onTheMap: true } : {}),
             ...(mine?.rootId === checkout.rootId ? { you: true } : {}),
             ...(checkout.agents.length ? { agents: checkout.agents.map(agent => `${agent.agent || 'agent'}: ${agent.goal}`) } : {}),
@@ -3170,6 +3184,7 @@ Steps to execute:
       default:
         throw new Error(`Unknown tool: ${name}`)
     }
+    if (name === 'get_architecture' && args.branch) result = await namedBranchAnswer(project.workspaceId, args.branch, call, result)
 
     // Every tool lands here, so a tool added later is visible on the canvas
     // and in the log without anyone remembering to instrument it.

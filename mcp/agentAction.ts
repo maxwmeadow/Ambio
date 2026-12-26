@@ -174,7 +174,8 @@ export function actionSummary(tool: string, args: Record<string, unknown>, names
       const scope = firstString(args, ['scope']) || 'outline'
       const files = listLength(args.files)
       const about = named(args.id) || firstString(args, ['path', 'query']) || (files ? plural(files, 'file') : '') || (listLength(args.ids) ? plural(listLength(args.ids), 'item') : '')
-      return about ? `${scope.replace(/_/g, ' ')} of ${about}` : scope.replace(/_/g, ' ')
+      const branch = firstString(args, ['branch'])
+      return `${scope.replace(/_/g, ' ')}${about ? ` of ${about}` : ''}${branch ? ` on ${branch}` : ''}`
     }
     case 'edit_systems': {
       const files = listLength(args.fileIds) + listLength(args.filePaths)

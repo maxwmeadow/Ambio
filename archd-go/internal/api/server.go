@@ -1237,6 +1237,8 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		// Cwd is the agent's working folder: a checkout on another branch
 		// reads that branch's map (branch_maps.go).
 		Cwd string `json:"cwd"`
+		// Branch reads that branch's map instead, or fails.
+		Branch string `json:"branch"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, "bad request", 400)
@@ -1252,8 +1254,26 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), 404)
 		return
 	}
-	// Queries retain the historical live-map fallback for unscoped readers.
-	if target, _ := s.branchTargetFor(sqlDB, body.WorkspaceID, body.Cwd, false); target != nil {
+	var target *branchTarget
+	if body.Branch != "" {
+		// Held until a named live branch is read, so the Floor cannot move to
+		// another branch's map in between.
+		unlock := s.branchLock(body.WorkspaceID)
+		if target, err = s.namedBranchTarget(sqlDB, body.WorkspaceID, body.Branch); err != nil {
+			unlock()
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
+		if target != nil {
+			unlock()
+		} else {
+			defer unlock()
+		}
+	} else {
+		// Queries retain the historical live-map fallback for unscoped readers.
+		target, _ = s.branchTargetFor(sqlDB, body.WorkspaceID, body.Cwd, false)
+	}
+	if target != nil {
 		result, err := s.queryBranchMap(sqlDB, body.WorkspaceID, target, body.SQL, body.Params)
 		if err != nil {
 			jsonError(w, err.Error(), 500)
@@ -1269,39 +1289,10 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	cols, err := rows.Columns()
+	result, err := scanQueryRows(rows)
 	if err != nil {
 		jsonError(w, err.Error(), 500)
 		return
-	}
-
-	var result []map[string]any
-	for rows.Next() {
-		columns := make([]any, len(cols))
-		columnPointers := make([]any, len(cols))
-		for i := range columns {
-			columnPointers[i] = &columns[i]
-		}
-		if err := rows.Scan(columnPointers...); err != nil {
-			jsonError(w, err.Error(), 500)
-			return
-		}
-
-		rowMap := make(map[string]any)
-		for i, colName := range cols {
-			val := columns[i]
-			b, ok := val.([]byte)
-			if ok {
-				rowMap[colName] = string(b)
-			} else {
-				rowMap[colName] = val
-			}
-		}
-		result = append(result, rowMap)
-	}
-
-	if result == nil {
-		result = []map[string]any{}
 	}
 	jsonOK(w, result)
 }

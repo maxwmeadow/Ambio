@@ -1787,7 +1787,9 @@ to API-key billing or another account. Setup and live-account validation:
   from the target checkout's overlay. An agent's reads reuse one kept
   shadow map until a broadcast announces a change (`hub.Changes`,
   `keptShadow`, 8 s at most). The change counter is sampled after capturing
-  the live branch and before reading the stored layers. Undo puts an edit back on the map it was made on
+  the live branch and before reading the stored layers. `/api/query` with a
+  `branch` reads that branch's map by name (`namedBranchTarget`), with the checks
+  an edit gets and no fallback to the live map. Undo puts an edit back on the map it was made on
   (`undoGroups`). Meaning writes and undo hold the workspace branch lock
   through target selection and application. An omitted working directory
   targets the Floor. An explicit directory must exist in an active root,

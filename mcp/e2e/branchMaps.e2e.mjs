@@ -82,6 +82,35 @@ test('an agent in a worktree edits its own branch\'s map, and merging the code b
     assert.equal((await query('SELECT name FROM systems WHERE id = ?', [storage]))[0].name, 'Storage')
     assert.equal((await query('SELECT name FROM systems WHERE id = ?', [storage], agentDir))[0].name, 'Persistence')
 
+    // Another agent's map is read by its branch's name, from anywhere in the
+    // project, and says whose it is. Nothing falls back to another map.
+    const read = (client, args) => client.callTool('get_architecture', args)
+    const named = await read(harness.client, { branch: 'agent/rename' })
+    assert.equal(named.isError, false, named.text)
+    assert.match(named.text, /^Branch agent\/rename's map:/)
+    assert.match(named.text, /Persistence/)
+    assert.doesNotMatch(named.text, /\bStorage\b/)
+    const opened = await read(harness.client, { scope: 'system', path: 'Persistence', branch: 'agent/rename' })
+    assert.equal(opened.isError, false, opened.text)
+    assert.match(opened.text, /Links come from the code of main/)
+    assert.match((await read(harness.client, { scope: 'find', query: 'pool', branch: 'agent/rename' })).text, /Persistence/)
+    const bin = await read(harness.client, { scope: 'unclassified', branch: 'agent/rename' })
+    assert.equal(bin.payload.branch, 'agent/rename')
+    const crossed = await read(harness.client, { scope: 'cross_dependencies', branch: 'main' })
+    assert.equal(crossed.isError, false, crossed.text)
+    assert.doesNotMatch(crossed.text, /Links come from/)
+    const other = await harness.createClient({ AMBIO_WORKSPACE_ID: workspaceId }, agentDir)
+    try {
+      assert.match((await read(other, { branch: 'main' })).text, /\bStorage\b/)
+      assert.match((await read(other, {})).text, /Persistence/)
+    } finally { other.close() }
+    const missing = await read(harness.client, { branch: 'agent/gone' })
+    assert.equal(missing.isError, true)
+    assert.match(missing.payload.error, /no open checkout is on branch "agent\/gone".*agent\/rename, main/)
+    const listed = await read(harness.client, { scope: 'branches' })
+    assert.ok(listed.payload.branches.every(branch => branch.folder), listed.text)
+    assert.equal((await query('SELECT name FROM systems WHERE id = ?', [storage]))[0].name, 'Storage')
+
     // The branch's code merges into main: its map comes with it.
     write(agentDir, 'src/storage/store.ts', 'export const store = () => 2\n')
     git(agentDir, 'commit', '-qam', 'agent work')

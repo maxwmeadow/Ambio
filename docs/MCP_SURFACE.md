@@ -159,6 +159,13 @@ with the request as its goal and the agent's final answer as its summary
 (`electron/turnSessions.ts`). A mapping session saves its notes
 with `edit_systems` op `note`.
 
+`get_architecture` reads the map of the branch the agent works on. `branch`
+reads another open branch's map instead, for `outline`, `find`, `system`,
+`cross_dependencies` and `unclassified`, so an agent can compare the maps of the
+agents it started. It is read-only (`edit_systems` has no such option), says
+whose map answered, and fails rather than answer from a different map. Links are
+read from the code on the Floor, which the answer says.
+
 With `get_architecture(scope: "branches")`, use `repository` for a nested
 repository's branch review. The optional `id` selects a branch currently
 checked out there or in one of its linked worktrees.

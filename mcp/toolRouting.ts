@@ -49,6 +49,9 @@ const ARCHITECTURE_SCOPES: Record<string, string> = {
   branches: 'get_branches',
 }
 
+/** The scopes that read a map, which `branch` can take from another branch. */
+const BRANCH_SCOPES = new Set(['outline', 'overview', 'find', 'system', 'cross_dependencies', 'unclassified'])
+
 /** Architecture curation. Agents keep the map true; that is the product. */
 const SYSTEM_OPS: Record<string, string> = {
   propose: 'propose_architecture',
@@ -144,6 +147,11 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
       const scope = (args.scope as string) ?? 'outline'
       const tool = ARCHITECTURE_SCOPES[scope]
       if (!tool) throw opError('get_architecture', scope, ARCHITECTURE_SCOPES)
+      // Refused, not ignored: an answer from the wrong branch's map would look right.
+      if (args.branch !== undefined && (typeof args.branch !== 'string' || !args.branch.trim())) throw new Error('branch must be the name of a branch.')
+      if (args.branch !== undefined && !BRANCH_SCOPES.has(scope)) {
+        throw new Error(`get_architecture: branch works with ${[...BRANCH_SCOPES].filter(name => name !== 'overview').join(', ')}.${scope === 'branches' ? ' To review a branch\'s changes, pass it as id.' : ''}`)
+      }
       // One `id`/`ids` pair on the surface, spread onto whatever each legacy
       // read happens to call it. The agent should not have to know.
       return {
@@ -162,6 +170,7 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
           path: args.path,
           query: args.query,
           files: args.files,
+          branch: args.branch?.trim(),
         }),
       }
     }

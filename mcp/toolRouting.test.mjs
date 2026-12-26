@@ -39,6 +39,12 @@ test('one id is spread onto whatever the legacy read calls it', () => {
   const system = routeTool('get_architecture', { scope: 'system_files', id: 's1' })
   assert.equal(system.args.systemId, 's1')
 
+  // Another branch's map is read where there is one, and never ignored elsewhere.
+  assert.equal(routeTool('get_architecture', { branch: 'agent/one' }).args.branch, 'agent/one')
+  assert.throws(() => routeTool('get_architecture', { scope: 'infra', branch: 'agent/one' }), /branch works with outline/)
+  assert.throws(() => routeTool('get_architecture', { scope: 'branches', branch: 'agent/one' }), /pass it as id/)
+  assert.throws(() => routeTool('get_architecture', { branch: '' }), /name of a branch/)
+
   const node = routeTool('get_architecture', { scope: 'node', id: 'n1' })
   assert.equal(node.args.id, 'n1')
 

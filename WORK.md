@@ -690,6 +690,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - 2026-12-25 `compaction-in-place` A compaction is a line in the turn's work at the moment it happened, desktop and phone, not a note under it (Max). (`main`)
 - 2026-12-25 `git-init-while-opening` A `git init` between the open's read of a folder and the start of its watch is noticed at once, not at the next safety refresh (it failed `TestGitInitInAnOpenFolderStartsBranchTracking` under load). (`main`)
 - 2026-12-25 `compacting-flag` A context reading that lands during a compaction no longer clears "Compacting the conversation…". (`main`)
+- 2026-12-25 `read-another-branchs-map` An agent names an open branch in `get_architecture` to read that branch's map, read-only and with no fallback (Max). (`main`)
 - 2026-12-25 `tool-lines` One row layout for single and grouped tool calls, one line each and opened in full, desktop and phone (Max). (`main`)
 - 2026-12-25 `memory-close-mark` The shared panel close button centres its own mark; Memory's left-aligned buttons had moved it. (`main`)
 - 2026-12-25 `no-branches-on-map` Branch tabs, the branch badge and their setting removed from the map (Max); map label, switch notice and merge notices restyled to match the bins. The phone has no map, so nothing changes there. (`main`)

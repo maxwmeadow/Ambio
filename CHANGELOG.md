@@ -13,6 +13,7 @@ leave out details they would never look for.
 
 ### New
 
+- **Agents can read each other's maps.** Ask your main session about the maps of the agents it started: it reads each one's branch, as it stands, without changing it or what you see.
 - **Switch agents in a team's conversation.** Choose another team or a single agent from the message box, on the desktop or your phone, without starting over. A single agent can take over once the team's tasks have finished.
 
 ### Changed

@@ -563,12 +563,13 @@ type branchTarget struct {
 }
 
 // An omitted working folder deliberately targets the Floor. A supplied
-// folder must resolve positively before an edit can use either map.
-func (s *Server) branchTargetFor(sqlDB *sql.DB, workspaceID, cwd string, write bool) (*branchTarget, error) {
+// folder must resolve positively before an edit can use either map; `strict`
+// also checks that the folder still holds the branch the project recorded.
+func (s *Server) branchTargetFor(sqlDB *sql.DB, workspaceID, cwd string, strict bool) (*branchTarget, error) {
 	if cwd == "" {
 		return nil, nil
 	}
-	if write {
+	if strict {
 		info, err := os.Stat(cwd)
 		if err != nil || !filepath.IsAbs(cwd) || !info.IsDir() {
 			return nil, errors.New("the working folder is unavailable. Reopen the intended checkout and try again")
@@ -585,12 +586,12 @@ func (s *Server) branchTargetFor(sqlDB *sql.DB, workspaceID, cwd string, write b
 	if err != nil {
 		return nil, err
 	}
-	if write {
+	if strict {
 		if err := verifyBindings(sqlDB, root); err != nil {
 			return nil, err
 		}
 	}
-	if root.ID == floor.ID && (!write || branchKey(root) == "") {
+	if root.ID == floor.ID && (!strict || branchKey(root) == "") {
 		return nil, nil
 	}
 	key := branchKey(root)
@@ -601,7 +602,7 @@ func (s *Server) branchTargetFor(sqlDB *sql.DB, workspaceID, cwd string, write b
 	if key == "" || state == nil || state.LiveBranch != branchKey(floor) {
 		return nil, errors.New("the checkout and its map are still switching. Try again once the map is ready")
 	}
-	if write {
+	if strict {
 		checkout, err := gitworktree.Locate(root.Path)
 		if err != nil {
 			return nil, errors.New("the target checkout is no longer available")
@@ -615,6 +616,31 @@ func (s *Server) branchTargetFor(sqlDB *sql.DB, workspaceID, cwd string, write b
 		return nil, nil
 	}
 	return &branchTarget{key: key, root: root, floor: floor}, nil
+}
+
+// namedBranchTarget finds another branch's map by the branch's name, for an
+// agent comparing its work with others'. It never settles for a different
+// map: a branch no open checkout is on is an error that names those that are.
+func (s *Server) namedBranchTarget(sqlDB *sql.DB, workspaceID, branch string) (*branchTarget, error) {
+	roots, err := db.GetActiveRoots(sqlDB, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	var open []string
+	for _, root := range roots {
+		if root.Branch == "" || root.Branch == gitworktree.DetachedBranch {
+			continue
+		}
+		if root.Branch == branch {
+			return s.branchTargetFor(sqlDB, workspaceID, root.Path, true)
+		}
+		open = append(open, root.Branch)
+	}
+	if len(open) == 0 {
+		return nil, errors.New("this project has no branches whose maps can be read by name")
+	}
+	sort.Strings(open)
+	return nil, fmt.Errorf("no open checkout is on branch %q. Branches with a map to read: %s", branch, strings.Join(open, ", "))
 }
 
 // shadowFor opens a shadow map holding the target branch's map and its files.
