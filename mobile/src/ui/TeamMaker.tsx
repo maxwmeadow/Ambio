@@ -8,7 +8,7 @@
  */
 import { useState, type ReactNode } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
-import { AMBIO_CHAT_CLIENT, DEFAULT_ROLES, suggestedTeamName, TEAM_LIMITS, type TeamMember } from '@shared/agentTeams.ts'
+import { AMBIO_CHAT_CLIENT, DEFAULT_ROLES, namedByAmbio, suggestedTeamName, TEAM_LIMITS, type TeamMember } from '@shared/agentTeams.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import type { TeamDraft, TeamEdit } from '@shared/remote/teams.ts'
 import { useConnection } from '../remote/connection'
@@ -66,8 +66,9 @@ export function useTeamMaker({ agents, onMade }: { agents: AgentRouteView[]; onM
   const nameFrom = (from: TeamMember, role?: { id: string; name: string; member: TeamMember }) => suggestedTeamName(from, role, ({ client: id, model }) =>
     modelsOf(id).find(item => item.id === model)?.label ?? agents.find(item => item.client === id)?.label ?? agentName(id))
   const suggestion = nameFrom(lead, roles.find(role => role.on))
-  // A suggested name goes on following the lineup; one the person typed is theirs.
-  const follows = !renamed && !!editing && editing.name === nameFrom(editing.lead, editing.roles[0])
+  // A name Ambio gave goes on following the lineup; one the person typed is theirs.
+  const follows = !renamed && !!editing && (editing.autoName ?? (editing.name === nameFrom(editing.lead, editing.roles[0])
+    || namedByAmbio(editing, agents.flatMap(item => [item.label, ...item.models.map(model => model.label)]))))
   const shownName = follows ? suggestion : name
   const ready = !!lead.client && roles.some(role => role.on)
   const save = async () => {
@@ -75,8 +76,9 @@ export function useTeamMaker({ agents, onMade }: { agents: AgentRouteView[]; onM
     tap()
     setSaving(true)
     setError('')
+    const chosen = shownName.trim() || suggestion
     const team: TeamDraft = {
-      ...(editing ? { id: editing.id, updatedAt: editing.updatedAt } : {}), name: shownName.trim() || suggestion, lead,
+      ...(editing ? { id: editing.id, updatedAt: editing.updatedAt } : {}), name: chosen, autoName: follows || chosen === suggestion, lead,
       roles: roles.filter(role => role.on).map(role => ({ id: role.id, name: role.name, member: role.member })),
       maxChildren: tasks, isolation: worktree ? 'worktree' : 'shared',
     }

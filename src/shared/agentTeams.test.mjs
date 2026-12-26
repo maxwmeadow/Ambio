@@ -114,3 +114,15 @@ test('a team is named from its lead and first role', async () => {
   assert.equal(suggestedTeamName({ client: 'codex' }, undefined, who), 'codex plans')
   assert.equal(suggestedTeamName({ client: 'x'.repeat(500) }, undefined, who).length, TEAM_LIMITS.name)
 })
+
+test('a name Ambio gave a team is told from one the person typed', async () => {
+  const { namedByAmbio } = await import('./agentTeams.ts')
+  const labels = ['Claude Code CLI', 'Codex CLI', 'Opus 5.6', 'Gemini Helium', 'GPT-6.3-Astra']
+  const named = (name, autoName) => namedByAmbio({ name, autoName }, labels)
+  // Saved before Ambio kept it, by a version whose models had other names.
+  for (const name of ['Opus plans, Gemini 4 Hydrogen builds', 'GPT-5 plans', 'Claude Code CLI plans, Codex CLI helps']) assert.equal(named(name), true, name)
+  for (const name of ['Mine', '', 'Max plans, Bob builds', 'Opus plans everything', 'My Opus plans, Gemini builds', 'Opus plans, Gemini builds fast']) assert.equal(named(name), false, name)
+  // Once kept, that is what counts.
+  assert.equal(named('Opus plans, Gemini builds', false), false)
+  assert.equal(named('Anything', true), true)
+})

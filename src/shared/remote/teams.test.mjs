@@ -61,3 +61,15 @@ test('the phone keeps a conversation with its team, and hands one agent\'s conve
   assert.equal(runClient(agents[2], { ...led, client: 'codex' }), 'codex')
   assert.equal(runClient({ ...offered, team: { ...offered.team, leadSeat: { client: 'ambio-chat', connection: 'a' } } }), '@chat')
 })
+
+test('a team edited on the phone keeps who named it', async () => {
+  const { teamForEditing, teamFromDraft } = await import('./teams.ts')
+  const saved = { id: 't', name: 'Opus plans', autoName: true, lead: [{ client: 'claude-code' }], roles: [{ id: 'executor', name: 'Executor', purpose: '', candidates: [{ client: 'codex' }] }], maxChildren: 3, isolation: 'shared', createdAt: 1, updatedAt: 1 }
+  const edit = teamForEditing(saved)
+  assert.equal(edit.autoName, true)
+  assert.equal(teamFromDraft({ ...edit, name: 'Mine', autoName: false }, saved).autoName, false)
+  // A phone app that does not say.
+  const { autoName, ...old } = edit
+  assert.equal(teamFromDraft(old, saved).autoName, true)
+  assert.equal(teamFromDraft({ ...old, name: 'Mine' }, saved).autoName, undefined)
+})

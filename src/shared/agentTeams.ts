@@ -36,6 +36,8 @@ export interface TeamRole {
 export interface AgentTeam {
   id: string
   name: string
+  /** Ambio named it, so the name follows the lineup; false when the person typed it. Unset on teams saved before this was kept (`namedByAmbio`). */
+  autoName?: boolean
   /** The lead and its backups, in order. */
   lead: TeamMember[]
   /** Optional guidance for the lead and its backups. */
@@ -66,6 +68,7 @@ export function roleSlug(name: string): string {
 export function validateTeam(team: AgentTeam, clients: ReadonlySet<string>): string | undefined {
   if (!team.name.trim()) return 'Give the team a name.'
   if (team.name.length > TEAM_LIMITS.name) return `Keep the name under ${TEAM_LIMITS.name} characters.`
+  if (team.autoName !== undefined && typeof team.autoName !== 'boolean') return 'That team cannot be read.'
   if (team.leadInstructions !== undefined && (typeof team.leadInstructions !== 'string' || team.leadInstructions.length > TEAM_LIMITS.message)) {
     return `Enter a lead message of up to ${TEAM_LIMITS.message} characters.`
   }
@@ -245,7 +248,6 @@ export function teamClientIds(team: AgentTeam, usable: (member: TeamMember) => b
   return ids
 }
 
-/** Every client that may work in a team, backups included. */
 const ROLE_VERBS: Record<string, string> = { executor: 'builds', reviewer: 'reviews', researcher: 'researches' }
 
 /** "Opus plans, Gemini builds": a name from the lead and the first role, offered until the person types their own. */
@@ -255,6 +257,24 @@ export function suggestedTeamName(lead: TeamMember, role: { id: string; name: st
   return `${who(lead)} plans${helper}`.slice(0, TEAM_LIMITS.name)
 }
 
+/** What a label's name starts with, whatever its version: "Opus 5.6" and "Opus" are both opus. */
+const family = (label: string) => /^[^\W\d_]+/u.exec(label.trim())?.[0].toLowerCase()
+
+/**
+ * Whether Ambio named a team. Teams saved before that was kept are told by the
+ * name itself: worded as suggestedTeamName words one, about agents or models
+ * there are (`labels`), even of a version since replaced. Any other is the
+ * person's.
+ */
+export function namedByAmbio(team: { name: string; autoName?: boolean }, labels: Iterable<string>): boolean {
+  if (team.autoName !== undefined) return team.autoName
+  const parts = /^(.+?) plans(?:, (.+) (?:builds|reviews|researches|helps))?$/.exec(team.name)
+  if (!parts) return false
+  const families = new Set([...labels].map(family))
+  return parts.slice(1).every(part => part === undefined || !!family(part) && families.has(family(part)))
+}
+
+/** Every client that may work in a team, backups included. */
 export const teamClients = (team: AgentTeam): string[] => [...new Set([...team.lead, ...team.roles.flatMap(role => role.candidates)].map(member => member.client))]
 
 /** The team session whose tasks were handed out in a conversation, whether or not a team still leads it. */

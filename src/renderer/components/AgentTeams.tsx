@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CLI_CLIENTS, type DeliveryHost, type ModelOption } from '../../shared/agentDelivery'
 import { chatModelOptions, type ChatProvider } from '../../shared/agentChat'
 import {
-  AMBIO_CHAT_CLIENT, DEFAULT_ROLES, suggestedTeamName, TEAM_LIMITS, newTeam, teamClients,
+  AMBIO_CHAT_CLIENT, DEFAULT_ROLES, namedByAmbio, suggestedTeamName, TEAM_LIMITS, newTeam, teamClients,
   type AgentTeam, type TeamMember, type TeamRole, type TeamSession,
 } from '../../shared/agentTeams'
 import { refreshAgentModelCatalog, useAgentModelCatalogs } from '../store/agentModelCatalog'
@@ -186,20 +186,23 @@ function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
   team: AgentTeam; clients: TeamClients; onDone: () => void; onChange: (team: AgentTeam) => void; onSetUp?: (client: string) => void
 }) {
   const [edited, setTeam] = useState(initial)
-  const [renamed, setRenamed] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [newRoleId, setNewRoleId] = useState<string>()
-  const models = useTeamModels([initial, edited], clients)
+  // A team saved before Ambio kept who named it is told by the agents and models there are.
+  const unsaid = !!initial.name && initial.autoName === undefined
+  const models = useTeamModels([initial, edited], clients, unsaid)
   const who = (member: TeamMember) => {
     const model = member.model && models.options(member).find(item => item.id === member.model)
     return model ? model.label : member.client === AMBIO_CHAT_CLIENT ? clients.connectionName(member.connection ?? '') : clients.clientName(member.client)
   }
   const suggestion = suggestedName(edited, who)
-  // A name Ambio suggested goes on following the lineup; one the person typed is theirs.
-  const follows = !renamed && !!initial.name && initial.name === suggestedName(initial, who)
-  const team = follows ? { ...edited, name: suggestion } : edited
+  // A name Ambio gave goes on following the lineup; one the person typed is theirs.
+  const automatic = edited.autoName ?? (unsaid && (initial.name === suggestedName(initial, who) || namedByAmbio(initial, models.labels)))
+  // Until a chosen model's name has been read, the name it has stays.
+  const named = [edited.lead[0], edited.roles[0]?.candidates[0]].every(member => !member?.model || !models.reading(member))
+  const team = automatic && named ? { ...edited, name: suggestion } : edited
   useEffect(() => { onChange(team) }, [edited, team.name])
   const update = (patch: Partial<AgentTeam>) => { setTeam(current => ({ ...current, ...patch })); setError('') }
   const setRole = (id: string, patch: Partial<Pick<TeamRole, 'name' | 'purpose' | 'candidates'>>) => {
@@ -222,14 +225,15 @@ function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
     setSaving(true)
     // Its conversations take the change: anyone new on the team runs there at the level the person set for that agent.
     const access = Object.fromEntries(teamClients(team).flatMap(client => { const level = rememberedAccess(client); return level ? [[client, level] as const] : [] }))
-    try { await window.ambio.saveTeam({ ...team, name: team.name.trim() || suggestion }, access); onDone() }
+    const name = team.name.trim() || suggestion
+    try { await window.ambio.saveTeam({ ...team, name, autoName: automatic || name === suggestion }, access); onDone() }
     catch (failure) { setError(cleanError(failure)) } finally { setSaving(false) }
   }
   return <section className="ambio-teams__editor" aria-label={team.id ? `Edit ${team.name}` : 'New team'}>
     <SettingsHead title={team.id ? 'Edit team' : 'New team'} />
     <label className="ambio-teams__name">
       <span>Team name</span>
-      <input value={team.name} maxLength={TEAM_LIMITS.name} placeholder={suggestion} autoFocus={!team.id} onChange={event => { setRenamed(true); update({ name: event.target.value }) }} />
+      <input value={team.name} maxLength={TEAM_LIMITS.name} placeholder={suggestion} autoFocus={!team.id} onChange={event => update({ name: event.target.value, autoName: false })} />
     </label>
 
     <ol className="ambio-teams__lineup" aria-label="Who does what">
@@ -331,11 +335,18 @@ function TeamMessage({ label, value, placeholder, onChange }: {
 }
 
 /** Use the same CLI catalogs as Message Agent, scoped to the members shown here. */
-function useTeamModels(teams: readonly AgentTeam[], clients: TeamClients) {
+function useTeamModels(teams: readonly AgentTeam[], clients: TeamClients, everyClient = false) {
   const members = teams.flatMap(team => [...team.lead, ...team.roles.flatMap(role => role.candidates)])
-  const catalogs = useAgentModelCatalogs(members.filter(member => member.client !== AMBIO_CHAT_CLIENT && clients.usable(member)).map(member => member.client))
+  const catalogs = useAgentModelCatalogs(everyClient ? clients.hosts.filter(host => host.available).map(host => host.id)
+    : members.filter(member => member.client !== AMBIO_CHAT_CLIENT && clients.usable(member)).map(member => member.client))
   return {
     catalogs,
+    /** What the clients, connections and models read so far are called. */
+    labels: [...CLI_CLIENTS, ...clients.hosts, ...Object.values(catalogs).flatMap(catalog => catalog?.options ?? [])].map(item => item.label)
+      .concat(clients.providers.map(provider => provider.name)),
+    /** Its client's models are not known yet. */
+    reading: (member: TeamMember) => member.client === AMBIO_CHAT_CLIENT ? !clients.providers.length
+      : !clients.hosts.length || clients.usable(member) && !catalogs[member.client]?.options.length && !catalogs[member.client]?.error,
     options(member: TeamMember): ModelOption[] {
       if (member.client !== AMBIO_CHAT_CLIENT) return catalogs[member.client]?.options ?? []
       const provider = clients.providers.find(item => item.id === member.connection)

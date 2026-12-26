@@ -131,6 +131,7 @@ export interface TeamDraft {
   /** The saved team's `updatedAt` this change started from. */
   updatedAt?: number
   name: string
+  autoName?: boolean
   lead: TeamMember
   roles: Array<{ id?: string; name: string; purpose?: string; member: TeamMember }>
   maxChildren: number
@@ -142,6 +143,7 @@ export interface TeamEdit {
   id: string
   updatedAt: number
   name: string
+  autoName?: boolean
   lead: TeamMember
   roles: Array<{ id: string; name: string; member: TeamMember }>
   maxChildren: number
@@ -151,7 +153,7 @@ export interface TeamEdit {
 export function teamForEditing(team: AgentTeam): TeamEdit {
   const shown = ({ client, model, thinking }: TeamMember): TeamMember => ({ client, ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) })
   return {
-    id: team.id, updatedAt: team.updatedAt, name: team.name, lead: shown(team.lead[0]!),
+    id: team.id, updatedAt: team.updatedAt, name: team.name, ...(team.autoName !== undefined ? { autoName: team.autoName } : {}), lead: shown(team.lead[0]!),
     roles: team.roles.map(role => ({ id: role.id, name: role.name, member: shown(role.candidates[0]!) })),
     maxChildren: team.maxChildren, isolation: team.isolation,
   }
@@ -189,9 +191,12 @@ export function teamFromDraft(value: unknown, saved?: AgentTeam): AgentTeam | st
     roles.push({ id, name: role.name, purpose, candidates: withBackups(who, before?.candidates) })
   }
   const isolation = value.isolation === 'worktree' ? 'worktree' : 'shared'
+  // A phone too old to say who named the team leaves that as it was, unless it changed the name.
+  const autoName = typeof value.autoName === 'boolean' ? value.autoName : value.name === saved?.name ? saved.autoName : undefined
   const maxChildren = typeof value.maxChildren === 'number' ? value.maxChildren : 3
   return {
     id: saved?.id ?? '', name: value.name, lead: withBackups(lead, saved?.lead), roles, maxChildren, isolation, createdAt: 0, updatedAt: 0,
+    ...(autoName !== undefined ? { autoName } : {}),
     ...(saved?.leadInstructions !== undefined ? { leadInstructions: saved.leadInstructions } : {}),
   }
 }
