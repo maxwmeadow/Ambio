@@ -142,7 +142,13 @@ function MapMatters() {
       {pausedMerges(view).map(branch => (
         <div key={branch.branch} className="ambio-branch-notice" data-kind="error">
           <span className="ambio-branch-notice__label">Map merge paused</span>
-          <p><strong>{branchLabel(branch.branch)}</strong> into {branchLabel(branch.parent)}. {branch.mergeError}</p>
+          <p><strong>{branchLabel(branch.branch)}</strong> into {branchLabel(branch.into || branch.parent)}. {branch.mergeError}</p>
+          {/* Nested repositories name no place: a file that is not there cannot be placed by hand. */}
+          {branch.into && (
+            <div className="ambio-branch-notice__actions">
+              <button type="button" disabled={!!busy} onClick={() => { void act(branch.branch, () => useBranchMapStore.getState().merge(branch.branch, branch.into, branch.revision)) }}>Bring them in now</button>
+            </div>
+          )}
         </div>
       ))}
       {conflicts.length > 0 && (
@@ -169,9 +175,9 @@ function MapMatters() {
       {goneBranches(view).map(branch => (
         <div key={branch.revision ?? branch.branch} className="ambio-branch-notice" data-kind="gone">
           <span className="ambio-branch-notice__label">{branch.branch.startsWith('archive:') ? 'Previous map' : 'Branch gone'}</span>
-          <p><strong>{branchLabel(branch.branch)}</strong> {branch.branch.startsWith('archive:') ? 'has saved map changes outside' : 'is no longer in Git, and its map changes never reached'} {branchLabel(branch.parent || view.root || '')}. {mapChangeSummary(branch)}. {branch.mergeError}</p>
+          <p><strong>{branchLabel(branch.branch)}</strong> {branch.branch.startsWith('archive:') ? 'has saved map changes outside' : 'is no longer in Git, and its map changes never reached'} {branchLabel(branch.into || branch.parent || view.root || '')}. {mapChangeSummary(branch)}. {branch.mergeError}</p>
           <div className="ambio-branch-notice__actions">
-            <button type="button" disabled={!!busy} onClick={() => { void act(branch.branch, () => useBranchMapStore.getState().merge(branch.branch, undefined, branch.revision)) }}>Bring them in</button>
+            <button type="button" disabled={!!busy} onClick={() => { void act(branch.branch, () => useBranchMapStore.getState().merge(branch.branch, branch.into, branch.revision)) }}>Bring them in</button>
             <button type="button" disabled={!!busy} onClick={() => { void act(branch.branch, () => useBranchMapStore.getState().dismiss(branch.branch, branch.revision)) }}>Set aside</button>
           </div>
         </div>

@@ -55,7 +55,7 @@ const BRANCH_MAPS = (fixture: Fixture) => ({
     ...(fixture.nested && fixture.gone ? ['First draft', 'Later draft'].map((name, index) =>
       summary({ branch: 'web / previous checkout', parent: 'web / main', gone: true, revision: 'version-' + index, renamed: { sys_canvas: name } })) : []),
     summary({ branch: 'main', parent: '', rootIds: ['root_demo'] }),
-    summary({ branch: 'codex/retry-checkout', rootIds: ['root_agent'], systems: ['sys_canvas'], renamed: { sys_canvas: 'Canvas Shell' }, mergeError: fixture.mergeError }),
+    summary({ branch: 'codex/retry-checkout', rootIds: ['root_agent'], systems: ['sys_canvas'], renamed: { sys_canvas: 'Canvas Shell' }, mergeError: fixture.mergeError, into: fixture.mergeError ? 'main' : undefined }),
     ...(fixture.gone && !fixture.nested ? [summary({ branch: fixture.previousMap ?? 'spike/old-idea', gone: true, systems: ['sys_daemon'], renamed: { sys_daemon: 'Engine' } })] : []),
   ],
   conflicts: fixture.conflicts,
@@ -609,6 +609,10 @@ test('a background merge failure is visible without claiming success', async () 
   await expect(notice).toHaveCount(0)
   await expect(button).toBeFocused()
   await expect(button).toContainText('Merge paused')
+  // What still waits can be brought in by hand, where the notice says it goes.
+  await button.click()
+  await notice.getByRole('button', { name: 'Bring them in now' }).click()
+  await expect.poll(() => mergeRequests).toEqual([{ workspaceId: 'demo', branch: 'codex/retry-checkout', into: 'main' }])
 })
 
 test('a previous map can be recovered without selecting the new branch with its name', async () => {

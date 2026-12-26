@@ -128,6 +128,15 @@ test('an agent can curate the architecture map', async () => {
   const systemId = created.payload?.systemId ?? created.payload?.id
   assert.ok(systemId, `create returned no id: ${created.text}`)
 
+  // The files listed on create go into the system; one the map lacks is named.
+  const known = harness.snapshot.files.find(file => !file.systemId)
+  const filled = await client.callTool('edit_systems', { op: 'create', name: 'HarnessFilled', filePaths: [known.relPath, 'no/such/file.ts'] })
+  assert.equal(filled.isError, false, filled.text)
+  assert.deepEqual([filled.payload.assignedCount, filled.payload.notFound], [1, ['no/such/file.ts']], filled.text)
+  const placed = await client.callTool('get_architecture', { scope: 'find', files: [known.relPath] })
+  assert.match(placed.text, /HarnessFilled/)
+  await client.callTool('edit_systems', { op: 'delete', systemId: filled.payload.systemId })
+
   const renamed = await client.callTool('edit_systems', {
     op: 'update', systemId, name: 'HarnessRenamed', color: '#3b6ea5',
   })

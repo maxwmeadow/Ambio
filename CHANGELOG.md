@@ -33,6 +33,9 @@ leave out details they would never look for.
 - **An agent that is thinking no longer looks stopped.** Ambio shows what Claude is thinking, says when it is still writing a long command, and always says how long it has been quiet, on the desktop and your phone. Its cursor stays on the map until its turn ends.
 - **Your team's results no longer appear as a long message from you** when they reach the lead while it works. The finished task shows as one line in the lead's work, at the point it came back, on the desktop and your phone.
 - **Agents no longer stay on the map after they finish.** An agent could sit there thinking, without its session's name, when you came back to Ambio after a while in another app.
+- **Map changes follow merged code.** They now arrive on whichever branch the code was merged into, also when a file was edited again before or after the merge. Changes from branches you already merged come in by themselves the next time you open the project. If something still waits, the map's button says which file and lets you bring it in now.
+- **Files an agent lists for a new system go into it.** They used to be left out, so the system stayed empty.
+- **An agent that links its work to a plan you have not approved is told so,** instead of "message not found".
 - **Sheets are laid out like the map.** Systems on a sheet sit together at sizes you can read, and never cover each other. They used to be scattered across the space the rest of the map leaves, some of them tiny.
 - **A lead remembers its team in long conversations.** When its agent summarises the conversation to make room, your next message reminds it which roles it has. Leads also hand over a little more of the work.
 - **An agent changing a system goes to that system** on the map, also when it names it instead of pointing at it.

@@ -15,7 +15,7 @@ var auditAgent = db.MeaningActor{Kind: "agent", Agent: "audit"}
 func TestGitReadinessFailedMerge(t *testing.T) {
 	f := newBranchMapFixture(t)
 	editMap(t, f.server, f.agent, auditAgent,
-		db.MeaningEdit{Op: db.MeaningCreate, SystemID: "from-agent", Name: "Billing"},
+		db.MeaningEdit{Op: db.MeaningRename, SystemID: f.platform, Name: "Billing"},
 		db.MeaningEdit{Op: db.MeaningCreate, SystemID: "independent", Name: "Independent"})
 	editMap(t, f.server, "", auditHuman, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "from-main", Name: "Billing"})
 	d := mustDB(t, f.server)
@@ -50,7 +50,7 @@ func TestGitReadinessFailedMerge(t *testing.T) {
 	if _, err := f.server.mergeBranchMap(d, "ws", "agent", "main"); err != nil {
 		t.Fatal(err)
 	}
-	if liveSystemName(t, f.server, "independent") != "Independent" || liveSystemName(t, f.server, "from-agent") != "Billing" {
+	if liveSystemName(t, f.server, "independent") != "Independent" || liveSystemName(t, f.server, f.platform) != "Billing" {
 		t.Fatal("retry did not bring in both changes")
 	}
 	if mergeError() != "" {

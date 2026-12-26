@@ -57,8 +57,7 @@ func TestGitReadinessUncommittedFiles(t *testing.T) {
 		}
 	}
 	assertWaiting(f.server)
-	// Reopening the project and reusing the same path for unrelated code
-	// must not promote the original decision.
+	// Reopening the project must not promote the original decision.
 	f.server.closeDB("ws")
 	s := openCheckoutServer(t, f.server.dataDir, f.repo)
 	t.Cleanup(func() { s.closeDB("ws") })
@@ -72,12 +71,13 @@ func TestGitReadinessUncommittedFiles(t *testing.T) {
 		settleCheckout(s)
 		pollMapMerges(t, s)
 	}
-	mergeFile("package sample\nfunc Different() {}\n", "reuse the path")
 	assertWaiting(s)
-	mergeFile(original, "commit the mapped file")
+	// An agent goes on changing a file it placed. The version it commits
+	// brings the decision with it (Max, 2026-12-26).
+	mergeFile("package sample\nfunc Finished() {}\n", "commit the mapped file")
 	if view := branchMapsView(t, s); len(view["conflicts"].([]any)) != 0 || liveSystemName(t, s, "unfinished") == "" {
 		maps, _ := db.GetBranchMaps(mustDB(t, s), "ws")
-		t.Fatalf("retry did not apply the exact committed version: %v, agent %v, main %v", view, maps["agent"].Layer, maps["main"].Layer)
+		t.Fatalf("retry did not apply the committed version: %v, agent %v, main %v", view, maps["agent"].Layer, maps["main"].Layer)
 	}
 	waitForWorktreeTest(t, "committed file assigned on main", func() bool {
 		rows := branchQuery(t, s, "", "SELECT system_id FROM files WHERE rel_path='local.go'")
@@ -119,6 +119,10 @@ func TestBranchDependenciesTrackedMember(t *testing.T) {
 	for _, raw := range branchMapsView(t, f.server)["branches"].([]any) {
 		row := raw.(map[string]any)
 		if message, _ := row["mergeError"].(string); row["branch"] == "agent" && strings.Contains(message, "api.go") {
+			// The person can bring it in anyway.
+			if response := postBranchJSON(t, f.server.handleBranchMapMerge, "/api/branch-maps/merge", map[string]any{"workspaceId": "ws", "branch": "agent", "into": row["into"]}); row["into"] != "main" || response.Code != 200 || liveSystemName(t, f.server, f.platform) != "Pending" {
+				t.Fatalf("bring in now into %v: %s", row["into"], response.Body.String())
+			}
 			return
 		}
 	}
@@ -154,8 +158,8 @@ func TestBranchDependenciesReceivingFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Even a legacy assignment with no saved ID must respect the parent's
-	// local work and any new commit it makes at the same path.
+	// The branch's code arrived. What the parent does to the file afterwards,
+	// committed or not, is newer work and never holds the map back.
 	main := db.BranchMap{Branch: "main"}
 	feature := db.BranchMap{Branch: "feature", Parent: "main", Layer: db.MapLayer{"f/api.go": {To: "api"}}}
 	roots := []db.Root{{Path: repo, Branch: "main"}}
@@ -171,12 +175,18 @@ func TestBranchDependenciesReceivingFile(t *testing.T) {
 	}
 	check(false)
 	writeCheckoutFile(t, repo, "api.go", "package sample\nfunc Different() {}\n")
-	check(true)
-	runWorktreeGit(t, repo, "commit", "-am", "change the receiving file")
-	check(true)
-	runWorktreeGit(t, repo, "restore", "--source=feature", "--", "api.go")
-	runWorktreeGit(t, repo, "commit", "-am", "restore the matching version")
 	check(false)
+	runWorktreeGit(t, repo, "commit", "-am", "change the receiving file")
+	check(false)
+	runWorktreeGit(t, repo, "rm", "-q", "api.go")
+	runWorktreeGit(t, repo, "commit", "-m", "remove the receiving file")
+	check(false)
+	// A file the branch never committed has not arrived.
+	feature.Layer = db.MapLayer{"f/draft.go": {To: "api"}}
+	e.target = runWorktreeGit(t, repo, "rev-parse", "main")
+	if _, held, _, err := e.split(roots, feature, main); err != nil || len(held) != 1 {
+		t.Fatalf("an uncommitted file arrived: %v %v", held, err)
+	}
 }
 
 func TestBranchDependenciesVerifyTips(t *testing.T) {
@@ -194,5 +204,47 @@ func TestBranchDependenciesVerifyTips(t *testing.T) {
 	runWorktreeGit(t, repo, "merge", "--ff-only", "feature")
 	if err := e.verify(feature, main); err == nil {
 		t.Fatal("accepted an obsolete target tip")
+	}
+}
+
+// A session starts on a branch of its own and makes the feature's from it.
+// The feature reaches main without ever touching the session's branch.
+func TestBranchMapFollowsItsCodePastItsParent(t *testing.T) {
+	f := newBranchMapFixture(t)
+	runWorktreeGit(t, f.agent, "switch", "-c", "ore-work")
+	writeCheckoutFile(t, f.agent, "ore.go", "package sample\nfunc Ore() {}\n")
+	settleCheckout(f.server)
+	waitForWorktreeTest(t, "the feature's own map over the session's", func() bool {
+		maps, err := db.GetBranchMaps(mustDB(t, f.server), "ws")
+		return err == nil && maps["ore-work"].Parent == "agent" &&
+			len(branchQuery(t, f.server, f.agent, "SELECT id FROM files WHERE rel_path='ore.go'")) == 1
+	})
+	ore := branchQuery(t, f.server, f.agent, "SELECT id FROM files WHERE rel_path='ore.go'")[0]["id"].(string)
+	editMap(t, f.server, f.agent, auditAgent, db.MeaningEdit{Op: db.MeaningCreate, SystemID: "ore", Name: "Ore", FileIDs: []string{ore}})
+	// The agent goes on with the file before it commits.
+	writeCheckoutFile(t, f.agent, "ore.go", "package sample\nfunc Ore() int { return 1 }\n")
+	runWorktreeGit(t, f.agent, "add", "ore.go")
+	runWorktreeGit(t, f.agent, "commit", "-qm", "add ore")
+	pollMapMerges(t, f.server)
+	if liveSystemName(t, f.server, "ore") != "" {
+		t.Fatal("the map arrived before its code")
+	}
+	runWorktreeGit(t, f.repo, "merge", "--ff-only", "ore-work")
+	// Main moves the file on at once, and has more uncommitted work in it.
+	writeCheckoutFile(t, f.repo, "ore.go", "package sample\nfunc Ore() int { return 2 }\n")
+	runWorktreeGit(t, f.repo, "commit", "-qam", "tune ore")
+	writeCheckoutFile(t, f.repo, "ore.go", "package sample\nfunc Ore() int { return 3 }\n")
+	settleCheckout(f.server)
+	pollMapMerges(t, f.server)
+	waitForWorktreeTest(t, "the system and its file on main", func() bool {
+		rows := branchQuery(t, f.server, "", "SELECT system_id FROM files WHERE rel_path='ore.go'")
+		return liveSystemName(t, f.server, "ore") == "Ore" && len(rows) == 1 && rows[0]["system_id"] == "ore"
+	})
+	maps, err := db.GetBranchMaps(mustDB(t, f.server), "ws")
+	if err != nil || maps["ore-work"].MergedInto != "main" {
+		t.Fatalf("not marked as merged into main: %+v %v", maps["ore-work"], err)
+	}
+	if view := branchMapsView(t, f.server); len(view["conflicts"].([]any)) != 0 {
+		t.Fatalf("a merge without a clash asks for a choice: %v", view["conflicts"])
 	}
 }

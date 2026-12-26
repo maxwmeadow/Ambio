@@ -114,12 +114,13 @@ func ApplyMapMerge(database *sql.DB, workspaceID string, target *MeaningTarget, 
 		}
 		source := write.Maps[write.From]
 		if len(write.Deferred) > 0 {
-			// A partial automatic merge has no conflicts and only targets
-			// the existing parent. Keep the original bases for a later poll.
-			if len(write.Plan.Conflicts) != 0 || source.Parent != write.Into || source.MergedInto != "" {
+			// A partial automatic merge has no conflicts. Keep the original
+			// bases for a later poll. The code is in write.Into now, so what
+			// waits is a change over that map, past any branch in between.
+			if len(write.Plan.Conflicts) != 0 || source.MergedInto != "" {
 				return conflictErr("the branch changed while its map was waiting")
 			}
-			source.Layer = write.Deferred
+			source.Layer, source.Parent = write.Deferred, write.Into
 			if err := SaveBranchMap(b.tx, source); err != nil {
 				return err
 			}

@@ -149,6 +149,22 @@ func IsAncestor(worktreePath, commit, head string) bool {
 	return err == nil && merged
 }
 
+// CommittedPaths are the files that commits on head since base changed or
+// removed, relative to the repository's top folder.
+func CommittedPaths(worktreePath, base, head string) (map[string]bool, error) {
+	return remembered("committed-paths", worktreePath, []string{base, head}, func() (map[string]bool, error) {
+		output, err := gitOutput(worktreePath, "log", "--format=", "--name-only", "-z", "--no-renames", base+".."+head)
+		if err != nil {
+			return nil, err
+		}
+		paths := map[string]bool{}
+		for _, path := range normalizedPaths(output) {
+			paths[path] = true
+		}
+		return paths, nil
+	})
+}
+
 // CountCommits counts the commits on head since base, or -1 when Git cannot.
 func CountCommits(worktreePath, base, head string) int {
 	output, err := gitOutput(worktreePath, "rev-list", "--count", base+".."+head)

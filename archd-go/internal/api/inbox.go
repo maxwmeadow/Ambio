@@ -47,7 +47,7 @@ func decodeInbox(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 func inboxError(w http.ResponseWriter, err error) {
-	if errors.Is(err, db.ErrInboxConflict) {
+	if errors.Is(err, db.ErrInboxConflict) || errors.Is(err, db.ErrSheetBinding) {
 		jsonError(w, err.Error(), 409)
 	} else if errors.Is(err, sql.ErrNoRows) {
 		jsonError(w, "message not found", 404)

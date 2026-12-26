@@ -145,6 +145,25 @@ async function applyMeaningEdits(workspaceId: string, edits: MeaningEdit[]): Pro
   return res.json()
 }
 
+/** The files an edit names, by ID or path, and the paths the map does not know. */
+async function listedFiles(workspaceId: string, args: Record<string, any>): Promise<{ ids: string[]; notFound: string[] }> {
+  const ids = [...((args.fileIds as string[] | undefined) ?? [])]
+  const notFound: string[] = []
+  for (const path of (args.filePaths as string[] | undefined) ?? []) {
+    const found = await queryDb(workspaceId, `
+      SELECT f.id FROM files f
+      JOIN roots r ON f.root_id = r.id
+      WHERE r.workspace_id = ? AND (f.path = ? OR f.rel_path = ?)
+    `, [workspaceId, path, path])
+    if (found.length > 0) ids.push(found[0].id)
+    else {
+      notFound.push(path)
+      await postAgentActivity(workspaceId, `Warning: File not found ${path}`, 'warn')
+    }
+  }
+  return { ids: [...new Set(ids)], notFound }
+}
+
 async function setSystemColor(workspaceId: string, systemId: string, color: string | null): Promise<void> {
   const res = await fetch(`${API_BASE}/api/systems/${encodeURIComponent(systemId)}/color`, {
     method: 'POST',
@@ -789,8 +808,8 @@ const CORE_TOOLS = [
         description: { type: 'string' },
         parentId: { type: 'string', description: 'Its parent, by path' },
         color: { type: 'string', description: 'Hex #rrggbb, or "" to reset' },
-        fileIds: { type: 'array', items: { type: 'string' }, description: 'assign: files to move into systemId' },
-        filePaths: { type: 'array', items: { type: 'string' }, description: 'assign' },
+        fileIds: { type: 'array', items: { type: 'string' }, description: 'create, assign: its files' },
+        filePaths: { type: 'array', items: { type: 'string' }, description: 'create, assign' },
         sourceSystemId: { type: 'string', description: 'merge: system to absorb' },
         targetSystemId: { type: 'string', description: 'merge: system to keep' },
         updates: { type: 'array', items: { type: 'object' }, description: 'bulk: several system updates at once' },
@@ -1571,16 +1590,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
             'with edit_systems(op: "propose") or a committed chunked session.',
           )
         }
+        const { ids: fileIds, notFound } = await listedFiles(project.workspaceId, args)
         await postAgentActivity(project.workspaceId, `Creating system "${args.name}"`, 'info')
         const created = await applyMeaningEdits(project.workspaceId, [{
           op: 'create', name: args.name, parentId: args.parentId || null, description: args.description || null,
+          ...(fileIds.length ? { fileIds } : {}),
         }])
         const systemId = created.changes[0]?.systemId
         if (systemId && args.color !== undefined) {
           await setSystemColor(project.workspaceId, systemId, args.color ? String(args.color) : null)
         }
         await postAgentActivity(project.workspaceId, `System "${args.name}" created successfully`, 'success')
-        result = { status: 'success', systemId }
+        result = { status: 'success', systemId, assignedCount: fileIds.length, ...(notFound.length ? { notFound } : {}), ...codeDisagreements(created) }
         break
       }
 
@@ -1613,28 +1634,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 
       case 'assign_files_to_system': {
         const systemId = args.systemId as string
-        const fileIds = args.fileIds as string[] | undefined
-        const filePaths = args.filePaths as string[] | undefined
-
-        const idsToAssign: string[] = []
-        if (fileIds && fileIds.length > 0) {
-          idsToAssign.push(...fileIds)
-        }
-
-        if (filePaths && filePaths.length > 0) {
-          for (const fp of filePaths) {
-            const f = await queryDb(project.workspaceId, `
-              SELECT f.id FROM files f
-              JOIN roots r ON f.root_id = r.id
-              WHERE r.workspace_id = ? AND (f.path = ? OR f.rel_path = ?)
-            `, [project.workspaceId, fp, fp])
-            if (f.length > 0) {
-              idsToAssign.push(f[0].id)
-            } else {
-              await postAgentActivity(project.workspaceId, `Warning: File not found ${fp}`, 'warn')
-            }
-          }
-        }
+        const { ids: idsToAssign, notFound } = await listedFiles(project.workspaceId, args)
 
         const systemName = await queryDb(project.workspaceId, 'SELECT name FROM systems WHERE id = ?', [systemId])
         const sysLabel = systemName.length > 0 ? systemName[0].name : systemId
@@ -1646,7 +1646,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
           : { changes: [] }
 
         await postAgentActivity(project.workspaceId, `Assigned ${idsToAssign.length} files to system "${sysLabel}" successfully`, 'success')
-        result = { status: 'success', assignedCount: idsToAssign.length, ...codeDisagreements(assigned) }
+        result = { status: 'success', assignedCount: idsToAssign.length, ...(notFound.length ? { notFound } : {}), ...codeDisagreements(assigned) }
         break
       }
 

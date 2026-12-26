@@ -964,15 +964,12 @@ func (s *Server) mergeMap(sqlDB *sql.DB, workspaceID, from, into string, evidenc
 		return result, fmt.Errorf("%s has no map", from)
 	}
 	if into == "" {
-		into = fromRow.Parent
-		if into == "" && archivedMap(from) {
-			state, err := db.GetBranchMapState(sqlDB, workspaceID)
-			if err != nil {
-				return result, err
-			}
-			if state != nil {
-				into = state.RootBranch
-			}
+		state, err := db.GetBranchMapState(sqlDB, workspaceID)
+		if err != nil {
+			return result, err
+		}
+		if floor, roots, err := s.focusedRoot(sqlDB, workspaceID); err == nil && state != nil {
+			into = mergeDestination(floor.Path, maps, *state, from, branchTips(floor.Path, roots))
 		}
 		result.Into = into
 	}
@@ -982,6 +979,10 @@ func (s *Server) mergeMap(sqlDB *sql.DB, workspaceID, from, into string, evidenc
 	if descendsFrom(maps, into, from) {
 		return result, fmt.Errorf("%s is built on %s's map", into, from)
 	}
+	before := db.ResolveBranchMap(maps, into)
+	// From here on the branch's map is what it changes over the target's.
+	fromRow.Layer = db.JoinSameSystems(db.LayerOver(maps, from, into), before)
+	maps[from] = fromRow
 	layer := fromRow.Layer
 	var deferred db.MapLayer
 	if evidence != nil {
@@ -994,11 +995,8 @@ func (s *Server) mergeMap(sqlDB *sql.DB, workspaceID, from, into string, evidenc
 			return result, err
 		}
 	}
-	before := db.ResolveBranchMap(maps, into)
-	if evidence != nil {
-		if err := db.AcceptIndexedFiles(sqlDB, workspaceID, into, layer, before); err != nil {
-			return result, err
-		}
+	if err := db.AcceptIndexedFiles(sqlDB, workspaceID, into, layer, before); err != nil {
+		return result, err
 	}
 	plan := db.PlanMapMerge(layer, before)
 	// A saved choice must keep both sides until it is settled. Leave the
@@ -1026,6 +1024,49 @@ func (s *Server) mergeMap(sqlDB *sql.DB, workspaceID, from, into string, evidenc
 		From: from, Into: into, Maps: maps, Plan: plan, Deferred: deferred,
 	}, evidence)
 	return result, err
+}
+
+// mergedDestination is the nearest map below a branch's own whose branch
+// holds its commit. The parent is only where the branch was made: a session
+// starts on a branch of its own, and its work often goes past that one.
+func mergedDestination(repo string, maps map[string]db.BranchMap, branch, tip string, tipOf func(string) string) string {
+	seen := map[string]bool{branch: true}
+	for at := maps[branch].Parent; at != "" && !seen[at]; at = maps[at].Parent {
+		seen[at] = true
+		row, known := maps[at]
+		if !known {
+			return ""
+		}
+		// A map that already came in, or was set aside, passes nothing on.
+		if detachedMap(at) || archivedMap(at) || row.MergedInto != "" || row.Dismissed {
+			continue
+		}
+		if into := tipOf(at); into != "" && gitworktree.IsAncestor(repo, tip, into) {
+			return at
+		}
+	}
+	return ""
+}
+
+// mergeDestination is where a branch's map goes when nobody names a place:
+// the branch that got its code, else the map on the Floor when the branch
+// builds on it, else its parent or the project's own map.
+func mergeDestination(repo string, maps map[string]db.BranchMap, state db.BranchMapState, branch string, tipOf func(string) string) string {
+	if tip := tipOf(branch); tip != "" && !detachedMap(branch) && !archivedMap(branch) && tip != maps[branch].ForkCommit {
+		if into := mergedDestination(repo, maps, branch, tip, tipOf); into != "" {
+			return into
+		}
+	}
+	if branch != state.LiveBranch && descendsFrom(maps, branch, state.LiveBranch) {
+		return state.LiveBranch
+	}
+	if parent := maps[branch].Parent; parent != "" {
+		return parent
+	}
+	if archivedMap(branch) {
+		return state.RootBranch
+	}
+	return ""
 }
 
 func mapSubject(key string) string {
@@ -1096,8 +1137,8 @@ func checkoutOf(sqlDB *sql.DB, workspaceID, key string) *db.Root {
 	return checkoutOfRoots(roots, key)
 }
 
-// detectBranchMerges notices branches whose commits have reached the branch
-// their map is built on (a merge in a terminal, by an agent, or a pull of a
+// detectBranchMerges notices branches whose commits have reached a branch
+// their map is built on, directly or through others (a merge in a terminal, by an agent, or a pull of a
 // merged pull request) and brings their maps in. Squash merges and rebases
 // leave no such trail; those branches show as gone, and the person decides.
 func (s *Server) detectBranchMerges(sqlDB *sql.DB, workspaceID string) {
@@ -1142,29 +1183,31 @@ func (s *Server) detectBranchMerges(sqlDB *sql.DB, workspaceID string) {
 	for _, name := range names {
 		row := maps[name]
 		if name == state.RootBranch || row.Parent == "" || row.MergedInto != "" || row.Dismissed ||
-			len(row.Layer) == 0 || detachedMap(name) || archivedMap(name) || archivedMap(row.Parent) || detachedMap(row.Parent) {
+			len(row.Layer) == 0 || detachedMap(name) || archivedMap(name) {
 			continue
 		}
-		tip, parentTip := tipOf(name), tipOf(row.Parent)
-		if tip == "" || parentTip == "" || tip == row.ForkCommit {
+		tip := tipOf(name)
+		if tip == "" || tip == row.ForkCommit {
+			continue
+		}
+		into := mergedDestination(floor.Path, maps, name, tip, tipOf)
+		if into == "" {
 			continue
 		}
 		// The ref can be replaced between the last watcher pass and this
 		// poll. Never use a new lifetime's Git ancestry to merge an old map.
 		checkout, err := gitworktree.Locate(floor.Path)
 		if err != nil || replacedBranch(row, checkout.ReadBranchOrigin(name)) ||
-			replacedBranch(maps[row.Parent], checkout.ReadBranchOrigin(row.Parent)) {
+			replacedBranch(maps[into], checkout.ReadBranchOrigin(into)) {
 			continue
 		}
-		if gitworktree.IsAncestor(floor.Path, tip, parentTip) {
-			evidence := &mapMergeEvidence{checkout: checkout, source: tip, target: parentTip}
-			result, err := s.mergeMap(sqlDB, workspaceID, name, row.Parent, evidence)
-			if err != nil {
-				s.reportMapMergeFailure(workspaceID, name, err)
-				log.Printf("[archd] merge %s's map into %s: %v", name, row.Parent, err)
-			} else if len(result.waiting) > 0 {
-				s.reportMapMergeFailure(workspaceID, name, fmt.Errorf("Some map edits are waiting for matching committed files on both branches. Check %s. Ambio will retry automatically.", result.waiting[0]))
-			}
+		evidence := &mapMergeEvidence{checkout: checkout, source: tip, target: tipOf(into)}
+		result, err := s.mergeMap(sqlDB, workspaceID, name, into, evidence)
+		if err != nil {
+			s.reportMapMergeFailure(workspaceID, name, err)
+			log.Printf("[archd] merge %s's map into %s: %v", name, into, err)
+		} else if len(result.waiting) > 0 {
+			s.reportMapMergeFailure(workspaceID, name, errors.New(waitingForCode(result.waiting)))
 		}
 	}
 }
@@ -1182,6 +1225,9 @@ type branchMapSummary struct {
 	// brought in: squash merged, rebased or deleted.
 	Gone       bool   `json:"gone,omitempty"`
 	MergeError string `json:"mergeError,omitempty"`
+	// Into is where bringing the map in puts it, for a branch that is gone
+	// or waiting.
+	Into string `json:"into,omitempty"`
 	// RootIDs are the checkouts on this branch.
 	RootIDs []string `json:"rootIds"`
 	// Systems are the live map's systems this branch's map changes, and
@@ -1298,6 +1344,9 @@ func (s *Server) handleBranchMaps(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+		}
+		if summary.Gone || summary.MergeError != "" {
+			summary.Into = mergeDestination(floor.Path, maps, *state, name, branchTips(floor.Path, roots))
 		}
 		summaries = append(summaries, summary)
 	}

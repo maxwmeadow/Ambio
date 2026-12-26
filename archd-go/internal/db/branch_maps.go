@@ -52,10 +52,13 @@ type LayerEntry struct {
 	// Requires records the Git blobs of uncommitted files this decision
 	// used. Older layers have no such evidence. Only local IDs are stored.
 	Requires map[string]string `json:"requires,omitempty"`
+	// Since is the checkout's commit when Requires was recorded. A commit
+	// after it that changes a required file carried the decision's code.
+	Since string `json:"since,omitempty"`
 }
 
 func (entry LayerEntry) Equal(other LayerEntry) bool {
-	return entry.From == other.From && entry.To == other.To && maps.Equal(entry.Requires, other.Requires)
+	return entry.From == other.From && entry.To == other.To && entry.Since == other.Since && maps.Equal(entry.Requires, other.Requires)
 }
 
 // MapLayer is what a branch changed over its parent's map.
@@ -345,6 +348,43 @@ func readBranchLayers(maps map[string]BranchMap, branch string) MapModel {
 		applyLayer(model, chain[i].Layer)
 	}
 	return model
+}
+
+// LayerOver is everything a branch changes over the map of into, an ancestor
+// that need not be its parent: its own layer on top of the layers between
+// them. A branch in between whose map already came in, or was set aside,
+// adds nothing.
+func LayerOver(maps map[string]BranchMap, from, into string) MapLayer {
+	var chain []MapLayer
+	seen := map[string]bool{}
+	for current := from; current != into; {
+		row, ok := maps[current]
+		if !ok || seen[current] {
+			return maps[from].Layer // into is not an ancestor
+		}
+		seen[current] = true
+		if current == from || (row.MergedInto == "" && !row.Dismissed) {
+			chain = append(chain, row.Layer)
+		}
+		current = row.Parent
+	}
+	if len(chain) == 1 {
+		return maps[from].Layer
+	}
+	layer := MapLayer{}
+	for i := len(chain) - 1; i >= 0; i-- {
+		for key, entry := range chain[i] {
+			if below, ok := layer[key]; ok {
+				entry.From = below.From
+			}
+			if entry.From == entry.To {
+				delete(layer, key)
+			} else {
+				layer[key] = entry
+			}
+		}
+	}
+	return layer
 }
 
 // CaptureLayer records what the live map now differs by from its parent.

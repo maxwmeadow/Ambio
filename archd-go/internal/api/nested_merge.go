@@ -88,7 +88,7 @@ func (s *Server) nestedReviews(database *sql.DB, root db.Root) ([]nestedReview, 
 		var ready, held db.MapLayer
 		if gone {
 			// Missing refs can only be brought in by a deliberate review.
-			ready, _ = db.SplitMapLayer(from.Layer, func(string, string) bool { return true })
+			ready, _ = db.SplitMapLayer(from.Layer, func(string, string, string) bool { return true })
 		} else {
 			var blocked []string
 			ready, held, blocked, err = e.splitAt([]db.Root{{Path: path, Branch: into.Branch, HeadCommit: head.Commit}}, from, into, folder+"/")
@@ -96,7 +96,7 @@ func (s *Server) nestedReviews(database *sql.DB, root db.Root) ([]nestedReview, 
 				return nil, err
 			}
 			if len(blocked) > 0 {
-				summary.MergeError = "Waiting for matching committed contents in " + blocked[0] + ". Ambio will retry."
+				summary.MergeError = waitingForCode(blocked)
 			}
 		}
 		if len(ready) == 0 && len(held) == 0 {

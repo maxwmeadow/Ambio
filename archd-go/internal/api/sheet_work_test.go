@@ -215,6 +215,23 @@ func TestWorkOrderSnapshotComparisonAcceptsAnUnchangedProposalBinding(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Waiting and unknown plans say what is wrong, not "message not found".
+	waiting := db.PlannedNode{SheetID: sheet.ID, WorkspaceID: "ws", Kind: "system", Name: "Waiting service", CreatedBy: "agent"}
+	if err := db.UpsertPlannedNode(d, &waiting); err != nil {
+		t.Fatal(err)
+	}
+	if current, err = db.GetSheet(d, sheet.ID); err != nil {
+		t.Fatal(err)
+	}
+	for plannedID, want := range map[string]string{waiting.ID: "still waits for the person's approval", "nothing": "plans nothing with that plannedId"} {
+		refused := inboxHTTP(t, mux, "POST", "/api/sheets/"+sheet.ID+"/bind", map[string]any{"workspaceId": "ws", "plannedId": plannedID, "liveId": "new-service", "revision": current.Revision})
+		if refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), want) {
+			t.Fatalf("bind %s: %d %s", plannedID, refused.Code, refused.Body.String())
+		}
+	}
+	if _, err := d.Exec("DELETE FROM planned_nodes WHERE id=?", waiting.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.BindSheetNode(d, "ws", sheet.ID, plan.ID, "new-service", current.Revision); err != nil {
 		t.Fatal(err)
 	}

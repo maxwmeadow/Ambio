@@ -1842,16 +1842,21 @@ to API-key billing or another account. Setup and live-account validation:
   files involved in an assignment or a system edit. These optional
   `requires` entries live in the existing layer JSON. Live edits on child
   branches capture them before the response, as do edits in other worktrees.
-  `mapMergeEvidence` checks both committed trees and active checkouts.
-  `SplitMapLayer` holds an assignment when its file is dirty, missing,
-  different between tips or inconsistent with the recorded ID. It keeps
+  Each records the checkout's commit too (`since`). `mapMergeEvidence` asks
+  whether that code arrived with the branch's commits: the branch committed
+  the recorded version, or a later commit of its own changed or removed the
+  file. What the receiving branch does to the file afterwards, committed or
+  not, does not count. `SplitMapLayer` holds the rest back. It keeps
   connected system edits together. Independent edits can merge in the same
   transaction that retains the waiting edits and their original bases on
   the source. If that would also create conflicts, the whole proposal waits.
   A retry distinguishes a new file indexed into Unsorted from a journaled
   placement. Explicit map recovery and applying a run bypass this check.
 
-  Merging (`PlanMapMerge`) applies what
+  What comes in is everything the branch changes over the destination,
+  including unmerged branches between them (`LayerOver`). A system both sides
+  made with the same name in the same place becomes the destination's
+  (`JoinSameSystems`). Merging (`PlanMapMerge`) applies what
   does not clash as ordinary meaning edits (`MapChangesToEdits`), so it is
   journaled and undoable, and holds a system with any clash back whole in
   `branch_map_conflicts`. Under the same lock, `db.ApplyMapMerge` writes
@@ -1864,8 +1869,10 @@ to API-key billing or another account. Setup and live-account validation:
   `POST /api/branch-maps/resolve` requires the complete group of keys and
   that revision. A stale or missing revision returns HTTP 409.
 
-  Merges are noticed when a branch's tip reaches its
-  parent's (`detectBranchMerges`, every 10 s), when an Ambio run is applied,
+  Merges are noticed when a branch's tip reaches a branch below it
+  (`detectBranchMerges`, every 10 s; `mergedDestination` walks the parents
+  and takes the nearest that holds the commit, since a session's own branch
+  is often passed over), when an Ambio run is applied,
   or asked for (`/api/branch-maps/merge`); a branch Git no longer has with
   unmerged changes is reported `gone` for the person. Background errors
   appear as `mergeError` in the branch summary until retry succeeds or the

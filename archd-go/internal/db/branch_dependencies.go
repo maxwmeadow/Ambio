@@ -5,12 +5,12 @@ import "path/filepath"
 // AcceptIndexedFiles handles the interval between Git bringing in a new
 // file and the automatic merge retry. Indexing placed it in Unsorted, which
 // is not a competing choice. Keep a real assignment or unassignment for
-// review. Only call this on the eligible layer after verifying both blobs.
+// review. Only call this on a layer that is coming in.
 func AcceptIndexedFiles(r Reader, workspaceID, into string, eligible MapLayer, target MapModel) error {
 	candidates := map[string]string{}
 	for key, entry := range eligible {
 		path, file := MapKeyFile(key)
-		if file && entry.From == "" && entry.Requires[path] != "" && target[key] == mapFileUnassigned {
+		if file && entry.From == "" && target[key] == mapFileUnassigned {
 			candidates[path] = key
 		}
 	}
@@ -76,9 +76,10 @@ func MapDependencyPaths(old, next MapLayer, before, live MapModel) map[string][]
 
 // SplitMapLayer keeps a changed system together with its fields, placements
 // and nesting edits. A system that has no edits of its own does not tie all
-// its files together. The callback tests a file against the two Git trees.
-// An empty expected blob asks only whether an assignment is usable.
-func SplitMapLayer(layer MapLayer, ready func(path, blob string) bool) (MapLayer, MapLayer) {
+// its files together. The callback says whether the code of a file, as the
+// decision saw it at the commit since, arrived with the merge. An empty
+// expected blob asks only whether an assignment is usable.
+func SplitMapLayer(layer MapLayer, ready func(path, blob, since string) bool) (MapLayer, MapLayer) {
 	members := map[string][]string{}
 	links := map[string][]string{}
 	held := MapLayer{}
@@ -94,7 +95,7 @@ func SplitMapLayer(layer MapLayer, ready func(path, blob string) bool) (MapLayer
 			members[id] = append(members[id], key)
 		}
 		for path, blob := range entry.Requires {
-			if !ready(path, blob) {
+			if !ready(path, blob, entry.Since) {
 				hold(key)
 				break
 			}
@@ -113,7 +114,7 @@ func SplitMapLayer(layer MapLayer, ready func(path, blob string) bool) (MapLayer
 			if entry.From == "" && entry.To == mapFileUnassigned {
 				continue
 			}
-			if !ready(path, "") {
+			if !ready(path, "", entry.Since) {
 				hold(key)
 			}
 			link(key, MapFileSystem(entry.From))

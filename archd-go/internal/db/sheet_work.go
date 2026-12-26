@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -355,6 +356,10 @@ func CompareSheetStructure(r Reader, workspace, id string) (*SheetComparison, er
 	return c, nil
 }
 
+// ErrSheetBinding is a binding the sheet does not allow, said so the agent
+// that asked can act on it.
+var ErrSheetBinding = errors.New("not bound")
+
 func BindSheetNode(d *sql.DB, workspace, sheetID, plannedID, liveID string, revision int) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -371,9 +376,20 @@ func BindSheetNode(d *sql.DB, workspace, sheetID, plannedID, liveID string, revi
 	if sheet.Revision != revision || sheet.ResolvedAt != nil {
 		return ErrInboxConflict
 	}
-	var kind string
-	if err = tx.QueryRow(`SELECT kind FROM planned_nodes WHERE id=? AND sheet_id=? AND workspace_id=? AND approval_status='approved'`, strings.TrimPrefix(plannedID, "planned:"), sheetID, workspace).Scan(&kind); err != nil {
+	var kind, name, approval string
+	err = tx.QueryRow(`SELECT kind, name, approval_status FROM planned_nodes WHERE id=? AND sheet_id=? AND workspace_id=?`, strings.TrimPrefix(plannedID, "planned:"), sheetID, workspace).Scan(&kind, &name, &approval)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: this sheet plans nothing with that plannedId; compare lists what it does", ErrSheetBinding)
+	}
+	if err != nil {
 		return err
+	}
+	switch approval {
+	case "approved":
+	case "rejected":
+		return fmt.Errorf("%w: the person sent back %q, so it cannot be bound", ErrSheetBinding, name)
+	default:
+		return fmt.Errorf("%w: %q still waits for the person's approval. Only they can approve it, with Approve on the sheet; an answer in chat does not. Ask them to, then bind it again", ErrSheetBinding, name)
 	}
 	if plannedType(kind) == "file" {
 		var realized sql.NullString

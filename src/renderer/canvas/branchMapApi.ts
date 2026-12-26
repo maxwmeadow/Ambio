@@ -17,6 +17,8 @@ export interface BranchMapSummary {
   gone?: boolean
   /** A background merge needs attention. Its layer is still available. */
   mergeError?: string
+  /** Where bringing the map in puts it, for a branch that is gone or waiting. */
+  into?: string
   /** The checkouts on this branch. */
   rootIds: string[]
   /** Systems on the Floor's map this branch's map changes, and systems it adds. */

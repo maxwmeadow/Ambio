@@ -601,9 +601,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   notice. A failed choice stays available. If either side changed, the
   Floor refreshes the choice for review. A second merge touching the same
   system or file waits until the first choice is settled.
-- "Map merge paused" also names a file when automatic map edits are
-  waiting for matching committed versions. Unrelated edits can arrive
-  first. Ambio retries automatically and clears the button on success.
+- "Map merge paused" also names a file the branch never committed as its
+  map edits saw it. Unrelated edits arrive first. Ambio checks again by
+  itself, and "Bring them in now" brings the rest in at once (not in a
+  folder of several repositories, where a missing file cannot be placed).
 - A project holding several repositories has one Floor. Empty automatic
   top-level repository frames are hidden. Keep authored frames, frames
   with children or files, and deliberately nested frames visible. Retain

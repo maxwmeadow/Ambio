@@ -305,9 +305,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
-- ⬜ `map-merge-skips-parent` **A branch's map never comes in when its code is merged past its parent.** A session starts on `ambio/<session>`, then makes `feature/x` there, so the map's parent is the placeholder branch. Merging `feature/x` into `main` is never noticed: `mergeReadyMaps` only checks whether the tip reached the parent. In Max's project three finished sessions' maps (34, 9 and 8 edits) wait this way with no notice. Merge into the nearest ancestor map that holds the commit. (2026-12-26)
-- ⬜ `edit-systems-create-drops-files` `edit_systems` op `create` ignores `filePaths` and `fileIds` and still answers success, leaving an empty system. Assign them. (2026-12-26)
-- ⬜ `sheet-bind-misleading-error` Binding a planned item that is not approved answers "message not found" (`BindSheetNode`, `inboxError`). Say it waits for approval, and decide whether a yes in chat can approve a sheet. (2026-12-26)
+- ⬜ `mapping-completion-test-race` `mcp/e2e/mappingCompletion.e2e.mjs` can fail in the full run: the delivery runner saves a receipt after the test removed its temp folder. Passes alone. (2026-12-26)
 - ⬜ `symbol-body-hash-unread` The indexer still writes each symbol's `body_hash`, and nothing reads it since the connection pulses went. Dropping it needs a schema bump. (2026-12-26)
 - ⬜ `nameless-agent-cursor` Max's leftover cursor (0.2.7) said "Claude" where its session's title belongs, though the lead's launch passes AMBIO_THREAD_ID. The cursor no longer outlives its turn; why it had no title is not known. (2026-12-26)
 - ⬜ `mid-turn-lead-message` A team lead's follow-up steered into a task's running turn (`agentTeams.send`) is shown in that task's chat as "You": it is sent without `leadMessage`. (2026-12-26)
@@ -671,7 +669,6 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `meaning-description-journal` `meaningBatch.describe` updates descriptions without an undo event. Cover description changes in Review Changes and undo before using them for sync. (2026-12-19, portable maps)
 - ⬜ `archd-test-cache-windows` Investigate the 78 MB API test log and several minutes of Go cache processing after the test executable exited on Windows. `npm run test:archd -- -count=1` passed. (2026-12-19, portable maps)
-- ⬜ `git-map-deferred-review` Let people review waiting map edits against a later version of a file when it changed again before commit or the original Git file ID was unavailable. (2026-12-20, Phase 3 Git audit) **Seen in Max's project 2026-12-26:** the branch was merged, then `main` changed the same file again, so the two versions never match and the merge stays paused while the notice promises a retry. Compare with the merged commit instead of the parent's newest one, or offer to bring the edits in, and correct the words.
 - ⬜ `git-map-ambiguous-origins` Before automatic sync, support reviewing an uncertain map parent or lifetime when Git creation records are missing or indistinguishable and Ambio did not see the deletion. (2026-12-19, Phase 2 Git audit)
 - ⬜ `chat-harness-node26-terminated` `npm run test:chat` fails on this Windows machine under Node 26.14: “real OpenCode: configured service…” in `tests/agent-chat/harness.e2e.mjs` ends with undici's `terminated` (other side closed) after 4 to 6 seconds, four runs out of four, the same without the to-do list change. Find which request drops. (2026-12-21, agent-task-list)
 - ⬜ `antigravity-late-receipt` An answer sent to Antigravity mid-turn is acted on at once, but its client confirms reading it only as the turn ends, so the check on a pinned question's answer appears late (30 s against 54 s in the live run). (2026-12-23, `agent-ask-on-map`)
@@ -695,6 +692,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-26 `map-merge-follows-code` Map edits come into the nearest map whose branch holds the commits, arrive when a file changed again before or after the merge, and join a system both sides made; what still waits can be brought in by hand. Replayed on Max's saved maps: all four stuck branches came in, with four real clashes to settle. Closes `map-merge-skips-parent` and `git-map-deferred-review`. (`main`)
+- 2026-12-26 `agent-map-errors` `edit_systems` `create` takes files and names the ones it cannot find; binding an unapproved plan says who has to approve it. (`main`)
 - 2026-12-26 `sheet-arrangement` Sheets gather their systems, show them at full size and never overlap them; a crowded system on the Floor moves clear instead of covering its neighbour. (`main`)
 - 2026-12-26 `team-brief-after-compaction` A lead is told about its team again with the first message after its conversation is summarised, and the brief leans towards handing work over. (`main`)
 - 2026-12-26 `map-merge-in-button` A paused map merge, a clash and a left-behind map show on the map's button and open from it, not over the map. (`main`)

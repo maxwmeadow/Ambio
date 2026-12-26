@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -30,7 +31,7 @@ func rememberDependencies(root db.Root, row db.BranchMap, next db.MapLayer, befo
 			if entry.Requires == nil {
 				entry.Requires = map[string]string{}
 			}
-			entry.Requires[path] = blob
+			entry.Requires[path], entry.Since = blob, root.HeadCommit
 			next[key] = entry
 		}
 	}
@@ -67,7 +68,7 @@ type mapMergeEvidence struct {
 }
 
 func (e mapMergeEvidence) verify(from, into db.BranchMap) error {
-	if from.Parent != into.Branch || from.MergedInto != "" || from.Dismissed ||
+	if from.MergedInto != "" || from.Dismissed ||
 		replacedBranch(from, e.checkout.ReadBranchOrigin(from.Branch)) ||
 		replacedBranch(into, e.checkout.ReadBranchOrigin(into.Branch)) {
 		return fmt.Errorf("the branch map changed while checking the merge")
@@ -105,44 +106,42 @@ func (e mapMergeEvidence) splitAt(roots []db.Root, from, into db.BranchMap, pref
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	target := source
-	if e.source != e.target {
-		target, err = cachedTree(e.checkout, e.target)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-	}
-	// Also guard old maps without saved evidence and a receiving checkout
-	// where an uncommitted change currently occupies the path.
-	dirty := map[string]bool{}
-	for _, root := range roots {
-		var tip string
-		switch branchKey(root) {
-		case from.Branch:
-			tip = e.source
-		case into.Branch:
-			tip = e.target
-		default:
-			continue
-		}
-		changed, err := gitworktree.ChangedSince(root.Path, tip)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		for _, path := range changed {
-			dirty[path] = true
-		}
-	}
-	blocked := map[string]bool{}
-	ready, held := db.SplitMapLayer(from.Layer, func(path, expected string) bool {
+	// The branch's commits are in the target, so its own tree says what
+	// arrived. What the target did to a file afterwards is newer work on the
+	// same file and holds nothing back.
+	arrived := func(path, expected, since string) bool {
 		relative, belongs := strings.CutPrefix(path, prefix)
-		key := e.checkout.Prefix + relative
-		blob := source[key]
-		if !belongs || dirty[relative] || blob == "" || blob != target[key] || (expected != "" && blob != expected) {
-			blocked[path] = true
+		if !belongs {
 			return false
 		}
-		return true
+		key := e.checkout.Prefix + relative
+		if blob := source[key]; blob != "" && (expected == "" || blob == expected) {
+			return true
+		}
+		// The file went on changing before it was committed, or the branch
+		// removed it: a commit since the decision still carried its code.
+		base := since
+		if base == "" {
+			base = from.ForkCommit
+		}
+		if base == "" {
+			return false
+		}
+		committed, err := gitworktree.CommittedPaths(e.checkout.TopLevel, base, e.source)
+		if err != nil || !committed[key] {
+			return false
+		}
+		// Older decisions do not say when they were made. Work still open in
+		// the branch's checkout may be what one of them saw.
+		return since != "" || !openInCheckout(roots, from.Branch, relative)
+	}
+	blocked := map[string]bool{}
+	ready, held := db.SplitMapLayer(from.Layer, func(path, expected, since string) bool {
+		if arrived(path, expected, since) {
+			return true
+		}
+		blocked[path] = true
+		return false
 	})
 	paths := make([]string, 0, len(blocked))
 	for path := range blocked {
@@ -150,4 +149,30 @@ func (e mapMergeEvidence) splitAt(roots []db.Root, from, into db.BranchMap, pref
 	}
 	sort.Strings(paths)
 	return ready, held, paths, nil
+}
+
+// openInCheckout reports whether a file has uncommitted work in the branch's
+// checkout. A checkout Git cannot read counts as open.
+func openInCheckout(roots []db.Root, branch, path string) bool {
+	for _, root := range roots {
+		if branchKey(root) != branch {
+			continue
+		}
+		changed, err := gitworktree.ChangedSince(root.Path, "HEAD")
+		if err != nil || slices.Contains(changed, path) {
+			return true
+		}
+	}
+	return false
+}
+
+func waitingForCode(paths []string) string {
+	files := paths[0]
+	if len(paths) > 1 {
+		files = fmt.Sprintf("%s and %d more files", paths[0], len(paths)-1)
+		if len(paths) == 2 {
+			files = paths[0] + " and 1 more file"
+		}
+	}
+	return "Its other map changes wait for " + files + ", which the branch never committed as the map saw it. They come in by themselves once that is committed and merged."
 }
