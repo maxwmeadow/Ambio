@@ -589,6 +589,8 @@ with `ended` and no targets. The store folds steps and MCP actions into one
 cursor per agent thread (`canvas/agentCursors.ts`; an MCP call joins the
 thread of the same agent that was active in the last minute, otherwise it
 gets its own). `AgentCursorLayer` draws them in screen space inside the flow:
+A cursor whose turn is running (`workingCursors` in `graphStore`) or that asks
+something is never let go for being quiet.
 `agentCursorPlan.ts` resolves each cursor's targets to visible nodes, hidden
 paths and boundaries, and `agentCursorMotion.ts` holds the spring, the edge
 clamp and the peek placement. Positions are flow coordinates projected
@@ -2493,7 +2495,11 @@ composer sends nothing while `useAgentAccess` reports `needsChoice`);
 posting to the desk below full access, and native Codex maps Ask me to `on-request` with the human reviewer,
 qualified Auto to `on-request` with `auto_review`, and Full access to `never`. An exec Codex conversation offers no choice and refuses one. A started
 agent's permission questions wait in archd (`api/agent_permission.go`, in
-memory) and are answered in the panel (`store/agentPermissionStore.ts`).
+memory) and are answered in the panel (`store/agentPermissionStore.ts`), on the
+agent's cursor or in a notice. `store/agentAskStore.ts` holds every open ask
+with its conversation, Ambio chat's approvals included; `AgentCursorLayer`
+says which it shows, and `AgentAskNotices` raises the rest in the interruption
+lane. `inject_value` asks through the same desk (`api/inject_permission.go`).
 Claude Code signs in through the same installed executable and profile that
 Ambio runs for turns. `electron/claudeSignIn.ts` reads `claude auth status
 --json` and starts `claude auth login --claudeai` with pipes. Claude opens
@@ -2558,9 +2564,8 @@ Codex activity keeps stable item identities for streamed updates, bounded comman
 output and diffs; the runner compacts repeated snapshots without a count cutoff
 on either stable or ordinary events. Above 2,000 cached items, the adapter evicts
 completed items only after flushing them, keeping active output available while
-the whole history stays on disk. A silent turn shows Waiting for an update in
-its header only when the newest activity is over a minute old and no step is
-running, waiting, or streaming. Child collaboration and tool items carry
+the whole history stays on disk. A quiet turn says it is
+thinking and for how long (`betweenSteps`). Child collaboration and tool items carry
 agent path/name, task and status; unrelated threads and child prose stay hidden.
 Automatic approval-review lifecycle and rationale use the same activity items. Every agent's turn
 renders through `AgentTurn.tsx` (DECISIONS 2026-11-06), and on the phone through `mobile/src/ui/TurnView.tsx`.
@@ -2884,10 +2889,15 @@ lines, and Ambio chat's hidden context carries the reference as written.
 References are parsed with a pattern, not `URL`: Electron 31's Chromium gives
 custom schemes no host.
 
+**A quiet agent** (`betweenSteps` in `src/shared/turnPresentation.ts`): a turn
+always says what the agent is doing. Claude is asked for its thinking in
+summary (`thinking-display`), since newer models otherwise report nothing for
+minutes; a tool call it is still composing has the status `writing`.
+
 **Infra detection** (`internal/infradetect`, `internal/registry`): a pure
 analysis of package imports, environment reads, the import graph and config
 files (compose, `.env`, Dockerfile, Procfile, fly/vercel/netlify/render/railway,
-GitHub workflows) against a 212-service registry; results are proposals until
+GitHub workflows, outside the folders the project leaves out) against a 212-service registry; results are proposals until
 confirmed. A generic role's entry matches only packages no named service
 claims, and folds into the one named service of its role when there is one.
 

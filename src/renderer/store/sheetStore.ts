@@ -705,8 +705,8 @@ export const useSheetStore = create<SheetState>((set, get) => ({
       if (reverted) {
         raiseFailure(
           `planned-update:${n.id}`,
-          `Could not save changes to "${previous?.name ?? 'this element'}"`,
-          `${error instanceof Error ? error.message : String(error)} - your edit was rolled back.`,
+          `Your edit to ${previous?.name ?? 'this element'} didn’t save and was undone`,
+          error,
         )
       }
     }
@@ -813,7 +813,7 @@ export const useSheetStore = create<SheetState>((set, get) => ({
     const before = sheetId ? get().layersById[sheetId]?.annotations ?? [] : get().floorNotes
     const baseline = new Map(before.map(note => [note.id, note.revision]))
     const response = await fetch(`${archdApi()}/api/annotations?workspace=${encodeURIComponent(workspaceId)}&sheet=${encodeURIComponent(sheetId ?? 'floor')}`)
-    if (!response.ok) throw new Error('Could not load notes for this surface.')
+    if (!response.ok) throw new Error(`Something went wrong (${response.status}).`)
     const notes = await response.json() as SheetAnnotation[]
     await Promise.all(notes.map(acceptFloorNoteLayout))
     set(state => {
@@ -1206,7 +1206,7 @@ export function handleSheetPatch(patch: { type: string; payload: unknown }): voi
     case 'sheet:upserted': {
       const sheet = patch.payload as Sheet
       if (sheet.createdBy === 'agent' && !sheet.resolvedAt && !s.sheets.some(item => item.id === sheet.id)) {
-        announceAgentDrawing(sheet.id, `An agent drew a sheet: ${sheet.name}`, 'Open it to see what it proposes, then confirm or reject each part.')
+        announceAgentDrawing(sheet.id, `An agent drew a sheet: ${sheet.name}`, 'It is ready to review.')
       }
       if (sheet.resolvedAt) {
         useSheetStore.setState(st => {
@@ -1321,7 +1321,7 @@ export function handleSheetPatch(patch: { type: string; payload: unknown }): voi
       const known = Object.values(s.layersById).some(layer => layer.planned.some(node => node.id === p.id))
       if (p.createdBy === 'agent' && p.approvalStatus === 'pending' && !known) {
         const sheetName = s.sheets.find(sheet => sheet.id === p.sheetId)?.name ?? 'a sheet'
-        announceAgentDrawing(p.sheetId, `An agent proposed ${p.name}`, `On ${sheetName}. Confirm or reject it in the sheet rail.`)
+        announceAgentDrawing(p.sheetId, `An agent proposed ${p.name}`, `On the sheet ${sheetName}.`)
       }
       if (!s.layersById[p.sheetId]) break
       useSheetStore.setState(st => {

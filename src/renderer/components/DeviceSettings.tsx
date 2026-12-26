@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import qrcode from 'qrcode-generator'
 import { Select } from './ui/Select'
 import { DisclosureSummary } from './ui/Chevron'
 import type { EffectiveCapability } from '../../shared/remote/changes'
@@ -178,11 +177,17 @@ function PairForm({ busy, act, onCancel }: { busy: boolean; act: Act; onCancel?:
 }
 
 function PairingCode({ pairing, onDone, onAgain }: { pairing: RemotePairing; onDone: () => void; onAgain: () => void }) {
-  const svg = useMemo(() => {
-    const code = qrcode(0, 'M')
-    code.addData(pairing.url)
-    code.make()
-    return code.createSvgTag({ cellSize: 4, margin: 4, scalable: true })
+  // The code's maker is loaded with the first code: the app starts without it.
+  const [svg, setSvg] = useState('')
+  useEffect(() => {
+    let live = true
+    void import('qrcode-generator').then(({ default: qrcode }) => {
+      const code = qrcode(0, 'M')
+      code.addData(pairing.url)
+      code.make()
+      if (live) setSvg(code.createSvgTag({ cellSize: 4, margin: 4, scalable: true }))
+    })
+    return () => { live = false }
   }, [pairing.url])
   const [left, setLeft] = useState(() => Math.max(0, pairing.expiresAt - Date.now()))
   useEffect(() => {

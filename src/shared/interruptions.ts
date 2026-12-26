@@ -21,8 +21,10 @@
  * - invitation: an offer to act when convenient.
  * - progress: ongoing work that needs a visible status or action.
  * - notice: confirmation that something succeeded.
+ * - info: a plain answer to what was just pressed; nothing was done and
+ *   nothing went wrong ("Nothing to undo").
  */
-export type InterruptionKind = 'decision' | 'failure' | 'invitation' | 'progress' | 'notice'
+export type InterruptionKind = 'decision' | 'failure' | 'invitation' | 'progress' | 'notice' | 'info'
 
 const KIND_RANK: Record<InterruptionKind, number> = {
   decision: 0,
@@ -30,6 +32,7 @@ const KIND_RANK: Record<InterruptionKind, number> = {
   invitation: 2,
   progress: 3,
   notice: 4,
+  info: 4,
 }
 
 export interface InterruptionAction {
@@ -49,6 +52,12 @@ export interface Interruption {
   kind: InterruptionKind
   title: string
   body?: string
+  /** A command or path, shown as code on a line of its own. */
+  code?: string
+  /** The agent it is from, by client id: its logo stands in for the kind's sign. */
+  agent?: string
+  /** Pressing the words goes to where this can be read in full. */
+  open?: { label: string; run: () => void }
   progress?: { value: number; max: number }
   createdAt: number
   actions?: InterruptionAction[]
@@ -58,6 +67,15 @@ export interface Interruption {
    * answer.
    */
   expiresAt?: number
+  /**
+   * How long it has to be on screen, in front of someone, before it goes by
+   * itself. For a failure of one action: it is worth seeing once and is over.
+   * One that still holds (no connection, a project that did not open) or
+   * offers a way out leaves this unset and stays until resolved or dismissed.
+   * Time behind another notice, under the pointer or while the window is in
+   * the background does not count.
+   */
+  seenForMs?: number
   /**
    * Whether the user may set this aside without answering. Decisions are never
    * dismissible: something is genuinely waiting on the reply.

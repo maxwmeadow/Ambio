@@ -163,7 +163,10 @@ test('Antigravity uses its reported models, asks permission and finishes steered
     await expect(command).toHaveCSS('animation-name', 'ambio-turn-shimmer')
     fs.writeFileSync(`${activityGate}-tool`, '')
     await expect(command).toHaveCSS('animation-name', 'none')
-    await expect(activeTurn.getByRole('status')).toHaveText('Waiting for an update')
+    // Quiet for a while: it says what the agent is doing, never that it stopped.
+    await expect(activeTurn.locator('.ambio-turn__starting')).toHaveText('Thinking… 2 min')
+    await expect(activeTurn.getByRole('status')).toHaveText(/Working for 2 min/)
+    if (process.env.AMBIO_E2E_SHOTS) await activeTurn.screenshot({ path: path.join(process.env.AMBIO_E2E_SHOTS, 'thinking.png') })
     await page.clock.setFixedTime(new Date())
     fs.writeFileSync(`${activityGate}-continue`, '')
     // The command ran first, then Ambio's request in the same session.

@@ -62,10 +62,10 @@ export function EmptyIndexNotice({
       // "everything is excluded" when nothing is excluded is just wrong.
       raiseInvitation(
         ID,
-        'Indexing finished without finding any source files',
+        'No code was found in this project',
         hasExclusions
-          ? 'Some folders are excluded from this project. Check whether the ones holding your code are among them.'
-          : 'Nothing here is excluded, so this may be a repository with no language Ambio can parse yet.',
+          ? 'Some folders are left out. Check that your code isn’t in one of them.'
+          : 'It may be in a language Ambio can’t read yet.',
         [{
           label: 'Choose folders',
           primary: true,

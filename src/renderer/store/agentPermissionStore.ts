@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { archdApi } from '../archdEndpoint.ts'
-import { raiseInvitation, resolveInterruption } from './interruptionStore.ts'
+import { raiseFailure } from './interruptionStore.ts'
 
 /**
  * Questions from agents Ambio started: "may I run this?", or something the
@@ -10,7 +10,8 @@ import { raiseInvitation, resolveInterruption } from './interruptionStore.ts'
  * Nobody is at a started agent's keyboard, so what its turn did not already
  * allow is asked here and answered in the conversation. The daemon holds the
  * agent's request open until the answer arrives; no answer is a refusal. This
- * store is only the renderer's list of what is waiting.
+ * store is only the renderer's list of what is waiting; where each is asked is
+ * agentAskStore's.
  */
 
 export interface AgentPermissionRequest {
@@ -47,8 +48,6 @@ interface PermissionState {
 
 export const useAgentPermissionStore = create<PermissionState>(() => ({ requests: [] }))
 
-const interruption = (id: string) => `agent-permission-${id}`
-
 /**
  * Answer a request: allow or deny a permission, or answer (each question's
  * text to the user's answer) or decline a question. A request that is no
@@ -57,15 +56,21 @@ const interruption = (id: string) => `agent-permission-${id}`
 export async function decideAgentPermission(request: AgentPermissionRequest, decision: 'allow' | 'deny' | 'answer', answers?: Record<string, string>): Promise<void> {
   drop(request.id)
   try {
-    await fetch(`${archdApi()}/api/agent/permission/decide`, {
+    const response = await fetch(`${archdApi()}/api/agent/permission/decide`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ workspaceId: request.workspaceId, id: request.id, decision, ...(answers ? { answers } : {}) }),
     })
-  } catch { /* the agent's wait ends by itself, as a refusal */ }
+    // 409: it was answered elsewhere, or its turn is over. Nothing is lost.
+    if (response.ok || response.status === 409) return
+    throw new Error()
+  } catch {
+    // Still waiting: it is asked again, and says why.
+    add(request)
+    raiseFailure('agent-answer', 'Your answer didn’t reach the agent', 'It is still waiting.')
+  }
 }
 
 function drop(id: string): void {
-  resolveInterruption(interruption(id))
   useAgentPermissionStore.setState(state => ({ requests: state.requests.filter(request => request.id !== id) }))
 }
 
@@ -74,29 +79,6 @@ function add(request: AgentPermissionRequest): void {
   useAgentPermissionStore.setState(state => state.requests.some(item => item.id === request.id)
     ? state
     : { requests: [...state.requests, request].sort((a, b) => a.askedAt - b.askedAt) })
-  // The agent is stopped until this is answered, so it is worth interrupting for.
-  const [only] = request.questions ?? []
-  if (only) {
-    // One plain choice can be made from here; anything more is answered in the conversation.
-    const quick = request.questions!.length === 1 && !only.multiSelect && (only.options?.length ?? 0) > 0 && only.options!.length <= 3
-    raiseInvitation(
-      interruption(request.id),
-      `An agent is asking: ${only.question}`,
-      quick ? undefined : 'Answer it in the conversation.',
-      [
-        ...(quick ? only.options!.map((option, index) => ({ label: option.label, primary: index === 0, run: () => { void decideAgentPermission(request, 'answer', { [only.question]: option.label }) } })) : []),
-        { label: 'Don’t answer', run: () => { void decideAgentPermission(request, 'deny') } },
-      ],
-    )
-  } else raiseInvitation(
-    interruption(request.id),
-    `An agent is asking: ${request.title}`,
-    request.detail,
-    [
-      { label: 'Allow', primary: true, run: () => { void decideAgentPermission(request, 'allow') } },
-      { label: 'Don’t allow', run: () => { void decideAgentPermission(request, 'deny') } },
-    ],
-  )
   // A question with a deadline nobody met stops being one.
   if (request.expiresAt) setTimeout(() => {
     if (useAgentPermissionStore.getState().requests.some(item => item.id === request.id)) drop(request.id)

@@ -3,7 +3,7 @@ import { Animated, Easing, Image, Pressable, StyleSheet, Text, useColorScheme, V
 import Motion, { FadeIn, LinearTransition, useReducedMotion } from 'react-native-reanimated'
 import { activityBlocks } from '@shared/agentActivity.ts'
 import { normalizeThinkingText } from '@shared/agentChat.ts'
-import { errorLine, stepGroup, stepLabel, stepView, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
+import { betweenSteps, errorLine, stepGroup, stepLabel, stepView, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
 import { activityTime } from '@shared/remote/activity.ts'
 import { AgentMark, agentName } from './Artwork'
 import { Icon } from './Icon'
@@ -71,6 +71,20 @@ export function Clock({ start, end, color }: { start: number; end?: number; colo
     return () => clearInterval(timer)
   }, [end])
   return <Text style={[styles.time, { color }]}>{activityTime((end ?? now) - start)}</Text>
+}
+
+/** What the agent is doing while it works, with how long it has been quiet, as the desktop says it. Ticks alone, like the clock. */
+function UnderWay({ items, agent, style }: { items: WorkItem[]; agent: string; style?: StyleProp<TextStyle> }) {
+  const [now, setNow] = useState(Date.now)
+  const last = items.at(-1)
+  const said = `${items.length}:${last?.key}:${last?.status}:${last?.text.length}`
+  const [heard, setHeard] = useState({ said, at: now })
+  if (heard.said !== said) setHeard({ said, at: Date.now() })
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return <LiveText live style={style}>{betweenSteps(items, agent, Math.max(0, now - heard.at)) ?? 'Working…'}</LiveText>
 }
 
 /** What every part of one turn's work is drawn with. */
@@ -175,6 +189,8 @@ interface Props {
   work?: WorkItem[]
   /** It asked the person something and waits for the answer. */
   waiting?: boolean
+  /** Its conversation is being compacted, which is said beside it. */
+  compacting?: boolean
   onMenu?: () => void
   /** What this turn left running after its reply: it says so, and the steps that started them stay live. */
   background?: { count: number; steps: ReadonlySet<string> }
@@ -187,7 +203,7 @@ interface Props {
  * while it works, with what it thinks and says in the clear and its tool
  * calls grouped between, then folded above the answer.
  */
-export function TurnActivity({ client, start, end, answered, rootPath, images, work = [], waiting, onMenu, background, marks, old = false }: Props) {
+export function TurnActivity({ client, start, end, answered, rootPath, images, work = [], waiting, compacting, onMenu, background, marks, old = false }: Props) {
   const palette = usePalette()
   const working = end === undefined
   // What the person chose holds until the turn ends; then it folds, or stays open when there is no answer to read.
@@ -214,7 +230,8 @@ export function TurnActivity({ client, start, end, answered, rootPath, images, w
       accessibilityRole={work.length ? 'button' : 'text'} accessibilityState={work.length ? { expanded: open } : undefined}
       onPress={() => { tick(); setChosen({ working, open: !open }) }} style={({ pressed }) => [styles.fold, pressed && styles.pressed]}>
       {!!work.length && <Icon name={open ? 'down' : 'next'} size={12} color={palette.muted} />}
-      <LiveText live={live} style={[styles.summary, { color: palette.muted }]}>{summary}</LiveText>
+      {summary === 'Working…' && !compacting ? <UnderWay items={work} agent={agentName(client)} style={[styles.summary, { color: palette.muted }]} />
+        : <LiveText live={live} style={[styles.summary, { color: palette.muted }]}>{summary}</LiveText>}
     </Pressable>}
     {!!blocks.length && <View style={[styles.work, { borderColor: palette.line }]}>
       {blocks.map(block => {

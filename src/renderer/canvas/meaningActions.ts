@@ -51,7 +51,7 @@ export async function commitMeaningEdits(
           resolveInterruption(id)
           forgetUndo(entry)
           void apiUndoArchitecture(workspaceId, recorded).catch(error => {
-            raiseFailure(`${id}-undo`, "Couldn't undo", error instanceof Error ? error.message : String(error))
+            raiseFailure(`${id}-undo`, "Couldn't undo", error)
           })
         },
       }]
@@ -69,7 +69,7 @@ export async function commitMeaningEdits(
     return true
   } catch (error) {
     useGraphStore.setState(rollback)
-    raiseFailure('meaning-edit', "Couldn't change the map", error instanceof Error ? error.message : String(error))
+    raiseFailure('meaning-edit', "Couldn't change the map", error)
     return false
   }
 }

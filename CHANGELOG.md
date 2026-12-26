@@ -17,6 +17,8 @@ leave out details they would never look for.
 
 ### Changed
 
+- **Quieter, clearer notices.** Each is one line: a small sign, what happened, why, and its buttons beside it. A failure explains itself in plain words and leaves once you have had time to read it, and nothing that failed says Done any more.
+- **An agent asks you from its cursor** when you are on its map, with the buttons right there. You get a notice only when its map is not in front of you. Approving a changed value during an investigation now works like any other question from an agent.
 - **A clearer view of your team's work,** on the desktop and your phone. Each task the lead hands out is one line in its chat that opens the task's own conversation, where you see what the lead asked for. Running now, beside the agent, lists everything under way, with a Stop for each. Sessions counts a team's tasks on one line you can open.
 - **More room on your phone.** Session titles stay on one line with their status under them, started sessions hang on a tree, and lists, chats and the message box use more of the screen's width.
 - **The minimap matches the shape of your map,** without dark bars beside the view, and follows as you move the side panels.
@@ -26,6 +28,9 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **An agent that is thinking no longer looks stopped.** Ambio shows what Claude is thinking, says when it is still writing a long command, and always says how long it has been quiet, on the desktop and your phone. Its cursor stays on the map until its turn ends.
+- **"Could not load notes"** no longer appears when a project is slow to open. Your sticky notes load once the map does, and again after a lost connection.
+- **Projects with large folders you left out open faster.** Ambio no longer looks for services and databases inside them.
 - **Images open whole, and you can zoom and move them.** Tall images used to be cut off. Scroll or pinch to zoom, drag to move, and double-click to go closer. On your phone, double-tap goes closer too.
 - **Sessions always shows every conversation,** in an order that stays put. Older ones could be missing until you loaded earlier messages, and started sessions could change places.
 - **Links to files on your computer** in an agent's reply open: videos and images large in Ambio, pages in the Browser panel, documents in their own app. Links to files outside the project used to do nothing. Right-click any link, picture or video to open it, show it in its folder or copy its path.

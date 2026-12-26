@@ -32,7 +32,6 @@ func (s *Server) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/runtime/unwatch", s.handleRuntimeUnwatch)
 	mux.HandleFunc("/api/runtime/snapshot", s.handleRuntimeSnapshot)
 	mux.HandleFunc("/api/runtime/inject", s.handleRuntimeInject)
-	mux.HandleFunc("/api/runtime/inject/confirm", s.handleRuntimeInjectConfirm)
 	mux.HandleFunc("/api/runtime/inject/cancel", s.handleRuntimeInjectCancel)
 	mux.HandleFunc("/api/runtime/launch", s.handleRuntimeLaunch)
 	mux.HandleFunc("/api/runtime/stop", s.handleRuntimeStop)
@@ -170,9 +169,16 @@ func (s *Server) handleRuntimeInject(w http.ResponseWriter, r *http.Request) {
 		ParamName   string          `json:"paramName"`
 		Value       json.RawMessage `json:"value"`
 		Once        *bool           `json:"once"`
+		// Who asks, so the question goes to its conversation and its cursor.
+		HostID   string `json:"hostId"`
+		ThreadID string `json:"threadId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, "bad request", 400)
+		return
+	}
+	if len(body.HostID) > 128 || len(body.ThreadID) > 128 {
+		jsonError(w, "hostId and threadId are short ids", 400)
 		return
 	}
 	if body.ParamName == "" || len(body.Value) == 0 {
@@ -200,7 +206,10 @@ func (s *Server) handleRuntimeInject(w http.ResponseWriter, r *http.Request) {
 		Value:       body.Value,
 		Once:        once,
 	})
-	note := "Injection is pending user confirmation on the Ambio canvas. " +
+	if inj.Status == "pending_confirm" {
+		s.askToInject(*inj, body.HostID, body.ThreadID)
+	}
+	note := "The user is being asked to allow this in Ambio. " +
 		"Poll get_runtime_snapshot to see it become armed, then fired."
 	switch inj.Status {
 	case "armed":
@@ -209,29 +218,6 @@ func (s *Server) handleRuntimeInject(w http.ResponseWriter, r *http.Request) {
 		note = "Injection failed: " + inj.Error
 	}
 	jsonOK(w, map[string]any{"inject": inj, "note": note})
-}
-
-func (s *Server) handleRuntimeInjectConfirm(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.NotFound(w, r)
-		return
-	}
-	limitBody(w, r)
-	var body struct {
-		WorkspaceID string `json:"workspaceId"`
-		InjectID    string `json:"injectId"`
-		Approved    bool   `json:"approved"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		jsonError(w, "bad request", 400)
-		return
-	}
-	inj, err := s.runtime.ConfirmInject(body.WorkspaceID, body.InjectID, body.Approved)
-	if err != nil {
-		jsonError(w, err.Error(), 409)
-		return
-	}
-	jsonOK(w, map[string]any{"inject": inj})
 }
 
 func (s *Server) handleRuntimeInjectCancel(w http.ResponseWriter, r *http.Request) {
@@ -253,6 +239,7 @@ func (s *Server) handleRuntimeInjectCancel(w http.ResponseWriter, r *http.Reques
 		jsonError(w, err.Error(), 404)
 		return
 	}
+	s.withdrawInject(body.WorkspaceID, body.InjectID)
 	jsonOK(w, map[string]any{"inject": inj})
 }
 

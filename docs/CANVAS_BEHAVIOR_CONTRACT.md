@@ -1336,6 +1336,14 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Reads lasting over 1.5 seconds show progress and Stop in the interruption
   lane; quick reads stay quiet. Interrupted live updates show a useful recovery
   notice after 3 seconds. Completion and reconnection clear their notices.
+- A notice is one line: a sign for its kind, what happened, why in quieter
+  words, then its buttons on the same row (Max, December 26, 2026). Only on a
+  narrow map do the buttons go under the words. One shows at a time, with a
+  count of the rest, in this order: needs you, failed, for you, working, done.
+  A failure without a button leaves after 12 seconds in front of the person;
+  one that still holds stays until it no longer does. It never shows an
+  internal name or a raw error. "Nothing to undo" is a plain note, not a
+  success. A project's first map is one of these notices too.
 - Workbench architecture drafts use that same lane, become unfinished after
   five minutes without an update, and remain recoverable from Agent →
   Architecture Draft after dismissal. Progress yields to decisions and failures.
@@ -1562,6 +1570,16 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   thinks, a second line says what it is thinking or the command it runs. An
   agent working outside Ambio gets a cursor from its MCP calls; an agent
   Ambio runs uses one cursor for its file steps and its MCP calls.
+- A cursor stays until its turn ends, however long the agent is quiet: a long
+  thought or command is not the end. One whose turn Ambio does not run is let
+  go after a while without a word.
+- An agent that needs an answer asks from its cursor (Max, December 26, 2026):
+  its tag says "Needs you" with the question, the command if there is one, and
+  the buttons. A question of several parts opens the conversation. An agent
+  with no place on the map yet gets a cursor to ask from. The same question is
+  a notice only while that cursor is not in front of the person: another map,
+  Code, or a project surface. Never both, and neither while its conversation
+  is open.
 - The cursor is attribution, not consequence: it never adds a second
   animation for a change the map already animates. It says who, and where.
 - It glides between targets on a critically damped spring of about 0.7 s and

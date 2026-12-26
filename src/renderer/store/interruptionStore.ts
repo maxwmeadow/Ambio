@@ -7,9 +7,12 @@
 // only ordering rules, and adding a surface cannot reintroduce a collision.
 import { create } from 'zustand'
 import type { Interruption, InterruptionAction } from '../../shared/interruptions.ts'
+import { plainReason } from '../../shared/plainReason.ts'
 
 /** How long a plain confirmation stays on screen before removing itself. */
 const NOTICE_TTL_MS = 4000
+/** How long a failed action's notice is seen before it goes. See Interruption.seenForMs. */
+const FAILURE_SEEN_MS = 12_000
 
 interface InterruptionState {
   items: Interruption[]
@@ -102,18 +105,38 @@ export const useInterruptionStore = create<InterruptionState>((set, get) => ({
 // think about kinds, timestamps, or TTLs to be honest about what happened.
 
 /**
- * Something broke and the user needs to know. Persists until dismissed -
- * a failure that disappears on a timer is a failure the user never saw.
+ * Something broke and the user needs to know. `cause` is whatever was caught;
+ * it is put in plain words here (plainReason), so no call site shows a raw
+ * error.
+ *
+ * One action that failed is over once it has been seen, so its notice goes by
+ * itself after enough time on screen. One with a way out, or `standing` (it
+ * still holds), stays until it is resolved or dismissed.
  */
 export function raiseFailure(
   id: string,
   title: string,
-  body?: string,
+  cause?: unknown,
   actions?: InterruptionAction[],
+  { standing = false }: { standing?: boolean } = {},
 ) {
   useInterruptionStore.getState().raise({
-    id, kind: 'failure', title, body, actions,
+    id, kind: 'failure', title, body: plainReason(cause), actions,
     createdAt: Date.now(),
+    ...(standing || actions?.length ? {} : { seenForMs: FAILURE_SEEN_MS }),
+  })
+}
+
+/**
+ * A plain answer to what was just pressed, when nothing was done and nothing
+ * went wrong. It never reads as a confirmation, and goes like one.
+ */
+export function raiseInfo(id: string, title: string, body?: string) {
+  const now = Date.now()
+  useInterruptionStore.getState().raise({
+    id, kind: 'info', title, body, createdAt: now,
+    // More to read takes longer to read.
+    expiresAt: now + (body ? NOTICE_TTL_MS * 2.5 : NOTICE_TTL_MS),
   })
 }
 
@@ -155,12 +178,13 @@ export function raiseNotice(id: string, title: string, body?: string, actions?: 
 export function raiseDecision(
   id: string,
   title: string,
-  body: string,
+  body: string | undefined,
   actions: InterruptionAction[],
+  more: Pick<Interruption, 'agent' | 'code' | 'open'> & { createdAt?: number } = {},
 ) {
   useInterruptionStore.getState().raise({
     id, kind: 'decision', title, body, actions,
-    createdAt: Date.now(),
+    createdAt: Date.now(), ...more,
   })
 }
 

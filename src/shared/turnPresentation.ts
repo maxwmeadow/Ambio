@@ -6,7 +6,7 @@
  */
 import { questionAnswers, type QuestionAnswer } from './agentQuestions.ts'
 import { isTodoTool } from './agentTodos.ts'
-import { activityBeforeAnswer, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity.ts'
+import { activityBeforeAnswer, activityWhileWorking, inputSummary, isGenericTool, isLiveState, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords, type ActivityBadge } from './agentActivity.ts'
 import type { ChatPart } from './agentChat.ts'
 import type { DeliveryEvent } from './agentDelivery.ts'
 import { resetWords, type AgentFailure } from './agentFailure.ts'
@@ -195,8 +195,26 @@ export function stepLabel(item: WorkItem, rootPath: string | undefined): string 
   return `${verb} ${name}`
 }
 
+/** Quiet for this long, an agent is no longer simply said to be thinking. */
+const LONG_QUIET_MS = 5 * 60_000
+
+/**
+ * What an agent at work is doing while no step of its own says so: writing its
+ * reply, or thinking, with how long it has been at it. An agent is quiet for
+ * minutes on a hard problem, and that must never look like it stopped.
+ */
+export function betweenSteps(items: readonly WorkItem[], agent: string, quietMs: number): string | undefined {
+  if (items.some(item => isLiveStep(item) && (item.kind === 'tool' || !!item.text.trim()))) return undefined
+  const last = items.at(-1)
+  if (last?.kind === 'text' && last.live) return 'Writing…'
+  if (quietMs >= LONG_QUIET_MS) return `Nothing from ${agent} for ${elapsed(quietMs)}. It may still be thinking.`
+  return quietMs >= 3000 ? `Thinking… ${elapsed(quietMs)}` : 'Thinking…'
+}
+
 // ─── One step ────────────────────────────────────────────────────────────────
 
+/** What a call still being written is for, when only its tool is known: "Run a command". */
+const COMPOSING: Partial<Record<ActivityBadge, string>> = { Run: 'a command', Edit: 'a file', Read: 'a file', Agent: 'a task' }
 const FILE_STEPS = new Set(['Read', 'Edit', 'List'])
 const FILE_STEP_VERBS = { read: 'Read', write: 'Write', edit: 'Edit', add: 'Add', delete: 'Remove' }
 
@@ -274,16 +292,18 @@ export function stepView(item: WorkItem, rootPath: string | undefined, working: 
   const file = named.length === 1 && FILE_STEPS.has(tool.badge) ? splitPath(named[0]) : undefined
   const structuredPath = item.fileTargets?.length === 1 ? projectPath(item.fileTargets[0].path, rootPath) : undefined
   const structuredFile = structuredPath ? splitPath(structuredPath) : undefined
-  const name = asked ? 'Asked you' : structuredFile?.name ?? structuredPath ?? file?.name ?? named[0] ?? tool.tool
+  // Its command or file is not known until the agent has written the call.
+  const composing = status === 'being written' && said.length === 1 && isGenericTool(said[0]) ? COMPOSING[tool.badge] : undefined
+  const name = composing ? composing : asked ? 'Asked you' : structuredFile?.name ?? structuredPath ?? file?.name ?? named[0] ?? tool.tool
   const about = asked ? asked : structuredFile?.folder ?? (structuredPath ? '' : file ? file.folder : named.length > 1 ? named.slice(1).join(', ') : tool.badge === 'Ambio' ? inputSummary(item.input) : '')
   const failed = status === 'failed' || status === 'declined' || status === 'error' || (item.exitCode != null && item.exitCode !== 0)
   const state = failed ? (item.exitCode != null && item.exitCode !== 0 ? `failed, exit ${item.exitCode}` : status === 'declined' ? 'declined' : 'failed')
-    : status === 'running' || status === 'waiting' ? working ? status : 'interrupted' : ''
+    : isLiveState(status) ? working ? status! : 'interrupted' : ''
   return {
     verb, badge: fileOperation ? fileOperation === 'read' ? 'read' : 'edit' : tool.badge.toLowerCase(),
     ...(tool.subagent !== undefined ? { subagent: tool.subagent || 'Subagent' } : {}),
     name, ...(file ? { fullName: named[0] } : {}), about, state, failed,
-    live: state === 'running' || state === 'waiting',
+    live: isLiveState(state),
     details: [
       { label: 'Asked', text: item.input ?? '' },
       { label: 'Changes', text: item.diff ?? '' },

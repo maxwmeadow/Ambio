@@ -53,20 +53,29 @@ import {
 } from '../canvas/agentActionVisual.ts'
 import { checkoutAgentFile, nearAgentTarget, indexedAgentFile, type ObservedFileChange } from '../canvas/agentFileActivity.ts'
 import type { PinnedQuestion } from '../../shared/agentQuestions.ts'
-import { OFF_MAP, actionCursorId, agentIdentity, applyActionToCursors, applyQuestionToCursors, applyStepToCursors, nextCursorChangeIn, resolvePendingCursors, settleCursors, type AgentCursors } from '../canvas/agentCursors.ts'
+import { OFF_MAP, actionCursorId, agentIdentity, applyActionToCursors, applyQuestionToCursors, applyStepToCursors, applyWaitingToCursors, nextCursorChangeIn, resolvePendingCursors, settleCursors, type AgentCursors } from '../canvas/agentCursors.ts'
 import { cursorArrived, cursorInFlight, cursorPresenting, layerDrawing, onCursorArrival } from '../canvas/cursorArrivals.ts'
 import { useSourcePreviewStore } from './sourcePreviewStore.ts'
+import { useAgentSessionStore } from './agentSessionStore.ts'
+import { delegationMark } from '../../shared/teamTasks.ts'
 import type { AgentFileStep } from '../../shared/agentFileActivity.ts'
 
 // How long a read keeps a node lit. Long enough to notice an agent sweeping
 // through a region, short enough that the map is not permanently glowing.
 const AGENT_ATTENTION_MS = 2600
 const AGENT_RUNNING_ATTENTION_MS = 15000
+/** The cursors of conversations whose turn is running, their teams' included. */
+function workingCursors(): ReadonlySet<string> {
+  return new Set(useAgentSessionStore.getState().sessions.flatMap(session => [
+    ...(session.working ? [session.id] : []),
+    ...(session.team ?? []).flatMap(task => task.rowId && ['working', 'needs-you'].includes(delegationMark(task)) ? [task.rowId] : []),
+  ]).map(id => `thread:${id}`))
+}
 let cursorSettleTimer: ReturnType<typeof setTimeout> | undefined
 /** Wakes the store when a cursor next changes on its own (thinking, done, gone). */
 function scheduleCursorSettle(): void {
   clearTimeout(cursorSettleTimer)
-  const wait = nextCursorChangeIn(useGraphStore.getState().agentCursors, Date.now())
+  const wait = nextCursorChangeIn(useGraphStore.getState().agentCursors, Date.now(), workingCursors())
   if (wait !== null) cursorSettleTimer = setTimeout(() => useGraphStore.getState().settleAgentCursors(), wait + 20)
 }
 // Recent actions kept in memory for the visual log; archd holds the full log.
@@ -270,6 +279,8 @@ interface GraphState {
   indexingProgress: IndexingProgress | null
   isIndexing: boolean
   connectionStatus: 'disconnected' | 'connecting' | 'connected'
+  /** The project whose map has arrived. Until it is the open one, the daemon may not know the project yet: nothing else is worth asking it for. */
+  mapLoadedFor: string | null
   selectionMode: boolean
   /** The Note tool: click the empty canvas for a default note or drag to size it. */
   placingNote: boolean
@@ -328,6 +339,8 @@ interface GraphState {
   agentCursors: AgentCursors
   /** Sends an agent's cursor to the system it pins a question to. */
   showAgentAsking: (question: PinnedQuestion) => void
+  /** The agents stopped until the person answers: each keeps a cursor while it waits. */
+  showAgentsWaiting: (waiting: { threadId: string; client: string; rootPath?: string }[]) => void
   settleAgentCursors: () => void
   loadAgentActions: () => Promise<void>
   deltaReviewing: boolean
@@ -517,6 +530,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   indexingProgress: null,
   isIndexing: false,
   connectionStatus: 'disconnected',
+  mapLoadedFor: null,
   selectionMode: false,
   placingNote: false,
   agentActivities: [],
@@ -611,9 +625,16 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       : { agentCursors: applyQuestionToCursors(state.agentCursors, { ...question, about, threadId: question.threadId.replace(/^chat:/, '') }, nextFxKey(), Date.now()) })
     scheduleCursorSettle()
   },
+  showAgentsWaiting: waiting => {
+    set(state => {
+      const agentCursors = state.replay ? state.agentCursors : applyWaitingToCursors(state.agentCursors, waiting, workingCursors(), nextFxKey(), Date.now())
+      return agentCursors === state.agentCursors ? state : { agentCursors }
+    })
+    scheduleCursorSettle()
+  },
   settleAgentCursors: () => {
     set(state => {
-      const agentCursors = settleCursors(state.agentCursors, Date.now())
+      const agentCursors = settleCursors(state.agentCursors, Date.now(), workingCursors())
       return agentCursors === state.agentCursors ? state : { agentCursors }
     })
     scheduleCursorSettle()
@@ -905,6 +926,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     useSheetStore.setState({ workspaceId: project?.id ?? null, floorNotes: [], deletedNoteIds: {}, messages: [], inboxError: null, inboxConversations: [], inboxAvailableCount: 0, selectedCanvasIds: [], sheets: [], activeSheetId: null, visibleSheetIds: [], layersById: {}, elements: [], annotations: [], planned: [], plannedEdges: [], layouts: [] })
     return {
       currentProject: project,
+      mapLoadedFor: null,
       systems: [],
       files: [],
       pendingAssignments: {},
@@ -941,6 +963,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const files = snap.files ?? []
     const fileIds = new Set(files.map(file => file.id))
     set(state => ({
+      mapLoadedFor: state.currentProject?.id ?? null,
       systems: visibleMapSystems(systems, files),
       files,
       // Membership in the snapshot is newer than anything held for its files.

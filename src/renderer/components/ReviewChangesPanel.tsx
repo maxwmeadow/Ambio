@@ -98,7 +98,7 @@ function copyEntry(entry: HistoryEntry, changes: CanvasChange[], code: ChangedFi
     ...(Array.isArray(code) && code.length ? ['**Code**', '', ...code.map(file => `- ${STATUS_WORDS[file.status]} \`${file.path}\`${file.binary ? '' : ` (+${file.additions} −${file.deletions})`}`)] : []),
   ].join('\n').trim()
   const copied = globalThis.window.ambio?.copyText ? globalThis.window.ambio.copyText(text) : navigator.clipboard.writeText(text)
-  void copied.then(() => raiseNotice('review-copied', 'Copied as Markdown'), error => raiseFailure('review-copied', "Couldn't copy these changes", String(error)))
+  void copied.then(() => raiseNotice('review-copied', 'Copied as Markdown'), error => raiseFailure('review-copied', "Couldn't copy these changes", error))
 }
 
 /** What an open entry offers: its map changes or its code, one at a time. */

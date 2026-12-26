@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   CURSOR_DONE_LINGER_MS, CURSOR_IDLE_FORGET_MS, CURSOR_RUNNING_STALE_MS, CURSOR_THINKING_AFTER_MS,
-  agentIdentity, applyActionToCursors, applyStepToCursors, cursorActivity, cursorName, nextCursorChangeIn, settleCursors,
+  agentIdentity, applyActionToCursors, applyStepToCursors, applyWaitingToCursors, cursorActivity, cursorName, nextCursorChangeIn, settleCursors,
 } from './agentCursors.ts'
 import { bubblePlacement, cursorAnchor, cursorSpring, edgePoint } from './agentCursorMotion.ts'
 import { planCursors } from './agentCursorPlan.ts'
@@ -253,4 +253,31 @@ test('a thought bubble floats to a clear side of its cursor and keeps it while c
   assert.ok(780 + edge.x >= 8 && 780 + edge.x + 200 <= 792)
   // Its old side wins while it is still clear at the same reach.
   assert.equal(bubblePlacement({ x: 300, y: 300 }, size, view, [], 1).side, 1)
+})
+
+test('a cursor stays for as long as its turn runs, however quiet the agent is', () => {
+  const working = new Set(['thread:t1'])
+  let cursors = settleCursors(applyStepToCursors({}, step(), resolve, 1, 0), CURSOR_THINKING_AFTER_MS, working)
+  assert.equal(cursors['thread:t1'].verb, 'thinking')
+  const later = CURSOR_IDLE_FORGET_MS * 4
+  assert.equal(settleCursors(cursors, later, working), cursors, 'two minutes of thought is not the end of the turn')
+  assert.equal(nextCursorChangeIn(cursors, later, working), CURSOR_IDLE_FORGET_MS, 'looked at again later, never in a busy loop')
+  assert.equal(settleCursors(cursors, later)['thread:t1'], undefined, 'one nobody says is working is let go')
+})
+
+test('an agent waiting for an answer keeps its cursor, and leaves or goes on once it has one', () => {
+  const ask = [{ threadId: 't1', client: 'claude-code' }]
+  const none = new Set(), working = new Set(['thread:t1'])
+  // One with nowhere to be yet gets a cursor to ask from.
+  let cursors = applyWaitingToCursors({}, ask, working, 1, 0)
+  assert.equal(cursorActivity(cursors['thread:t1']), 'needs you')
+  assert.equal(applyWaitingToCursors(cursors, ask, working, 2, 10), cursors)
+  assert.equal(settleCursors(cursors, CURSOR_IDLE_FORGET_MS * 10, none), cursors)
+  // Its turn ending does not take the question away.
+  cursors = applyStepToCursors(cursors, step({ targets: [], ended: true }), resolve, 2, 100)
+  assert.notEqual(cursors['thread:t1'].verb, 'done')
+  assert.equal(applyWaitingToCursors(cursors, [], none, 3, 200)['thread:t1'].verb, 'done')
+  const on = applyWaitingToCursors(cursors, [], working, 3, 200)['thread:t1']
+  assert.equal(on.asking, undefined)
+  assert.equal(on.verb, 'thinking')
 })

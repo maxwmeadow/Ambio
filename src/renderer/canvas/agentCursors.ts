@@ -41,6 +41,8 @@ export interface AgentCursor {
   targets: string[]
   /** A step still in progress: the cursor stays parked and keeps scanning. */
   running: boolean
+  /** It is stopped until the person answers: it stays where it is, and its bubble asks. */
+  asking?: true
   /** The chat step behind the cursor, opened when its name is clicked. */
   step?: AgentFileStep
   /** Bumps whenever the cursor goes somewhere new, so the layer flies, ripples and pops again. */
@@ -108,6 +110,8 @@ export const CURSOR_IDLE_FORGET_MS = 45000
 export const CURSOR_RUNNING_STALE_MS = 20000
 /** An MCP call within this long of a thread's last step belongs to that thread. */
 const THREAD_CLAIMS_MCP_MS = 60000
+
+const NONE: ReadonlySet<string> = new Set()
 
 const AGENTS: Array<{ match: RegExp; id: string; name: string; color: string }> = [
   { match: /^(ambio-chat|@chat|chat:)/, id: 'ambio-chat', name: 'Ambio', color: '#2f7d72' },
@@ -208,6 +212,8 @@ export function applyStepToCursors(
     const agent = agentIdentity(step.agent ?? prev?.agent).id
     let next = cursors
     for (const cursor of Object.values(cursors)) {
+      // A question that outlives its turn is still asked: the cursor leaves once it is answered.
+      if (cursor.asking) continue
       if (cursor.id === id || cursor.id.startsWith('mcp:') && cursor.agent === agent && cursor.verb !== 'done' && now - cursor.at < THREAD_CLAIMS_MCP_MS) {
         next = { ...next, [cursor.id]: { ...cursor, verb: 'done', subject: '', running: false, at: now } }
       }
@@ -314,10 +320,35 @@ export function applyQuestionToCursors(cursors: AgentCursors, question: { thread
 }
 
 /**
- * Moves time forward: quiet agents are thinking, finished ones leave, and an
- * agent that went silent without saying it was done is let go.
+ * Which agents wait for the person right now. Each has a cursor for as long as
+ * it waits, where it was working or in the open; one that was answered goes
+ * back to work, or leaves if its turn is already over.
  */
-export function settleCursors(cursors: AgentCursors, now: number): AgentCursors {
+export function applyWaitingToCursors(cursors: AgentCursors, waiting: readonly { threadId: string; client: string; rootPath?: string }[], working: ReadonlySet<string>, moveKey: number, now: number): AgentCursors {
+  let next = cursors
+  const ids = new Set(waiting.map(item => `thread:${item.threadId}`))
+  for (const cursor of Object.values(cursors)) {
+    if (!cursor.asking || ids.has(cursor.id)) continue
+    next = { ...next, [cursor.id]: { ...cursor, asking: undefined, at: now, ...(working.has(cursor.id) ? {} : { verb: 'done', subject: '', running: false }) } }
+  }
+  for (const { threadId, client, rootPath } of waiting) {
+    const id = `thread:${threadId}`
+    const cursor = next[id]
+    if (cursor?.asking) continue
+    if (!cursor || cursor.verb === 'done') next = place(next, id, client, { verb: 'thinking', subject: '', targets: [], running: false,
+      checkout: rootPath ? { rootPath } : undefined }, moveKey, now)
+    next = { ...next, [id]: { ...next[id], asking: true, at: now } }
+  }
+  return next
+}
+
+/**
+ * Moves time forward: quiet agents are thinking, finished ones leave, and an
+ * agent that went silent without saying it was done is let go. One whose turn
+ * is still running (`working`, by cursor id) is never let go: a long think or
+ * a long command is quiet, not over.
+ */
+export function settleCursors(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE): AgentCursors {
   let changed = false
   const next: AgentCursors = {}
   for (const [id, original] of Object.entries(cursors)) {
@@ -325,7 +356,8 @@ export function settleCursors(cursors: AgentCursors, now: number): AgentCursors 
     const stale = original.running && quiet >= CURSOR_RUNNING_STALE_MS
     const cursor = stale ? { ...original, running: false } : original
     if (stale) changed = true
-    if (cursor.verb === 'done' ? quiet >= CURSOR_DONE_LINGER_MS : !cursor.running && quiet >= CURSOR_IDLE_FORGET_MS) {
+    const held = !!cursor.asking || working.has(id)
+    if (cursor.verb === 'done' ? quiet >= CURSOR_DONE_LINGER_MS : !cursor.running && !held && quiet >= CURSOR_IDLE_FORGET_MS) {
       changed = true
       continue
     }
@@ -340,10 +372,13 @@ export function settleCursors(cursors: AgentCursors, now: number): AgentCursors 
 }
 
 /** The soonest a cursor's state changes on its own, for the store's timer. */
-export function nextCursorChangeIn(cursors: AgentCursors, now: number): number | null {
+export function nextCursorChangeIn(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE): number | null {
   let soonest: number | null = null
   for (const cursor of Object.values(cursors)) {
-    const due = cursor.running ? cursor.at + CURSOR_RUNNING_STALE_MS
+    // Held where it is for as long as it works or asks; looked at again later, in case neither is said to end.
+    const held = cursor.verb === 'thinking' && (cursor.asking || working.has(cursor.id))
+    const due = held ? now + CURSOR_IDLE_FORGET_MS
+      : cursor.running ? cursor.at + CURSOR_RUNNING_STALE_MS
       : cursor.verb === 'done' ? cursor.at + CURSOR_DONE_LINGER_MS
       : cursor.verb === 'thinking' ? cursor.at + CURSOR_IDLE_FORGET_MS
         : cursor.at + CURSOR_THINKING_AFTER_MS
@@ -375,7 +410,8 @@ export function resolvePendingCursors(
 }
 
 /** The tag's words, one phrase: "reading routes.js", "updating the map", "thinking". */
-export function cursorActivity(cursor: Pick<AgentCursor, 'verb' | 'subject' | 'phrase'>): string {
+export function cursorActivity(cursor: Pick<AgentCursor, 'verb' | 'subject' | 'phrase' | 'asking'>): string {
+  if (cursor.asking) return 'needs you'
   if (cursor.phrase) return cursor.phrase[0].toLowerCase() + cursor.phrase.slice(1)
   return cursor.subject ? `${cursor.verb} ${cursor.subject}` : cursor.verb
 }

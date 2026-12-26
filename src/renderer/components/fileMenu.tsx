@@ -1,12 +1,12 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { fileName, isImagePath } from '../../shared/attachments'
-import { raiseNotice } from '../store/interruptionStore'
+import { raiseFailure } from '../store/interruptionStore'
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu'
 import { copyText, revealLabel } from './fileActions'
 import { attachToMessage, copyImage } from './messageFiles'
 
-export const missingFile = (path: string) => raiseNotice('message-file', `${fileName(path)} is not on this computer`, `It was moved, renamed or deleted since the agent linked it: ${path}`)
+export const missingFile = (path: string) => raiseFailure('message-file', `${fileName(path)} is not on this computer`, `It was moved, renamed or deleted: ${path}`)
 
 export function revealFile(path: string) {
   void window.ambio.revealLinkedFile(path).then(found => { if (!found) missingFile(path) })

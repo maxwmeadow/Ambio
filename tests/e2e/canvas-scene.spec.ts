@@ -139,7 +139,7 @@ test('a failed initial layout save cannot create a preparation and network retry
     await page.waitForTimeout(800)
     expect(requests).toBe(1)
     available = true
-    await page.getByRole('button', { name: 'Retry', exact: true }).click()
+    await page.getByRole('button', { name: 'Try again', exact: true }).click()
     await expect.poll(() => requests).toBe(2)
     await expect(page.getByText('Could not save the map layout', { exact: true })).toHaveCount(0)
     await expect(page.locator('.react-flow__node').first()).toBeAttached()

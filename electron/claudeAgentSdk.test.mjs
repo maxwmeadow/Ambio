@@ -57,7 +57,7 @@ test('Claude maps tool decisions and answers through the SDK callback', async ()
     assert.equal(received, signal)
     seen.push(request)
     if (request.questions) return { answers: { 'Which format?': 'Short' } }
-    return request.title === 'Use Bash'
+    return request.title === 'Run a command'
   })
   const input = { command: 'echo hello' }
   assert.deepEqual(await permission('Bash', input, context(signal)), { behavior: 'allow', updatedInput: input })

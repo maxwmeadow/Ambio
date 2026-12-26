@@ -8,7 +8,7 @@ import { useCommandHandlers } from '../app/commands'
 import { archdApi } from '../archdEndpoint'
 import { useGraphStore } from '../store/graphStore'
 import { useSheetStore } from '../store/sheetStore'
-import { raiseNotice } from '../store/interruptionStore'
+import { raiseFailure, raiseInfo, raiseInvitation, raiseNotice } from '../store/interruptionStore'
 import { SHEET_TEMPLATES } from '../canvas/sheetTemplates'
 import { Select } from './ui/Select'
 import { mapAsMermaid } from '../canvas/mermaidExport'
@@ -42,7 +42,7 @@ export function SheetMarkdown() {
     'map.copySheetMarkdown': () => {
       const sheetId = useSheetStore.getState().activeSheetId
       if (!sheetId || !workspaceId) {
-        raiseNotice('sheet-markdown', 'Open a sheet first', 'Copy Sheet as Markdown copies the sheet you are looking at.')
+        raiseInfo('sheet-markdown', 'Open a sheet first', 'This copies the sheet you are looking at.')
         return
       }
       void (async () => {
@@ -51,9 +51,9 @@ export function SheetMarkdown() {
           if (!response.ok) throw new Error(await response.text())
           const { markdown } = await response.json() as { markdown: string }
           await copyText(markdown)
-          raiseNotice('sheet-markdown', 'Sheet copied as Markdown', 'Paste it into a PR, an issue or AGENTS.md. New Sheet from Markdown… reads it back.')
+          raiseNotice('sheet-markdown', 'Sheet copied as Markdown')
         } catch (error) {
-          raiseNotice('sheet-markdown', 'Could not copy the sheet', error instanceof Error ? error.message : String(error))
+          raiseFailure('sheet-markdown', 'Could not copy the sheet', error)
         }
       })()
     },
@@ -62,8 +62,8 @@ export function SheetMarkdown() {
       const { systems, files, infraNodes, dependencies } = useGraphStore.getState()
       const diagram = '```mermaid\n' + mapAsMermaid({ systems, files, infraNodes, dependencies }) + '```\n'
       void Promise.resolve(copyText(diagram)).then(
-        () => raiseNotice('map-mermaid', 'Map copied as Mermaid', 'Paste it into a README, PR or issue; GitHub draws it.'),
-        error => raiseNotice('map-mermaid', 'Could not copy the map', String(error)),
+        () => raiseNotice('map-mermaid', 'Map copied as Mermaid', 'GitHub draws it when you paste it.'),
+        error => raiseFailure('map-mermaid', 'Could not copy the map', error),
       )
     },
   })
@@ -107,7 +107,8 @@ function ImportDialog({ workspaceId, onClose }: { workspaceId: string; onClose: 
       onClose()
       if (warnings.length > 0) {
         const more = warnings.length - 1
-        raiseNotice('sheet-markdown', `${sheet.name} drafted, with ${warnings.length} ${warnings.length === 1 ? 'line' : 'lines'} left out`,
+        // Something is missing from the sheet: it stays until it was read.
+        raiseInvitation('sheet-markdown', `${sheet.name} drafted, with ${warnings.length} ${warnings.length === 1 ? 'line' : 'lines'} left out`,
           more > 0 ? `${warnings[0]} (and ${more} more)` : warnings[0])
       }
     } catch (err) {

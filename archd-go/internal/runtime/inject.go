@@ -8,8 +8,8 @@
 //	      └──2min timeout──▶ expired     └──cancel──▶ removed
 //
 // The agent's inject_value MCP call returns immediately with pending_confirm;
-// the user approves on the canvas (warn-and-confirm model - plan §Safe
-// Perturbation). AMBIO_AUTO_CONFIRM_INJECT=1 skips confirmation for headless
+// the user is asked like for anything else an agent needs allowed
+// (api/inject_permission.go; warn-and-confirm model - plan §Safe Perturbation). AMBIO_AUTO_CONFIRM_INJECT=1 skips confirmation for headless
 // use and tests.
 package runtime
 
@@ -21,7 +21,8 @@ import (
 	"github.com/google/uuid"
 )
 
-const confirmTimeout = 2 * time.Minute
+// ConfirmTimeout is how long a perturbation waits for the user's answer.
+const ConfirmTimeout = 2 * time.Minute
 
 // Inject is one perturbation request and its observed outcome.
 type Inject struct {
@@ -53,7 +54,7 @@ func (m *Manager) SetAutoConfirm(v bool) {
 }
 
 // RequestInject registers a perturbation. Unless auto-confirm is on, it waits
-// in pending_confirm until the user approves on the canvas.
+// in pending_confirm until the user allows it.
 func (m *Manager) RequestInject(inj *Inject) *Inject {
 	if inj.ID == "" {
 		inj.ID = uuid.New().String()
@@ -87,7 +88,7 @@ func (m *Manager) RequestInject(inj *Inject) *Inject {
 	// AfterFunc holds no goroutine while waiting; the callback no-ops if the
 	// injection was resolved in the meantime.
 	id := inj.ID
-	time.AfterFunc(confirmTimeout, func() {
+	time.AfterFunc(ConfirmTimeout, func() {
 		m.mu.Lock()
 		if cur, ok := m.injects[id]; ok && cur.Status == "pending_confirm" {
 			cur.Status = "expired"

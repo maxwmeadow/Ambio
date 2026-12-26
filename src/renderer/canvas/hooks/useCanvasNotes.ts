@@ -3,11 +3,15 @@ import type { Node } from '@xyflow/react'
 import { useSheetStore, type SheetAnnotation } from '../../store/sheetStore'
 import { useGraphStore } from '../../store/graphStore'
 import { useSourcePreviewStore } from '../../store/sourcePreviewStore'
-import { raiseFailure } from '../../store/interruptionStore'
+import { raiseFailure, resolveInterruption } from '../../store/interruptionStore'
 import { noteTitle } from '../../components/NoteMarkdown'
 import { createNoteAutosave, type NoteAutosave } from '../noteAutosave'
 import type { NoteNodeData } from '../nodes/NoteNode'
 import { NOTE_DEFAULT_HEIGHT, NOTE_DEFAULT_WIDTH, type NoteSize } from '../noteGeometry'
+
+const NOTES_FAILED = 'canvas-notes-load'
+/** The waits between tries at reading the notes. */
+const NOTES_RETRY_MS = [1000, 3000, 8000]
 
 type NoteSession = { note: SheetAnnotation; editor: NoteAutosave }
 
@@ -43,12 +47,29 @@ export function useCanvasNotes(workspaceId: string, sheetId: string | null, visi
       ? Object.fromEntries(Object.entries(previous).filter(([, note]) => note.workspaceId === workspaceId))
       : previous)
   }, [workspaceId])
+  // Sticky notes come after the map: before it, the service may still be
+  // starting or not know the project. They are read again when a lost
+  // connection returns, and a read that fails is tried again before anyone
+  // hears of it.
+  const mapLoaded = useGraphStore(state => state.mapLoadedFor === workspaceId)
+  const connected = useGraphStore(state => state.connectionStatus === 'connected')
   useEffect(() => {
-    if (!enabled || !workspaceId || loadedWorkspace !== workspaceId) return
-    void Promise.all([null, ...visibleSheetIds].map(surface => useSheetStore.getState().loadSurfaceNotes(workspaceId, surface))).catch(reason => {
-      raiseFailure('canvas-notes-load', 'Could not load notes', reason instanceof Error ? reason.message : String(reason))
-    })
-  }, [workspaceId, enabled, loadedWorkspace, scopeKey])
+    if (!enabled || !workspaceId || loadedWorkspace !== workspaceId || !mapLoaded) return
+    let over = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = (attempt: number) => {
+      void Promise.all([null, ...visibleSheetIds].map(surface => useSheetStore.getState().loadSurfaceNotes(workspaceId, surface))).then(
+        () => { if (!over) resolveInterruption(NOTES_FAILED) },
+        reason => {
+          if (over) return
+          const wait = NOTES_RETRY_MS[attempt]
+          if (wait !== undefined) { timer = setTimeout(() => load(attempt + 1), wait); return }
+          raiseFailure(NOTES_FAILED, 'Your sticky notes didn’t load', reason, [{ label: 'Try again', run: () => { resolveInterruption(NOTES_FAILED); load(0) } }])
+        })
+    }
+    load(0)
+    return () => { over = true; clearTimeout(timer); resolveInterruption(NOTES_FAILED) }
+  }, [workspaceId, enabled, loadedWorkspace, scopeKey, mapLoaded, connected])
 
   const create = useCallback(async (point: { x: number; y: number }, size?: NoteSize) => {
     const note = await useSheetStore.getState().createFloatingNote(workspaceId, sheetId, 'New note', point.x, point.y, size)

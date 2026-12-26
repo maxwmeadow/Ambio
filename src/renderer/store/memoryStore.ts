@@ -86,7 +86,7 @@ export const useMemoryStore = create<MemoryStore>((set, get) => ({
     show(workspaceId, { kind: 'note', clientId, id })
     set({ note: undefined })
     void window.ambio.memory.note(workspaceId, clientId, id).then(note => { if (token === reading) set({ note }) },
-      error => { if (token === reading) { set({ note: null }); raiseFailure('memory', "Couldn't open this note", said(error)) } })
+      error => { if (token === reading) { set({ note: null }); raiseFailure('memory', "Couldn't open this note", error) } })
   },
   edit: (clientId, note) => {
     const { workspaceId, drafts } = get()
@@ -121,7 +121,7 @@ export const useMemoryStore = create<MemoryStore>((set, get) => ({
       const { page } = get()
       if (page.kind === 'edit' && page.draft === key) set({ page: { kind: 'note', clientId: draft.clientId, id: result.note.id }, note: result.note })
       void get().load()
-    } catch (error) { raiseFailure('memory', "Couldn't save this note", said(error)) } finally { set({ busy: false }) }
+    } catch (error) { raiseFailure('memory', "Couldn't save this note", error) } finally { set({ busy: false }) }
   },
   remove: async note => {
     const { workspaceId } = get()
@@ -132,13 +132,13 @@ export const useMemoryStore = create<MemoryStore>((set, get) => ({
       raiseNotice('memory-deleted', 'Note deleted', note.title, [{
         label: 'Undo', primary: true, run: async () => {
           resolveInterruption('memory-deleted')
-          try { await window.ambio.memory.restore(restore); await get().load() } catch (error) { raiseFailure('memory', "Couldn't put the note back", said(error)) }
+          try { await window.ambio.memory.restore(restore); await get().load() } catch (error) { raiseFailure('memory', "Couldn't put the note back", error) }
         },
       }])
-    } catch (error) { raiseFailure('memory', "Couldn't delete this note", said(error)) }
+    } catch (error) { raiseFailure('memory', "Couldn't delete this note", error) }
   },
   undoTurn: async (workspaceId, run, id) => {
-    try { await window.ambio.memory.undo(workspaceId, run, id) } catch (error) { raiseFailure('memory', "Couldn't undo this note", said(error)); return }
+    try { await window.ambio.memory.undo(workspaceId, run, id) } catch (error) { raiseFailure('memory', "Couldn't undo this note", error); return }
     const { open, page } = get()
     if (!open) return
     if (page.kind === 'note' && page.id === id) get().showList()
@@ -147,10 +147,10 @@ export const useMemoryStore = create<MemoryStore>((set, get) => ({
   openFile: async file => {
     const { workspaceId } = get()
     if (!workspaceId) return
-    try { openEditorFile(workspaceId, await window.ambio.memory.openFile(workspaceId, file.id)) } catch (error) { raiseFailure('memory', `Couldn't open ${file.id}`, said(error)) }
+    try { openEditorFile(workspaceId, await window.ambio.memory.openFile(workspaceId, file.id)) } catch (error) { raiseFailure('memory', `Couldn't open ${file.id}`, error) }
   },
   setMemory: async (clientId, on) => {
-    try { await window.ambio.setSettings({ [clientId === 'grok' ? 'grokMemory' : 'codexMemory']: on ? 'on' : 'off' }) } catch (error) { raiseFailure('memory', `Couldn't change ${memoryClientName(clientLabel(clientId))}'s memory`, said(error)) }
+    try { await window.ambio.setSettings({ [clientId === 'grok' ? 'grokMemory' : 'codexMemory']: on ? 'on' : 'off' }) } catch (error) { raiseFailure('memory', `Couldn't change ${memoryClientName(clientLabel(clientId))}'s memory`, error) }
     await get().load()
   },
 }))

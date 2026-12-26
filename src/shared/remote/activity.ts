@@ -25,6 +25,7 @@ function commandLabel(command: string) {
 function toolLabel(step: StepView) {
   const name = step.verb === 'Run' ? commandLabel(step.name) : step.name
   const prefix = step.subagent ? step.subagent + ', ' : ''
+  if (step.state === 'being written') return prefix + (step.verb === 'Run' || step.verb === 'Edit' ? `Writing ${step.name}…` : `Preparing ${step.name}…`)
   if (step.state !== 'running') return prefix + (step.name || step.verb) + ', ' + step.state
   const verb = underway[step.verb]
   return prefix + (verb && name !== step.verb ? `${verb} ${name}` : name || step.verb) + '…'

@@ -47,7 +47,7 @@ export async function commitSystemColor(
       await apiSetSystemColor(workspaceId, systemId, targetColor)
     } catch (error) {
       setLocalSystemColor(systemId, revertTo)
-      raiseFailure('system-color', 'Could not update system color', error instanceof Error ? error.message : String(error))
+      raiseFailure('system-color', 'Could not save the new color', error)
       throw error
     }
   }

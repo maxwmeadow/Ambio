@@ -1,5 +1,5 @@
 import { attachmentReference, fileName } from '../../shared/attachments'
-import { raiseNotice } from '../store/interruptionStore'
+import { raiseFailure } from '../store/interruptionStore'
 import { loadPreview } from './AttachmentImage'
 
 /**
@@ -8,12 +8,10 @@ import { loadPreview } from './AttachmentImage'
  * event, so any part of the app can hand it something.
  */
 
-const reason = (cause: unknown) => cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(cause)
-
 /** Attaches a file on this computer to the message being written. */
 export async function attachToMessage(path: string): Promise<void> {
   const [found] = await window.ambio.describeAttachments([path]).catch(() => [])
-  if (!found) return raiseNotice('message-file', `${fileName(path)} is not on this computer`, `It was moved, renamed or deleted: ${path}`)
+  if (!found) return raiseFailure('message-file', `${fileName(path)} is not on this computer`, `It was moved, renamed or deleted: ${path}`)
   window.dispatchEvent(new CustomEvent('ambio:open-agent-dispatch', { detail: { code: [attachmentReference(found)] } }))
 }
 
@@ -32,7 +30,7 @@ export async function copyImage(path: string): Promise<void> {
     if (!png) throw new Error('The image could not be read.')
     await window.ambio.copyImage(new Uint8Array(await png.arrayBuffer()))
   } catch (cause) {
-    raiseNotice('copy-image', `Could not copy ${fileName(path)}`, reason(cause))
+    raiseFailure('copy-image', `Could not copy ${fileName(path)}`, cause)
   }
 }
 

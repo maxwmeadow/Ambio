@@ -1,4 +1,4 @@
-import { raiseNotice } from '../store/interruptionStore'
+import { raiseFailure } from '../store/interruptionStore'
 
 export function revealLabel(): string {
   const platform = window.ambio?.platform
@@ -7,7 +7,7 @@ export function revealLabel(): string {
 
 export function openInExternalEditor(path: string): void {
   void window.ambio?.openFile(path).then(result => {
-    if (!result.ok) raiseNotice('open-in-editor', 'Could not open in an editor', result.detail)
+    if (!result.ok) raiseFailure('open-in-editor', 'Could not open in an editor', result.detail)
   })
 }
 

@@ -26,7 +26,7 @@ export function SheetRemovedList({ workspaceId }: { workspaceId: string }) {
                   title="Take this removal off the sheet"
                   onClick={() => {
                     void restoreSheetRemoval(workspaceId, sheetId, removal.nodeId)
-                      .catch(error => raiseFailure('sheet-removal-restore', "Couldn't restore", String(error)))
+                      .catch(error => raiseFailure('sheet-removal-restore', "Couldn't restore it", error))
                   }}
                 >
                   Restore

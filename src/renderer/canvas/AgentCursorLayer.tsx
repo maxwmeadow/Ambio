@@ -10,6 +10,7 @@ import { holdCursor, markCursorArrived, markCursorMoving, markLayerFrame, releas
 import { OFF_MAP } from './agentCursors.ts'
 import { onQuestionSpace, questionSpace } from './questionSpace'
 import { useAgentSessionStore } from '../store/agentSessionStore'
+import { askActions, askWords, openAsk, useAgentAskStore, type AgentAsk } from '../store/agentAskStore'
 import { ConnectorLogo } from '../components/ConnectorLogo'
 import '../styles/agentCursors.css'
 
@@ -100,6 +101,10 @@ export interface AgentCursorLayerProps {
 }
 
 export function AgentCursorLayer(props: AgentCursorLayerProps) {
+  // Nothing drawn, nothing asked here: what waits is asked in a notice instead.
+  const drawn = Object.keys(props.cursors).length > 0
+  React.useEffect(() => { if (!drawn) useAgentAskStore.getState().showOnCursor([]) }, [drawn])
+  React.useEffect(() => () => useAgentAskStore.getState().showOnCursor([]), [])
   if (!Object.keys(props.cursors).length) return null
   return <ActiveAgentCursorLayer {...props} />
 }
@@ -112,6 +117,17 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
   const store = useStoreApi()
   const sessions = useAgentSessionStore(s => s.sessions)
   const titles = React.useMemo(() => new Map(sessions.map(session => [`thread:${session.id}`, session.title])), [sessions])
+  // What each agent here waits on the person for, asked in its bubble.
+  const allAsks = useAgentAskStore(s => s.asks)
+  const asks = React.useMemo(() => {
+    const byCursor = new Map<string, AgentAsk[]>()
+    for (const ask of allAsks) {
+      const id = `thread:${ask.rowId}`
+      if (ask.rowId && cursors[id]) byCursor.set(id, [...byCursor.get(id) ?? [], ask])
+    }
+    return byCursor
+  }, [allAsks, cursors])
+  React.useEffect(() => { useAgentAskStore.getState().showOnCursor([...asks.values()].flat().map(ask => ask.id)) }, [asks])
   const layerRef = React.useRef<HTMLDivElement>(null)
   const { setCenter } = useReactFlow()
   const plans = React.useMemo(() => planCursors(cursors, nodes, visibilityOptions), [cursors, nodes, visibilityOptions])
@@ -473,7 +489,8 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
         // Named by its conversation, so two sessions of one agent read apart.
         const title = titles.get(cursor.id)
         const label = title ? shortTitle(title) : name
-        const thought = cursor.verb === 'thinking' ? cursor.thought : undefined
+        const waiting = asks.get(cursor.id)
+        const thought = cursor.verb === 'thinking' && !waiting ? cursor.thought : undefined
         const opensStep = !!cursor.step?.threadId
         const fold = folds[cursor.id]
         return (
@@ -484,16 +501,18 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
               if (tag) sizeObserver.current?.observe(tag)
             } else cursorEls.current.delete(cursor.id)
           }}
-            className="ambio-agent-cursor" data-verb={cursor.verb} data-running={cursor.running ? 'true' : 'false'} data-placed="false"
+            className="ambio-agent-cursor" data-verb={cursor.verb} data-running={cursor.running ? 'true' : 'false'} data-placed="false" data-asking={waiting ? 'true' : undefined}
             data-emphasis={emphasis && cursor.id === `thread:${emphasis}` ? 'true' : undefined}
             style={{ '--agent-ink': cursor.color } as React.CSSProperties}>
             <svg className="ambio-agent-cursor__arrow" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 2 L16 9 L3 16 L6.5 9 Z" /></svg>
             <span key={cursor.moveKey} className="ambio-agent-cursor__dot" aria-hidden="true" />
-            <button type="button" className="ambio-agent-cursor__tag nodrag nopan"
-              title={opensStep ? `${name}: ${activity}. Show this step in the chat.` : `${name}: ${activity}.`}
+            <div className="ambio-agent-cursor__tag nodrag nopan" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
+            <button type="button" className="ambio-agent-cursor__row"
+              title={waiting ? `${name} is waiting for your answer. Open the conversation.` : opensStep ? `${name}: ${activity}. Show this step in the chat.` : `${name}: ${activity}.`}
               aria-label={`${name}${title ? `, ${title}` : ''}: ${activity}`}
               onClick={event => {
                 event.stopPropagation()
+                if (waiting) { openAsk(waiting[0]); return }
                 const el = cursorEls.current.get(cursor.id)
                 if (el?.dataset.edge === 'true' || !opensStep) goTo(plan)
                 else openAgentFileStep(cursor.step!)
@@ -504,9 +523,28 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
               {thought && <span key={thought} className="ambio-agent-cursor__thought">{thought}</span>}
               {fold && <FoldCard fold={fold} />}
             </button>
+            {waiting && <CursorAsk key={waiting[0].id} ask={waiting[0]} more={waiting.length - 1} />}
+            </div>
           </div>
         )
       })}
+    </div>
+  )
+}
+
+/** What the agent waits for, under its name, with the answers it can be given from here. */
+function CursorAsk({ ask, more }: { ask: AgentAsk; more: number }) {
+  const [busy, setBusy] = React.useState(false)
+  const { text, code } = askWords(ask)
+  return (
+    <div className="ambio-agent-cursor__ask" role="group" aria-label={`Waiting for your answer: ${text}`}>
+      <p title={text}>{text}</p>
+      {code && <code title={code}>{code}</code>}
+      <div>
+        {askActions(ask).map(action => <button key={action.label} type="button" data-primary={action.primary || undefined} disabled={busy}
+          onClick={() => { setBusy(true); void Promise.resolve(action.run()).finally(() => setBusy(false)) }}>{action.label}</button>)}
+        {more > 0 && <small>{more} more after this</small>}
+      </div>
     </div>
   )
 }

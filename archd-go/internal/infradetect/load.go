@@ -129,7 +129,7 @@ func Load(sqlDB *sql.DB, root db.Root, reg *registry.Registry) (Inputs, error) {
 		}
 		return body
 	}
-	walkConfig(root.Path, in.Config)
+	walkConfig(root, in.Config)
 	// A platform cron names a route; finding the handler means reading
 	// sources. Only done when there are crons to trace, and only small files.
 	if vercel, ok := in.Config["vercel.json"]; ok && bytes.Contains(vercel, []byte(`"crons"`)) {
@@ -165,8 +165,11 @@ func Load(sqlDB *sql.DB, root db.Root, reg *registry.Registry) (Inputs, error) {
 // walkConfig reads the project files detection understands, wherever they
 // sit: a monorepo keeps its package.json, Dockerfile and fly.toml in each
 // service's folder, not at the root. SQL files and ORM schemas (a database's
-// contract) are read too; they are not indexed as source.
-func walkConfig(rootPath string, config map[string][]byte) {
+// contract) are read too; they are not indexed as source. Folders the user
+// left out are not even listed: a game's generated ones hold tens of
+// thousands of files, minutes of a slow disk.
+func walkConfig(root db.Root, config map[string][]byte) {
+	rootPath := root.Path
 	skip := map[string]bool{"node_modules": true, ".git": true, "dist": true, "build": true, "out": true,
 		"vendor": true, "target": true, ".next": true, "venv": true, ".venv": true, "__pycache__": true,
 		"cdk.out": true}
@@ -184,7 +187,7 @@ func walkConfig(rootPath string, config map[string][]byte) {
 			if path == rootPath {
 				return nil
 			}
-			if skip[entry.Name()] || strings.HasPrefix(entry.Name(), ".") || strings.Count(rel, "/") >= 8 {
+			if skip[entry.Name()] || strings.HasPrefix(entry.Name(), ".") || strings.Count(rel, "/") >= 8 || root.Ignores(rel) {
 				return filepath.SkipDir
 			}
 			return nil

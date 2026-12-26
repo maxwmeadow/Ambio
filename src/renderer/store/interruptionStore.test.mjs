@@ -80,3 +80,14 @@ test('clearing a project cancels pending expiries', async () => {
   await sleep(60)
   assert.deepEqual(ids(), ['a'])
 })
+
+test('a failed action goes once it has been seen; one that still holds or offers a way out stays', () => {
+  const find = id => useInterruptionStore.getState().items.find(item => item.id === id)
+  raiseFailure('once', 'Could not add a sticky note', new TypeError('Failed to fetch'))
+  raiseFailure('holds', 'Could not open Shop', 'no', undefined, { standing: true })
+  raiseFailure('way-out', 'Your map isn’t updating', undefined, [{ label: 'Try again', run: () => {} }])
+  assert.ok(find('once').seenForMs > 0)
+  assert.equal(find('once').body, 'Ambio wasn’t connected to your map. Try again in a moment.')
+  assert.equal(find('holds').seenForMs, undefined)
+  assert.equal(find('way-out').seenForMs, undefined)
+})

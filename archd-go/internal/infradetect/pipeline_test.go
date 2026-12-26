@@ -99,3 +99,34 @@ func TestDetectionFindsAProjectsInfrastructureEndToEnd(t *testing.T) {
 		}
 	}
 }
+
+// A folder the user left out of the project is not searched for
+// infrastructure either.
+func TestLeftOutFoldersAreNotSearchedForInfrastructure(t *testing.T) {
+	rootPath := t.TempDir()
+	for _, rel := range []string{"docker-compose.yml", "Library/Cache/docker-compose.yml", "Library2/docker-compose.yml"} {
+		path := filepath.Join(rootPath, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("services: {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sqlDB, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	root := db.Root{ID: "root", WorkspaceID: "ws", Path: rootPath, IgnoredPaths: []string{filepath.Join(rootPath, "Library") + "/**"}}
+	in, err := infradetect.Load(sqlDB, root, registry.Load([]string{rootPath}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, read := in.Config["Library/Cache/docker-compose.yml"]; read {
+		t.Fatal("read a file in a folder the user left out")
+	}
+	if len(in.Config) != 2 {
+		t.Fatalf("read %d files, want the two that are part of the project", len(in.Config))
+	}
+}

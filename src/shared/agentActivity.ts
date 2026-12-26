@@ -126,7 +126,7 @@ export function toolRow(text: string, rootPath?: string): ToolRow {
 
 /** A tool call's status in words, whichever agent's vocabulary it came in (Codex, ACP, Claude). */
 export function statusLabel(status: string): string {
-  return ({ inProgress: 'running', in_progress: 'running', pending: 'waiting', completed: 'done', failed: 'failed', declined: 'declined' } as Record<string, string>)[status] ?? status
+  return ({ inProgress: 'running', in_progress: 'running', pending: 'waiting', writing: 'being written', completed: 'done', failed: 'failed', declined: 'declined' } as Record<string, string>)[status] ?? status
 }
 
 type SummaryStep = { kind: string; text: string; status?: string; live?: boolean; fileTargets?: AgentFileTarget[] }
@@ -202,11 +202,13 @@ export function toolGroupSummary(items: SummaryStep[]): { title: string; detail?
   return { title, detail: breakdown.join(', ') || undefined }
 }
 
+/** What a step still going is doing. "Being written": the agent is still composing the call, a long command for one. */
+const LIVE_STATES = new Set(['running', 'waiting', 'being written'])
+export const isLiveState = (state: string | undefined): boolean => !!state && LIVE_STATES.has(state)
+
 export function isLiveStep(item: SummaryStep): boolean {
   if (item.kind === 'thinking') return !!item.live
-  if (item.kind !== 'tool') return false
-  const status = statusLabel(item.status ?? '')
-  return status === 'running' || status === 'waiting'
+  return item.kind === 'tool' && isLiveState(statusLabel(item.status ?? ''))
 }
 
 /** Formats a tool activity label without displaying its stored field separator. */

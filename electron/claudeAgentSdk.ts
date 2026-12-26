@@ -46,7 +46,9 @@ export function claudeSdkOptions(
     systemPrompt: { type: 'preset', preset: 'claude_code' },
     // The SDK passes through replay messages, but the CLI only sends them
     // when explicitly requested. Their UUIDs acknowledge steering messages.
-    extraArgs: { 'replay-user-messages': null },
+    // Newer models think without showing it unless asked, and a turn that
+    // says nothing for two minutes reads as one that stopped.
+    extraArgs: { 'replay-user-messages': null, 'thinking-display': 'summarized' },
   }
 }
 
@@ -74,6 +76,16 @@ export interface PermissionQuestion {
 
 export type AskPermission = (question: PermissionQuestion, signal: AbortSignal) => Promise<boolean | { answers: Record<string, string> }>
 
+/** What Claude asks to do, in words: the command or file itself is the detail. */
+const TOOL_REQUESTS: Record<string, string> = {
+  Bash: 'Run a command', PowerShell: 'Run a command', Edit: 'Edit a file', MultiEdit: 'Edit a file', Write: 'Write a file',
+  NotebookEdit: 'Edit a notebook', Read: 'Read a file', WebFetch: 'Open a web page', WebSearch: 'Search the web',
+}
+export function permissionTitle(name: string): string {
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(name) ?? []
+  return TOOL_REQUESTS[name] ?? (tool ? `Use ${tool.replaceAll('_', ' ')} from ${server.replaceAll('_', ' ')}` : `Use ${name}`).slice(0, 120)
+}
+
 export function claudeCanUseTool(ask: AskPermission): CanUseTool {
   return async (name, input, { signal }) => {
     if (name === 'AskUserQuestion') {
@@ -95,7 +107,7 @@ export function claudeCanUseTool(ask: AskPermission): CanUseTool {
     }
     const target = input.command ?? input.file_path ?? input.path
     const detail = typeof target === 'string' && target ? target : JSON.stringify(input)
-    const allowed = !signal.aborted && await ask({ title: `Use ${name.slice(0, 120)}`, kind: 'execute', detail: detail.slice(0, 5000) }, signal)
+    const allowed = !signal.aborted && await ask({ title: permissionTitle(name), kind: 'execute', detail: detail.slice(0, 5000) }, signal)
     return allowed === true && !signal.aborted ? { behavior: 'allow', updatedInput: input }
       : { behavior: 'deny', message: 'The user did not allow this. Do not retry it; continue without it or say what you could not do.' }
   }

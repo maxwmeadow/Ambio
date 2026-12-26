@@ -109,7 +109,7 @@ import {
 } from './selectionController'
 import { planCanvasDrop } from './dropPersistence'
 import { planStencilPlacement, stencilStartInFrame, stencilTargetAt } from './stencilPlacement'
-import { raiseFailure, raiseNotice, resolveInterruption } from '../store/interruptionStore'
+import { raiseFailure, raiseInfo, raiseNotice, resolveInterruption } from '../store/interruptionStore'
 import { applyZoomVisibility, makeFullyVisible, revealNodePath } from './semanticZoom'
 import { useFlyToNode } from './useShowOnMap'
 import { compactSheetSystems } from './compactSheetSystems'
@@ -2200,8 +2200,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       }
     } catch (error) {
       console.error('[sheets] stencil creation failed:', error)
-      raiseFailure(`sheet-create:${overlaySheetId}`, createdId ? 'Node created, but its placement could not be saved' : 'Could not create the node',
-        error instanceof Error ? error.message : String(error))
+      raiseFailure(`sheet-create:${overlaySheetId}`, createdId ? 'Added, but where you put it wasn’t saved' : 'Could not add that to the sheet',
+        error)
     } finally {
       stencilCreationPending.current = false
       setCreatingStencil(false)
@@ -2228,7 +2228,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       await proposeSheetRemoval(workspaceId, sheet.id, nodeId)
       window.dispatchEvent(new CustomEvent('ambio:open-agent-dispatch', { detail: { sheetId: sheet.id, note: instruction } }))
     } catch (error) {
-      raiseFailure('removal-sheet', 'Could not draw the removal', error instanceof Error ? error.message : String(error))
+      raiseFailure('removal-sheet', 'Could not draw the removal', error)
     }
   }, [])
 
@@ -2251,7 +2251,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         detail: { sheetId: sheet.id, note: `Make ${from} use ${to}, as drawn on the attached sheet. Keep the dependency in that direction only.` },
       }))
     } catch (error) {
-      raiseFailure('dependency-sheet', 'Could not draw the dependency', error instanceof Error ? error.message : String(error))
+      raiseFailure('dependency-sheet', 'Could not draw the dependency', error)
     }
   }, [])
 
@@ -2265,7 +2265,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       await store.openSheet(workspaceId, sheet.id, { exclusive: true })
     } catch (error) {
       pendingNewSystem.current = null
-      raiseFailure('new-system-sheet', 'Could not start a new system', error instanceof Error ? error.message : String(error))
+      raiseFailure('new-system-sheet', 'Could not start a new system', error)
     }
   }, [])
   useEffect(() => {
@@ -2276,7 +2276,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     if (!systemStencil) return
     void createStencil(systemStencil, pending.point, null, true).then(() => {
       raiseNotice('new-system-sheet', 'New system drawn on a sheet',
-        'Name it, add what it should hold, then send the sheet to an agent with ↗ in the sheet rail.')
+        'Name it, then send the sheet to an agent.')
     })
   }, [overlaySheetId, createStencil])
 
@@ -2867,7 +2867,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         // immediately repack and retry, overwhelming the canvas while offline.
         // Roll back only this write: layouts loaded since then stay.
         if (useGraphStore.getState().floorLayouts === optimistic) useGraphStore.setState({ floorLayouts: [] })
-        raiseFailure(noticeId, 'Could not save the map layout', String(error), [{ label: 'Retry', run: () => {
+        raiseFailure(noticeId, 'Could not save the map layout', error, [{ label: 'Try again', run: () => {
           if (useGraphStore.getState().currentProject?.id !== projectId) return
           initialFloorPersistRef.current = null
           setFloorPersistenceRetry(revision => revision + 1)
@@ -2918,7 +2918,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             useGraphStore.setState({
               floorLayouts: replaceFloorLayouts(live.floorLayouts, previousLayouts.filter(row => rollbackKeys.has(`${row.nodeType}:${row.nodeId}`)), rollbackKeys),
             })
-            raiseFailure(`incremental-floor-save:${projectId}`, 'Could not save the map layout', String(error), [{ label: 'Retry', run: () => {
+            raiseFailure(`incremental-floor-save:${projectId}`, 'Could not save the map layout', error, [{ label: 'Try again', run: () => {
               if (useGraphStore.getState().currentProject?.id !== projectId) return
               incrementalFloorPersistRef.current = null
               setFloorPersistenceRetry(revision => revision + 1)
@@ -3190,7 +3190,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       }
       if (state.files.some(file => file.id === selectedNodeId)) {
         event.preventDefault()
-        raiseNotice('floor-delete-file', 'Files are code', 'Deleting one changes the code, so it is never done on the Floor. Right-click it and choose Delete This File… to send the change to an agent.')
+        raiseInfo('floor-delete-file', 'Files aren’t deleted from the map', 'Right-click it and choose Delete This File… to have an agent do it.')
       }
     }
     window.addEventListener('keydown', onDeleteOnFloor)
@@ -3246,15 +3246,15 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         const nodeId = selectedNodeId
         void proposeSheetRemoval(workspaceIdForOverlay, sheetId, nodeId).then(() => {
           const id = `sheet-removal-${sheetId}-${nodeId}`
-          raiseNotice(id, `${live} proposed for removal`, 'Only on this sheet. Send the sheet to an agent to remove the code.', [{
+          raiseNotice(id, `${live} proposed for removal`, 'Your code is unchanged until you send this sheet to an agent.', [{
             label: 'Restore',
             run: () => {
               resolveInterruption(id)
               void restoreSheetRemoval(workspaceIdForOverlay, sheetId, nodeId)
-                .catch(error => raiseFailure(`${id}-restore`, "Couldn't restore", String(error)))
+                .catch(error => raiseFailure(`${id}-restore`, "Couldn't restore it", error))
             },
           }])
-        }).catch(error => raiseFailure('sheet-removal', "Couldn't propose the removal", error instanceof Error ? error.message : String(error)))
+        }).catch(error => raiseFailure('sheet-removal', "Couldn't propose the removal", error))
       }
     }
     window.addEventListener('keydown', onDeleteSelectedSheetNode)
@@ -3669,7 +3669,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     store.setPlacingNote(false)
     holdCameraForGesture()
     void createNote(screenToFlowPosition(origin), size)
-      .catch(reason => raiseFailure('canvas-note-create', 'Could not create note', reason instanceof Error ? reason.message : String(reason)))
+      .catch(reason => raiseFailure('canvas-note-create', 'Could not add a sticky note', reason))
   }, [createNote, holdCameraForGesture, screenToFlowPosition])
   const getNotePlacementZoom = useCallback(() => getViewport().zoom, [getViewport])
   const { previewRef: notePlacementPreviewRef, start: beginNotePlacement } = useNotePlacement(
@@ -4584,7 +4584,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       const bounds = canvasRootRef.current?.getBoundingClientRect()
       if (!bounds) return
       void canvasNotes.create(screenToFlowPosition({ x: bounds.left + bounds.width / 2 - 130, y: bounds.top + bounds.height / 2 - 90 }))
-        .catch(reason => raiseFailure('canvas-note-create', 'Could not create note', reason instanceof Error ? reason.message : String(reason)))
+        .catch(reason => raiseFailure('canvas-note-create', 'Could not add a sticky note', reason))
     },
     'view.fitView': () => {
       if (!isActiveCanvas()) return
@@ -4735,17 +4735,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           nodes={livingDisplayNodes}
           visibilityOptions={livingVisibilityOptions}
         />
-        {deferCanvasMaterialization && (
-          <Panel position="top-center" className="ambio-canvas-materializing">
-            <div role="status" aria-live="polite">
-              <span aria-hidden="true" />
-              <div>
-                <strong>Organizing {files.length.toLocaleString()} files</strong>
-                <small>Building stable architecture before drawing the Floor</small>
-              </div>
-            </div>
-          </Panel>
-        )}
         <Panel position="top-left" className="ambio-canvas-toolbar">
           {focusFileIds.size > 0 && (
             <button

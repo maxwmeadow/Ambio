@@ -1176,7 +1176,7 @@ export class DeliveryRunner {
       }
       const readOutput = (output: ReturnType<AgentDriver['read']>) => {
         if (oneShot) for (const event of output.events) if (event.kind === 'tool' && event.id) {
-          if (['pending', 'inProgress', 'in_progress', 'running'].includes(event.status ?? '')) open.set(event.id, event.text)
+          if (['writing', 'pending', 'inProgress', 'in_progress', 'running'].includes(event.status ?? '')) open.set(event.id, event.text)
           else open.delete(event.id)
         }
         if (output.replied) replied()
@@ -1208,11 +1208,11 @@ export class DeliveryRunner {
           writingTimer ??= setTimeout(flushWriting, 250)
         }
         // A whole message replaces the text and thinking that arrived piece by piece.
-        // Pending tool starts arrive inside the same streaming message before the whole
+        // Tool calls still being written arrive inside the same streaming message before the whole
         // message lands, so keep the streaming IDs open until the whole message replaces them.
         let events = read.events
-        const pendingToolsOnly = !read.ended && events.length > 0 && events.every(event => event.kind === 'tool' && event.status === 'pending')
-        if (pendingToolsOnly) {
+        const unwrittenToolsOnly = !read.ended && events.length > 0 && events.every(event => event.kind === 'tool' && event.status === 'writing')
+        if (unwrittenToolsOnly) {
           if (thinkingId && !thinkingSettled) {
             clearTimeout(thinkingTimer); thinkingTimer = undefined
             if (thinking.trim()) report({ id: thinkingId, kind: 'thinking', text: prose(thinking) })

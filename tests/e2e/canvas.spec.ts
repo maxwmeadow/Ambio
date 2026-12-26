@@ -4915,7 +4915,7 @@ test('long project reads expose progress and Stop, then disappear on completion'
     await route.fulfill({ json: { stopped: true } })
   })
   await page.evaluate(() => (window as any).__ambioGraphStore.setState({ isIndexing: true, indexingProgress: { indexed: 3, total: 10 } }))
-  const progress = page.getByRole('progressbar', { name: 'Reading project progress' })
+  const progress = page.getByRole('progressbar', { name: /your map/ })
   await expect(progress).toHaveCount(0)
   await expect(progress).toBeVisible()
   await expect(progress).toHaveAttribute('value', '3')

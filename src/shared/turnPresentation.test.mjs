@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { answerMessage } from './agentQuestions.ts'
-import { answeredInTurn, deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
+import { answeredInTurn, betweenSteps, deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
 import { classifyFailure, failureFrom } from './agentFailure.ts'
 
 const agent = 'Claude Code'
@@ -93,4 +93,21 @@ test('an answer given mid-turn stays beside the folded work, with what the agent
   assert.ok(!turnWork(items, { answer: 'Done.', settling: false }).some(item => item.kind === 'sent'))
   const step = stepView({ key: '6', kind: 'tool', text: 'Ambio · screen', input: JSON.stringify({ op: 'ask', target: 'Checkout', question: 'How long?' }) }, undefined, false)
   assert.deepEqual([step.name, step.about], ['Asked you', 'How long?'])
+})
+
+test('a working turn always says what the agent is doing', () => {
+  const done = { key: '1', kind: 'tool', text: 'Read', status: 'completed' }
+  assert.equal(betweenSteps([done], 'Claude', 500), 'Thinking…')
+  assert.equal(betweenSteps([done], 'Claude', 97_000), 'Thinking… 2 min')
+  assert.equal(betweenSteps([done], 'Claude', 400_000), 'Nothing from Claude for 7 min. It may still be thinking.')
+  assert.equal(betweenSteps([done, { key: '2', kind: 'text', text: 'So', live: true }], 'Claude', 0), 'Writing…')
+  // A step, or thinking being shown, says it itself.
+  assert.equal(betweenSteps([{ ...done, status: 'inProgress' }], 'Claude', 97_000), undefined)
+  assert.equal(betweenSteps([{ key: '2', kind: 'thinking', text: 'Hm', live: true }], 'Claude', 0), undefined)
+})
+
+test('a command the agent is still writing is not waiting', () => {
+  const step = stepView({ key: '1', kind: 'tool', text: 'Bash', status: 'writing' }, undefined, true)
+  assert.deepEqual([step.verb, step.name, step.state, step.live], ['Run', 'a command', 'being written', true])
+  assert.equal(stepView({ key: '1', kind: 'tool', text: 'Bash', status: 'writing' }, undefined, false).state, 'interrupted')
 })

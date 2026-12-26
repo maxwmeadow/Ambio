@@ -195,7 +195,7 @@ export const TurnView = memo(function TurnView({ turn, index = 0, marker, waitin
         </View>
       ))}
       <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} answered={!!answer} rootPath={turn.rootPath} images={images}
-        work={work} waiting={waiting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} marks={marks} old={old} />
+        work={work} waiting={waiting} compacting={compacting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} marks={marks} old={old} />
       {/* What the person answered mid-turn, and what the agent said on hearing it. */}
       {answeredInTurn(items, answer).map(({ answer: entry, said }) => <View key={entry.id} style={{ gap: 8 }}>
         <AnswerRecord answer={entry} agent={agentName(turn.route.client)} />

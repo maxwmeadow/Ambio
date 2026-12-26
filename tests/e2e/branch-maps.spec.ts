@@ -74,6 +74,8 @@ const MESSAGES = [
   turn('t-explain', { note: 'Explain how the canvas draws', status: 'delivered', createdAt: now - 200_000, agent: 'claude-code', leaseExpiresAt: now + 600_000 }),
   turn('t-migrate', { note: 'Add the orders migration', status: 'delivered', createdAt: now - 100_000, agent: 'antigravity-cli', leaseExpiresAt: now + 600_000 }),
 ]
+/** Without the one that asks, whose question brings a cursor of its own. */
+const ONE_AT_WORK = MESSAGES.slice(0, 2)
 
 let fixture: Fixture
 let focusRequests: unknown[] = []
@@ -123,7 +125,7 @@ async function launch(start: Partial<Fixture> = {}, messages = MESSAGES) {
     else if (url.pathname === '/api/branch-maps/resolve') { resolveRequests.push(json()); fixture.conflicts = []; body = { into: 'main', from: 'codex/retry-checkout', applied: 1, conflicts: 0 } }
     else if (url.pathname === '/api/branch-maps/dismiss') { dismissRequests.push(json()); fixture.gone = false; body = { branch: json().branch } }
     else if (url.pathname === '/api/canvas/history') body = { messages: [...messages].reverse(), nextCursor: '', availableCount: messages.length }
-    else if (url.pathname === '/api/agent/permission') body = { requests: [{ id: 'p1', workspaceId: 'demo', messageId: 't-migrate', hostId: 'antigravity-cli', title: 'Run npm run migrate', askedAt: now, expiresAt: now + 600_000 }] }
+    else if (url.pathname === '/api/agent/permission') body = { requests: [{ id: 'p1', workspaceId: 'demo', messageId: 't-migrate', hostId: 'antigravity-cli', title: 'Run npm run migrate', askedAt: now, expiresAt: now + 600_000 }].filter(ask => messages.some(message => message.id === ask.messageId)) }
     else if (url.pathname === '/api/agent/presence') body = { connections: [] }
     else if (url.pathname === '/api/checkouts/changes') body = { files: [], ignored: [] }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
@@ -299,7 +301,7 @@ test('the properties panel docks beside the agent panel and moves the map contro
 })
 
 test('a cursor sets out from its session\'s row, says what it thinks, and goes home when the turn ends', async () => {
-  await launch()
+  await launch({}, ONE_AT_WORK)
   await sessionsButton().click()
   const strip = page.getByRole('complementary', { name: 'Sessions', exact: true })
   const square = row('t-explain').locator('.ambio-session-row__logo')
@@ -356,7 +358,7 @@ test('a cursor sets out from its session\'s row, says what it thinks, and goes h
   await step({ ended: true })
   await expect(cursor).toHaveAttribute('data-homing', 'true')
   // Its tag is not left under the drawer on the way.
-  await expect(tag).toHaveCSS('opacity', '0')
+  await expect(cursor.locator('.ambio-agent-cursor__tag')).toHaveCSS('opacity', '0')
   await expect.poll(async () => near((await dot.boundingBox())!, (await square.boundingBox())!)).toBe(true)
   await expect(cursor).toHaveCount(0, { timeout: 5000 })
 })
@@ -397,7 +399,7 @@ test('two sessions never cover each other, thinking or on the same file, and the
 })
 
 test('a system an agent makes appears where its cursor lands; one it removes dissolves once the cursor is there', async () => {
-  await launch()
+  await launch({}, ONE_AT_WORK)
   const store = (code: string, arg?: unknown) => page.evaluate(({ code, arg }) => new Function('store', 'arg', code)((window as any).__ambioGraphStore, arg), { code, arg })
   const thought = { workspaceId: 'demo', threadId: 't-explain', agent: 'claude-code', itemId: 'th', targets: [], thought: 'Planning the search engine' }
   await store('store.getState().applyAgentFileStep({ ...arg, at: Date.now() })', thought)
@@ -446,7 +448,7 @@ test('a system an agent makes appears where its cursor lands; one it removes dis
 
 test('a fast agent\'s burst plays beat by beat: every change appears with the cursor on it', async () => {
   test.setTimeout(90_000)
-  await launch()
+  await launch({}, ONE_AT_WORK)
   const store = (code: string, arg?: unknown) => page.evaluate(({ code, arg }) => new Function('store', 'arg', code)((window as any).__ambioGraphStore, arg), { code, arg })
   // Watch every frame: when a node starts to enter or show an edit, how far is the cursor?
   await page.evaluate(() => {
@@ -621,4 +623,25 @@ test('a branch Git no longer has can bring its map in or be set aside', async ()
   await page.locator('.ambio-branch-notice[data-kind="gone"]').getByRole('button', { name: 'Set aside' }).click()
   await expect.poll(() => dismissRequests).toEqual([{ workspaceId: 'demo', branch: 'spike/old-idea' }])
   await expect(page.locator('.ambio-branch-notice[data-kind="gone"]')).toHaveCount(0)
+})
+
+test('an agent asks on its own cursor, and by a notice only while its map is out of sight', async () => {
+  await launch()
+  await page.emulateMedia({ colorScheme: null })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+  let decided: unknown
+  await page.route(/\/api\/agent\/permission\/decide$/, route => { decided = route.request().postDataJSON(); return route.fulfill({ json: {} }) })
+  const path = await page.evaluate(() => (window as any).__ambioGraphStore.getState().files[0].path)
+  await page.evaluate(path => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 't-migrate', agent: 'antigravity-cli', at: Date.now(), itemId: 'i1', targets: [{ path, operation: 'read' }], phase: 'running' }), path)
+  const cursor = page.locator('.ambio-agent-cursor[data-asking]')
+  await expect(cursor).toContainText('Run npm run migrate')
+  await expect(cursor.getByRole('button', { name: 'Allow', exact: true })).toBeVisible()
+  // Said once: here, not at the top as well.
+  await page.waitForTimeout(500)
+  await expect(page.locator('.ambio-lane')).toHaveCount(0)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'cursor-asking.png') })
+  await cursor.getByRole('button', { name: 'Allow', exact: true }).click()
+  await expect.poll(() => decided).toEqual({ workspaceId: 'demo', id: 'p1', decision: 'allow' })
+  await expect(page.locator('.ambio-agent-cursor[data-asking]')).toHaveCount(0)
 })

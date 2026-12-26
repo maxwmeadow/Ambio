@@ -16,7 +16,7 @@ import { SourcePreviewHost } from './components/SourcePreviewHost'
 import { WorkbenchTitleBar } from './components/ui/WorkbenchTitleBar'
 import { STANDALONE_EDITOR, type EditorOpenRequest } from '../shared/editorFiles'
 import { ModelExplorer } from './components/ModelExplorer'
-import { InjectConfirmBanner } from './components/InjectConfirmBanner'
+import { AgentAskNotices } from './components/AgentAskNotices'
 import { PaperTextureDefs } from './canvas/nodes/PaperTexture'
 import { ReviewChangesPanel } from './components/ReviewChangesPanel'
 import { MemoryPanel } from './components/MemoryPanel'
@@ -42,7 +42,7 @@ import {
 import { useGraphStore, connectToArchd, disconnectFromArchd } from './store/graphStore'
 import { useTutorialStore } from './store/tutorialStore'
 import { TOUR_STOPS, TUTORIAL_PROJECT_ID } from '../shared/tutorial'
-import { raiseDecision, raiseFailure, raiseInvitation, raiseNotice, resolveInterruption, useInterruptionStore } from './store/interruptionStore.ts'
+import { raiseDecision, raiseFailure, raiseInfo, raiseInvitation, raiseNotice, resolveInterruption, useInterruptionStore } from './store/interruptionStore.ts'
 import { emitCommand, useCommandHandlers, useOpenRecent } from './app/commands'
 import { useConversationPreferences } from './store/conversationPreferences'
 import { useSheetStore } from './store/sheetStore'
@@ -174,10 +174,9 @@ async function stepHistory(direction: 'undo' | 'redo'): Promise<void> {
   try {
     const label = direction === 'undo' ? await undoLast() : await redoNext()
     if (label) raiseNotice(`history-${direction}`, `${direction === 'undo' ? 'Undid' : 'Redid'}: ${label}`)
-    else raiseNotice(`history-${direction}`, direction === 'undo' ? 'Nothing to undo' : 'Nothing to redo')
+    else raiseInfo(`history-${direction}`, direction === 'undo' ? 'Nothing to undo' : 'Nothing to redo')
   } catch (error) {
-    raiseFailure(`history-${direction}`, direction === 'undo' ? "Couldn't undo" : "Couldn't redo",
-      error instanceof Error ? error.message : String(error))
+    raiseFailure(`history-${direction}`, direction === 'undo' ? "Couldn't undo" : "Couldn't redo", error)
   }
 }
 
@@ -286,14 +285,14 @@ export default function App() {
     if (E2E_MODE || !window.ambio?.onArchdStatus) return
     return window.ambio.onArchdStatus(status => {
       if (status.state === 'restarting') {
-        useInterruptionStore.getState().raise({ id: 'archd-status', kind: 'progress', title: 'Restoring map updates…',
-          body: 'Your last map is still visible. Ambio is reconnecting automatically.', createdAt: Date.now() })
+        useInterruptionStore.getState().raise({ id: 'archd-status', kind: 'progress', title: 'Reconnecting to your map…',
+          body: 'What you see is from a moment ago.', createdAt: Date.now() })
       } else if (status.state === 'running') {
         resolveInterruption('archd-status')
         resolveInterruption('archd-failed')
       } else {
         resolveInterruption('archd-status')
-        raiseFailure('archd-failed', 'Your map isn’t updating', 'Ambio could not reconnect. Try again, or copy diagnostics from Help if the problem continues.', [{
+        raiseFailure('archd-failed', 'Your map isn’t updating', 'Ambio could not reconnect.', [{
           label: 'Try again',
           primary: true,
           run: () => {
@@ -313,16 +312,16 @@ export default function App() {
   useEffect(() => {
     const onCancelled = (event: Event) => {
       const detail = (event as CustomEvent<{ indexed?: number; total?: number }>).detail ?? {}
-      raiseInvitation('indexing-cancelled', 'Indexing stopped',
-        `Read ${detail.indexed ?? 0} of ${detail.total ?? 0} files. Exclude generated or third-party folders, then re-index.`,
+      raiseInvitation('indexing-cancelled', 'Your map is incomplete',
+        `You stopped after ${detail.indexed ?? 0} of ${detail.total ?? 0} files. Leaving out generated folders makes it quicker.`,
         [{ label: 'Project Settings', primary: true, run: () => emitCommand('project.settings') }])
     }
     const onLimited = () => {
       const linux = window.ambio?.platform === 'linux'
       raiseFailure('watcher-limited', 'Live updates are off for part of this project',
         linux
-          ? 'Linux limits how many folders one user can watch, and this project needs more. Raise the limit (copy the command and run it in a terminal), or exclude large folders in Project Settings, then reopen the project.'
-          : 'The system refused to watch more folders. Exclude large folders in Project Settings, then reopen the project.',
+          ? 'Linux limits how many folders can be watched. Run the command in a terminal, or leave out large folders, then reopen the project.'
+          : 'It has more folders than the system can watch. Leave out large ones, then reopen the project.',
         [
           ...(linux ? [{
             label: 'Copy command',
@@ -452,13 +451,13 @@ export default function App() {
         raiseFailure(
           'project-open',
           `Could not open ${config.name}`,
-          err instanceof Error ? err.message : String(err),
+          err, undefined, { standing: true },
         )
         return
       }
       if (!isCurrent()) return
       if (config.id !== TUTORIAL_PROJECT_ID) void rememberOpenProject(config.id).catch(error =>
-        raiseFailure('resume-save', 'Could not save project resume state', String(error)))
+        raiseFailure('resume-save', 'Ambio may not reopen this project next time', error))
       // Register workspace with archd and start indexing
       console.log('[openProject] posting workspace:', { workspaceId: config.id, rootPath: config.rootPath, ignoredPaths: config.ignoredPaths })
       // The app starts archd and can open the last project in the same
@@ -497,7 +496,7 @@ export default function App() {
         // written by a newer Ambio. Say exactly that, not "unreachable".
         if (!response.ok) {
           setIndexingComplete()
-          let detail = `archd answered ${response.status}.`
+          let detail = `Something went wrong (${response.status}).`
           let damaged: { backups?: Array<{ name: string; createdAt: number }> } | undefined
           try {
             const body = await response.json() as { error?: string; damaged?: typeof damaged }
@@ -510,7 +509,7 @@ export default function App() {
           if (damaged && newest && window.ambio) {
             const id = 'map-damaged'
             raiseDecision(id, `${config.name}'s map is damaged`,
-              `It cannot be opened as it is. Restore the backup from ${new Date(newest.createdAt).toLocaleString()}? The damaged map is kept aside, and your code is untouched.`, [
+              `Restore the backup from ${new Date(newest.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}? The damaged one is kept, and your code is untouched.`, [
                 {
                   label: 'Restore Backup',
                   primary: true,
@@ -521,7 +520,7 @@ export default function App() {
                         void openProject(config)
                       }
                     } catch (error) {
-                      raiseFailure('map-restore', "Couldn't restore the backup", String(error))
+                      raiseFailure('map-restore', "Couldn't restore the backup", error)
                     }
                   },
                 },
@@ -530,7 +529,7 @@ export default function App() {
             return false
           }
           raiseFailure('workspace-register', `Could not open ${config.name}`,
-            `${detail} Your code is untouched.`)
+            `${detail} Your code is untouched.`, undefined, { standing: true })
           return false
         }
         void useRegistryStore.getState().fetchRegistry()
@@ -539,8 +538,8 @@ export default function App() {
         if (!isCurrent()) return false
         setIndexingComplete()
         console.error('[openProject] archd workspace error:', err)
-        raiseFailure('workspace-register', 'Could not reach archd to open this project', String(err), [{
-          label: 'Retry',
+        raiseFailure('workspace-register', `Could not open ${config.name}`, 'Ambio’s background service isn’t answering.', [{
+          label: 'Try again',
           primary: true,
           run: () => { void openProjectRef.current?.(config) },
         }])
@@ -555,8 +554,9 @@ export default function App() {
         connectToArchd(undefined, {
           registered,
           onSnapshot: () => resolveInterruption('snapshot-cold-load'),
-          onTimeout: () => raiseFailure('snapshot-cold-load', 'Could not load this project from archd',
-            'Ambio is still trying to reconnect to the map.', [{ label: 'Retry', primary: true, run: connect }]),
+          // Late is not failed: it is still loading, and says so until it is in.
+          onTimeout: () => useInterruptionStore.getState().raise({ id: 'snapshot-cold-load', kind: 'progress', title: `Still opening ${config.name}…`,
+            body: 'This is taking longer than usual.', createdAt: Date.now(), actions: [{ label: 'Try again', run: connect }] }),
         })
       }
       void portsReady.then(connect, () => { /* registration reports the failure */ })
@@ -629,10 +629,10 @@ export default function App() {
       for (const request of requests) {
         receivedOpen.current = true
         try { await openRequested.current(request) }
-        catch (error) { raiseFailure('open-request', 'Could not open that item', String(error)) }
+        catch (error) { raiseFailure('open-request', 'Could not open that item', error) }
       }
     })
-    openQueue.current = task.catch(error => raiseFailure('open-request', 'Could not receive the open request', String(error)))
+    openQueue.current = task.catch(error => raiseFailure('open-request', 'Could not open that item', error))
     return openQueue.current
   }, [])
 
@@ -693,7 +693,7 @@ export default function App() {
     } catch (error) {
       if (skipped()) return false
       console.error('[tutorial] Could not open Harbor:', error)
-      raiseFailure('tutorial-open', 'Could not open the tutorial project', error instanceof Error ? error.message : String(error))
+      raiseFailure('tutorial-open', 'Could not open the tutorial project', error)
       return false
     }
   }, [openProject])
@@ -705,7 +705,7 @@ export default function App() {
     if (useGraphStore.getState().currentProject?.id !== TUTORIAL_PROJECT_ID) {
       try { await forgetOpenProject() }
       catch (error) {
-        raiseFailure('resume-clear', 'Could not clear project resume state', String(error))
+        raiseFailure('resume-clear', 'Ambio may reopen this project next time', error)
         return
       }
     }
@@ -831,7 +831,7 @@ export default function App() {
       })()
     },
     'project.open': () => { void openProjectDialog() },
-    'project.openFile': () => { void window.ambio?.openEditorFiles().catch(error => raiseFailure('open-file', 'Could not open the file picker', String(error))) },
+    'project.openFile': () => { void window.ambio?.openEditorFiles().catch(error => raiseFailure('open-file', 'Could not open the file picker', error)) },
     'project.map': beginMapping,
     'project.settings': () => { if (currentProject) setProjectSettingsFor(currentProject) },
     'project.reindex': () => {
@@ -842,12 +842,12 @@ export default function App() {
         body: JSON.stringify({ workspaceId: currentProject.id }),
       }).then(async response => {
         if (response.ok) {
-          raiseNotice('reindex', 'Re-reading every file', 'Systems and layout stay as they are. Anything that really changed shows up in your review.')
+          raiseInfo('reindex', 'Reading every file again', 'Your systems and layout stay as they are.')
         } else {
           const body = await response.json().catch(() => ({})) as { error?: string }
-          raiseFailure('reindex', 'Could not re-index this project', body.error ?? `archd answered ${response.status}.`)
+          raiseFailure('reindex', 'Could not read the files again', body.error)
         }
-      }).catch(error => raiseFailure('reindex', 'Could not re-index this project', String(error)))
+      }).catch(error => raiseFailure('reindex', 'Could not read the files again', error))
     },
     'edit.undo': () => { void stepHistory('undo') },
     'edit.redo': () => { void stepHistory('redo') },
@@ -874,7 +874,7 @@ export default function App() {
     'help.tourReset': () => { void openTutorial({ fresh: true, then: 'tour' }) },
     'project.clearRecent': () => {
       void window.ambio?.clearRecentProjects()
-        .then(() => raiseNotice('recent-cleared', 'Recent list cleared', 'Every project is still under Show all on the project list.'))
+        .then(() => raiseNotice('recent-cleared', 'Recent list cleared', 'Every project is still under Show all.'))
     },
     'go.floor': () => {
       if (currentProject) {
@@ -900,9 +900,9 @@ export default function App() {
   async function exportMap(project: ProjectConfig) {
     try {
       const path = await window.ambio.exportMap(project.id)
-      if (path) raiseNotice('map-exported', 'Map exported', `Saved to ${path}. Import it on any computer with File → Import Map.`)
+      if (path) raiseNotice('map-exported', 'Map exported', `Saved to ${path}`)
     } catch (error) {
-      raiseFailure('map-exported', 'Could not export the map', error instanceof Error ? error.message : String(error))
+      raiseFailure('map-exported', 'Could not export the map', error)
     }
   }
 
@@ -915,7 +915,7 @@ export default function App() {
       setProjectSettingsFor(null)
       await routeProjectBySourceBoundaryState(config)
     } catch (error) {
-      raiseFailure('map-imported', 'Could not import the map', error instanceof Error ? error.message : String(error))
+      raiseFailure('map-imported', 'Could not import the map', error)
     }
   }
 
@@ -1007,7 +1007,7 @@ export default function App() {
               name: updated.name,
               ignoredPaths: updated.ignoredPaths,
               sourceBoundariesReviewedAt: updated.sourceBoundariesReviewedAt,
-            }).catch(error => raiseFailure('project-settings', 'Could not save project settings', String(error)))
+            }).catch(error => raiseFailure('project-settings', 'Could not save project settings', error))
           }}
         />
       </ErrorBoundary>
@@ -1110,7 +1110,7 @@ export default function App() {
           onComplete={() => {
             void window.ambio?.completeProjectLifecycle(currentProject.id, 'agentSetupCompletedAt')
               .then(updated => setCurrentProject(current => current?.id === updated.id ? updated : current))
-              .catch(error => raiseFailure('agent-setup-save', 'Could not save agent setup', String(error)))
+              .catch(error => raiseFailure('agent-setup-save', 'Could not save agent setup', error))
             setCompletedAgentSetupId(currentProject.id)
             setAgentSetupOpen(false)
             if (mappingFromWorkbench) setMappingFromWorkbench(false)
@@ -1126,7 +1126,7 @@ export default function App() {
             setAgentSetupOpen(false)
             void window.ambio?.completeProjectLifecycle(currentProject.id, 'reviewCompletedAt')
               .then(updated => setCurrentProject(current => current?.id === updated.id ? updated : current))
-              .catch(error => raiseFailure('review-save', 'Could not save review completion', String(error)))
+              .catch(error => raiseFailure('review-save', 'Could not save that your review is done', error))
             setReviewActive(false)
           }}
           onBack={backFromAgent}
@@ -1150,7 +1150,7 @@ export default function App() {
                 setCurrentProject(current => current?.id === updated.id ? updated : current)
                 if (useGraphStore.getState().currentProject?.id === updated.id) useGraphStore.setState({ currentProject: updated })
               })
-              .catch(error => raiseFailure('review-save', 'Could not save review completion', String(error)))
+              .catch(error => raiseFailure('review-save', 'Could not save that your review is done', error))
             leaveMapping()
           }}
           onBack={() => {
@@ -1214,8 +1214,8 @@ export default function App() {
           {detailPanelShown && <DetailPanel />}
           <SystemColorWheelHost />
 
-          {/* Raises a decision when an agent asks to override a runtime value */}
-          <InjectConfirmBanner />
+          {/* An agent that waits on you, where its cursor cannot ask */}
+          <AgentAskNotices mapInFront={!codeOpen && !projectSurface} />
 
           {/* Recovers the "indexed nothing, blank Floor, nothing to click" trap */}
           <EmptyIndexNotice

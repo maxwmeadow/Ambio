@@ -338,7 +338,7 @@ function claudeToolStart(block: any, subagent: boolean): Omit<DeliveryEvent, 'at
   const text = [subagent ? 'Subagent' : '', name.replace(/^mcp__ambio__/, 'Ambio · ')].filter(Boolean).join(' · ')
   if (claudeTools.size > 500) claudeTools.delete(claudeTools.keys().next().value!)
   claudeTools.set(block.id, { text, name })
-  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'pending' }
+  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'writing' }
 }
 
 function claudeToolUse(block: any, subagent: boolean): Omit<DeliveryEvent, 'at'> {

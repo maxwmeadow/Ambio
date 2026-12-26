@@ -2125,7 +2125,8 @@ Steps to execute:
         const res = await fetch(`${API_BASE}/api/runtime/inject`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId: project.workspaceId, file, symbol, paramName, value, once }),
+          body: JSON.stringify({ workspaceId: project.workspaceId, file, symbol, paramName, value, once, hostId: agentHostId,
+            ...(process.env.AMBIO_THREAD_ID ? { threadId: process.env.AMBIO_THREAD_ID } : {}) }),
         })
         if (!res.ok) throw new Error(`inject failed: ${await res.text()}`)
         result = await res.json()

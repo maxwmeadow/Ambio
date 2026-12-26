@@ -15,7 +15,10 @@
    panel and, on the map, of the properties panel. */
 .ambio-workspace-overlays {
   position: absolute;
+  /* The lane's own layer: measuring this room for it (spine.css) keeps its z-index in here. */
+  z-index: 1400;
   inset: 0 calc(var(--workbench-sidebar-inset, 0px) + var(--detail-panel-inset, 0px)) 0 0;
+  container: ambio-lane-room / inline-size;
 }
 .ambio-code-workspace { display: flex; overflow: hidden; }
 .ambio-code-workspace[hidden] { display: none; }

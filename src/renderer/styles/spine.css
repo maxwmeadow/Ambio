@@ -14,187 +14,162 @@
    the old InjectConfirmBanner and the collapsed delta strip both claimed this
    strip and covered each other, which is the collision this replaces.
 
-   Colour carries urgency and nothing else does: amber demands an answer, red
-   reports a break, sage invites, graphite confirms. */
+   One row in the workbench's dark chrome, like the map switch and the branch
+   label (branchMaps.css): a sign, the words, the buttons. Only the sign takes
+   the kind's colour: amber needs an answer, red is a break, sage is the rest. */
 .ambio-lane {
+  --lane-ink: light-dark(#8fb8ac, var(--dark-accent));
   position: absolute;
   top: 14px;
   left: 50%;
   z-index: 1400;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 14px;
+  column-gap: 10px;
   width: max-content;
   /* Within the visible workspace, so a narrow map (both side panels open) wraps it rather than letting it spill over the panels. */
-  max-width: min(720px, calc(100% - 24px));
-  padding: 10px 12px 10px 14px;
+  max-width: min(620px, calc(100% - 24px));
+  min-height: 40px;
+  padding: 6px 8px 6px 12px;
+  overflow: hidden;
   transform: translateX(-50%);
-  border: 1px solid light-dark(#66746f, var(--dark-stroke));
-  border-left-width: 3px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, light-dark(#4a5652, var(--dark-surface-hover)) 0%, light-dark(#2d3834, var(--dark-surface)) 100%);
-  box-shadow: 3px 3px 0 light-dark(rgba(12, 18, 16, 0.34), var(--dark-shadow));
-  color: light-dark(#eef3f1, var(--dark-ink));
-  font-size: 12px;
-}
-
-.ambio-lane[data-kind='decision'] { border-left-color: light-dark(#d7a844, var(--dark-gold)); }
-.ambio-lane[data-kind='failure']  { border-left-color: light-dark(#c2635a, var(--dark-red)); }
-.ambio-lane[data-kind='invitation'] { border-left-color: light-dark(#4f8279, var(--dark-accent)); }
-.ambio-lane[data-kind='progress'] { border-left-color: light-dark(#8cb5ae, var(--dark-rule)); }
-.ambio-lane[data-kind='notice']   { border-left-color: light-dark(#8b968f, var(--dark-stroke)); }
-
-.ambio-lane__kind {
-  flex: 0 0 auto;
-  padding: 3px 6px;
-  border: 1px solid currentColor;
-  border-radius: 2px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.ambio-lane[data-kind='decision'] .ambio-lane__kind { color: #f0cd82; }
-.ambio-lane[data-kind='failure']  .ambio-lane__kind { color: light-dark(#eba49c, var(--dark-red)); }
-.ambio-lane[data-kind='invitation'] .ambio-lane__kind { color: light-dark(#a8ccc4, var(--dark-accent)); }
-.ambio-lane[data-kind='progress'] .ambio-lane__kind { color: light-dark(#b8d7d1, var(--dark-accent)); }
-.ambio-lane[data-kind='notice']   .ambio-lane__kind { color: light-dark(#b9c2bd, var(--dark-ink-muted)); }
-
-.ambio-lane__copy {
-  display: flex;
-  /* Never squeezed to a word a line: on a narrow map the actions wrap below. */
-  flex: 1 1 180px;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.ambio-lane__title {
-  color: #fffdf5;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-
-.ambio-lane__copy progress {
-  width: 100%;
-  height: 5px;
-  margin-top: 5px;
-  accent-color: light-dark(#b8d7d1, var(--dark-focus));
-}
-
-.ambio-lane__body {
-  color: light-dark(#c3cec9, var(--dark-ink-muted));
-  font-size: 11px;
+  border: 1px solid light-dark(#46554e, var(--dark-stroke));
+  border-radius: 3px;
+  background: light-dark(#26332e, var(--dark-surface));
+  box-shadow: 0 6px 22px light-dark(rgba(12, 18, 16, 0.42), var(--dark-shadow));
+  color: light-dark(#f1efe6, var(--dark-ink));
+  font-size: 12.5px;
   line-height: 1.4;
 }
+.ambio-lane[data-kind='decision'] { --lane-ink: light-dark(#e2b658, var(--dark-gold)); }
+.ambio-lane[data-kind='failure'] { --lane-ink: light-dark(#eb958b, var(--dark-red)); }
+.ambio-lane[data-kind='info'] { --lane-ink: light-dark(#a9b8b1, var(--dark-ink-muted)); }
+/* The one kind that holds work up is the one that stands out as a whole. */
+.ambio-lane[data-kind='decision'] { border-color: color-mix(in srgb, var(--lane-ink) 55%, light-dark(#46554e, var(--dark-stroke))); }
 
-/* A decision usually carries a code fragment naming what is being overridden. */
-.ambio-lane__body code {
-  padding: 0 3px;
-  border-radius: 2px;
-  background: light-dark(rgba(12, 18, 16, 0.4), rgb(0 0 0 / 40%));
-  color: #f0cd82;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+.ambio-lane__sign {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--lane-ink);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  object-fit: contain;
+}
+.ambio-lane[data-kind='notice'] .ambio-lane__sign { stroke-width: 1.9; }
+/* Turns while the work goes on. */
+.ambio-lane__ring {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin: 1px;
+  border: 1.5px solid light-dark(#4d5f57, var(--dark-stroke));
+  border-top-color: var(--lane-ink);
+  border-radius: 50%;
 }
 
-.ambio-lane__actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 7px;
-  margin-left: auto;
-}
-
-.ambio-lane__button {
-  min-height: 28px;
-  padding: 5px 12px;
-  border: 1px solid light-dark(#7f8984, var(--dark-stroke));
-  border-radius: 2px;
-  background: linear-gradient(180deg, light-dark(#f7f5ee, var(--dark-surface)) 0%, light-dark(#d2d0c9, var(--dark-surface-raised)) 100%);
-  box-shadow: inset 0 1px 0 light-dark(#fff, var(--dark-rule)), 1px 1px 0 light-dark(rgba(58, 69, 64, 0.2), rgb(7 12 9 / 0.24));
-  color: light-dark(#3c4944, var(--dark-ink));
+/* What happened, then why: one sentence running into the other, so a short
+   notice is one line and a longer one wraps as a paragraph does. */
+.ambio-lane__copy { min-width: 0; }
+.ambio-lane__copy p { margin: 0; overflow-wrap: anywhere; }
+.ambio-lane__open {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   cursor: pointer;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ambio-lane__open:hover .ambio-lane__title { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.ambio-lane__title { font-weight: 600; }
+.ambio-lane__body { margin-left: 4px; color: light-dark(#b3c0ba, var(--dark-ink-muted)); }
+.ambio-lane__code {
+  display: block;
+  overflow: hidden;
+  margin-top: 2px;
+  color: light-dark(#c9d3ce, var(--dark-ink-muted));
   font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.ambio-lane__button:not(:disabled):hover {
-  border-color: light-dark(#61736d, var(--dark-stroke));
-  background: linear-gradient(180deg, light-dark(#fffef8, var(--dark-surface-hover)) 0%, light-dark(#dad8d1, var(--dark-surface-hover)) 100%);
+/* How far along: a hairline on the notice's own bottom edge, no row of its own. */
+.ambio-lane progress {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 2px;
+  border: 0;
+  background: transparent;
+  appearance: none;
 }
+.ambio-lane progress::-webkit-progress-bar { background: transparent; }
+.ambio-lane progress::-webkit-progress-value { background: var(--lane-ink); }
 
-/* The primary rule has to out-specify the hover above it, or the label goes
-   near-white on cream and vanishes under the cursor. That exact bug shipped
-   once already on the delta panel's Review button. */
+.ambio-lane__actions,
+.ambio-lane__end { display: flex; align-items: center; gap: 6px; }
+.ambio-lane__button {
+  min-height: 26px;
+  padding: 3px 11px;
+  border: 1px solid light-dark(#5c6d65, var(--dark-stroke));
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.ambio-lane__button:not(:disabled):hover { background: light-dark(#34453e, var(--dark-surface-hover)); }
+.ambio-lane__button:disabled { cursor: default; opacity: 0.55; }
+/* Hover is spelled out with it, so the general hover never takes its fill away. */
 .ambio-lane__button--primary,
 .ambio-lane__button--primary:not(:disabled):hover {
-  border-color: light-dark(#285a53, var(--dark-accent));
+  border-color: transparent;
+  background: light-dark(#3d7a6d, var(--dark-action));
   color: #fffdf6;
-  text-shadow: 0 1px 0 light-dark(#1d443f, var(--dark-rule));
 }
-
-.ambio-lane__button--primary {
-  background: linear-gradient(180deg, light-dark(#527f77, var(--dark-action)) 0%, light-dark(#356b63, var(--dark-action)) 100%);
-}
-
-.ambio-lane__button--primary:not(:disabled):hover {
-  background: linear-gradient(180deg, light-dark(#5f8e85, var(--dark-action)) 0%, light-dark(#3d7a71, var(--dark-action)) 100%);
-}
-
+.ambio-lane__button--primary:not(:disabled):hover { background: light-dark(#478b7d, var(--dark-action-hover)); }
 .ambio-lane[data-kind='decision'] .ambio-lane__button--primary,
-.ambio-lane[data-kind='decision'] .ambio-lane__button--primary:not(:disabled):hover {
-  border-color: light-dark(#8a6826, var(--dark-gold));
-  color: light-dark(#241a06, var(--dark-gold));
-  text-shadow: none;
-}
-
-.ambio-lane[data-kind='decision'] .ambio-lane__button--primary {
-  background: linear-gradient(180deg, light-dark(#e2b658, var(--dark-surface-gold)) 0%, light-dark(#c9992f, var(--dark-surface-gold)) 100%);
-}
-
-.ambio-lane[data-kind='decision'] .ambio-lane__button--primary:not(:disabled):hover {
-  background: linear-gradient(180deg, light-dark(#eec36a, var(--dark-surface-gold)) 0%, light-dark(#d8a63c, var(--dark-surface-gold)) 100%);
-}
+.ambio-lane[data-kind='decision'] .ambio-lane__button--primary:not(:disabled):hover { background: light-dark(#e2b658, var(--dark-gold)); color: #241a06; }
+.ambio-lane[data-kind='decision'] .ambio-lane__button--primary:not(:disabled):hover { background: light-dark(#eec36a, #efca82); }
 
 /* How many are queued behind this one. Present so "one at a time" reads as
    ordering rather than concealment. */
-.ambio-lane__waiting {
-  padding: 3px 7px;
-  border: 1px solid light-dark(#6b7a74, var(--dark-stroke));
-  border-radius: 2px;
-  color: light-dark(#9fb3ac, var(--dark-ink-muted));
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-}
-
+.ambio-lane__waiting { color: light-dark(#93a59d, var(--dark-ink-muted)); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .ambio-lane__dismiss {
+  display: grid;
   width: 24px;
   height: 24px;
-  border: 1px solid light-dark(#66746f, var(--dark-stroke));
-  border-radius: 2px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 3px;
   background: transparent;
-  color: light-dark(#b9c6c1, var(--dark-ink-muted));
+  color: light-dark(#a9b8b1, var(--dark-ink-muted));
   cursor: pointer;
-  font-size: 14px;
-  line-height: 1;
 }
+.ambio-lane__dismiss svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.ambio-lane__dismiss:hover { background: light-dark(#34453e, var(--dark-surface-hover)); color: inherit; }
+.ambio-lane :is(button):focus-visible { outline: 1px solid var(--lane-ink); outline-offset: 1px; }
 
-.ambio-lane__dismiss:hover {
-  border-color: light-dark(#7fb3a8, var(--dark-accent));
-  color: #fffdf5;
+/* Only a map too narrow for both puts the buttons under the words. */
+@container ambio-lane-room (max-width: 460px) {
+  .ambio-lane { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 7px; padding-block: 8px; }
+  .ambio-lane__end { grid-area: 1 / 3; }
+  .ambio-lane__actions { grid-area: 2 / 2 / 3 / 4; flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ambio-lane {
-    animation: ambio-lane-enter 140ms ease-out;
-  }
+  .ambio-lane { animation: ambio-lane-enter 140ms ease-out; }
+  .ambio-lane__ring { animation: spin 0.8s steps(20) infinite; }
 }
 
 @keyframes ambio-lane-enter {

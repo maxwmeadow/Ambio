@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { archdApi } from '../archdEndpoint.ts'
 import { emitCommand, useCommandHandlers } from '../app/commands'
-import { raiseNotice, resolveInterruption, useInterruptionStore } from '../store/interruptionStore'
+import { raiseInfo, resolveInterruption, useInterruptionStore } from '../store/interruptionStore'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 
 interface DraftSummary {
@@ -88,11 +88,11 @@ export function ProposalDraftProgress({ workspaceId, inline = false }: { workspa
     return () => clearTimeout(timer)
   }, [newest?.updatedAt])
   const show = () => {
-    if (!newest) { raiseNotice('no-map-draft', 'No unfinished architecture draft'); return }
+    if (!newest) { raiseInfo('no-map-draft', 'No unfinished architecture draft'); return }
     useInterruptionStore.getState().raise({
       id: 'map-draft', kind: paused ? 'invitation' : 'progress',
       title: paused ? 'An architecture draft is unfinished' : 'Your agent is mapping the project…',
-      body: paused ? 'Ask your agent to continue, or discard this draft.' : 'The proposed map will be ready to review when the agent finishes.',
+      body: paused ? 'Your agent stopped partway.' : undefined,
       createdAt: newest.updatedAt,
       actions: [
         { label: 'Open chat', run: () => emitCommand('agent.message') },

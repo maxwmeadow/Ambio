@@ -44,6 +44,7 @@ import { DelegationLine, DelegationNotes } from './TeamView'
 import { chatModelOptions } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
 import { rememberedAccess, useAgentAccess } from './AgentAccess'
+import { useAgentAskStore, type AgentAsk } from '../store/agentAskStore'
 import { decideAgentPermission, refreshAgentPermissions, useAgentPermissionStore, type AgentPermissionRequest, type AgentQuestion } from '../store/agentPermissionStore'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { ChatTranscript, chatThreadId, useAgentChat } from './AgentChatPanel'
@@ -435,6 +436,22 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     return { ...input, working: input.working || team.some(task => delegationMark(task) === 'working'), needs: input.needs + team.reduce((sum, task) => sum + (task.waiting ?? 0), 0), team }
   })
   useEffect(() => { useAgentSessionStore.getState().publish(graph.workspaceId, sessionInputs, currentThreadId, isOpen, tutorial || locked) })
+  // Whose each waiting request is, so it is asked on that agent's cursor.
+  const titleOf = (id: string) => everyEntry.find(entry => entry.id === id)?.title
+  const asks: AgentAsk[] = [
+    ...permissions.map(request => {
+      const run = delivery.runs.find(item => request.conversationId ? item.threadId === request.conversationId : item.messageId === request.messageId)
+      const thread = request.conversationId ?? run?.threadId ?? request.messageId
+      if (!thread) return { id: request.id, workspaceId: request.workspaceId, agent: request.hostId, request }
+      const id = rowId(thread)
+      return { id: request.id, workspaceId: request.workspaceId, agent: request.hostId, rowId: id, conversation: titleOf(id), request,
+        rootPath: run?.rootPath ?? chat.conversations.find(item => item.id === id)?.rootPath }
+    }),
+    ...chat.conversations.filter(item => item.state === 'waiting').map(item => ({ id: `chat-waiting:${item.id}`, workspaceId: graph.workspaceId, agent: 'ambio-chat',
+      rowId: item.id, conversation: titleOf(item.id) ?? item.title, rootPath: item.rootPath })),
+  ]
+  useEffect(() => { useAgentAskStore.getState().publish(asks) })
+  useEffect(() => () => useAgentAskStore.getState().publish([]), [])
   const deleteConversation = async (id: string) => {
     const entry = entries.find(item => item.id === id)
     if (!entry || entry.active || queueRef.current.some(item => item.threadId === id && item.id === queueLock.current)) throw new Error('Stop this conversation before deleting it.')

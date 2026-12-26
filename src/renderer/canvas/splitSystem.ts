@@ -51,8 +51,8 @@ export async function startSplitSheet(workspaceId: string, system: { name: strin
     await store.fetchSheets(workspaceId)
     await store.openSheet(workspaceId, sheet.id)
     raiseNotice('split-system', `Split ${system.name} drawn on a sheet`,
-      'Name the two parts and drag what belongs to each into them, then send the sheet with ↗ in the sheet rail.')
+      'Name the two parts, drag what belongs into each, then send the sheet to an agent.')
   } catch (error) {
-    raiseFailure('split-system', `Could not start splitting ${system.name}`, error instanceof Error ? error.message : String(error))
+    raiseFailure('split-system', `Could not start splitting ${system.name}`, error)
   }
 }
