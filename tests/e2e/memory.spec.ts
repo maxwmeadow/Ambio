@@ -96,8 +96,9 @@ test('what a client remembers can be read, edited and undone from Memory', async
     }
     const read = (name: string) => fs.readFileSync(path.join(memory, name), 'utf8')
 
-    // The stand-in archd has no map, which Ambio says first.
-    await page.getByRole('button', { name: /^Dismiss/ }).click()
+    // Ambio asks for the sticky notes before the stand-in archd answers, and
+    // tries again quietly. Only a slow start gets as far as saying so.
+    await page.addLocatorHandler(page.getByRole('button', { name: /^Dismiss: Your sticky notes/ }), close => close.click())
     // The panel, before anything has run.
     await page.getByRole('button', { name: 'Memory', exact: true }).click()
     const panel = page.getByRole('complementary', { name: 'Memory' })
