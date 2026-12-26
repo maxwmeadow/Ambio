@@ -62,20 +62,21 @@ It is drawn as a source control panel in the sheet rail's manner (Max,
 2026-11-10: the rail is the reference look): a dark *Source control* title
 bar, small-caps section labels with a rule and a count, and rail rows.
 
-1. **Title bar:** Source control, with ↻ Check for updates (spins while
+1. **Title bar:** the branch (a nested repository, a review and a folder
+   without Git say Source control instead), with ↻ Check for updates (spins while
    fetching), Reveal folder and Open in editor as icon buttons on the right.
    Open in editor brings Ambio's Code workspace forward with its open tabs
    and project explorer.
-2. **The branch is the switcher.** Under the title bar, the branch name with
-   a ▾ opens the branch list in place under it (see *Switching branches*);
-   the same button closes it. The row also shows **Up to date** when the
+2. **The branch is the switcher.** The branch name in the title bar has
+   a ▾ and opens the branch list in place under it (see *Switching branches*);
+   the same button closes it. The title bar also shows **Up to date** when the
    branch matches its upstream and the last check succeeded.
 3. **Commit**, when there are changes: a message box grows with typed and
    wrapped text from two lines to six, then scrolls. Ctrl+Enter (⌘Enter on
-   Mac) commits. The full-width **✓ Commit N** commits what's staged, and
+   Mac) commits. **✓ Commit N** commits what's staged, and
    **Commit all N** appears when nothing is staged.
-4. **The one sync action**, a full-width button with its symbol (primary,
-   or secondary under Commit while there are changes):
+4. **The one sync action**, a button with its symbol, beside Commit while
+   there are changes (secondary) and full width on its own (primary):
    **↓ Pull N commits**, **↑ Push N commits** or **Publish to origin**. When
    there is an action, the button is the status; an icon and headline appear
    only when it needs explaining: ⚠ Diverged (needs a merge, so no button),

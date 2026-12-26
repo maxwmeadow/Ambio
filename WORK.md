@@ -305,6 +305,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `multi-repo-relaunch-flake` Once in six runs, multi-repo.spec's replacement-clone test timed out right after relaunching the app: the Map button never counted as stable for its click (a window that was not painting?), before Source Control was opened. (2026-12-26)
 - ⬜ `collisions-finished-branches` A worktree with no commits beyond main and one untracked file is still counted as changing up to 31 systems and sharing some with other branches (seen in one of Max's projects), so "Changing on other branches" in Properties can warn about finished work. The branch menu no longer shows these counts. Check what `internal/collision` takes as a branch's side of a pair. (2026-12-26)
 - ⬜ `memory-spec-late-layout-notice` `memory.spec.ts` can fail on Linux (three tries in one run on 2026-12-24, passed in the next): the stand-in archd answers `/api/layout/batch` with `[]`, and the "Could not save the map layout" notice can arrive after the test dismissed the first one and cover Back to Memory. The stand-in should answer layout saves properly. (2026-12-24)
 - ⬜ `muse-test-cleanup-windows` `electron/museTurns.test.mjs` "Muse's skills are listed from a session it does not keep" fails now and then on Max’s PC (three of four runs): its cleanup gets EPERM deleting the test's temp folder. (2026-12-24)
@@ -686,6 +687,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-26 `switch-after-commit` A branch switch pressed while a commit finished was refused against the old commit. Branch and sync actions wait for writes to be read back, and a replaced checkouts read resolves with the one that replaced it (`checkoutStore.ts`). Commit and Push share a row; the branch is the menu's title. (`main`)
 - 2026-12-26 `quiet-branch-menu` Branch chip and menu cut to one note each, tools kept; one unread dot on Sessions replaces the Message Agent badge and the red count. Fixes `branch-chip-crowding`. The phone has no branch menu and already marks unread with a dot. (`main`)
 - 2026-12-25 `map-switch-speed` Showing another branch waited for the checkouts poll on the same loop. Measured on Max's PC, 230 files: 6 worktrees 1.5-18 s before, 0.13-0.18 s after; 12 worktrees 0.2-0.4 s after. One poll of 7 checkouts went from 219 Git processes (4.4 s, every 2 s) to 8. The poll runs beside the loop, history between commits is remembered (`history_memo.go`), and one snapshot is built at a time. Tests: `branch_switch_speed_test.go`. (`main`)
 - 2026-12-25 `compaction-in-place` A compaction is a line in the turn's work at the moment it happened, desktop and phone, not a note under it (Max). (`main`)

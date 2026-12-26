@@ -20,18 +20,22 @@ const drafts = new Map<string, string>()
  * (docs/GIT_WORKFLOW.md stage 2): a message box and Commit, then Staged
  * Changes and Changes, each file with its state, its system on the map, and
  * stage, unstage and discard. Opening a file shows it in Ambio's editor.
- * `between` sits under the Commit button: the branch's sync action.
+ * `action`, the branch's Push, Pull or Publish, sits beside the Commit button;
+ * `between` under them, when the branch's situation needs explaining.
  */
-export function SourceControlChanges({ workspaceId, repository, readOnly, branch, uncommitted, between, onNotice, onOpenFile }: {
+export function SourceControlChanges({ workspaceId, repository, readOnly, branch, uncommitted, action, between, onNotice, onOpenFile, onWriting }: {
   workspaceId: string
   repository?: string
   readOnly?: boolean
   branch: string
   /** The snapshot's count; when it changes the list is read again. */
   uncommitted: number
+  action?: React.ReactNode
   between?: React.ReactNode
   onNotice: (text: string | null, done: boolean) => void
   onOpenFile: () => void
+  /** A write began, or ended with its result in the checkout snapshot. */
+  onWriting: (writing: boolean) => void
 }) {
   const draftKey = JSON.stringify([workspaceId, repository, branch])
   const [review, setReview] = useState<{ files: CheckoutChange[]; revision?: string } | null>(null)
@@ -101,6 +105,7 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
 
   const act = async (key: string, work: () => Promise<string | null>) => {
     setBusy(key)
+    onWriting(true)
     onNotice(null, false)
     try {
       const done = await work()
@@ -116,7 +121,8 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
         setBusy(null)
         await load()
       }
-      await useCheckoutStore.getState().refresh(workspaceId)
+      await useCheckoutStore.getState().refresh(workspaceId, { fresh: true })
+      onWriting(false)
     }
   }
 
@@ -211,12 +217,15 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); commit() }
         }}
       />
+      <div className="ambio-scm-actions">
       <button type="button" className="ambio-sync__action ambio-scm-commit__button" disabled={!canCommit}
         title={!message.trim() ? 'Write a message first' : commitAll ? 'Nothing is staged: stage and commit every change' : `Commit the ${staged.length} staged file${staged.length === 1 ? '' : 's'}`}
         onClick={commit}>
         <GitIcon name="clean" size={14} className={busy === 'commit' ? 'ambio-tool__pulse' : undefined} />
         <span>{busy === 'commit' ? 'Committing…' : commitLabel}</span>
       </button>
+      {!repository && action}
+      </div>
     </div>
   )
 
@@ -244,8 +253,8 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
 
   return <>
     {commitBox}
-    {!repository && between}
+    {!repository && <>{!commitBox && action && <div className="ambio-scm-actions">{action}</div>}{between}</>}
     {fileList}
-    {repository && between}
+    {repository && <>{action && <div className="ambio-scm-actions">{action}</div>}{between}</>}
   </>
 }

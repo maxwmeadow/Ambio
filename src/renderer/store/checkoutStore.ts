@@ -54,6 +54,9 @@ export const useCheckoutStore = create<CheckoutState>((set, get) => ({
       })
       .finally(() => {
         if (inFlight?.request === request) inFlight = null
+        // A newer read replaced this one and holds the answer: whoever waited
+        // here goes on only once that is in the snapshot.
+        else if (inFlight?.workspaceId === workspaceId) return inFlight.request
       })
     inFlight = { workspaceId, request }
     return request

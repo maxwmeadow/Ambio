@@ -81,6 +81,11 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const [query, setQuery] = useState('')
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  // Commits, staging and discards under way in the changes list. A branch or
+  // sync action names the commit it expects, so it waits for these to be read.
+  const [writes, setWrites] = useState(0)
+  const onWriting = useCallback((writing: boolean) => setWrites(count => count + (writing ? 1 : -1)), [])
+  const acting = busy !== null || writes > 0
   const [confirmDiscard, setConfirmDiscard] = useState<string | null>(null)
   const [remoteForm, setRemoteForm] = useState<{ mode: 'add' | 'edit'; name: string; url: string } | null>(null)
   const [confirmRemoveRemote, setConfirmRemoveRemote] = useState<string | null>(null)
@@ -347,7 +352,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
       event.stopPropagation()
       if (query) setQuery('')
       else closeBranches()
-    } else if (event.key === 'Enter' && busy === null) {
+    } else if (event.key === 'Enter' && !acting) {
       const only = branchList.rows.length === 1 ? branchList.rows[0] : null
       if (only && !only.current && !only.worktreePath) void switchTo(only)
       else if (branchList.create && branchList.rows.length === 0) void createBranch(branchList.create)
@@ -468,6 +473,29 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     </article>
   }
 
+  // The project's own branch is the panel's title. A nested repository keeps a
+  // row of its own under it, to say which one it is.
+  const merged = mainView && !repository && !!selectedRow
+  const branchSwitcher = selectedRow && (selectedRow.canSwitch ? (
+    <button type="button" className="ambio-checkouts__branch" aria-label="Switch branch…" title={`On ${selectedRow.name}. Switch branch…`}
+      aria-expanded={picking} data-open={picking || undefined}
+      disabled={busy === 'branches'} onClick={toggleBranches}>
+      <GitIcon name="branch" size={14} /><span>{selectedRow.name}</span><Chevron direction={picking ? 'up' : 'down'} />
+    </button>
+  ) : <span className="ambio-checkouts__branch"><GitIcon name="branch" size={14} /><span>{selectedRow.name}</span></span>)
+  const branchFinder = picking && (
+    <label className="ambio-branches__find">
+      <GitIcon name="search" size={13} />
+      <input autoFocus value={query} placeholder="Find or create" aria-label="Find or create a branch" aria-controls="ambio-branch-results"
+        onChange={event => { setQuery(event.target.value); setConfirmDelete(null) }} onKeyDown={onFindKey} />
+    </label>
+  )
+  const upToDateMark = upToDate && (
+    <span className="ambio-scm__up-to-date" title={sync.detail}>
+      <GitIcon name="upToDate" size={14} />{sync.headline}
+    </span>
+  )
+
   if (!chip.visible) return null
   return (
     <>
@@ -562,8 +590,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               </div>
             </> : <>
             <header className="ambio-checkouts__header">
-              <div className="ambio-scm__titlebar">
-                <span>Source control</span>
+              <div className="ambio-scm__titlebar" data-merged={merged || undefined}>
+                {merged ? <>{branchSwitcher}{branchFinder}{!picking && upToDateMark}</> : <span>Source control</span>}
                 {(mainView || chip.plain) && selectedRow && <div className="ambio-scm__title-tools">
                   {repository && !grouped && <button type="button" className="ambio-checkouts__back" disabled={busy !== null || checking} onClick={() => selectRepository()}>← Parent repository</button>}
                   {mainView && sync.canCheck && !selectedRepository?.submodule && (
@@ -579,31 +607,15 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                   }} />
                 </div>}
               </div>
-              {grouped && !reviewing && !picking ? null : mainView && selectedRow ? (
+              {merged || (grouped && !reviewing && !picking) ? null : mainView && selectedRow ? (
                 <div className="ambio-scm__branch" data-picking={picking || undefined}>
                   <div className="ambio-scm__branch-identity">
                     {repository && <strong className="ambio-scm__repository-name" title={repository}>{repository}</strong>}
-                    {selectedRow.canSwitch ? (
-                      <button type="button" className="ambio-checkouts__branch" aria-label="Switch branch…" title={`On ${selectedRow.name}. Switch branch…`}
-                        aria-expanded={picking} data-open={picking || undefined}
-                        disabled={busy === 'branches'} onClick={toggleBranches}>
-                        <GitIcon name="branch" size={14} /><span>{selectedRow.name}</span><Chevron direction={picking ? 'up' : 'down'} />
-                      </button>
-                    ) : <span className="ambio-checkouts__branch"><GitIcon name="branch" size={14} /><span>{selectedRow.name}</span></span>}
+                    {branchSwitcher}
                   </div>
-                  {picking && (
-                    <label className="ambio-branches__find">
-                      <GitIcon name="search" size={13} />
-                      <input autoFocus value={query} placeholder="Find or create" aria-label="Find or create a branch" aria-controls="ambio-branch-results"
-                        onChange={event => { setQuery(event.target.value); setConfirmDelete(null) }} onKeyDown={onFindKey} />
-                    </label>
-                  )}
+                  {branchFinder}
                   {selectedRepository?.submodule && <span className="ambio-checkouts__floor-tag">Pinned by parent repository</span>}
-                  {upToDate && (
-                    <span className="ambio-scm__up-to-date" title={sync.detail}>
-                      <GitIcon name="upToDate" size={14} />{sync.headline}
-                    </span>
-                  )}
+                  {upToDateMark}
                 </div>
               ) : !chip.plain ? (
                 <div className="ambio-scm__view">
@@ -624,7 +636,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
             {picking && branches ? (
               <div className="ambio-checkouts__body ambio-branches" id="ambio-branch-results" role="group" aria-label="Branches">
                 {branchList.create && (
-                  <button type="button" className="ambio-branches__create" disabled={busy !== null} onClick={() => void createBranch(branchList.create!)}>
+                  <button type="button" className="ambio-branches__create" disabled={acting} onClick={() => void createBranch(branchList.create!)}>
                     <GitIcon name="plus" size={15} />
                     <span>Create branch <code>{branchList.create}</code> from <code>{branches.current}</code></span>
                   </button>
@@ -635,7 +647,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       <button
                         type="button"
                         className="ambio-branches__pick"
-                        disabled={busy !== null || row.current || !!row.worktreePath}
+                        disabled={acting || row.current || !!row.worktreePath}
                         aria-current={row.current || undefined}
                         title={row.current ? `The Floor is on ${row.name}` : row.rootId ? `Show ${row.name}'s worktree on the Floor`
                         : row.remote ? `Check out ${row.name} from ${row.onRemote} and switch the Floor to it` : `Switch the Floor to ${row.name}`}
@@ -674,7 +686,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       {confirmDelete === row.name && (
                         <div className="ambio-worktree__confirm ambio-branches__confirm" role="group" aria-label="Confirm delete">
                           <span>Delete {row.name}? Only this computer's copy goes{row.upstream && !row.gone ? `; ${row.upstream} stays` : ''}.</span>
-                          <button type="button" data-danger disabled={busy !== null} onClick={() => void deleteBranch(row.name)}>Delete branch</button>
+                          <button type="button" data-danger disabled={acting} onClick={() => void deleteBranch(row.name)}>Delete branch</button>
                           <button type="button" onClick={() => setConfirmDelete(null)}>Keep it</button>
                         </div>
                       )}
@@ -738,20 +750,21 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                   <SourceControlChanges key={JSON.stringify([workspaceId, repository, selectedRow.name])} workspaceId={workspaceId} repository={repository}
                     readOnly={selectedRepository?.submodule} branch={selectedRow.name} uncommitted={sync.uncommitted}
                     onOpenFile={() => setOpen(false)}
+                    onWriting={onWriting}
                     onNotice={(text, done) => { setNotice(text); setNoticeDone(done) }}
-                    between={<>
-                      {sync.action && !selectedRepository?.submodule && (
+                    action={sync.action && !selectedRepository?.submodule && (
                         <button
                           type="button"
                           className="ambio-sync__action"
                           data-secondary={sync.uncommitted > 0 || undefined}
-                          disabled={busy !== null || checking}
+                          disabled={acting || checking}
                           onClick={() => void runSync(sync.action!.kind)}
                         >
                           <GitIcon name={sync.action.kind} size={14} className={busy === `sync:${sync.action.kind}` ? 'ambio-tool__pulse' : undefined} />
                           <span>{busy === `sync:${sync.action.kind}` ? SYNCING[sync.action.kind] : sync.action.label}</span>
                         </button>
                       )}
+                    between={<>
                       {/* With an action, the button is the status; the situation is
                           spelled out only when there is nothing to press or it needs
                           explaining. */}

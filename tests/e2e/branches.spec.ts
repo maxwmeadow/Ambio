@@ -295,6 +295,12 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   // The Floor's branch says where it stands and leads with what that calls for.
   await expect(rows.first()).toContainText('origin/main')
   await expect(rows.first().getByRole('button', { name: 'Push 1 commit' })).toBeVisible()
+  // Commit and Push share a row, and the branch is the panel's title.
+  const commitBox = (await rows.first().getByRole('button', { name: 'Commit all 2' }).boundingBox())!
+  const pushBox = (await rows.first().getByRole('button', { name: 'Push 1 commit' }).boundingBox())!
+  expect(pushBox.y).toBe(commitBox.y)
+  expect(pushBox.x).toBeGreaterThan(commitBox.x)
+  await expect(popover.locator('.ambio-scm__titlebar').getByRole('button', { name: 'Switch branch…' })).toHaveText('main')
   await expect(rows.first().getByRole('list', { name: 'Changes', exact: true }).getByRole('listitem')).toHaveCount(2)
   // Opening asked the remote what is new; nothing else ran.
   await expect.poll(() => syncRequests).toEqual([{ workspaceId: 'demo', action: 'fetch' }])
@@ -601,13 +607,12 @@ test('the branch picker keeps a failed switch visible while its results scroll',
   await switcher.click()
   const search = header.getByRole('textbox', { name: 'Find or create a branch' })
   await expect(search).toBeFocused()
-  const [branchBox, searchBox, statusBox] = await Promise.all([switcher.boundingBox(), search.boundingBox(), status.boundingBox()])
+  // Finding a branch takes the title bar's room from the status.
+  await expect(status).toHaveCount(0)
+  const [branchBox, searchBox] = await Promise.all([switcher.boundingBox(), search.boundingBox()])
   expect(searchBox!.x).toBeGreaterThan(branchBox!.x + branchBox!.width)
-  expect(searchBox!.x + searchBox!.width).toBeLessThan(statusBox!.x)
   expect(searchBox!.y).toBeLessThan(branchBox!.y + branchBox!.height)
   expect(searchBox!.y + searchBox!.height).toBeGreaterThan(branchBox!.y)
-  expect(searchBox!.y).toBeLessThan(statusBox!.y + statusBox!.height)
-  expect(searchBox!.y + searchBox!.height).toBeGreaterThan(statusBox!.y)
 
   const results = popover.getByRole('group', { name: 'Branches' })
   const dev = results.getByRole('button', { name: 'dev on origin', exact: false })
