@@ -298,9 +298,16 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   await expect(rows.first()).toContainText('origin/main')
   await expect(rows.first().getByRole('button', { name: 'Push 1 commit' })).toBeVisible()
   // Commit and Push share a row, and the branch is the panel's title.
-  const commitBox = (await rows.first().getByRole('button', { name: 'Commit all 2' }).boundingBox())!
-  const pushBox = (await rows.first().getByRole('button', { name: 'Push 1 commit' }).boundingBox())!
-  expect(pushBox.y).toBe(commitBox.y)
+  // Both at one moment: the menu may still be opening.
+  const [commitBox, pushBox] = await rows.first().evaluate(row => {
+    const box = (name: string) => {
+      const button = [...row.querySelectorAll('button')].find(item => (item.getAttribute('aria-label') ?? item.textContent ?? '').trim() === name)!
+      const { x, y } = button.getBoundingClientRect()
+      return { x, y }
+    }
+    return [box('Commit all 2'), box('Push 1 commit')]
+  })
+  expect(pushBox.y).toBeCloseTo(commitBox.y, 1)
   expect(pushBox.x).toBeGreaterThan(commitBox.x)
   await expect(popover.locator('.ambio-scm__titlebar').getByRole('button', { name: 'Switch branch…' })).toHaveText('main')
   await expect(rows.first().getByRole('list', { name: 'Changes', exact: true }).getByRole('listitem')).toHaveCount(2)
