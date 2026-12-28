@@ -11,6 +11,10 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Codex conversations with images keep going.** A long conversation, or one with generated images, no longer stops with "Codex did not answer thread/resume" when you send the next message.
+
 ## [0.2.8] - 2026-12-26
 
 ### New

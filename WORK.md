@@ -692,6 +692,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-28 `codex-long-resume` Codex resumes without sending its history back, and agent output is read in lines of up to 64 MB; a longer one is reported instead of dropped. (`claude/codex-long-resume`)
 - 2026-12-26 `map-merge-follows-code` Map edits come into the nearest map whose branch holds the commits, arrive when a file changed again before or after the merge, and join a system both sides made; what still waits can be brought in by hand. Replayed on Max's saved maps: all four stuck branches came in, with four real clashes to settle. Closes `map-merge-skips-parent` and `git-map-deferred-review`. (`main`)
 - 2026-12-26 `agent-map-errors` `edit_systems` `create` takes files and names the ones it cannot find; binding an unapproved plan says who has to approve it. (`main`)
 - 2026-12-26 `sheet-arrangement` Sheets gather their systems, show them at full size and never overlap them; a crowded system on the Floor moves clear instead of covering its neighbour. (`main`)
