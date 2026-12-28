@@ -11,6 +11,8 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-28
+
 ### New
 
 - **Give a map clash to an agent.** When two branches put the same files in different systems, hand the choice to any conversation, or attach it to a message. Agents can now see and settle clashes themselves.
