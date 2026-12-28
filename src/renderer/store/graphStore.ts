@@ -2033,7 +2033,8 @@ function beginWorkingCursors(): void {
   for (const session of sessions) {
     for (const row of [{ id: session.id, agent: session.agent }, ...(session.team ?? []).flatMap(task => task.rowId ? [{ id: task.rowId, agent: task.client }] : [])]) {
       const id = `thread:${row.id}`
-      if (!working.has(id) || state.agentCursors[id] || endedTurns.has(id)) continue
+      const cursor = state.agentCursors[id]
+      if (!working.has(id) || (cursor && cursorOver(cursor)) || endedTurns.has(id)) continue
       // A teammate says where it works with its first step; the lead's folder is not it.
       begin(id, row.agent, row.id === session.id && session.rootPath ? { rootPath: session.rootPath } : undefined)
     }

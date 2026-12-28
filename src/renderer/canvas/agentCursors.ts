@@ -145,12 +145,14 @@ const AGENTS: Array<{ match: RegExp; id: string; name: string; color: string }> 
 ]
 const OTHER_COLORS = ['#7a5c99', '#2f7f86', '#9b4d3a', '#5d6f2a']
 
+const UNKNOWN_AGENT = 'agent'
+
 /** Who an agent host is on the map: a short name and its own colour. */
 export function agentIdentity(raw: string | undefined): { id: string; name: string; color: string } {
   const value = (raw ?? '').trim()
   const known = AGENTS.find(agent => agent.match.test(value))
   if (known) return { id: known.id, name: known.name, color: known.color }
-  const id = value || 'agent'
+  const id = value || UNKNOWN_AGENT
   const words = id.replace(/[-_](cli|mcp|agent)$/i, '').split(/[-_\s]+/).filter(Boolean)
   const name = words.map(word => word[0].toUpperCase() + word.slice(1)).join(' ') || 'Agent'
   let hash = 0
@@ -178,13 +180,20 @@ function nextOrdinal(cursors: AgentCursors, agent: string): number {
 /** A conversation's turn has started: its pointer stands where it last worked, or beside its row. */
 export function beginCursor(cursors: AgentCursors, id: string, turn: { agent?: string; checkout?: CursorCheckout; place?: string }, now: number): AgentCursors {
   const prev = cursors[id]
-  if (prev && !cursorOver(prev)) return cursors
   const identity = agentIdentity(turn.agent ?? prev?.agent)
+  const checkout = turn.checkout?.rootId || turn.checkout?.rootPath ? turn.checkout : prev?.checkout
+  if (prev && !cursorOver(prev)) {
+    // A turn can be listed before it is known whose it is, or where it works: that arrives a moment later.
+    const named = prev.agent === UNKNOWN_AGENT && identity.id !== UNKNOWN_AGENT
+    if (!named && (prev.checkout || !checkout)) return cursors
+    return { ...cursors, [id]: { ...prev, checkout: prev.checkout ?? checkout,
+      ...(named ? { agent: identity.id, name: identity.name, color: identity.color, ordinal: nextOrdinal(cursors, identity.id) } : {}) } }
+  }
   return { ...cursors, [id]: {
     id, agent: identity.id, name: identity.name, color: identity.color, ordinal: prev?.ordinal ?? nextOrdinal(cursors, identity.id),
     verb: 'thinking', lead: 'Starting', rest: '', files: [], targets: prev?.targets ?? (turn.place ? [turn.place] : []),
     running: [], saying: [], steps: [], counts: [], changed: [], moveKey: (prev?.moveKey ?? 0) + 1, since: now, at: now,
-    checkout: turn.checkout?.rootId || turn.checkout?.rootPath ? turn.checkout : prev?.checkout,
+    checkout,
   } }
 }
 

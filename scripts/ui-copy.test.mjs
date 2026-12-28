@@ -14,6 +14,7 @@ const activityFormat = new Set([
   'src/renderer/components/outsideAgentActivity.ts',
   'src/renderer/screens/MapWithAgent.tsx',
   'src/shared/agentActivity.ts',
+  'src/shared/agentWork.ts',
   'src/shared/turnPresentation.ts',
 ])
 

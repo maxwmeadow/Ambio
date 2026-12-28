@@ -7,11 +7,11 @@ const conflict = { into: 'main', from: 'dev', keys: ['s/orders/name'], revision:
 test('a map choice submits the reviewed revision and reports a stale decision', async t => {
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
     assert.deepEqual(JSON.parse(init.body), {
-      workspaceId: 'ws', into: 'main', keys: conflict.keys, revision: 'reviewed', choice: 'ours',
+      workspaceId: 'ws', into: 'main', actor: { kind: 'human' }, choices: [{ keys: conflict.keys, revision: 'reviewed', choice: 'ours' }],
     })
     return Response.json({ error: 'Review the latest changes' }, { status: 409 })
   })
-  await assert.rejects(apiResolveBranchMap('ws', conflict, 'ours'), /Review the latest changes/)
+  await assert.rejects(apiResolveBranchMap('ws', 'main', [conflict], 'ours'), /Review the latest changes/)
 })
 
 test('legacy partial results never produce a successful merge or resolution notice', async t => {
@@ -19,5 +19,5 @@ test('legacy partial results never produce a successful merge or resolution noti
     from: 'dev', into: 'main', applied: 1, failed: ['Rename failed'], conflicts: 0,
   }))
   await assert.rejects(apiMergeBranchMap('ws', 'dev'), /Rename failed/)
-  await assert.rejects(apiResolveBranchMap('ws', conflict, 'theirs'), /Rename failed/)
+  await assert.rejects(apiResolveBranchMap('ws', 'main', [conflict], 'theirs'), /Rename failed/)
 })

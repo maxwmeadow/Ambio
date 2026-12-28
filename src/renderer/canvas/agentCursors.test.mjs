@@ -26,6 +26,14 @@ const said = found => found && cursorWords({ ...found })
 const T = 'thread:t'
 const at = (work, more = {}) => arriveAt(beginCursor({}, T, { agent: 'claude-code' }, 0), T, stop(work), more, 100)
 
+test('a pointer that began before its agent was known takes its name, and keeps its place', () => {
+  const early = beginCursor({}, T, { place: 'jobs' }, 0)
+  assert.equal(early[T].name, 'Agent')
+  const named = beginCursor(early, T, { agent: 'codex', checkout: { rootPath: '/w' } }, 5)
+  assert.deepEqual([named[T].agent, named[T].ordinal, named[T].targets, named[T].checkout, named[T].since], ['codex', 1, ['jobs'], { rootPath: '/w' }, 0])
+  assert.equal(beginCursor(named, T, { agent: 'claude-code', checkout: { rootPath: '/other' } }, 9), named, 'known once is known')
+})
+
 test('one file is the stop itself; several are the system that holds them', () => {
   assert.deepEqual([stop(read('src/api/routes.ts')).place, said(stop(read('/repo/src/api/routes.ts')))], ['a', 'Reading routes.ts'])
   const two = stop(read('src/api/auth/login.ts', 'src/api/auth/token.ts'))
