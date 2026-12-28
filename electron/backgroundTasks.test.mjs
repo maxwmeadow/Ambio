@@ -8,6 +8,7 @@ import { DeliveryRunner } from './agentDelivery.ts'
 import { agentDriver } from './agentDrivers.ts'
 import { TaskTracker, readClaudeTasks } from './backgroundTasks.ts'
 import { CodexAppServer } from './codexAppServer.ts'
+import { LINE_LIMIT } from './lineReader.ts'
 import { AcpClient } from './acpClient.ts'
 import { MuseClient } from './museClient.ts'
 import { isTaskWake, parseBackgroundTasks, taskWakeNote } from '../src/shared/backgroundTasks.ts'
@@ -453,6 +454,38 @@ test('a Codex terminal outlives its turn, the next turn keeps its own settings, 
   assert.deepEqual(c.states('second'), ['cmd:stopped'])
   const step = await until(() => c.runner.events('ws', first.key).find(event => event.id === 'codex:cmd' && event.status === 'failed'), 'the step to settle')
   assert.equal(step.output, 'ready on 5173')
+})
+
+// A resume whose answer is one line of this many characters.
+const LONG_RESUME = length => `
+const send = message => process.stdout.write(JSON.stringify(message) + '\\n')
+process.stdin.on('end', () => process.exit(0))
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method } = JSON.parse(line)
+  if (method === 'initialize') return send({ id, result: { userAgent: 'codex/0.180.0' } })
+  if (method === 'thread/resume') return send({ id, result: { thread: { id: 'session', turns: ['x'.repeat(${length})] } } })
+  if (method !== 'turn/start') return
+  send({ id, result: { turn: { id: 't1' } } })
+  send({ method: 'item/completed', params: { threadId: 'session', turnId: 't1', item: { id: 'say', type: 'agentMessage', text: 'still here' } } })
+  send({ method: 'turn/completed', params: { threadId: 'session', turnId: 't1', turn: { id: 't1', status: 'completed' } } })
+})`
+const resumed = () => ({ args: [], codexTransport: 'app-server', codex: { approval: 'never', resume: 'session' } })
+
+test('a Codex answer of many megabytes on one line reaches its turn', { timeout: 30000 }, async t => {
+  const c = conversation(t, 'codex', LONG_RESUME(8 * 1024 * 1024), resumed)
+  await c.send('later')
+  const run = await c.settled('later')
+  assert.equal(run.state, 'completed', run.detail)
+  assert.deepEqual(c.said('later'), ['still here'])
+})
+
+test('an answer too long to read ends the turn at once and says so', { timeout: 30000 }, async t => {
+  const c = conversation(t, 'codex', LONG_RESUME(LINE_LIMIT), resumed)
+  await c.send('later')
+  const run = await c.settled('later')
+  assert.equal(run.state, 'failed')
+  assert.match(run.detail, /too large for Ambio to read/)
+  assert.equal(c.runner.events('ws', run.key).filter(event => event.kind === 'error').length, 1)
 })
 
 test('Codex shows a command it moved on from as a task, and not two it started together', t => {

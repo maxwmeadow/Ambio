@@ -219,7 +219,8 @@ export class CodexAppServer {
     const policy = codexAppServerPolicy(this.turn.readOnly, this.turn.approval, process.platform, this.turn.reviewer, this.userAgent)
     const setup = { cwd: this.turn.cwd, ...policy, ...(this.turn.model ? { model: this.turn.model } : {}) }
     // Never silently replace a missing thread: the caller must decide whether to start fresh.
-    const result = await this.request(this.turn.resume ? 'thread/resume' : 'thread/start', { ...setup, ...(this.turn.resume ? { threadId: this.turn.resume } : {}) }, 120000)
+    // Ambio has the conversation itself. Without excludeTurns Codex answers with all of it, images included.
+    const result = await this.request(this.turn.resume ? 'thread/resume' : 'thread/start', { ...setup, ...(this.turn.resume ? { threadId: this.turn.resume, excludeTurns: true } : {}) }, 120000)
     if (!result.thread?.id) throw new Error('Codex returned no thread identity. Update Codex or select exec for a new conversation.')
     if (this.turn.approval === 'on-request' && (result.approvalPolicy !== 'on-request' || result.approvalsReviewer !== (this.turn.reviewer ?? 'user') || result.sandbox?.type !== (this.turn.readOnly ? 'readOnly' : 'workspaceWrite'))) {
       throw new Error('Codex did not confirm the requested sandbox and approval reviewer. No prompt was sent and access was not widened.')

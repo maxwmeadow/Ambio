@@ -27,6 +27,7 @@ leave out details they would never look for.
 - **No second agent appears in a conversation you continue.** Its map changes were shown as another agent, which then stayed after the work was done.
 - **Placing a file settles its clash.** The map's button kept asking after an agent had already sorted the files out.
 - **Saving the layout no longer fails** when a system was removed at the same moment.
+- **Codex conversations with images keep going.** A long conversation, or one with generated images, no longer stops with "Codex did not answer thread/resume" when you send the next message.
 
 ## [0.2.8] - 2026-12-26
 

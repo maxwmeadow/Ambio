@@ -55,7 +55,8 @@ on a targeted rerun.
   native review is started by sending `/review`. Neither connection changes
   automatically after failure.
 - A process serves one Ambio run. Later messages use `thread/resume`, the same
-  provider thread and the same conversation checkout. Resume errors are reported
+  provider thread and the same conversation checkout. It asks for no history
+  (`excludeTurns`), which Codex would send whole on one line. Resume errors are reported
   without substituting a fresh thread or replaying potentially executed work.
 - The composer queues follow-ups beneath the active turn. **Steer now** on a
   queued message sends into the active provider turn using its exact turn ID.

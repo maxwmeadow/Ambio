@@ -97,7 +97,9 @@ test('resume is exact and failure never creates a replacement thread or starts a
     if (m.method === 'thread/resume') { client.receive(JSON.stringify({ id: m.id, error: { message: 'thread not found' } })); return null }
   })
   await assert.rejects(f.client.run(), /thread not found/)
-  assert.equal(f.sent.find(m => m.method === 'thread/resume').params.threadId, 'missing')
+  const { threadId, excludeTurns } = f.sent.find(m => m.method === 'thread/resume').params
+  // The whole history would come back on one line, images included.
+  assert.deepEqual({ threadId, excludeTurns }, { threadId: 'missing', excludeTurns: true })
   assert.ok(!f.sent.some(m => ['turn/start', 'thread/start'].includes(m.method)))
 })
 

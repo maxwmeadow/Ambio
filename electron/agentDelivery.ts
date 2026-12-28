@@ -3,11 +3,11 @@ import os from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, agentName, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
 import { commandOf, ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan, type DriverTurn } from './agentDrivers.ts'
+import { LineReader } from './lineReader.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { copilotSignInRequired } from './copilotHeadless.ts'
 import { grokSignInRequired } from './grokHeadless.ts'
@@ -330,6 +330,8 @@ interface Turn {
   stdout(chunk: Buffer): void
   stderr(chunk: Buffer): void
   read(output: DriverOutput): void
+  /** It wrote a line too long to read, which was left out. */
+  unreadable(): void
   message(message: SDKMessage): { ended?: boolean; failed?: boolean }
   event(event: Omit<DeliveryEvent, 'at'>): void
   error(error: unknown): void
@@ -367,9 +369,8 @@ interface AgentSession {
   turn?: Turn
   protocol?: CodexAppServer | AcpClient | MuseClient
   sdk?: ClaudeSdkStream
-  /** Output read so far that is not yet a whole line. */
-  decoder: StringDecoder
-  pending: string
+  /** Its output, a line at a time. */
+  lines: LineReader
   /** What the agent said by itself before its turn was there to take it. */
   early: Array<(turn: Turn) => void>
   waking: boolean
@@ -884,7 +885,7 @@ export class DeliveryRunner {
       let resolveExited!: () => void
       const agent: AgentSession = adopted ?? {
         child, env: childEnv, run, input, launched: { args: attempt.args, readOnly, sdk: attempt.sdk }, tasks: new TaskTracker(), todos: new TodoTracker(this.todosBefore(run)), steps: new Map(),
-        decoder: new StringDecoder('utf8'), pending: '', early: [], waking: false, closing: false, exited: new Promise(resolve => { resolveExited = resolve }),
+        lines: new LineReader(() => agent.turn?.unreadable()), early: [], waking: false, closing: false, exited: new Promise(resolve => { resolveExited = resolve }),
       }
       if (adopted) {
         // What still runs moves to this turn; what has finished stays where it finished.
@@ -1241,12 +1242,27 @@ export class DeliveryRunner {
         if (run.canSteer) { run.canSteer = false; this.save(run) }
         releaseQuestions()
       }
-      const understand = (chunk: Buffer) => {
+      const understand = (lines: string[]) => {
         if (!input.driver && !protocol) return
-        for (const line of agentLines(agent, chunk)) {
+        for (const line of lines) {
           if (protocol) { protocol.receive(line); continue }
           try { readOutput(input.driver!.read(line)) } catch { /* ignore an unrecognized message */ }
         }
+      }
+      /** This turn cannot go on: say why and stop the agent. */
+      const abandon = (reason: string) => {
+        startupError = reason
+        protocol?.close(reason)
+        if (child.pid && child.exitCode === null && child.signalCode === null) {
+          void terminateAgentProcess(child.pid, true).catch(() => { child.kill() })
+        }
+        report({ kind: 'error', text: reason })
+      }
+      const unreadable = () => {
+        if (startupError) return
+        // The line may be the answer the session waits for, which would then never come.
+        if (protocol) abandon('The agent sent a message too large for Ambio to read, so this turn was stopped. Edits already made are kept.')
+        else report({ kind: 'error', text: 'The agent sent a message too large for Ambio to read. It is missing from this reply.' })
       }
       // Some hosts explain a turn that went nowhere on their error output.
       let pendingError = ''
@@ -1262,20 +1278,12 @@ export class DeliveryRunner {
           let output: DriverOutput | undefined
           try { output = input.driver?.readError?.(line, readOnly) } catch { continue }
           if (!output) continue
-          if (output.startupError) {
-            startupError = output.startupError
-            protocol?.close(startupError)
-            if (child.pid && child.exitCode === null && child.signalCode === null) {
-              void terminateAgentProcess(child.pid, true).catch(() => { child.kill() })
-            }
-            report({ kind: 'error', text: startupError })
-            return
-          }
+          if (output.startupError) { abandon(output.startupError); return }
           for (const event of output.events) report(event)
         }
       }
       // The SDK reads a Claude run's stdout itself; Ambio only logs it.
-      const readStdout = (chunk: Buffer) => { output(chunk); if (!attempt.sdk) understand(chunk) }
+      const readStdout = (chunk: Buffer) => { output(chunk); if (!attempt.sdk) understand(agent.lines.push(chunk)) }
       const readStderr = (chunk: Buffer) => { output(chunk); understandError(chunk) }
       /** The reply is over. With tasks still running, the process is held for them and the turn ends here. */
       const over = (): boolean => {
@@ -1297,7 +1305,7 @@ export class DeliveryRunner {
         return true
       }
       const turn: Turn = {
-        stdout: readStdout, stderr: readStderr, read: readOutput, message: sdkOutput, event: report, error: sdkError, context: inContext, over, closed: sdkClosed,
+        stdout: readStdout, stderr: readStderr, read: readOutput, unreadable, message: sdkOutput, event: report, error: sdkError, context: inContext, over, closed: sdkClosed,
         editing: path => memory?.editing(path), instructed,
         close: (code, signal) => { void end(code, signal) }, ask: askPermission,
       }
@@ -1306,7 +1314,7 @@ export class DeliveryRunner {
         child.stdout?.on('data', (chunk: Buffer) => {
           if (agent.turn) { agent.turn.stdout(chunk); return }
           if (agent.sdk) return
-          for (const line of agentLines(agent, chunk)) {
+          for (const line of agent.lines.push(chunk)) {
             if (agent.protocol) { agent.protocol.receive(line); continue }
             let said: DriverOutput
             try { said = agent.input.driver?.read(line) ?? { events: [] } } catch { continue }
@@ -1420,8 +1428,7 @@ export class DeliveryRunner {
           agent.sdk?.close()
           await agent.sdk?.done
           // A last line with no newline is still something the agent said.
-          agent.pending += agent.decoder.end()
-          if (agent.pending) understand(Buffer.from('\n'))
+          understand(agent.lines.end())
           if (pendingError) understandError(Buffer.from('\n'))
         }
         unfollow?.()
@@ -1657,13 +1664,4 @@ export class DeliveryRunner {
     await Promise.allSettled([...this.live].map(([key, { run }]) => this.stop(run.workspaceId, key)))
     await Promise.allSettled([...this.held.values()].map(agent => this.stopHeld(agent)))
   }
-}
-
-/** The whole lines in what an agent has written so far. */
-function agentLines(agent: Pick<AgentSession, 'decoder' | 'pending'>, chunk: Buffer): string[] {
-  agent.pending += agent.decoder.write(chunk)
-  const lines = agent.pending.split(/\r?\n/)
-  agent.pending = lines.pop() ?? ''
-  if (agent.pending.length > 1024 * 1024) agent.pending = ''
-  return lines
 }
