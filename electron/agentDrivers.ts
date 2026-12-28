@@ -269,6 +269,13 @@ function mcpServers(turn: DriverTurn, extra: Record<string, unknown> = {}) {
   return { ambio: { ...mcpServer(turn), ...extra }, ...(tools ? { [TOOLS_SERVER_NAME]: { ...tools, ...extra } } : {}) }
 }
 
+/** The whole command a shell tool was asked to run, whatever its agent calls the argument. */
+export function shellCommand(input: any): { command: string } | undefined {
+  const command = input?.command ?? input?.CommandLine ?? input?.cmd
+  const text = Array.isArray(command) ? command.filter(part => typeof part === 'string').join(' ') : command
+  return typeof text === 'string' && text.trim() ? { command: text } : undefined
+}
+
 /** What a tool call was for, in a few words: the file, command or pattern. */
 function toolTarget(input: unknown): string {
   if (!input || typeof input !== 'object') return ''
@@ -300,7 +307,7 @@ function toolTarget(input: unknown): string {
 // replaces it with how it went, a command's output and exit code, and an
 // edit's diff. Claude 2.1.198 reports a failed command as an error result
 // beginning "Exit code N" and an edit's change as `tool_use_result.structuredPatch`.
-const claudeTools = new Map<string, Pick<DeliveryEvent, 'text' | 'diff' | 'input' | 'fileTargets'> & { name: string }>()
+const claudeTools = new Map<string, Pick<DeliveryEvent, 'text' | 'diff' | 'input' | 'fileTargets' | 'command'> & { name: string }>()
 const COMMAND_TOOLS = new Set(['Bash', 'PowerShell'])
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 
@@ -349,8 +356,9 @@ function claudeToolUse(block: any, subagent: boolean): Omit<DeliveryEvent, 'at'>
   if (typeof block.id !== 'string') return { kind: 'tool', text, ...(input ? { input } : {}) }
   if (claudeTools.size > 500) claudeTools.delete(claudeTools.keys().next().value!)
   const files = nativeFileTargets(name, block.input)
-  claudeTools.set(block.id, { text, name, ...(diff ? { diff } : {}), ...(input ? { input } : {}), ...(files.length ? { fileTargets: files } : {}) })
-  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'inProgress', ...(diff ? { diff } : {}), ...(input ? { input } : {}), ...(files.length ? { fileTargets: files } : {}) }
+  const command = COMMAND_TOOLS.has(name) ? shellCommand(block.input) : undefined
+  claudeTools.set(block.id, { text, name, ...command, ...(diff ? { diff } : {}), ...(input ? { input } : {}), ...(files.length ? { fileTargets: files } : {}) })
+  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'inProgress', ...command, ...(diff ? { diff } : {}), ...(input ? { input } : {}), ...(files.length ? { fileTargets: files } : {}) }
 }
 
 function claudeToolResult(block: any, detail: any): Omit<DeliveryEvent, 'at'> | undefined {
@@ -371,6 +379,7 @@ function claudeToolResult(block: any, detail: any): Omit<DeliveryEvent, 'at'> | 
     id: `claude:${block.tool_use_id}`, kind: 'tool', text: known.text, status: failed ? 'failed' : 'completed',
     ...(known.fileTargets ? { fileTargets: known.fileTargets } : {}),
     ...(known.input ? { input: known.input } : {}),
+    ...(known.command ? { command: known.command } : {}),
     ...(command && content.trim() ? { output: keep(content.replace(/^Exit code \d+\n?/, ''), 16000) } : {}),
     ...(!command && failed && content.trim() ? { output: keep(content, 4000) } : {}),
     ...(answered ? { output: keep(content, 8000) } : {}),
@@ -551,6 +560,7 @@ const codex: AgentDriver = {
       '-c', `mcp_servers.ambio.command=${JSON.stringify(server.command)}`,
       '-c', `mcp_servers.ambio.args=${JSON.stringify(server.args)}`,
       '-c', `mcp_servers.ambio.env.AMBIO_WORKSPACE_ID=${JSON.stringify(turn.workspaceId)}`,
+      ...(turn.threadId ?? turn.messageId ? ['-c', `mcp_servers.ambio.env.AMBIO_THREAD_ID=${JSON.stringify(turn.threadId ?? turn.messageId)}`] : []),
       ...(turn.team ? ['-c', `mcp_servers.ambio.env.AMBIO_TEAM_URL=${JSON.stringify(turn.team.url)}`, '-c', `mcp_servers.ambio.env.AMBIO_TEAM_TOKEN=${JSON.stringify(turn.team.token)}`] : []),
       ...(turn.sessions ? ['-c', `mcp_servers.ambio.env.AMBIO_SESSIONS_URL=${JSON.stringify(turn.sessions.url)}`, '-c', `mcp_servers.ambio.env.AMBIO_SESSIONS_TOKEN=${JSON.stringify(turn.sessions.token)}`] : []),
       '-c', 'mcp_servers.ambio.enabled=true',
@@ -611,7 +621,7 @@ const codex: AgentDriver = {
     if (item.type === 'reasoning' && finished && item.text?.trim()) return { events: thinkingEvents(item.text) }
     if (item.type === 'command_execution') {
       const files = commandReadTargets(item.command_actions ?? item.parsed_cmd)
-      if (!finished || item.id || files.length) return { events: [{ kind: 'tool', text: `Shell · ${clip(String(item.command ?? ''), 1000)}`,
+      if (!finished || item.id || files.length) return { events: [{ kind: 'tool', text: `Shell · ${clip(String(item.command ?? ''), 1000)}`, ...shellCommand(item),
         ...(item.id ? { id: item.id } : {}), status: !finished ? 'inProgress' : item.exit_code === 0 ? 'completed' : 'failed',
         ...(files.length ? { fileTargets: files } : {}) }] }
     }
@@ -684,7 +694,7 @@ const copilotCli: AgentDriver = {
       const title = [name, toolTarget(data.arguments)].filter(Boolean).join(' · ')
       const targets = nativeFileTargets(name === 'view' ? 'read' : name, data.arguments)
       const input = data.arguments && Object.keys(data.arguments).length ? keep(JSON.stringify(data.arguments, null, 2), 8000) : undefined
-      const event = { id, kind: 'tool' as const, text: title, status: 'inProgress', input, fileTargets: targets }
+      const event = { id, kind: 'tool' as const, text: title, status: 'inProgress', input, fileTargets: targets, ...shellCommand(data.arguments) }
       if (copilotCalls.size >= 500) copilotCalls.delete(copilotCalls.keys().next().value!)
       copilotCalls.set(id, event)
       return { events: [event] }
@@ -751,10 +761,11 @@ const cursorCli: AgentDriver = {
         return { sessionId, events: [], todos: Array.isArray(whole) ? { items: whole } : { items: call[name]?.args?.todos, merge: call[name]?.args?.merge === true } }
       }
       const files = nativeFileTargets(name, call[name]?.args)
-      if (message.subtype === 'started') return { sessionId, events: [{ kind: 'tool', text, ...(id ? { id, status: 'inProgress', ...(files.length ? { fileTargets: files } : {}) } : {}) }] }
+      const command = shellCommand(call[name]?.args)
+      if (message.subtype === 'started') return { sessionId, events: [{ kind: 'tool', text, ...command, ...(id ? { id, status: 'inProgress', ...(files.length ? { fileTargets: files } : {}) } : {}) }] }
       const result = call[name]?.result
       if (!id && (!files.length || !result || (result.success === undefined && !result.error))) return { sessionId, events: [] }
-      return { sessionId, events: [{ kind: 'tool', text, id, status: result?.error || result?.success === false ? 'failed' : 'completed', ...(files.length ? { fileTargets: files } : {}) }] }
+      return { sessionId, events: [{ kind: 'tool', text, ...command, id, status: result?.error || result?.success === false ? 'failed' : 'completed', ...(files.length ? { fileTargets: files } : {}) }] }
     }
     if (message.type === 'result') return { sessionId, replied: true, events: message.is_error ? [{ kind: 'error', text: prose(String(message.result ?? 'The run ended with an error.')) }] : [] }
     return { sessionId, events: [] }

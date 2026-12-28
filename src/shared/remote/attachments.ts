@@ -57,9 +57,13 @@ export interface AttachmentProgress {
 
 /** How an attachment is shown on a turn: no path, which stays on the computer. */
 export interface SentAttachment {
-  kind: 'image' | 'file'
+  /** A clash is on the map, not a file: there is nothing to open. */
+  kind: 'image' | 'file' | 'clash'
   label: string
 }
+
+export const sentAttachment = ({ kind, label }: { kind: string; label: string }): SentAttachment =>
+  ({ kind: kind === 'image' || kind === 'clash' ? kind : 'file', label })
 
 export const isUploadId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{8,64}$/.test(value)
 

@@ -38,6 +38,38 @@ test('every command and every operation declares the grant it needs', () => {
   assert.equal(authorize(phone, { ...DEFAULT_GRANTS, projects: ['ws1'] }, 'nonsense', 'ws1').ok, false)
 })
 
+const clash = { into: 'main', from: 'feature/rivers', subject: 'file', id: 'src/RiverFords.cs', label: 'src/RiverFords.cs', keys: ['f/src/RiverFords.cs'], revision: 'r1', ours: 'in River Networks', theirs: 'in Shallow Crossings' }
+
+test('a phone reads the map clashes waiting, settles them, and sends one with a message', async t => {
+  const posted = []
+  const sent = []
+  const { remote, store, current } = setup(t, undefined, {
+    archd: async (url, init) => {
+      if (init?.method === 'POST') { posted.push([url, JSON.parse(init.body)]); return { status: 200, body: {} } }
+      return { status: 200, body: { live: 'main', conflicts: [clash, { ...clash, into: 'other' }] } }
+    },
+    chat: { send: async (_by, input) => { sent.push(input); return { conversationId: 'chat1' } } },
+  })
+  const read = await remote.run(phone, 'r1', 'map.clashes', { workspaceId: 'ws1' })
+  assert.deepEqual(read.result.clashes, [clash], 'only the shown map\'s')
+  const choices = [{ keys: clash.keys, revision: 'r1', choice: 'theirs' }]
+  assert.equal((await remote.run(phone, 'r2', 'map.settle', { workspaceId: 'ws1', into: 'main', choices })).ok, true)
+  assert.deepEqual(posted, [['/api/branch-maps/resolve', { workspaceId: 'ws1', into: 'main', actor: { kind: 'human' }, choices }]])
+  assert.equal((await remote.run(phone, 'r3', 'map.settle', { workspaceId: 'ws1', into: 'main', choices: [{ ...choices[0], choice: 'both' }] })).error.code, 'invalid')
+
+  const reference = 'ambio://clash/main?label=Map%20clash%2C%201%20file'
+  const started = remote.run(phone, 'r4', 'send', sendArgs({ clashes: [reference] }))
+  assert.equal(started.ok, true)
+  assert.deepEqual(store.turn(started.result.conversationId, started.result.turnId).request.attachments, [{ kind: 'clash', label: 'Map clash, 1 file' }])
+  assert.equal(remote.run(phone, 'r5', 'send', sendArgs({ clashes: ['ambio://path/x'] })).error.code, 'invalid')
+  // Ambio chat gets the clash in words.
+  assert.equal((await remote.run(phone, 'r6', 'send', sendArgs({ client: '@chat', access: undefined, clashes: [reference] }))).ok, true)
+  assert.match(sent[0].text, /^Fix it\n\nAttached Ambio context[^]*RiverFords\.cs: main has it in River Networks/)
+
+  current.grants = { ...current.grants, converse: false }
+  assert.equal((await remote.run(phone, 'r7', 'map.settle', { workspaceId: 'ws1', into: 'main', choices })).error.code, 'forbidden')
+})
+
 test('effective capability comes from the route, and unqualified routes count as full', () => {
   assert.equal(effectiveCapability('claude-code', 'confirm'), 'read-only')
   assert.equal(effectiveCapability('claude-code', 'edits'), 'edits')

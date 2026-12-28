@@ -84,7 +84,7 @@ function PromptBubble({ request, origin, source, menu, marks, children }: {
 export interface FirstRequest {
   text: string
   plan: boolean
-  attachments: { label: string; kind: 'image' | 'file'; uri: string }[]
+  attachments: { label: string; kind: 'image' | 'file' | 'clash'; uri: string }[]
 }
 
 export function FirstTurn({ request, client, accepted }: {

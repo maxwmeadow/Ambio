@@ -33,6 +33,7 @@ import { readinessLine, type LanguageReadiness } from './readiness.ts'
 import { MapIndex, crossDependencies, systemDetail, type MapFile, type SystemLinks } from './mapOutline.ts'
 import { sheetChanges, type SheetRecord } from './sheetView.ts'
 import { browserCall, browserCaller } from './browserTool.ts'
+import { clashGroups, type MapClash } from '../src/shared/mapClash.ts'
 
 // Helper: UUID generator for system nodes
 function generateUUID(): string {
@@ -162,6 +163,13 @@ async function listedFiles(workspaceId: string, args: Record<string, any>): Prom
     }
   }
   return { ids: [...new Set(ids)], notFound }
+}
+
+/** What merges left to settle on this project's maps. */
+async function openClashes(workspaceId: string): Promise<MapClash[]> {
+  const res = await fetch(`${API_BASE}/api/branch-maps?workspace=${encodeURIComponent(workspaceId)}`)
+  if (!res.ok) return []
+  return ((await res.json()) as { conflicts?: MapClash[] }).conflicts ?? []
 }
 
 async function setSystemColor(workspaceId: string, systemId: string, color: string | null): Promise<void> {
@@ -781,7 +789,7 @@ function humanMessagesText(messages: HumanMessage[]): string {
 const CORE_TOOLS = [
   {
     name: 'get_architecture',
-    description: "Read the map. Name systems by path (\"API > Billing\"). Scopes: outline (default; path opens a system or host) | unclassified (Unsorted bin; recheck after sorting) | find (word or file paths) | system (files and links) | cross_dependencies (totals or links for a system path) | infra (outline or node path) | infra_catalog (product or role) | changes | branches (other branch work; id picks one).",
+    description: "Read the map. Name systems by path (\"API > Billing\"). Scopes: outline (default; path opens a system or host) | unclassified (Unsorted bin; recheck after sorting) | find (word or file paths) | system (files and links) | cross_dependencies (totals or links for a system path) | infra (outline or node path) | infra_catalog (product or role) | changes | branches (other branch work and map clashes; id picks one).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -802,7 +810,7 @@ const CORE_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', enum: ['create', 'update', 'delete', 'assign', 'merge', 'bulk'] },
+        op: { type: 'string', enum: ['create', 'update', 'delete', 'assign', 'merge', 'bulk', 'settle'] },
         systemId: { type: 'string', description: 'The system, by path' },
         name: { type: 'string' },
         description: { type: 'string' },
@@ -813,6 +821,7 @@ const CORE_TOOLS = [
         sourceSystemId: { type: 'string', description: 'merge: system to absorb' },
         targetSystemId: { type: 'string', description: 'merge: system to keep' },
         updates: { type: 'array', items: { type: 'object' }, description: 'bulk: several system updates at once' },
+        branch: { type: 'string', description: "settle: keep this branch's side of the map clashes (of systemId or filePaths, else all). Assigning a file settles its own." },
       },
       required: ['op'],
     },
@@ -1647,6 +1656,30 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 
         await postAgentActivity(project.workspaceId, `Assigned ${idsToAssign.length} files to system "${sysLabel}" successfully`, 'success')
         result = { status: 'success', assignedCount: idsToAssign.length, ...(notFound.length ? { notFound } : {}), ...codeDisagreements(assigned) }
+        break
+      }
+
+      // Clashes a merge left on the map: keep one branch's side.
+      case 'settle_map_clashes': {
+        const all = await openClashes(project.workspaceId)
+        const branch = typeof args.branch === 'string' ? args.branch : ''
+        const paths = ((args.filePaths as string[] | undefined) ?? []).map(path => path.replace(/\\/g, '/'))
+        const systemId = typeof args.systemId === 'string' ? args.systemId : ''
+        const wanted = all.filter(clash => (!branch || clash.into === branch || clash.from === branch) &&
+          (!paths.length && !systemId || clash.subject === 'file' && paths.some(path => path === clash.id || path.endsWith(`/${clash.id}`)) || clash.subject === 'system' && clash.id === systemId))
+        if (!all.length) { result = { status: 'success', note: 'No map clashes are waiting.' }; break }
+        if (!branch || !wanted.length) {
+          throw new Error(`${branch ? `No clash here involves ${branch}.` : 'settle needs branch: whose side to keep.'} Waiting: ${all.map(clash => `${clash.label || clash.id} (${clash.into} or ${clash.from})`).join('; ')}`)
+        }
+        for (const group of clashGroups(wanted)) {
+          const res = await fetch(`${API_BASE}/api/branch-maps/resolve`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ workspaceId: project.workspaceId, into: group.into, actor: { kind: 'agent', agent: agentHostId },
+              choices: group.clashes.map(({ keys, revision }) => ({ keys, revision, choice: group.into === branch ? 'ours' : 'theirs' })) }),
+          })
+          if (!res.ok) throw new Error(`Could not settle the map: ${await res.text()}`)
+        }
+        result = { status: 'success', settled: wanted.map(clash => clash.label || clash.id), left: all.length - wanted.length }
         break
       }
 
@@ -2766,6 +2799,9 @@ Steps to execute:
         }
         const systems = await queryDb(project.workspaceId, 'SELECT id, name FROM systems WHERE workspace_id = ?', [project.workspaceId]) as Array<{ id: string; name: string }>
         const systemName = new Map(systems.map(system => [system.id, system.name]))
+        const clashes = (await openClashes(project.workspaceId)).map(clash => ({
+          [clash.subject]: clash.subject === 'file' ? clash.id : clash.label, [clash.into]: clash.ours, [clash.from]: clash.theirs,
+        }))
         const mine = await currentWorktreeContext(project.workspaceId, process.cwd())
         const branches = snapshot.checkouts.map(checkout => {
           const bySystem = new Map<string, { added: number; changed: number; deleted: number }>()
@@ -2807,6 +2843,7 @@ Steps to execute:
         result = {
           branches,
           ...(sharedWithYou.length ? { sharedSystems: sharedWithYou } : {}),
+          ...(clashes.length ? { mapClashes: clashes } : {}),
           ...(review ? { review } : {}),
           ...(repositories.length ? { repositoriesInside: repositories } : {}),
           note: 'Overlays are what each branch changes against its merge base with the branch on the map. Before changing a system another branch is changing, say so to the user.',

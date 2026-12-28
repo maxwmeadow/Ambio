@@ -313,7 +313,8 @@ export async function apiEditArchitecture(workspaceId: string, edits: MeaningEdi
  * Reverse meaning edits from Review Changes. Refused (409) when the map has
  * changed since in a way the undo would overwrite; the message says what.
  */
-export async function apiUndoArchitecture(workspaceId: string, eventIds: number[]): Promise<void> {
+/** Undoes recorded edits, and says which rows undid them, so that can be undone too. */
+export async function apiUndoArchitecture(workspaceId: string, eventIds: number[]): Promise<number[]> {
   const res = await fetch(`${archdWsHttp()}/api/architecture/undo`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -324,6 +325,7 @@ export async function apiUndoArchitecture(workspaceId: string, eventIds: number[
     try { message = (JSON.parse(message) as { error?: string }).error ?? message } catch { /* plain text */ }
     throw new Error(message.replace(/^changed since: /, ''))
   }
+  return ((await res.json()) as MeaningEditResult).changes?.flatMap(change => change.eventIds ?? []) ?? []
 }
 
 /**

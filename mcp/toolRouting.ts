@@ -72,6 +72,7 @@ const SYSTEM_OPS: Record<string, string> = {
   update: 'update_system',
   delete: 'delete_system',
   assign: 'assign_files_to_system',
+  settle: 'settle_map_clashes',
   merge: 'merge_systems',
   bulk: 'update_systems_bulk',
 }

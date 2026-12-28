@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { ChangedFile, HistoryCommit, HistoryConversation, HistoryEntry, HistoryFileVersions, HistoryList, HistorySource, HistoryTurn, HistoryWorking, TurnOutcome } from '../src/shared/changeHistory.ts'
@@ -136,6 +136,35 @@ const sameRoot = (a: string, b: string) => {
   return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
 }
 
+interface LiveTurn { workspaceId: string; conversationId: string; rootPath: string; before?: string; counting: Promise<unknown> }
+export interface CountedFile { path: string; added: number; removed: number }
+
+/** More files than this in one step are not counted one by one. */
+const MAX_COUNTED = 120
+
+async function countFiles(root: string, before: string, files: ReadonlyArray<{ path: string; loose?: true }>): Promise<CountedFile[] | undefined> {
+  const specs = [...new Set(files.flatMap(({ path, loose }) => {
+    const inside = (isAbsolute(path) ? relative(root, path) : path).replace(/\\/g, '/').replace(/^\.\//, '')
+    if (!inside || inside.startsWith('../') || isAbsolute(inside)) return []
+    return [`:(literal)${inside}`, ...(/[*?]/.test(inside) ? [`:(glob)${inside}`] : []), ...(loose ? [`:(glob)**/${inside}`] : [])]
+  }))]
+  if (!specs.length || specs.length > MAX_COUNTED * 3) return undefined
+  const paths = (await gitOk(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--deduplicate', '--', ...specs])).split('\0').filter(Boolean)
+  if (!paths.length) return []
+  if (paths.length > MAX_COUNTED) return undefined
+  const indexPath = resolve(root, await gitOk(root, ['rev-parse', '--git-path', 'index']))
+  const scratch = join(os.tmpdir(), `ambio-index-${randomUUID()}`)
+  try {
+    if (fs.existsSync(indexPath)) fs.copyFileSync(indexPath, scratch)
+    const env = { GIT_INDEX_FILE: scratch }
+    await gitOk(root, ['update-index', '--add', '--remove', '--', ...paths], env)
+    const numbers = parseNumstat(await gitOk(root, ['diff', '--cached', '--no-color', '--no-ext-diff', '--no-renames', '--relative', '--numstat', '-z', before, '--', ...paths.map(path => `:(literal)${path}`)], env))
+    return [...numbers].map(([path, count]) => ({ path, added: count.additions, removed: count.deletions }))
+  } finally {
+    fs.rmSync(scratch, { force: true })
+  }
+}
+
 export interface TurnStart {
   workspaceId: string
   rootPath: string
@@ -160,7 +189,7 @@ export interface ChangeHistoryOptions {
 export class ChangeHistory {
   private readonly writing = new Map<string, Promise<unknown>>()
   /** Turns started in this process; any other turn still running was cut off by a restart. */
-  private readonly live = new Set<string>()
+  private readonly live = new Map<string, LiveTurn>()
   private readonly directory: string
   private readonly options: ChangeHistoryOptions
   constructor(directory: string, options: ChangeHistoryOptions = {}) {
@@ -217,11 +246,26 @@ export class ChangeHistory {
         startedAt, outcome: 'running', ...(mapSince ? { mapSince } : {}), ...(before ? { before } : {}), files: [],
         ...(start.ownCheckout ? { ownCheckout: true } : {}),
       }
-      this.live.add(id)
+      this.live.set(id, { conversationId: start.conversationId, workspaceId: start.workspaceId, rootPath: start.rootPath, ...(before ? { before } : {}), counting: Promise.resolve() })
       await this.update(start.workspaceId, turns => { turns.push(turn); this.prune(turns) })
       this.options.onChange?.(start.workspaceId)
       return id
     } catch { return undefined }
+  }
+
+  /**
+   * What a running turn has really changed in the files a step named, against
+   * the checkout as the turn began: a command's edits are counted like an edit
+   * tool's, and a file it left alone is not listed. Undefined when there is
+   * nothing to compare with (no repository, no such turn).
+   */
+  counts(workspaceId: string, conversationId: string, files: ReadonlyArray<{ path: string; loose?: true }>): Promise<CountedFile[] | undefined> {
+    const turn = [...this.live.values()].findLast(item => item.workspaceId === workspaceId && item.conversationId === conversationId)
+    if (!turn?.before) return Promise.resolve(undefined)
+    // One at a time: a run of quick edits must not become a pile of Git processes.
+    const next = turn.counting.then(() => countFiles(turn.rootPath, turn.before!, files)).catch(() => undefined)
+    turn.counting = next
+    return next
   }
 
   /** Snapshot the checkout after the turn, and keep what it changed. */

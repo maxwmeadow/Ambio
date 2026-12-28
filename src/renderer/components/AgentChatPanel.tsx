@@ -6,6 +6,8 @@ import { turnNotice, type SessionSender } from '../../shared/agentSessions'
 import { Sender } from './SessionLinks'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import type { AgentFailure } from '../../shared/agentFailure'
+import { clashBranch, clashBrief } from '../../shared/mapClash'
+import { apiBranchMaps } from '../canvas/branchMapApi'
 import { CHAT_CONTEXT_MARK, chatMessageAnswer, chatRequest, type ChatConversation, type ChatMessage, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
 import { characters, CHAT_INPUT_LIMIT } from '../../shared/messageLimits'
 import { AgentTurnCard } from './AgentTurn'
@@ -105,6 +107,8 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
   }, [enabled, activeId, running])
 
   /** Send one turn; starts the conversation when there is none. Returns its id. */
+  /** Conversations whose latest message handed them a map clash. */
+  const [settling, setSettling] = useState<ReadonlySet<string>>(new Set())
   const send = async ({ conversationId, providerId, text, plan, selection, sheetId, model, thinking, team, teamAccess, leaveTeam, command }: ChatTurnDraft, requestId?: string): Promise<string | null> => {
     if (lock.current) {
       if (requestId) throw new Error('Another message is being sent.')
@@ -121,11 +125,17 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
       // A turn goes to the chat as the person wrote it, with what they attached
       // (DECISIONS 2026-11-23); Ambio records its changes for Review Changes.
       let message = text
+      // A map clash is spelled out as it stands now: which files, and where each branch has them.
+      const clashed = selection.flatMap(reference => clashBranch(reference) ?? [])
+      const open = clashed.length ? (await apiBranchMaps(workspaceId)).conflicts : []
+      const clashes = clashed.map(branch => `\n${clashBrief(open, branch)}`).join('')
       if (selection.length || sheetId) {
-        message += `${CHAT_CONTEXT_MARK}${selection.join('\n')}${sheetId ? `\nSheet ID: ${sheetId}. Read its current revision using Ambio's tools.` : ''}`
+        message += `${CHAT_CONTEXT_MARK}${selection.join('\n')}${clashes}${sheetId ? `\nSheet ID: ${sheetId}. Read its current revision using Ambio's tools.` : ''}`
       }
       if (message.length > CHAT_INPUT_LIMIT) throw new Error(`This message and its attached context exceed ${characters(CHAT_INPUT_LIMIT)}. Shorten the message or remove the attachment.`)
       await window.ambio.sendChat({ conversationId: id, text: message, plan, model, command, ...(model && thinking ? { thinking } : {}), requestId, ...(team ? { team, ...(teamAccess ? { teamAccess } : {}) } : {}), ...(leaveTeam ? { leaveTeam } : {}) })
+      const placing = clashed.length > 0, sentTo = id
+      setSettling(current => current.has(sentTo) === placing ? current : new Set(placing ? [...current, sentTo] : [...current].filter(item => item !== sentTo)))
       const value = await window.ambio.cachedChat(id)
       if (!requestId || selectedId.current === id) setSnapshot(value)
       setConversations(items => items.map(item => item.id === id ? value.conversation : item))
@@ -161,7 +171,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
     setConversations(items => items.filter(item => item.id !== id))
     if (activeId === id) setSnapshot(null)
   }
-  return { providers, conversations, remove, snapshot, busy, error, setError, running, send, stop, approve, answered, fail }
+  return { settling, providers, conversations, remove, snapshot, busy, error, setError, running, send, stop, approve, answered, fail }
 }
 
 export type AgentChatState = ReturnType<typeof useAgentChat>

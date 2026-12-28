@@ -30,6 +30,13 @@ test('a live session shows the same systems a reload would', () => {
   }
 })
 
+test('a saved layout forgets rows about something that went meanwhile', () => {
+  const row = nodeId => ({ workspaceId: 'ws', nodeId, nodeType: 'system', positionX: 1, positionY: 1 })
+  useGraphStore.getState().applySnapshot({ workspaceId: 'ws', systems: [authored], files: [], infraNodes: [], dependencies: [], floorLayouts: [row('sys-tax'), row('sys-gone')] })
+  withTimersOff(() => useGraphStore.getState().applyDbPatch({ type: 'floor:layouts', payload: { revision: 9, layouts: [{ ...row('sys-tax'), positionX: 5 }], skipped: [{ nodeId: 'sys-gone', nodeType: 'system' }] } }))
+  assert.deepEqual(useGraphStore.getState().floorLayouts.map(item => [item.nodeId, item.positionX]), [['sys-tax', 5]])
+})
+
 function withTimersOff(fn) {
   const original = globalThis.setTimeout
   globalThis.setTimeout = () => 0

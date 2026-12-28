@@ -120,7 +120,7 @@ import { absoluteRects, withFacingHandles } from './folderAnchors'
 import { plannedFilename, renamePlannedFile, plannedFileProperties, plannedFileSymbols, plannedDescription } from './plannedFileIdentity'
 import { createSheetRelationshipRouter, sheetRelationshipBounds, type SheetRelationshipRoute } from './edges/sheetRelationshipGeometry'
 import { applyDeltaMarks, buildDeltaReview, claimFocusTargets, entryFocusTargets } from './deltaReview'
-import { applyAgentAttention, surfaceAgentAttention, surfaceAgentFileWrites } from './agentAttentionProjection'
+import { applyAgentFileMarks, surfaceAgentFileWrites } from './agentFileMarks'
 import { AgentCursorLayer } from './AgentCursorLayer'
 import { cursorOnFloor, floorCursors, type AgentCursors } from './agentCursors'
 import { QuestionTagLayer } from './QuestionTagLayer'
@@ -548,7 +548,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     runtimeNodes: {} as GraphState['runtimeNodes'],
     nodeFx: {} as GraphState['nodeFx'],
     activeWorkSessions: [] as GraphState['activeWorkSessions'],
-    agentAttention: {} as GraphState['agentAttention'],
     agentFileSteps: [] as GraphState['agentFileSteps'],
     observedFileChanges: [] as GraphState['observedFileChanges'],
   }), [])
@@ -560,11 +559,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     dataFlow: liveDataFlow, nodeFx: liveNodeFx,
     delta: liveDelta, activeWorkSessions: liveActiveWorkSessions,
     deltaReviewing: liveDeltaReviewing, deltaClaimId: liveDeltaClaimId,
-    agentAttention: liveAgentAttention, agentFileSteps, observedFileChanges, isIndexing: liveIsIndexing,
+    agentFileSteps, observedFileChanges, isIndexing: liveIsIndexing,
   } = useGraphStore(useShallow(s => ({
     // Every empty overlay is the same overlay: clearing one that is already
     // clear (the daemon does, often) must not re-render the canvas.
-    agentAttention:  reviewMode ? emptyReviewLiveState.agentAttention : settled(s.agentAttention, emptyReviewLiveState.agentAttention),
     agentFileSteps: isolatedScene ? emptyReviewLiveState.agentFileSteps : s.agentFileSteps,
     observedFileChanges: isolatedScene ? emptyReviewLiveState.observedFileChanges : s.observedFileChanges,
     delta:           isolatedScene ? null : s.delta,
@@ -684,7 +682,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const activeWorkSessions = isolatedScene ? emptyReviewLiveState.activeWorkSessions : liveActiveWorkSessions
   const deltaReviewing = isolatedScene ? false : liveDeltaReviewing
   const deltaClaimId = isolatedScene ? null : liveDeltaClaimId
-  const agentAttention = liveAgentAttention
   const isIndexing = isolatedScene ? false : liveIsIndexing
 
   const { setLiveSelectedNode, setInspectedNode, setInfraPickerNode, setSelectionMode } = useGraphStore(
@@ -739,11 +736,11 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const pinnedQuestions = useMemo(() => allQuestions.filter(question => question.about?.kind === 'sheet'
     || cursorOnFloor({ checkout: { rootPath: question.rootPath } }, floorRootId && floorPath ? { rootId: floorRootId, path: floorPath } : undefined, checkoutPaths)),
   [allQuestions, floorRootId, floorPath, checkoutPaths])
-  // The session square under the pointer: its agent's cursor stands out.
+  // The session row under the mouse: its agent's pointer stands out.
   const hoveredSession = useAgentSessionStore(s => s.hoveredId)
   const hasAgentCursors = Object.keys(agentCursors).length > 0
   const livingVisibilityOptions = useMemo(() => {
-    if (!hasAgentCursors && !Object.keys(nodeFx).length && !Object.keys(agentAttention).length &&
+    if (!hasAgentCursors && !Object.keys(nodeFx).length &&
         !Object.keys(runtimeNodes).length && !activeTrace?.length && !dataFlow && !caseRun && !activeWorkSessions.length) return {}
     const semanticParentById = new Map<string, string | null>()
     const labelById = new Map<string, string>()
@@ -760,7 +757,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       labelById.set(infra.id, infra.name)
     }
     return { semanticParentById, labelById }
-  }, [systems, files, infraNodes, nodeFx, agentAttention, runtimeNodes, activeTrace, dataFlow, caseRun, activeWorkSessions, hasAgentCursors])
+  }, [systems, files, infraNodes, nodeFx, runtimeNodes, activeTrace, dataFlow, caseRun, activeWorkSessions, hasAgentCursors])
 
   const [candidateRfNodes, setRfNodes] = useState<Node[]>([])
   // An edit that changes only files' contents: those cards take the new
@@ -1747,22 +1744,14 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     () => applyDeltaMarks(livingDisplayNodes, deltaReview, deltaFocusTargets),
     [livingDisplayNodes, deltaReview, deltaFocusTargets],
   )
-  // Agent attention: "my agent is reading here, right now". A projection like
-  // every other live signal, and the only visual the action stream owns -
-  // writes and traces are animated by the semantic stream that already
-  // broadcasts them, never twice. See agentActionVisual.ts.
-  const surfacedAttention = useMemo(
-    () => surfaceAgentAttention(reviewDisplayNodes, agentAttention, livingVisibilityOptions),
-    [reviewDisplayNodes, agentAttention, livingVisibilityOptions],
-  )
+  // Where an agent is, and what it does there, is its pointer's to say
+  // (AgentCursorLayer). The map itself only links a change to the step that
+  // made it.
   const linkedChanges = useMemo(() => linkedFileChanges(agentFileSteps, observedFileChanges), [agentFileSteps, observedFileChanges])
-  const attentionNodes = useMemo(
-    () => applyAgentAttention(reviewDisplayNodes, surfacedAttention,
-      surfaceAgentFileWrites(reviewDisplayNodes, linkedChanges, nodeFx, livingVisibilityOptions)),
-    [reviewDisplayNodes, surfacedAttention, linkedChanges, nodeFx, livingVisibilityOptions],
+  const markedNodes = useMemo(
+    () => applyAgentFileMarks(reviewDisplayNodes, surfaceAgentFileWrites(reviewDisplayNodes, linkedChanges, nodeFx, livingVisibilityOptions)),
+    [reviewDisplayNodes, linkedChanges, nodeFx, livingVisibilityOptions],
   )
-  // Files changed while hidden in a collapsed system are lifted out by the
-  // cursor layer, never outlined where they sit.
   // Selecting a claim is explicit navigation, so it frames immediately rather
   // than deferring to the idle-aware growth fit.
   //
@@ -2523,8 +2512,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             placedBy: 'auto' as const,
           }
         })
-        await apiSaveFloorLayouts(workspaceId, updates)
-        const saved = updates.map(update => ({ ...update, workspaceId, updatedAt: Date.now() }))
+        const { layouts: saved } = await apiSaveFloorLayouts(workspaceId, updates)
         const changed = new Set(saved.map(item => item.nodeType + ':' + item.nodeId))
         useGraphStore.setState(state => ({
           floorLayouts: [...state.floorLayouts.filter(item => !changed.has(item.nodeType + ':' + item.nodeId)), ...saved],
@@ -4322,19 +4310,19 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   // A removal takes the node out of the sheet's picture only (contract: "a
   // proposal never touches reality"); what sits inside it goes with it.
   const renderedNodes = useMemo(() => {
-    if (!overlaySheetId) return liftAnimatingCards(attentionNodes)
-    const parentOf = new Map(attentionNodes.map(n => [n.id, n.parentId]))
+    if (!overlaySheetId) return liftAnimatingCards(markedNodes)
+    const parentOf = new Map(markedNodes.map(n => [n.id, n.parentId]))
     const removed = (id: string) => {
       for (let current: string | undefined = id, hops = 0; current && hops < 64; current = parentOf.get(current), hops++) {
         if (sheetRemovedIds.has(current)) return true
       }
       return false
     }
-    return attentionNodes.map(n => {
+    return markedNodes.map(n => {
       if (sheetRemovedIds.size > 0 && removed(n.id)) return n.hidden ? n : { ...n, hidden: true }
       return n
     })
-  }, [attentionNodes, overlaySheetId, activeNodeIds, readOnly, getResizeHandlers, sheetRemovedIds])
+  }, [markedNodes, overlaySheetId, activeNodeIds, readOnly, getResizeHandlers, sheetRemovedIds])
 
   // A palette click can find a free root slot beyond the viewport. Reveal it
   // after React Flow measures it, so the new node never feels lost.
@@ -4728,10 +4716,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         <AgentCursorLayer
           cursors={agentCursors}
           emphasis={hoveredSession}
-          nodes={attentionNodes}
+          nodes={markedNodes}
           visibilityOptions={livingVisibilityOptions}
         />
-        <QuestionTagLayer questions={pinnedQuestions} nodes={attentionNodes} visibilityOptions={livingVisibilityOptions} sheetIds={visibleSheetIds} />
+        <QuestionTagLayer questions={pinnedQuestions} nodes={markedNodes} visibilityOptions={livingVisibilityOptions} sheetIds={visibleSheetIds} />
         <RunTraceOverlay
           steps={activeTrace}
           callouts={runCalloutList}

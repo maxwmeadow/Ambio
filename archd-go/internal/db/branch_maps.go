@@ -159,6 +159,9 @@ func mapFileKey(relPath string) string {
 	return mapFilePrefix + filepath.ToSlash(relPath)
 }
 
+// MapFileKey is the key that says which system a file is in.
+func MapFileKey(relPath string) string { return mapFileKey(relPath) }
+
 // MapKeySystem splits a system key into its system and field.
 func MapKeySystem(key string) (id, field string, ok bool) {
 	rest, found := strings.CutPrefix(key, mapSystemPrefix)

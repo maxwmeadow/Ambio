@@ -29,7 +29,7 @@ const TRACE_TOOLS = new Set([
 
 const WRITE_TOOLS = new Set([
   'create_system', 'update_system', 'delete_system', 'assign_files_to_system',
-  'merge_systems', 'update_systems_bulk', 'edit_systems',
+  'merge_systems', 'update_systems_bulk', 'settle_map_clashes', 'edit_systems',
   'create_infra_node', 'update_infra_node', 'delete_infra_node', 'connect_infra',
   'record_infra_contents', 'edit_infra_record', 'record_infra_requirements', 'decide_infra',
   'edit_infra',
@@ -190,6 +190,7 @@ export function actionSummary(tool: string, args: Record<string, unknown>, names
         case 'update': return `Updated ${named(args.systemId, subject || 'a system')}`
         case 'delete': return `Deleted ${named(args.systemId, 'a system')}`
         case 'assign': return `Put ${plural(files, 'file')} in ${named(args.systemId, subject || 'a system')}`
+        case 'settle': return 'Settled map clashes'
         case 'merge': return `Merged ${named(args.sourceSystemId, 'a system')} into ${named(args.targetSystemId, 'another')}`
         case 'bulk': return `Updated ${plural(listLength(args.updates), 'system')}`
       }

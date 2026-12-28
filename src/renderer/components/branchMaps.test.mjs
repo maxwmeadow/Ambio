@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { branchLabel, checkoutMapKey, goneBranches, liveConflicts, mapChangeSummary, mapMatters } from './branchMapModel.ts'
-import { applyActionToCursors, applyStepToCursors, cursorOnFloor, floorCursors } from '../canvas/agentCursors.ts'
-import { checkoutAgentFile } from '../canvas/agentFileActivity.ts'
+import { cursorOnFloor, floorCursors } from '../canvas/agentCursors.ts'
+import { findFiles } from '../canvas/agentStops.ts'
 
 const checkout = (fields) => ({
   rootId: 'main-root', path: '/repo', branch: 'main', headCommit: 'a', headState: 'commit', isPrimary: true, isFocused: true,
@@ -52,18 +52,14 @@ test('a cursor is drawn only on the map of the checkout its agent works in', () 
   assert.equal(floorCursors(all, floor), all, 'unchanged when every cursor is here')
 })
 
-test('a step in a worktree resolves to the Floor file at the same place, and remembers its checkout', () => {
+test('a step in a worktree is on the map\'s own file at the same place', () => {
   const files = [{ id: 'f-login', path: '/repo/src/login.ts', relPath: 'src/login.ts' }]
-  assert.equal(checkoutAgentFile(files, '/repo/src/login.ts')?.id, 'f-login')
-  assert.equal(checkoutAgentFile(files, '/wt/src/login.ts', '/wt')?.id, 'f-login')
-  assert.equal(checkoutAgentFile(files, '/elsewhere/src/login.ts', '/wt'), undefined)
-  assert.equal(checkoutAgentFile([{ id: 'w', path: 'C:\\repo\\src\\Login.ts', relPath: 'src\\Login.ts' }], 'c:/WT/src/login.ts', 'C:\\wt')?.id, 'w')
-  const cursors = applyStepToCursors({}, { workspaceId: 'ws', threadId: 't', itemId: 'i', at: 0, agent: 'codex', rootPath: '/wt',
-    targets: [{ path: '/wt/src/login.ts', operation: 'edit' }] }, path => checkoutAgentFile(files, path, '/wt'), 1, 10)
-  assert.deepEqual(cursors['thread:t'].targets, ['f-login'])
-  assert.deepEqual(cursors['thread:t'].checkout, { rootPath: '/wt' })
-  const acted = applyActionToCursors({}, { id: 1, workspaceId: 'ws', ts: 0, agent: 'claude', tool: 'get_architecture', kind: 'read', summary: '', targets: ['s'], durationMs: 0, status: 'ok', rootId: 'wt-root' }, () => 'Login', 2, 20)
-  assert.deepEqual(Object.values(acted)[0].checkout, { rootId: 'wt-root' })
+  const at = (list, path, root) => findFiles(list, path, root).files.map(file => file.id)
+  assert.deepEqual(at(files, '/repo/src/login.ts'), ['f-login'])
+  assert.deepEqual(at(files, '/wt/src/login.ts', '/wt'), ['f-login'])
+  assert.deepEqual(at(files, 'src/login.ts', '/wt'), ['f-login'])
+  assert.deepEqual(at(files, '/wt/other.ts', '/wt'), [])
+  assert.deepEqual(at([{ id: 'w', path: 'C:\\repo\\src\\Login.ts', relPath: 'src\\Login.ts' }], 'c:/WT/src/login.ts', 'C:\\wt'), ['w'])
 })
 
 test('clashes and gone branches are for the person', () => {
@@ -87,5 +83,9 @@ test("the map's button says what a merge left, the most pressing first", () => {
   assert.deepEqual(mapMatters({ enabled: true, live: 'main', root: 'main', conflicts: [], branches: [branch('main', {})] }), [])
   const paused = { enabled: true, live: 'main', root: 'main', conflicts: [], branches: [branch('rivers', { mergeError: 'Waiting.' }), branch('roads', { mergeError: 'Waiting.' })] }
   assert.deepEqual(mapMatters(paused), [{ tone: 'red', words: '2 merges paused' }])
+  const file = { into: 'main', from: 'rivers', subject: 'file', id: 'a.cs', label: 'a.cs', keys: ['f/a.cs'], ours: 'in A', theirs: 'in B' }
+  const clashing = { ...paused, branches: [branch('main', {})], conflicts: [file, { ...file, id: 'b.cs' }] }
+  assert.deepEqual(mapMatters(clashing), [{ tone: 'gold', words: '2 files to place' }])
+  assert.deepEqual(mapMatters(clashing, '', 'Claude'), [{ tone: 'gold', words: 'Claude is placing 2 files' }])
   assert.deepEqual(mapMatters(paused, 'Could not be read.').map(matter => matter.words), ['Map problem', '2 merges paused'])
 })

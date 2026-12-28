@@ -11,6 +11,23 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### New
+
+- **Give a map clash to an agent.** When two branches put the same files in different systems, hand the choice to any conversation, or attach it to a message. Agents can now see and settle clashes themselves.
+- **Settle map clashes on your phone.** Files waiting to be placed show above your sessions.
+
+### Changed
+
+- **A simpler agent pointer.** Each conversation has one pointer on the map, from the start of its turn to the end, at the file or system it is working on, with a few words on what it is doing. Point at it for more. It now follows agents that work through commands too.
+- **Map clashes are a short table:** each file, and where each branch puts it. Press the one you want.
+- **The branch button's arrow points at its menu** when it is open.
+
+### Fixed
+
+- **No second agent appears in a conversation you continue.** Its map changes were shown as another agent, which then stayed after the work was done.
+- **Placing a file settles its clash.** The map's button kept asking after an agent had already sorted the files out.
+- **Saving the layout no longer fails** when a system was removed at the same moment.
+
 ## [0.2.8] - 2026-12-26
 
 ### New

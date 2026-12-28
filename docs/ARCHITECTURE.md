@@ -584,26 +584,28 @@ read actions, including [Muse session tool items](https://meta-models.github.io/
 A transport that sends only text has no read target. Electron
 scopes targets to the actual checkout. The renderer matches indexed absolute
 paths, so the same relative path in another checkout cannot light the Floor.
+Shell commands name no files, so `shared/shellWork.ts` reads them from the
+command: the paths it reads, changes or lists, those in the scripts it
+carries, and whether it runs tests or Git. `shared/agentWork.ts` turns any
+tool step into that same work; a driver attaches it to the step.
 Each step also names its agent host, and a turn's end is published as a step
-with `ended` and no targets. The store folds steps and MCP actions into one
-cursor per agent thread (`canvas/agentCursors.ts`; an MCP call joins the
-thread of the same agent that was active in the last minute, otherwise it
-gets its own). `AgentCursorLayer` draws them in screen space inside the flow.
-A cursor whose turn is running (`workingCursors` in `graphStore`) or that asks
+with `ended` and its outcome. The store folds steps and MCP actions into one
+pointer per conversation (`canvas/agentCursors.ts`). The MCP server of a turn
+Ambio runs is told its thread (`deliveryPlan`), so its calls name it; a call
+naming none joins the pointer of that agent that is calling Ambio, else the
+latest, else gets its own. `canvas/agentStops.ts` finds the named paths among
+the project's files and makes one stop of one or more steps: at most one place,
+and a short phrase.
+A pointer whose turn is running (`workingCursors` in `graphStore`) or that asks
 something is never let go for being quiet; one whose listed session runs no
 turn (`overCursors`) leaves after four seconds. One subscription times every
-cursor change, so no caller can leave one untimed. Steps and actions play as
-beats (`enqueue`, `runTimelines`) only while the window can be seen: hidden,
-its timers are throttled to as little as one a minute, so `catchUp` shows them
-at once. An `ended` step leaves its queue three beats. `placeAction` turns a
-system named by path or name into its id before its beat plays.
-`agentCursorPlan.ts` resolves each cursor's targets to visible nodes, hidden
-paths and boundaries, and `agentCursorMotion.ts` holds the spring, the edge
-clamp and the peek placement. Positions are flow coordinates projected
-through the camera each frame by one animation loop that runs only while
-something moves. Live reads also mark the file or its visible system in the
-agent's colour (`AgentFileActivityOutline`): a scan, a dashed edge for a
-write, and a fading edge after.
+pointer change, so no caller can leave one untimed. Stops play one after another
+(`runTimelines`) only while the window can be seen: hidden, its timers are
+throttled to as little as one a minute, so `catchUp` shows the last at once.
+`agentCursorPlan.ts` resolves each pointer's place to a spot in map
+coordinates, and holds the label's sides, the edge and the flight.
+`AgentCursorLayer` draws them in screen space, projected through the camera by
+one animation loop that runs only while something moves.
 Active writes show their target when known. A file patch can link to a conversation
 step when there is one compatible, nearby reported write for that path and
 one corresponding change. The indexer alone animates changes.
@@ -1869,6 +1871,15 @@ to API-key billing or another account. Setup and live-account validation:
   `POST /api/branch-maps/resolve` requires the complete group of keys and
   that revision. A stale or missing revision returns HTTP 409.
 
+  A row goes away without a choice when both sides come to agree
+  (`openMapConflicts`) or when someone places the file or system
+  (`settlePlacedFiles`). The endpoint also takes several `choices` for one
+  branch at once, as one undoable edit. `shared/mapClash.ts` says a clash in
+  words for the app, the phone, a message (`ambio://clash/<branch>`, whose
+  brief is written as it is sent) and agents, who list them with
+  `get_architecture` scope `branches` and settle them with `edit_systems` op
+  `settle`. The phone uses `map.clashes` and `map.settle`.
+
   Merges are noticed when a branch's tip reaches a branch below it
   (`detectBranchMerges`, every 10 s; `mergedDestination` walks the parents
   and takes the nearest that holds the commit, since a session's own branch
@@ -2510,7 +2521,7 @@ posting to the desk below full access, and native Codex maps Ask me to `on-reque
 qualified Auto to `on-request` with `auto_review`, and Full access to `never`. An exec Codex conversation offers no choice and refuses one. A started
 agent's permission questions wait in archd (`api/agent_permission.go`, in
 memory) and are answered in the panel (`store/agentPermissionStore.ts`), on the
-agent's cursor or in a notice. `store/agentAskStore.ts` holds every open ask
+agent's pointer or in a notice. `store/agentAskStore.ts` holds every open ask
 with its conversation, Ambio chat's approvals included; `AgentCursorLayer`
 says which it shows, and `AgentAskNotices` raises the rest in the interruption
 lane. `inject_value` asks through the same desk (`api/inject_permission.go`).

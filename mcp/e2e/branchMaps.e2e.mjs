@@ -111,6 +111,15 @@ test('an agent in a worktree edits its own branch\'s map, and merging the code b
     assert.ok(listed.payload.branches.every(branch => branch.folder), listed.text)
     assert.equal((await query('SELECT name FROM systems WHERE id = ?', [storage]))[0].name, 'Storage')
 
+    // Both sides place the same two files, differently: only someone who knows can say which is right.
+    const placed = async (path, cwd) => (await query("SELECT s.name FROM files f LEFT JOIN systems s ON s.id = f.system_id WHERE f.rel_path LIKE ?", [`%${path}`], cwd))[0]?.name
+    const placer = await harness.createClient({ AMBIO_WORKSPACE_ID: workspaceId }, agentDir)
+    try {
+      const api = await placer.callTool('edit_systems', { op: 'create', name: 'Api', filePaths: ['src/api/api.ts', 'src/api/routes.ts'] })
+      assert.equal(api.isError, false, api.text)
+    } finally { placer.close() }
+    assert.equal((await harness.client.callTool('edit_systems', { op: 'assign', systemId: 'Storage', filePaths: ['src/api/api.ts', 'src/api/routes.ts'] })).isError, false)
+
     // The branch's code merges into main: its map comes with it.
     write(agentDir, 'src/storage/store.ts', 'export const store = () => 2\n')
     git(agentDir, 'commit', '-qam', 'agent work')
@@ -118,6 +127,19 @@ test('an agent in a worktree edits its own branch\'s map, and merging the code b
     await until('the merged map on main', async () => (await query('SELECT name FROM systems WHERE id = ?', [storage]))[0]?.name === 'Persistence', 40000)
     const history = await (await fetch(`${apiBase}/api/architecture/changes?workspace=${workspaceId}`)).json()
     assert.ok(JSON.stringify(history).includes('Persistence'), 'the merged rename is in the history agents read')
+
+    // An agent sees what the merge left, keeps a branch's side of one, and settles the other by placing it.
+    const waiting = async () => (await read(harness.client, { scope: 'branches' })).payload.mapClashes ?? []
+    assert.deepEqual((await waiting()).map(clash => clash.file).sort(), ['src/api/api.ts', 'src/api/routes.ts'])
+    const vague = await harness.client.callTool('edit_systems', { op: 'settle' })
+    assert.equal(vague.isError, true)
+    assert.match(vague.text, /main or agent\/rename/)
+    const settled = await harness.client.callTool('edit_systems', { op: 'settle', branch: 'agent/rename', filePaths: ['src/api/api.ts'] })
+    assert.equal(settled.isError, false, settled.text)
+    assert.equal(await placed('src/api/api.ts'), 'Api')
+    assert.deepEqual((await waiting()).map(clash => clash.file), ['src/api/routes.ts'])
+    assert.equal((await harness.client.callTool('edit_systems', { op: 'assign', systemId: 'Persistence', filePaths: ['src/api/routes.ts'] })).isError, false)
+    assert.deepEqual(await waiting(), [])
   } finally {
     await harness.stop()
     for (const dir of [projectDir, worktreeParent]) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })

@@ -75,7 +75,6 @@ export function useTutorialChat(enabled: boolean, rootPath: string) {
       unpin.current = undefined
       useGraphStore.setState(graph => ({
         agentCursors: Object.fromEntries(Object.entries(graph.agentCursors).filter(([id]) => id !== `thread:${THREAD}`)),
-        agentAttention: Object.fromEntries(Object.entries(graph.agentAttention).filter(([, mark]) => mark.step?.threadId !== THREAD)),
         agentFileSteps: graph.agentFileSteps.filter(step => step.threadId !== THREAD),
       }))
     }
@@ -118,7 +117,7 @@ export function useTutorialChat(enabled: boolean, rootPath: string) {
       const id = `${THREAD}-${index}`
       const file = next.kind === 'file' ? useGraphStore.getState().files.find(item => item.relPath === next.path) : undefined
       const targets = file && next.kind === 'file' ? [{ path: file.path, operation: next.operation }] : []
-      if (next.kind === 'thought') publish(id, { thought: next.text })
+      if (next.kind === 'thought') publish(id, { thinking: true })
       else if (next.kind === 'ask') ask()
       else publish(id, { targets, phase: 'running' })
       timer.current = window.setTimeout(() => {

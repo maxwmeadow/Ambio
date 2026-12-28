@@ -1,7 +1,7 @@
 import type { DbSystem } from '../../shared/types'
 import type { PlannedNodeKind, PlannedNodeMetadata } from '../store/sheetStore'
 import type { NodeResizeParams } from './resizeGeometry'
-import type { AgentFileMark } from './agentAttentionProjection'
+import type { AgentFileMark } from './agentFileMarks'
 
 // Transient choreography intent stamped onto a node so it runs a one-shot
 // animation when the live map changes: `enter` = just materialized from a

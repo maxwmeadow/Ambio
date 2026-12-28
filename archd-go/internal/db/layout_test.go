@@ -244,3 +244,49 @@ func TestFloorLayoutRejectsNegativeInteriorScale(t *testing.T) {
 		t.Fatal("expected a negative interior scale to be rejected")
 	}
 }
+
+// An agent deleted a system while the canvas was saving the map: the save
+// still named it, and used to be refused whole.
+func TestFloorLayoutBatchSkipsWhatIsGone(t *testing.T) {
+	sqlDB, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := UpsertWorkspace(sqlDB, Workspace{ID: "ws", Name: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"stays", "moved"} {
+		if err := UpsertSystem(sqlDB, System{ID: id, WorkspaceID: "ws", Name: id, Source: "user"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone, system := "gone", "system"
+	if _, err := ApplyFloorLayoutBatch(sqlDB, "ws", []FloorLayout{
+		{NodeID: "moved", NodeType: "system", PositionX: 7, Width: 100, Height: 100, Scale: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := ApplyFloorLayoutBatch(sqlDB, "ws", []FloorLayout{
+		{NodeID: "stays", NodeType: "system", PositionX: 40, Width: 100, Height: 100, Scale: 1},
+		{NodeID: gone, NodeType: "system", Width: 100, Height: 100, Scale: 1},
+		{NodeID: "moved", NodeType: "system", ParentNodeID: &gone, ParentNodeType: &system, Width: 100, Height: 100, Scale: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Skipped) != 2 || result.Skipped[0].NodeID != gone || result.Skipped[1].NodeID != "moved" {
+		t.Fatalf("skipped = %#v", result.Skipped)
+	}
+	// The one that is still here comes back with the place it has.
+	if last := result.Layouts[len(result.Layouts)-1]; last.NodeID != "moved" || last.PositionX != 7 || last.ParentNodeID != nil {
+		t.Fatalf("layouts = %#v", result.Layouts)
+	}
+	saved, err := GetFloorLayouts(sqlDB, "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 2 {
+		t.Fatalf("saved = %#v", saved)
+	}
+}

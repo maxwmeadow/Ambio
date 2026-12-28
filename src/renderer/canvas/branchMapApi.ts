@@ -1,4 +1,5 @@
 import { archdWsHttp } from '../archdEndpoint.ts'
+import type { ClashSide, MapClash } from '../../shared/mapClash.ts'
 
 /**
  * Branch maps (DECISIONS 2026-11-24): each branch's map is its parent's with
@@ -29,18 +30,8 @@ export interface BranchMapSummary {
   renamed?: Record<string, string>
 }
 
-export interface BranchMapConflict {
-  into: string
-  from: string
-  subject: 'system' | 'file'
-  id: string
-  label: string
-  keys: string[]
-  revision: string
-  /** Each side in plain words: "named Billing", "removed", "in Orders". */
-  ours: string
-  theirs: string
-}
+/** A clash a merge left (src/shared/mapClash.ts). */
+export type BranchMapConflict = MapClash
 
 export interface BranchMapsView {
   nested?: boolean
@@ -57,6 +48,8 @@ export interface BranchMergeResult {
   applied: number
   conflicts: number
   failed?: string[]
+  /** The edits it recorded, for Undo. */
+  eventIds?: number[]
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
@@ -89,8 +82,9 @@ async function postMapChange(path: string, body: unknown): Promise<BranchMergeRe
 export const apiMergeBranchMap = (workspaceId: string, branch: string, into?: string, revision?: string) =>
   postMapChange('/api/branch-maps/merge', { workspaceId, branch, revision, ...(into ? { into } : {}) })
 
-export const apiResolveBranchMap = (workspaceId: string, { into, keys, revision }: BranchMapConflict, choice: 'ours' | 'theirs') =>
-  postMapChange('/api/branch-maps/resolve', { workspaceId, into, keys, revision, choice })
+/** Settles clashes on one branch's map together, as one edit. */
+export const apiResolveBranchMap = (workspaceId: string, into: string, clashes: readonly BranchMapConflict[], choice: ClashSide) =>
+  postMapChange('/api/branch-maps/resolve', { workspaceId, into, actor: { kind: 'human' }, choices: clashes.map(({ keys, revision }) => ({ keys, revision, choice })) })
 
 export const apiDismissBranchMap = (workspaceId: string, branch: string, revision?: string) =>
   post<{ branch: string }>('/api/branch-maps/dismiss', { workspaceId, branch, revision })

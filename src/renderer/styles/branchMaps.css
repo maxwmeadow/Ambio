@@ -150,6 +150,66 @@ button.ambio-floor-branch:focus-visible { outline: 2px solid light-dark(#61c2a4,
 .ambio-map-matters .ambio-branch-notice { box-sizing: border-box; border: 0; border-radius: 0; background: none; box-shadow: none; overflow-wrap: anywhere; animation: none; }
 .ambio-map-matters .ambio-branch-notice + .ambio-branch-notice { border-top: 1px solid var(--border); }
 
+/* The clash table is the map's button, opened: its surface, line, corners, type and hover. */
+.ambio-floor-corner {
+  --fb: light-dark(#26332e, var(--dark-surface));
+  --fb-hover: light-dark(#2f3f38, var(--dark-surface-hover));
+  --fb-line: light-dark(#46554e, var(--dark-stroke));
+  --fb-on: light-dark(#61c2a4, var(--dark-focus));
+}
+.ambio-map-matters:has(> .ambio-map-clash) { width: min(560px, calc(100vw - var(--drawer-inset, 0px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px) - 24px)); overflow: visible; }
+.ambio-map-matters:has(> .ambio-map-clash:only-child) { border-color: var(--fb-line); background: none; box-shadow: 0 3px 10px light-dark(rgba(12, 18, 16, 0.38), var(--dark-shadow)); }
+.ambio-map-clash { border-radius: 2px; background: var(--fb); color: #e6e3d9; }
+.ambio-map-clash > table { display: block; max-height: min(50vh, 420px); overflow: auto; border-spacing: 0; font-size: 12.5px; }
+.ambio-map-clash :is(thead, tbody) { display: block; }
+.ambio-map-clash thead { position: sticky; top: 0; z-index: 1; background: var(--fb); }
+.ambio-map-clash tr { display: grid; grid-template-columns: 32fr 34fr 34fr; border-bottom: 1px solid var(--fb-line); }
+.ambio-map-clash :is(th, td) { min-width: 0; padding: 0; text-align: left; }
+.ambio-map-clash :is(th, td) + :is(th, td) { border-left: 1px solid var(--fb-line); }
+.ambio-map-clash thead th { font-size: 9px; font-weight: 400; letter-spacing: 0.09em; text-transform: uppercase; }
+.ambio-map-clash thead th:first-child { padding: 9px 12px 8px; opacity: 0.7; }
+.ambio-map-clash tbody th { overflow: hidden; padding: 0 12px; font-size: 13px; font-weight: 600; line-height: 36px; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-map-clash button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.ambio-map-clash :is(thead, tbody) button { box-sizing: border-box; width: 100%; height: 100%; overflow: hidden; padding: 0 12px; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-map-clash tbody button { height: 36px; }
+.ambio-map-clash button:hover:not(:disabled), .ambio-map-clash button[aria-pressed='true'], .ambio-map-clash button[aria-expanded='true'] { background: var(--fb-hover); }
+.ambio-map-clash button[aria-pressed='true'] { color: var(--fb-on); font-weight: 600; }
+.ambio-map-clash button:disabled { cursor: default; }
+.ambio-map-clash button:focus-visible { outline: 2px solid var(--fb-on); outline-offset: -2px; }
+.ambio-map-clash > footer { display: flex; font-size: 13px; }
+.ambio-map-clash > footer button { height: 38px; padding: 0 12px; }
+.ambio-map-clash__give { position: relative; }
+.ambio-map-clash__give > button { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.ambio-map-clash__give > button svg { opacity: 0.6; }
+.ambio-map-clash__end { margin-left: auto; border-left: 1px solid var(--fb-line) !important; }
+.ambio-map-clash__give > [role='menu'] {
+  position: absolute;
+  z-index: 2;
+  bottom: 100%;
+  left: -1px;
+  width: 320px;
+  border: 1px solid var(--fb-line);
+  border-radius: 3px;
+  background: var(--fb);
+  box-shadow: 0 3px 10px light-dark(rgba(12, 18, 16, 0.38), var(--dark-shadow));
+}
+.ambio-map-clash__agents { max-height: 252px; overflow: auto; }
+.ambio-map-clash__agents:not(:empty) { border-bottom: 1px solid var(--fb-line); }
+.ambio-map-clash__give [role='menu'] button { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; }
+.ambio-map-clash__give [role='menu'] span:not([class]) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-map-clash__logo { flex: none; width: 16px; height: 16px; object-fit: contain; }
+.ambio-map-clash__give small { flex: none; font-size: 11px; opacity: 0.7; }
+
 /* A branch keeps its own spelling. */
 .ambio-floor-branch__label b { font-weight: 600; letter-spacing: 0.02em; text-transform: none; }
 
@@ -180,7 +240,6 @@ button.ambio-floor-branch:focus-visible { outline: 2px solid light-dark(#61c2a4,
   animation: ambioMapSwitchIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
   translate: 0 0;
 }
-.ambio-branch-notice[data-kind='conflict'] { --notice-ink: light-dark(#d18452, var(--dark-gold)); }
 .ambio-branch-notice[data-kind='gone'] { --notice-ink: light-dark(#9a720f, var(--dark-gold)); }
 .ambio-branch-notice[data-kind='error'] { --notice-ink: light-dark(#b6534b, var(--dark-red)); }
 .ambio-branch-notice[data-kind='merged'] { --notice-ink: light-dark(#2fa35d, var(--dark-green)); display: flex; align-items: center; gap: 10px; }
@@ -192,51 +251,6 @@ button.ambio-floor-branch:focus-visible { outline: 2px solid light-dark(#61c2a4,
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
-}
-.ambio-branch-notice__clashes {
-  display: grid;
-  gap: 9px;
-  margin: 10px 0 0;
-  padding: 10px 0 0;
-  border-top: 1px solid var(--border);
-  list-style: none;
-}
-.ambio-branch-notice__subject {
-  display: block;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 10px;
-}
-.ambio-branch-notice__subject strong { color: var(--text-primary); }
-.ambio-branch-notice__sides {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 6px;
-}
-.ambio-branch-notice__sides button {
-  display: grid;
-  gap: 3px;
-  padding: 7px 9px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color var(--motion-quick);
-}
-.ambio-branch-notice__sides button:hover:not(:disabled) { border-color: var(--accent); }
-.ambio-branch-notice__sides button:disabled { cursor: wait; opacity: 0.6; }
-.ambio-branch-notice__sides em {
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-style: normal;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .ambio-branch-notice__actions { display: flex; gap: 8px; margin-top: 8px; }
 .ambio-branch-notice__actions button,

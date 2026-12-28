@@ -1352,6 +1352,15 @@ func (s *Server) handleCanvasSend(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
+		// The clashes open on a branch's map (src/shared/mapClash.ts), read
+		// when the message is delivered.
+		if u.Host == "clash" {
+			if strings.TrimPrefix(u.Path, "/") == "" {
+				jsonError(w, "a map clash needs its branch", 400)
+				return
+			}
+			continue
+		}
 		table := ""
 		switch u.Host {
 		case "file":

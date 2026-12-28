@@ -4,6 +4,9 @@ import {
   apiBranchMaps, apiDismissBranchMap, apiMergeBranchMap, apiResolveBranchMap,
   type BranchMapConflict, type BranchMapsView, type BranchMergeResult,
 } from '../canvas/branchMapApi.ts'
+import { apiUndoArchitecture } from '../canvas/arcdApi.ts'
+import { pushUndo } from '../canvas/undoStack.ts'
+import type { ClashSide } from '../../shared/mapClash.ts'
 import { checkoutMapKey } from '../components/branchMapModel.ts'
 
 /**
@@ -31,9 +34,12 @@ interface BranchMapState {
   refresh: (workspaceId: string) => Promise<void>
   showCheckout: (workspaceId: string, rootId: string, branch: string) => Promise<void>
   merge: (branch: string, into?: string, revision?: string) => Promise<BranchMergeResult | null>
-  resolve: (conflict: BranchMapConflict, choice: 'ours' | 'theirs') => Promise<void>
+  /** Settles clashes on one branch's map as one edit, and says whether it did. */
+  resolve: (clashes: readonly BranchMapConflict[], choice: ClashSide) => Promise<boolean>
   dismiss: (branch: string, revision?: string) => Promise<void>
   clearSwitch: () => void
+  /** What merges left behind is open above the map's button. */
+  mattersOpen: boolean
 }
 
 /** Dispatched when archd says a branch's map changed (branchmaps:changed). */
@@ -53,6 +59,7 @@ export const useBranchMapStore = create<BranchMapState>((set, get) => ({
   switching: null,
   merged: null,
   error: '',
+  mattersOpen: false,
   refresh: async (workspaceId: string) => {
     if (get().workspaceId !== workspaceId) set({ workspaceId, view: null, switching: null, merged: null, error: '' })
     if (!workspaceId) return
@@ -104,15 +111,26 @@ export const useBranchMapStore = create<BranchMapState>((set, get) => ({
       return null
     }
   },
-  resolve: async (conflict, choice) => {
+  resolve: async (clashes, choice) => {
     const { workspaceId } = get()
+    if (!clashes.length) return true
+    let settled = false
     try {
-      await apiResolveBranchMap(workspaceId, conflict, choice)
+      const result = await apiResolveBranchMap(workspaceId, clashes[0].into, clashes, choice)
+      settled = true
       set({ error: '' })
+      // What moved can be put back with Edit, Undo, like any other map edit.
+      let events = result.eventIds ?? []
+      if (events.length) pushUndo({
+        label: clashes.length === 1 ? 'Settled a map clash' : `Settled ${clashes.length} map clashes`,
+        undo: async () => { events = await apiUndoArchitecture(workspaceId, events) },
+        redo: async () => { events = await apiUndoArchitecture(workspaceId, events) },
+      })
     } catch (error) {
       set({ error: error instanceof Error ? error.message : String(error) })
     }
-    void get().refresh(workspaceId)
+    await get().refresh(workspaceId)
+    return settled
   },
   dismiss: async (branch, revision) => {
     const { workspaceId } = get()

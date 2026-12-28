@@ -20,6 +20,9 @@ import type { ArchdCall } from '../engines/deliveryEngine.ts'
 import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
 import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
+import { sentAttachment } from '../../src/shared/remote/attachments.ts'
+import { attachmentReference } from '../../src/shared/attachments.ts'
+import { clashBranch, clashBrief, clashLabel, waitingClashes, type MapClash } from '../../src/shared/mapClash.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
 import { REPLY_BATCH } from '../../src/shared/remote/client/replyFiles.ts'
 import { ProjectExplorer } from './explorer.ts'
@@ -28,7 +31,7 @@ import { FileReferences } from './fileReferences.ts'
 import { codexGeneratedImages, readReplyImage, ReplyImageProblem } from './replyImages.ts'
 import { PlanProblem, Plans } from './plans.ts'
 import type { ChatEngine } from '../engines/chatEngine.ts'
-import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
+import { CHAT_CONTEXT_MARK, chatRouteModelParts } from '../../src/shared/agentChat.ts'
 import { createHash } from 'node:crypto'
 import { chatRouteModel } from '../../src/shared/agentChat.ts'
 import { AMBIO_CHAT_CLIENT, canTakeOver, isTeamChoice, TEAM_WORKING, teamClientIds, teamClients, teamIdOf, type AgentTeam, type TeamMember } from '../../src/shared/agentTeams.ts'
@@ -162,7 +165,9 @@ export interface TeamOffer {
 
 
 /** What a client sends for `send`: the host decides `effective`, and resolves the uploads it names. */
-export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective' | 'attachments' | 'command'> & { attachments?: string[]; command?: unknown }
+export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective' | 'attachments' | 'command'> & { attachments?: string[]; command?: unknown
+  /** Map clashes to go with it, as references (src/shared/mapClash.ts). */
+  clashes?: string[] }
 
 export class RemoteCommands {
   private readonly service: ConversationService
@@ -279,6 +284,30 @@ export class RemoteCommands {
           const previousPath = input.previousPath === undefined ? undefined : text(input.previousPath, 'previousPath', 4096)
           return readReviewFile(history, summary.workspaceId, conversationId, path, previousPath)
             .then(result => ({ ok: true as const, result }), error => refused('not-found', error instanceof Error ? error.message : 'That file could not be read'))
+        }
+        case 'map.clashes':
+        case 'map.settle': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const archd = this.computer.archd
+          if (!archd) return refused('unavailable', 'This computer cannot read the map')
+          if (operation === 'map.clashes') {
+            return this.clashes(workspaceId).then(clashes => ({ ok: true as const, result: { clashes } }), () => refused('unavailable', 'The map could not be read'))
+          }
+          // Each pick names the clash as it was shown; archd refuses one that has changed since.
+          const into = text(input.into, 'into')
+          if (!Array.isArray(input.choices) || !input.choices.length || input.choices.length > 500) throw new InvalidInput('choices must name the clashes to settle')
+          const choices = (input.choices as unknown[]).map(value => {
+            const item = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+            return { keys: list(item.keys, 'keys', 4200), revision: text(item.revision, 'revision'), choice: oneOf(item.choice, ['ours', 'theirs'] as const, 'choice') }
+          })
+          return archd('/api/branch-maps/resolve', { method: 'POST', body: JSON.stringify({ workspaceId, into, actor: { kind: 'human' }, choices }) }).then(answer => {
+            const ok = answer.status === 200
+            const message = ok ? '' : typeof answer.body?.error === 'string' ? answer.body.error : 'The map could not be changed'
+            this.record(principal, operation, workspaceId, undefined, into, ok ? 'accepted' : 'rejected', ok ? `${choices.length} settled` : message)
+            return ok ? { ok: true as const, result: {} } : refused('conflict', message)
+          })
         }
         case 'commands.list': {
           const workspaceId = text(input.workspaceId, 'workspaceId')
@@ -684,7 +713,7 @@ export class RemoteCommands {
           if (summary.client !== send.client && !send.team && !send.leaveTeam) throw new InvalidInput('A conversation continues with the agent it started with')
           const queued = this.command(principal, requestId, {
             op: 'queue', conversationId, text: send.text, ...(send.plan ? { plan: true } : {}),
-            ...(send.attachments?.length ? { attachments: send.attachments.map(({ kind, label }) => ({ kind: kind === 'image' ? 'image' as const : 'file' as const, label })) } : {}),
+            ...(send.attachments?.length ? { attachments: send.attachments.map(sentAttachment) } : {}),
           }, summary.workspaceId, send.effective)
           // What the turn will need, paths included, stays on the computer.
           const queueId = queued.ok ? (queued.result as { queueId?: string } | undefined)?.queueId : undefined
@@ -890,6 +919,13 @@ export class RemoteCommands {
     return { ...rest, hostId: client, ...(known.path ? { path: known.path } : {}) }
   }
 
+  /** What merges left to settle on a project's map. */
+  private async clashes(workspaceId: string): Promise<MapClash[]> {
+    const answer = await this.computer.archd!(`/api/branch-maps?workspace=${encodeURIComponent(workspaceId)}`)
+    if (answer.status !== 200) throw new Error('The map could not be read')
+    return waitingClashes(answer.body)
+  }
+
   private attachments(principal: Principal, workspaceId: string, uploadIds: string[]) {
     const uploads = this.computer.uploads
     if (!uploads) throw new UploadProblem('This computer cannot take attachments')
@@ -947,7 +983,14 @@ export class RemoteCommands {
     const workspaceId = text(send.workspaceId, 'workspaceId')
     const uploadIds = send.attachments === undefined ? [] : list(send.attachments, 'attachments')
     // Names only this device's uploads in this project; authorization below still checks the project.
-    const attachments = uploadIds.length ? this.attachments(principal, workspaceId, uploadIds) : []
+    const attachments = [
+      ...(uploadIds.length ? this.attachments(principal, workspaceId, uploadIds) : []),
+      ...(send.clashes === undefined ? [] : list(send.clashes, 'clashes', 2000)).map(reference => {
+        const branch = clashBranch(reference)
+        if (!branch) throw new InvalidInput('clashes must name map clashes')
+        return { kind: 'clash' as const, path: branch, label: clashLabel(reference).slice(0, 80) }
+      }),
+    ]
     const command = {
       op: 'send', workspaceId, text: text(send.text, 'text', 100_000),
       ...(attachments.length ? { attachments } : {}),
@@ -1006,12 +1049,16 @@ export class RemoteCommands {
       }
       const chat = this.computer.chat
       if (!chat) return refused('unavailable', 'Ambio chat is not available on this computer')
-      if (send.attachments?.length) return refused('invalid', 'Ambio chat takes no attachments from other devices yet')
+      if (send.attachments?.some(item => item.kind !== 'clash')) return refused('invalid', 'Ambio chat takes no attachments from other devices yet')
       if (send.conversationId) {
         const summary = this.service.store.summary(send.conversationId)
         if (!summary || summary.client !== CHAT_DELIVERY) return refused('not-found', 'No such Ambio chat conversation')
         if (summary.status !== 'idle') return refused('conflict', 'A turn is already under way in this conversation')
       }
+      // What a clash is about, as it stands now, goes with the words, as the desktop sends it.
+      const clashed = send.attachments?.filter(item => item.kind === 'clash') ?? []
+      const waiting = clashed.length ? await this.clashes(workspaceId).catch(() => []) : []
+      const context = clashed.length ? `${CHAT_CONTEXT_MARK}${clashed.map(item => `${attachmentReference(item)}\n${clashBrief(waiting, item.path)}`).join('\n')}` : ''
       // The connection: the chosen model's, else the first that offers one.
       let choice = send.model ? chatRouteModelParts(send.model) : null
       if (send.model && !choice) return refused('invalid', 'Choose a model from the list')
@@ -1022,7 +1069,7 @@ export class RemoteCommands {
       }
       try {
         const { conversationId } = await chat.send(principal, {
-          workspaceId, text: send.text, requestId: receiptId(key),
+          workspaceId, text: send.text + context, requestId: receiptId(key),
           ...(send.conversationId ? { conversationId: send.conversationId } : {}),
           ...(choice ? { providerId: choice.providerId, ...(send.model ? { model: choice.model } : {}) } : {}),
           ...(send.plan ? { plan: true } : {}), ...(send.thinking ? { thinking: send.thinking } : {}),
@@ -1136,8 +1183,8 @@ function text(value: unknown, name: string, max = 512): string {
   return value
 }
 
-function list(value: unknown, name: string): string[] {
-  if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || !item || item.length > 64)) throw new InvalidInput(`${name} must be a list of upload ids`)
+function list(value: unknown, name: string, longest = 64): string[] {
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || !item || item.length > longest)) throw new InvalidInput(`${name} must be a list of short texts`)
   return value as string[]
 }
 

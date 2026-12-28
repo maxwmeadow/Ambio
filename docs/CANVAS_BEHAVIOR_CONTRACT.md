@@ -530,9 +530,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   child reveal.
 - A change to a hidden descendant surfaces on the nearest visible semantic
   ancestor: its edge flashes in the change's colour. No card pops off a
-  system (Max, November 30, 2026): a card for a hidden file belongs to the
-  agent cursor working on it and folds down out of its bubble (Agent
-  cursors).
+  system (Max, November 30, 2026): the pointer of the agent working on a
+  hidden file stands on the system and names it (Agents on the map).
 - Nothing an agent does is drawn on the systems it passes through: no
   outline, scan or ripple on a system (Max, November 30, 2026).
 - A hidden file is never outlined where it sits: that marks something you
@@ -590,11 +589,18 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Floor, with a way to Review Changes. Everything else a merge leaves lives in
   the map's button in the lower left, which appears even when only one map is
   in play. A dot and a few words say what waits, red for a paused merge or a
-  problem and gold for a choice ("Merge paused", "1 clash to settle",
+  problem and gold for a choice ("Merge paused", "4 files to place",
   "Changes left behind"), for as long as it is true. It cannot be dismissed
   and covers nothing. Pressing it opens the details above it; pressing outside
-  or Escape closes them. Clashes there have one choice per system or file: keep this branch's or take the other's, each said in plain
-  words. A branch Git no longer has whose map changes never came in (squash
+  or Escape closes them. The button's chevron points up, at them, while they are open.
+  Clashes are a table: one row per system or file, one column per branch,
+  each cell the place that branch puts it; pressing a cell settles that row
+  and a column's head settles all of them, with Undo. Give to an agent puts
+  them on a conversation's message instead, and the button says who is placing
+  them; Map clash can also be attached from the message box. Placing the file
+  by any means settles its clash, and so do two sides that come to agree. On
+  the phone they are a row above the sessions, given to an agent or chosen
+  there. A branch Git no longer has whose map changes never came in (squash
   merged, rebased or deleted) offers to bring them in or set them aside.
 - A failed automatic map merge shows "Merge paused" on the map's button, and
   opens to both branches and the reason. For a deleted branch the reason appears in its existing
@@ -1572,102 +1578,65 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   agent step when Ambio has a match. External native reads are outside this
   channel.
 
-### Agents on the map (Max, November 24, 2026)
+### Agents on the map (Max, November 24, 2026; one pointer, December 28, 2026)
 
-- Every agent thread at work has a cursor on the Floor, like a collaborator
-  in a shared document: a dot in the agent's colour with a tag carrying the
-  agent's logo, its conversation's title (so two sessions of one agent read
-  apart; an agent outside Ambio is named instead) and one phrase of what it
-  is doing ("Reading routes.js", "Updating the map", "Deleted a system"),
-  never a verb and a fragment side by side (Max, November 29, 2026). While it
-  thinks, a second line says what it is thinking or the command it runs. An
-  agent working outside Ambio gets a cursor from its MCP calls; an agent
-  Ambio runs uses one cursor for its file steps and its MCP calls.
-- A cursor stays until its turn ends, however long the agent is quiet: a long
-  thought or command is not the end. One whose turn Ambio does not run is let
-  go after a while without a word. One whose conversation has no turn running
-  says done and leaves within a few seconds, whatever put it there (Max,
-  December 26, 2026): nothing on the map claims to work when nothing runs.
-- An agent that needs an answer asks from its cursor (Max, December 26, 2026):
-  its tag says "Needs you" with the question, the command if there is one, and
-  the buttons. A question of several parts opens the conversation. An agent
-  with no place on the map yet gets a cursor to ask from. The same question is
-  a notice only while that cursor is not in front of the person: another map,
+- Every conversation at work has one pointer on the Floor, like a collaborator
+  in a shared document: an arrow in the agent's colour and a label with the
+  agent's logo and what it is doing ("Editing queue.ts", "Reading 3 files in 2
+  systems", "Running tests", "Thinking"). One conversation, one pointer, for
+  its file steps, its commands and its map calls alike.
+- It is there from the moment the turn starts until it ends, however long the
+  agent is quiet. The end says "Done", "Stopped" or what went wrong where the
+  pointer stands, and it leaves within a few seconds. One whose conversation
+  has no turn running leaves too, whatever put it there. An agent outside
+  Ambio, whose end cannot be seen, leaves after 45 s of quiet.
+- It is always at one place: the file it works on, or, for several, the
+  system that holds them all. Never lines or dots to each. Work that is not a
+  place (tests, Git, thinking) leaves it where it was and changes only its
+  words. A command's files are read from the command itself, scripts and
+  patterns included, so an agent that works through the shell is shown where
+  it works.
+- Before it has been anywhere it waits at the edge of the map, level with its
+  conversation's row. A later turn starts where the last one left off.
+- Inside a closed system it points at where the file really is, clear of the
+  system's name, and the label says the file. Nothing folds out over the map.
+  When the card's own name can be read under the pointer, the label does not
+  repeat it.
+- A file being made takes it to the system holding that folder, and onto the
+  file once it is indexed. A changed file says its lines ("+24 −6") once Git
+  has counted them. A change appears on the map when its pointer gets there.
+- It flies straight, quick off the mark and soft to land, and rests at each
+  stop long enough to read. Nothing trails or pulses.
+- Pointing at a label shows its conversation's title, the files and what it did
+  just before, with Open conversation and Stop. Clicking it opens the step in
+  the conversation. After ten seconds at one thing the label says how long.
+- An agent that needs an answer asks from its pointer (Max, December 26, 2026):
+  "Needs you" with the question, the command if there is one, and the buttons.
+  A question of several parts opens the conversation. The same question is a
+  notice only while that pointer is not in front of the person: another map,
   Code, or a project surface. Never both, and neither while its conversation
   is open.
-- The cursor is attribution, not consequence: it never adds a second
-  animation for a change the map already animates. It says who, and where.
-- It glides between targets on a critically damped spring of about 0.7 s and
-  keeps its speed when a new step arrives mid-flight, curving to the new
-  target instead of snapping. Behind it, a trail of dots marks where it has
-  really been and fades within a second; nothing is drawn ahead of it. Still,
-  it is still: one small pulse as it lands somewhere new, no endless ping.
-- Its home is its conversation's row in the Sessions list, or the Sessions
-  button while that row is not showing (Max, November 29 and December 22, 2026). It sets out from there at once: to its work, or, while it has
-  nowhere on the map yet, to a clear spot in the upper middle of the map,
-  never thinking parked under the minimap. When the turn ends it
-  says done, its tag goes, and it flies back home and dissolves.
-- A cursor is always drawn where it really is, on its trail and its work;
-  nothing moves it aside (Max, November 30, 2026). Its tag is a thought
-  bubble on a leader of any length: it takes the nearest side of the cursor
-  that is clear of other bubbles, other cursors, the view's edges, the drawer's buttons
-  and the minimap, keeps that side while it stays clear, and glides to a new
-  one when it must. Its thought line is the agent's latest whole sentence;
-  a file name like storage.ts is never split.
+- A label takes the side of its pointer that is inside the map and clear of
+  other labels, the app's own controls and closed systems' names, and keeps
+  it while no other is better. Two pointers in one place stand side by side.
+- Off screen, it is a label at the edge toward its place, with an arrow; a click
+  goes there. Nothing an agent does moves the camera, and there is no follow
+  mode.
+- Pointers and labels are one size at every zoom and never move a node.
 - A question an agent pins (Max, December 23, 2026) is an amber tag on its
   system's top edge, one size at every zoom. It rises from behind the edge
-  once the cursor arrives. Without room it hangs from the bottom edge, else it
+  once the pointer arrives. Without room it hangs from the bottom edge, else it
   is a "?" on the corner; it shrinks at once and grows back only when the map
   is still. It never moves the map. It opens into a card, one at a time, and
   an answered one folds to a slip with the answer, checked once received, then
-  leaves. Bubbles keep clear of it, and a cursor's card stays shut where it
-  would cover it. A sheet's question hangs under the sheet's banner. It shows
-  only on the branch its agent works on.
-- When a file or system it makes appears where it works, the cursor swells
-  and pops it out; a new system blooms in the same green as a new file.
-- It goes where the work is, including work the map does not show yet: a
-  file being created takes it to the system holding that folder, and onto
-  the file once it is indexed; a system it creates takes it there as the
-  system appears. A system a call names by its path ("Parent > Child") or its
-  name is found by it. A cursor without a square (an
-  agent outside Ambio, or a square not shown) says done and fades where it
-  is. Between tool calls it says thinking and a running step keeps it parked.
-  An agent Ambio cannot see finish leaves after 45 s of quiet.
-- Several files at once: one move to their middle and a thread to each.
-- A file hidden inside collapsed systems: a card folds down out of the
-  cursor's bubble (Max, November 30, 2026), so it is always clear whose it
-  is and there is only ever one per cursor. It shows the path down to the
-  file, its name and its code: a band sweeps over the code lines while it
-  reads, and a change plays as a small diff. More files there replace it in
-  place with a count.
-- One thing after another (Max, November 30, 2026): the cursor travels,
-  lands, and only then does its card fold open; it stays long enough to
-  read, folds shut, and only then does the cursor set off for its next step.
-  An agent far behind holds each card for less, never for nothing. A stall
-  in drawing (the map preparing a scene) pauses a journey; it never lets a
-  change appear without its cursor.
-- The camera never moves a cursor: panning, zooming or WASD leave a cursor
-  thinking in the open, or flying home, where it is on screen, with no trail
-  drawn for it.
-- The cursor and its bubble are screen-sized at every zoom and drawn above the
-  map, so they never move a node. Off screen, the cursor waits at the edge
-  as an arrow pointing the way; its name takes you there. Otherwise its name
-  opens the step in the conversation.
-- Activity never moves the camera on its own. There is no follow mode
-  (Max, November 24, 2026): the edge arrow is how you go to an agent.
-- They are drawn in the Floor's own drafting style, never a generic overlay
-  style (Max, November 24, 2026): a diamond plan marker with a hairline leader
-  to a monospace label carrying the agent's colour as its top rule, hard
-  offset shadows, square corners, and the folded card drawn like a file
-  card. The agent's colour is the only ink; a
-  node's edge is in card units like the Floor's other highlights.
-- A cursor is drawn on its own branch's map only (Max, November 24, 2026): an
+  leaves. Labels keep clear of it. A sheet's question hangs under the sheet's
+  banner. It shows only on the branch its agent works on.
+- A pointer is drawn on its own branch's map only (Max, November 24, 2026): an
   agent working in another checkout shows on this map as that branch's tab on
-  the systems it touches, and its cursor appears where it is once the Floor
-  shows its branch.
+  the systems it touches.
 - Setup mapping is not a conversation: its turn, run or Ambio chat
   conversation never appears in the agent panel's conversations or the Sessions
-  list, and its steps and Ambio calls draw no cursor on the Floor.
+  list, and its steps and Ambio calls draw no pointer on the Floor.
 - The Sessions list, in the left drawer on Map and in Code, has a row for every
   conversation in the project; setup mapping never. A row is the client's
   official logo, the title and at most one mark: a dot of the agent's colour
@@ -1682,16 +1651,12 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   on which messages have been read: opening a conversation or loading its
   earlier messages changes nothing in the list.
 - A click opens the conversation and, for another branch, shows that branch's
-  map. Hovering a row makes its agent's cursor stand out on the map. A
+  map. Hovering a row makes its agent's pointer stand out on the map. A
   conversation that is working or asking cannot be deleted.
 - While the Sessions list is not showing, its button carries one small dot:
   gold when a session is waiting for you or has a question, green when one has
   a new reply. The button's tooltip says how many. It is the only unread mark.
-- A turn's end ends every cursor its agent made in it, including one its
-  Ambio calls made before any file step; a call landing as the turn ends
-  starts no new cursor.
-- Reduced motion: the cursor jumps, nothing sweeps or trails; the
-  switch card and the working dots do not animate.
+- Reduced motion: the pointer jumps, and the working dots do not animate.
 
 ### The log
 

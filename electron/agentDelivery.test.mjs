@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { DeliveryRunner, thoughtLine, deliveryArguments, deliveryTargets, findDeliveryCli, checkDeliveryMessage, fitArguments } from './agentDelivery.ts'
+import { DeliveryRunner, deliveryArguments, deliveryTargets, findDeliveryCli, checkDeliveryMessage, fitArguments } from './agentDelivery.ts'
 import { buildHosts } from './agentInstallers.ts'
 import { CLI_CLIENTS } from '../src/shared/agentDelivery.ts'
 
@@ -77,9 +77,7 @@ test('connected drivers publish each tool phase once, scoped to the actual check
   const run = await runner.start(input(root, { args: ['-e', code], driver: { resumable: false, read: line => ({ events: [JSON.parse(line)] }) } }))
   await state(runner, 'ws', 'completed', run.key)
   const targets = [{ path: path.join(root, 'src', 'a.ts'), operation: 'read' }]
-  // A command with no files is a thought for the cursor, not a file step.
-  assert.deepEqual(steps.filter(step => step.thought).map(step => step.thought), ['Run a check'])
-  assert.deepEqual(steps.filter(step => !step.thought).map(({ itemId, runId, targets, phase }) => ({ itemId, runId, targets, phase })), [
+  assert.deepEqual(steps.filter(step => step.targets.length).map(({ itemId, runId, targets, phase }) => ({ itemId, runId, targets, phase })), [
     { itemId: 'fail', runId: run.key, targets, phase: 'running' },
     { itemId: 'fail', runId: run.key, targets, phase: 'failed' },
     { itemId: 'read', runId: run.key, targets, phase: 'running' },
@@ -264,14 +262,6 @@ test('the title an agent writes never reaches its reply, even while it streams, 
     ['thread-1', 'Only a title', 'agent'],
     ['thread-1', 'Login redirect fix', 'native'],
   ])
-})
-
-test('a cursor thought is the latest whole sentence, and a file name is not split', () => {
-  assert.equal(thoughtLine('Storage modules protect against anomalies by wrapping storage.ts'), 'Storage modules protect against anomalies by wrapping storage.ts')
-  assert.equal(thoughtLine('First I read it. Then I edit queue.ts.'), 'Then I edit queue.ts.')
-  // Still streaming: the last sentence that ended, not the half-written one.
-  assert.equal(thoughtLine('I will check the queue. Then wrap', true), 'I will check the queue.')
-  assert.equal(thoughtLine('Then wr', true), '')
 })
 
 test('Grok Build is told whether to remember, and left alone when Ambio has no answer', async t => {

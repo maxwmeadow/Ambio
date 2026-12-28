@@ -136,14 +136,10 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     expect(await inbox.getByLabel('Messages').evaluate(list => list.scrollWidth <= list.clientWidth + 1)).toBe(true)
     await activity.click()
     await expect(command).toBeHidden()
-    // Codex's cursor goes to the file it reads, in Codex's colour. app.ts is
-    // inside a collapsed system here, so its card folds down out of the
-    // cursor's bubble, and nothing is drawn on the system.
+    // Codex's pointer goes to the closed system app.ts is in, and names the file.
     const reading = page.getByRole('button', { name: /^Codex(, .+)?: Reading app\.ts$/ })
     await expect(reading).toBeVisible()
-    await expect(reading.locator('.ambio-agent-cursor__fold')).toContainText('Canvas Renderer')
-    await expect(reading.locator('.ambio-agent-cursor__fold')).toContainText('app.ts')
-    await expect(page.locator('.react-flow__node-system .ambio-agent-file-outline')).toHaveCount(0)
+    await expect(reading).toHaveText(/Reading app\.ts/)
     await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
     await expect(inbox).not.toBeVisible()
     await page.screenshot({ path: 'test-results/codex-native-reading-on-floor.png' })

@@ -1,84 +1,167 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  CURSOR_DONE_LINGER_MS, CURSOR_IDLE_FORGET_MS, CURSOR_RUNNING_STALE_MS, CURSOR_THINKING_AFTER_MS,
-  agentIdentity, applyActionToCursors, applyStepToCursors, applyWaitingToCursors, cursorActivity, cursorName, nextCursorChangeIn, settleCursors,
+  CURSOR_DONE_LINGER_MS, CURSOR_IDLE_FORGET_MS, CURSOR_OVER_MS, CURSOR_THINKING_AFTER_MS, actionCursorId, actionWork, agentIdentity,
+  applyWaitingToCursors, arriveAt, beginCursor, countChanges, countWords, cursorActivity, cursorName, cursorWords, endCursor, nextCursorChangeIn,
+  resolvePendingCursors, settleCursors, stepFinished, stepStarted, thinkingCursor,
 } from './agentCursors.ts'
-import { bubblePlacement, cursorAnchor, cursorSpring, edgePoint } from './agentCursorMotion.ts'
-import { planCursors } from './agentCursorPlan.ts'
+import { stopFor } from './agentStops.ts'
+import { closedSystems, edgeLabel, edgeOf, flightEase, labelRect, labelSide, planCursors, pointerSpot } from './agentCursorPlan.ts'
 import { splitFlapFrames } from './nodes/splitFlap.ts'
 
-const files = { '/repo/src/a.ts': { id: 'a' }, '/repo/src/b.ts': { id: 'b' }, '/repo/src/c.ts': { id: 'c' } }
-const resolve = path => files[path]
-const step = (fields) => ({ workspaceId: 'w', threadId: 't1', itemId: 'i', at: 0, agent: 'claude-code', targets: [{ path: '/repo/src/a.ts', operation: 'read' }], ...fields })
+const system = (id, name, parentId = null) => ({ id, name, parentId })
+const file = (id, relPath, systemId) => ({ id, relPath, path: `/repo/${relPath}`, systemId })
+const map = {
+  systems: [system('api', 'API'), system('auth', 'Sign In', 'api'), system('jobs', 'Jobs')],
+  files: [file('a', 'src/api/routes.ts', 'api'), file('b', 'src/api/auth/login.ts', 'auth'), file('c', 'src/api/auth/token.ts', 'auth'),
+    file('d', 'src/jobs/queue.ts', 'jobs'), file('e', 'src/jobs/mailer.ts', 'jobs'), file('u', 'scripts/loose.ts', null),
+    ...Array.from({ length: 6 }, (_, i) => file(`x${i}`, `web/page${i}.ts`, 'web'))],
+  infraNodes: [{ id: 'db', name: 'Orders database' }],
+}
+const read = (...paths) => ({ files: paths.map(path => ({ path, operation: 'read' })), does: [] })
+const write = (...paths) => ({ files: paths.map(path => ({ path, operation: 'write' })), does: [] })
+const does = (...kinds) => ({ files: [], does: kinds })
+const stop = (...works) => stopFor(works.map(work => ({ work, rootPath: '/repo' })), map)
+const said = found => found && cursorWords({ ...found })
+const T = 'thread:t'
+const at = (work, more = {}) => arriveAt(beginCursor({}, T, { agent: 'claude-code' }, 0), T, stop(work), more, 100)
 
-test('a file step puts the agent on the file it reads, named and coloured as that agent', () => {
-  const cursors = applyStepToCursors({}, step(), resolve, 1, 100)
-  const cursor = cursors['thread:t1']
-  assert.equal(cursor.name, 'Claude')
-  assert.equal(cursor.color, agentIdentity('claude-code').color)
-  assert.deepEqual(cursor.targets, ['a'])
-  assert.equal(cursorActivity(cursor), 'reading a.ts')
-  assert.equal(cursor.moveKey, 1)
+test('one file is the stop itself; several are the system that holds them', () => {
+  assert.deepEqual([stop(read('src/api/routes.ts')).place, said(stop(read('/repo/src/api/routes.ts')))], ['a', 'Reading routes.ts'])
+  const two = stop(read('src/api/auth/login.ts', 'src/api/auth/token.ts'))
+  assert.deepEqual([two.place, said(two), two.files], ['auth', 'Reading 2 files', ['login.ts', 'token.ts']])
+  assert.equal(stop(read('src/api/routes.ts', 'src/api/auth/token.ts')).place, 'api')
+  const apart = stop(read('src/api/routes.ts', 'src/api/auth/token.ts', 'src/jobs/queue.ts'))
+  assert.deepEqual([apart.place, said(apart)], ['api', 'Reading 3 files in 2 systems'], 'where most of it is')
 })
 
-test('a burst reads as one move to every file; a re-read stays put', () => {
-  let cursors = applyStepToCursors({}, step(), resolve, 1, 100)
-  cursors = applyStepToCursors(cursors, step({ targets: ['a', 'b', 'c'].map(name => ({ path: `/repo/src/${name}.ts`, operation: 'read' })) }), resolve, 2, 200)
-  assert.deepEqual(cursors['thread:t1'].targets, ['a', 'b', 'c'])
-  assert.equal(cursorActivity(cursors['thread:t1']), 'reading 3 files')
-  assert.equal(cursors['thread:t1'].moveKey, 2)
-  const again = applyStepToCursors(cursors, step({ targets: ['a', 'b', 'c'].map(name => ({ path: `/repo/src/${name}.ts`, operation: 'read' })) }), resolve, 3, 300)
-  assert.equal(again['thread:t1'].moveKey, 2, 'the same files are not a new place')
+test('a change says so over anything read beside it', () => {
+  const both = stop(read('src/api/routes.ts'), write('src/jobs/queue.ts'))
+  assert.deepEqual([both.place, said(both), both.changes], ['d', 'Editing queue.ts', ['src/jobs/queue.ts']])
 })
 
-test('edits, additions and deletions say so; a file with no place on the map takes the cursor into the open', () => {
-  let cursors = applyStepToCursors({}, step(), resolve, 1, 100)
-  cursors = applyStepToCursors(cursors, step({ targets: [{ path: '/repo/src/new.ts', operation: 'add' }] }), resolve, 2, 200)
-  assert.equal(cursorActivity(cursors['thread:t1']), 'adding new.ts')
-  assert.deepEqual(cursors['thread:t1'].targets, ['off-map'], 'never parked on an unrelated file')
-  cursors = applyStepToCursors(cursors, step({ targets: [{ path: '/repo/src/b.ts', operation: 'edit' }], phase: 'running' }), resolve, 3, 300)
-  assert.equal(cursors['thread:t1'].verb, 'editing')
-  assert.equal(cursors['thread:t1'].running, true)
+test('a file being made goes where it will land, then onto it', () => {
+  const made = stop(write('src/api/auth/session.ts'))
+  assert.deepEqual([made.place, said(made), made.pending.paths], ['auth', 'Adding session.ts', ['src/api/auth/session.ts']])
+  let cursors = arriveAt(beginCursor({}, T, { agent: 'codex' }, 0), T, made, {}, 0)
+  const grown = { ...map, files: [...map.files, file('n', 'src/api/auth/session.ts', 'auth')] }
+  const again = pending => stopFor([{ rootPath: pending.rootPath, work: write(...pending.paths) }], grown)
+  cursors = resolvePendingCursors(cursors, again, 10)
+  assert.deepEqual(cursors[T].targets, ['n'])
+  assert.equal(cursors[T].pending, undefined)
 })
 
-test('a failed step moves nothing, and an ended turn says done then leaves', () => {
-  let cursors = applyStepToCursors({}, step({ phase: 'running' }), resolve, 1, 100)
-  const failed = applyStepToCursors(cursors, step({ phase: 'failed', targets: [{ path: '/repo/src/b.ts', operation: 'read' }] }), resolve, 2, 200)
-  assert.deepEqual(failed['thread:t1'].targets, ['a'])
-  assert.equal(failed['thread:t1'].running, false)
-  assert.deepEqual(applyStepToCursors({}, step({ phase: 'failed' }), resolve, 1, 100), {}, 'nothing appears for a failure')
-  cursors = applyStepToCursors(cursors, step({ ended: true, targets: [] }), resolve, 3, 300)
-  assert.equal(cursorActivity(cursors['thread:t1']), 'done')
-  assert.ok(settleCursors(cursors, 300 + CURSOR_DONE_LINGER_MS)['thread:t1'] === undefined)
+test('what a script names is only a place when the project has it', () => {
+  assert.equal(stop({ files: [{ path: '1,20p', operation: 'read' }], does: ['run'] }).lead, 'Running a command')
+  const tail = { files: [{ path: 'auth/token.ts', operation: 'read', loose: true }], does: ['run'] }
+  assert.equal(stop(tail).place, 'c')
+  assert.deepEqual(stop({ files: [{ path: 'new.ts', operation: 'write', loose: true }], does: ['run'] }).changes, [], 'never a guess')
 })
 
-test('a quiet agent is thinking; a silent one is let go; a stuck running step stops counting', () => {
-  let cursors = applyStepToCursors({}, step(), resolve, 1, 0)
-  assert.equal(settleCursors(cursors, CURSOR_THINKING_AFTER_MS - 1), cursors, 'unchanged until it is due')
-  assert.equal(nextCursorChangeIn(cursors, 0), CURSOR_THINKING_AFTER_MS)
-  cursors = settleCursors(cursors, CURSOR_THINKING_AFTER_MS)
-  assert.equal(cursorActivity(cursors['thread:t1']), 'thinking')
-  assert.equal(settleCursors(cursors, CURSOR_IDLE_FORGET_MS)['thread:t1'], undefined)
-  const running = applyStepToCursors({}, step({ phase: 'running' }), resolve, 1, 0)
-  assert.equal(settleCursors(running, CURSOR_THINKING_AFTER_MS)['thread:t1'].verb, 'reading', 'a long read is not thinking')
-  assert.equal(settleCursors(running, CURSOR_RUNNING_STALE_MS)['thread:t1'].running, false)
+test('a folder or a pattern is looked through where it is; the whole project is no place', () => {
+  assert.deepEqual([stop({ files: [{ path: 'src/jobs/', operation: 'look' }], does: ['search'] })].map(s => [s.place, said(s)]), [['jobs', 'Searching Jobs']])
+  assert.equal(stop({ files: [{ path: 'src/jobs/*.ts', operation: 'look' }], does: ['search'] }).place, 'jobs')
+  const all = stop({ files: [{ path: 'src', operation: 'look' }, { path: 'web', operation: 'look' }], does: ['search'] })
+  assert.deepEqual([all.place, said(all)], [undefined, 'Searching the project'])
 })
 
-test('two chats with one agent are told apart, and an MCP call joins the thread that made it', () => {
-  let cursors = applyStepToCursors({}, step(), resolve, 1, 100)
-  cursors = applyStepToCursors(cursors, step({ threadId: 't2' }), resolve, 2, 200)
-  assert.equal(cursorName(cursors['thread:t1']), 'Claude')
-  assert.equal(cursorName(cursors['thread:t2']), 'Claude 2')
-  const action = { id: 1, workspaceId: 'w', ts: 0, agent: 'claude-code', tool: 'edit_systems', kind: 'write', summary: 'Renamed', targets: ['sys'], durationMs: 1, status: 'ok' }
-  cursors = applyActionToCursors(cursors, action, id => id === 'sys' ? 'Pantry API' : undefined, 3, 300)
-  assert.equal(cursorActivity(cursors['thread:t2']), 'updating Pantry API', 'the most recent thread of that agent')
-  assert.equal(Object.keys(cursors).length, 2)
-  const outside = applyActionToCursors({}, { ...action, agent: 'codex', sessionId: 's9' }, () => 'Pantry API', 1, 100)
-  assert.equal(outside['mcp:s9'].name, 'Codex')
-  assert.deepEqual(applyActionToCursors({}, { ...action, status: 'error' }, () => 'x', 1, 1), {}, 'a failed call shows nothing')
-  const overview = applyActionToCursors({}, { ...action, kind: 'read', targets: Array.from({ length: 40 }, (_, i) => `n${i}`) }, () => 'x', 1, 1)
-  assert.deepEqual(Object.values(overview)[0].targets, [], 'reading the whole map is not a place to stand')
+test('a file with no system on the map is named without moving anything', () => {
+  const loose = stop(read('scripts/loose.ts'))
+  assert.deepEqual([loose.place, said(loose)], [undefined, 'Reading loose.ts'])
+  assert.deepEqual([stop(read('notes/plan.md')).place, said(stop(read('notes/plan.md')))], [undefined, 'Reading plan.md'])
+})
+
+test('map calls name what they touch', () => {
+  assert.deepEqual([stop({ ...does('map-write'), nodes: ['jobs'] })].map(s => [s.place, said(s)]), [['jobs', 'Updating Jobs']])
+  assert.deepEqual([stop({ ...does('map'), nodes: ['db'] })].map(s => [s.place, said(s)]), [['db', 'Reading Orders database']])
+  assert.deepEqual([stop({ ...does('map'), nodes: ['api', 'auth'] })].map(s => [s.place, said(s)]), [['api', 'Reading the map']])
+  assert.equal(said(stop({ ...does('map-write'), nodes: ['gone'] })), 'Updating the map')
+  assert.equal(actionWork({ kind: 'read', status: 'error', targets: ['api'] }), undefined)
+  assert.equal(actionWork({ kind: 'read', status: 'ok', targets: Array.from({ length: 20 }, (_, i) => `s${i}`) }).nodes, undefined)
+})
+
+test('work that is not a place stays where it was', () => {
+  let cursors = at(write('src/jobs/queue.ts'))
+  const { moveKey } = cursors[T]
+  cursors = arriveAt(cursors, T, stop(does('tests')), {}, 200)
+  assert.deepEqual([cursors[T].targets, cursorActivity(cursors[T]), cursors[T].moveKey], [['d'], 'running tests', moveKey])
+  assert.equal(stop({ files: [], does: ['app'], label: 'Unity' }).lead, 'Working in Unity')
+  assert.equal(stop({ files: [], does: [] }), undefined)
+})
+
+test('a conversation keeps one pointer from its start to its end', () => {
+  let cursors = beginCursor({}, T, { agent: 'claude-code', place: 'jobs' }, 0)
+  assert.deepEqual([cursors[T].targets, cursorWords(cursors[T])], [['jobs'], 'Starting'], 'where it last was')
+  assert.equal(beginCursor(cursors, T, { agent: 'claude-code' }, 5), cursors)
+  cursors = thinkingCursor(cursors, T, 50)
+  assert.equal(cursorWords(cursors[T]), 'Thinking')
+  cursors = stepStarted(cursors, T, 'i', { work: read('src/api/routes.ts') }, 100)
+  cursors = arriveAt(cursors, T, stop(read('src/api/routes.ts')), { items: ['i'] }, 100)
+  const running = new Set([T])
+  assert.equal(settleCursors(cursors, 1e9, running), cursors, 'however long one step runs')
+  cursors = stepFinished(cursors, T, 'i', 1000)
+  assert.equal(nextCursorChangeIn(cursors, 1000, running), CURSOR_THINKING_AFTER_MS)
+  cursors = settleCursors(cursors, 1000 + CURSOR_THINKING_AFTER_MS, running)
+  assert.deepEqual([cursorWords(cursors[T]), cursors[T].targets], ['Thinking', ['a']], 'it thinks where it was')
+  assert.equal(settleCursors(cursors, 1e9, running), cursors, 'however long it thinks')
+  cursors = endCursor(cursors, T, 'completed', 2000)
+  assert.equal(cursorWords(cursors[T]), 'Done')
+  assert.equal(thinkingCursor(cursors, T, 2100), cursors, 'a late word does not bring it back')
+  assert.deepEqual(settleCursors(cursors, 2000 + CURSOR_DONE_LINGER_MS, running), {})
+})
+
+test('how a turn ended is said plainly', () => {
+  const end = how => cursorWords(endCursor(at(write('src/jobs/queue.ts')), T, how, 200)[T])
+  assert.equal(end('completed'), 'Done, 1 file changed')
+  assert.equal(end('stopped'), 'Stopped')
+  assert.equal(end('failed'), 'Stopped by an error')
+  assert.equal(end('limit'), 'Stopped by a usage limit')
+})
+
+test('lines changed are the ones Git found, and correct what a command only might have changed', () => {
+  let cursors = at(write('src/jobs/queue.ts', 'src/jobs/mailer.ts'), { items: ['i'] })
+  cursors = countChanges(cursors, T, 'i', [{ path: 'src/jobs/queue.ts', added: 24, removed: 6 }])
+  assert.equal(countWords(cursors[T].counts), '+24 \u22126')
+  assert.equal(cursorWords(endCursor(cursors, T, 'completed', 200)[T]), 'Done, 1 file changed')
+  assert.equal(countWords([]), '')
+})
+
+test('something left running is what it is doing again once the rest is quiet', () => {
+  let cursors = stepStarted(at(does('tests'), { items: ['test'] }), T, 'test', { work: does('tests') }, 100)
+  cursors = arriveAt(stepStarted(cursors, T, 'look', { work: read('src/api/routes.ts') }, 200), T, stop(read('src/api/routes.ts')), { items: ['look'] }, 200)
+  cursors = stepFinished(cursors, T, 'look', 300)
+  cursors = settleCursors(cursors, 300 + CURSOR_THINKING_AFTER_MS, new Set([T]), undefined, running => stopFor(running, map))
+  assert.deepEqual([cursorWords(cursors[T]), cursors[T].saying], ['Running tests', ['test']])
+})
+
+test('an agent nobody can see end is let go, and one whose turn is known to be over says so', () => {
+  let cursors = settleCursors(at(read('src/api/routes.ts')), 1e4)
+  assert.deepEqual(settleCursors(cursors, 1e4 + CURSOR_IDLE_FORGET_MS), {})
+  cursors = stepStarted(cursors, T, 'stuck', { work: does('run') }, 1e4)
+  cursors = settleCursors(cursors, 1e4 + CURSOR_OVER_MS, undefined, new Set([T]))
+  assert.equal(cursorWords(cursors[T]), 'Done', 'a step that never reported finishing does not keep it')
+})
+
+test('two chats with one agent are told apart, and a map call joins the one that made it', () => {
+  let cursors = beginCursor({}, 'thread:one', { agent: 'claude-code' }, 0)
+  cursors = beginCursor(cursors, 'thread:two', { agent: 'claude-code' }, 10)
+  assert.deepEqual(Object.values(cursors).map(cursorName), ['Claude', 'Claude 2'])
+  const call = more => actionCursorId(cursors, { agent: 'claude-code', sessionId: 's', ...more })
+  assert.equal(call({ threadId: 'one' }), 'thread:one')
+  assert.equal(call({}), 'thread:two', 'the one active last')
+  cursors = stepStarted(cursors, 'thread:one', 'm', { work: does('map') }, 5)
+  assert.equal(call({}), 'thread:one', 'the one calling Ambio now')
+  assert.equal(actionCursorId(cursors, { agent: 'codex', sessionId: 's' }), 'mcp:s', 'an agent with no conversation here')
+  assert.equal(actionCursorId({}, { agent: 'ambio-chat', sessionId: 's' }), undefined)
+})
+
+test('an agent waiting for an answer keeps its pointer, and leaves or goes on once it has one', () => {
+  let cursors = applyWaitingToCursors(at(write('src/jobs/queue.ts')), [{ threadId: 't', client: 'claude-code' }], new Set([T]), 200)
+  assert.deepEqual([cursorWords(cursors[T]), cursors[T].targets], ['Needs you', ['d']])
+  assert.equal(settleCursors(cursors, 1e9), cursors)
+  assert.equal(cursorWords(applyWaitingToCursors(cursors, [], new Set([T]), 300)[T]), 'Thinking')
+  assert.equal(cursorWords(applyWaitingToCursors(cursors, [], new Set(), 300)[T]), 'Done, 1 file changed')
+  assert.equal(Object.keys(applyWaitingToCursors({}, [{ threadId: 'n', client: 'codex' }], new Set(), 0)).length, 1)
 })
 
 test('unknown agents still get a readable name and a stable colour', () => {
@@ -87,56 +170,6 @@ test('unknown agents still get a readable name and a stable colour', () => {
   assert.equal(agentIdentity('acme-agent').color, one.color)
   assert.equal(agentIdentity(undefined).name, 'Agent')
   assert.equal(agentIdentity('ambio-chat').name, 'Ambio')
-})
-
-test('the cursor rests inside a file corner at a fixed screen distance, and between several files', () => {
-  const rect = { x: 0, y: 0, width: 200, height: 100 }
-  assert.deepEqual(cursorAnchor([rect], false, 1), { x: 180, y: 84 })
-  assert.deepEqual(cursorAnchor([rect], false, 2), { x: 190, y: 92 })
-  assert.deepEqual(cursorAnchor([rect], true, 1), { x: 100, y: 50 }, 'on a container standing in for a hidden file: its middle')
-  assert.deepEqual(cursorAnchor([rect, { x: 200, y: 0, width: 200, height: 100 }], false, 1), { x: 200, y: 50 })
-  assert.equal(cursorAnchor([], false, 1), null)
-})
-
-test('the spring settles, and a new target mid-flight keeps its speed', () => {
-  const motion = { x: 0, y: 0, vx: 0, vy: 0 }
-  let frames = 0
-  while (!cursorSpring(motion, { x: 300, y: 0 }, 1 / 60, 1) && frames < 600) frames++
-  assert.ok(frames > 25 && frames < 90, `settles in about 0.7 s, took ${frames} frames`)
-  assert.deepEqual(motion, { x: 300, y: 0, vx: 0, vy: 0 })
-  const flying = { x: 0, y: 0, vx: 0, vy: 0 }
-  for (let i = 0; i < 10; i++) cursorSpring(flying, { x: 300, y: 0 }, 1 / 60, 1)
-  const speed = flying.vx
-  cursorSpring(flying, { x: 300, y: 300 }, 1 / 60, 1)
-  assert.ok(flying.vx > speed * 0.8, 'it curves toward the new target instead of stopping')
-  assert.ok(flying.vy > 0)
-})
-
-test('off screen it waits at the edge pointing the way', () => {
-  assert.equal(edgePoint({ x: 400, y: 300 }, 800, 600), null)
-  const right = edgePoint({ x: 2000, y: 300 }, 800, 600)
-  assert.deepEqual(right.point, { x: 784, y: 300 })
-  assert.equal(right.angle, 0)
-  const above = edgePoint({ x: 400, y: -900 }, 800, 600)
-  assert.equal(above.point.y, 16)
-})
-
-test('a hidden file is shown through the container you can see, with the path down to it', () => {
-  const nodes = [
-    { id: 'house', position: { x: 0, y: 0 }, style: { width: 400, height: 400 }, data: { name: 'Household' } },
-    { id: 'alerts', parentId: 'house', position: { x: 10, y: 40 }, style: { width: 200, height: 120 }, data: { name: 'Pantry Alerts' } },
-    { id: 'reminders', parentId: 'alerts', position: { x: 10, y: 30 }, style: { width: 100, height: 80, opacity: 0 }, data: { name: 'Pantry Reminders' } },
-    { id: 'file', parentId: 'reminders', position: { x: 5, y: 5 }, style: { width: 50, height: 40, opacity: 0 }, data: { displayName: 'reminders.js' } },
-    { id: 'routes', position: { x: 500, y: 0 }, style: { width: 120, height: 90 }, data: { displayName: 'routes.js' } },
-  ]
-  const cursor = { id: 'thread:t', targets: ['file'], subject: 'reminders.js' }
-  const [plan] = planCursors({ [cursor.id]: cursor }, nodes, {})
-  assert.deepEqual(plan.spots, [{ x: 10, y: 40, width: 200, height: 120 }])
-  assert.deepEqual(plan.hidden, [{ containerId: 'alerts', crumbs: ['Pantry Alerts', 'Pantry Reminders'], name: 'reminders.js' }])
-  assert.equal(plan.crossings.length, 2, 'it enters Household, then Pantry Alerts')
-  const [visible] = planCursors({ v: { id: 'v', targets: ['routes'], subject: 'routes.js' } }, nodes, {})
-  assert.deepEqual(visible.hidden, [])
-  assert.deepEqual(visible.crossings, [])
 })
 
 test('a rename turns every letter over and lands on the new name', () => {
@@ -151,144 +184,48 @@ test('a rename turns every letter over and lands on the new name', () => {
   assert.equal(end.join(''), 'Home')
 })
 
-test('an agent that calls MCP before its first file step keeps one cursor', () => {
-  const action = { id: 1, workspaceId: 'w', ts: 0, agent: 'claude-code', tool: 'get_architecture', kind: 'read', summary: 'Overview', targets: ['sys'], durationMs: 1, status: 'ok', sessionId: 's1' }
-  let cursors = applyActionToCursors({}, action, () => 'Pantry API', 1, 100)
-  cursors = applyStepToCursors(cursors, step(), resolve, 2, 200)
-  assert.deepEqual(Object.keys(cursors), ['thread:t1'])
-  assert.equal(cursorName(cursors['thread:t1']), 'Claude')
-  assert.deepEqual(cursors['thread:t1'].targets, ['a'])
-  assert.equal(cursors['thread:t1'].moveKey, 2, 'it moves on from where the MCP call put it')
+const node = (id, type, x, y, width, height, more = {}) => ({ id, type, position: { x, y }, style: { width, height }, data: {}, ...more })
+const rect = (x, y, width, height) => ({ x, y, width, height })
+
+test('a pointer rests on its file, or on the closed system that hides it, off the name', () => {
+  const nodes = [node('api', 'system', 0, 0, 400, 300), node('a', 'file', 40, 60, 100, 50, { parentId: 'api' })]
+  const cursors = at(read('src/api/routes.ts'))
+  const open = planCursors(cursors, nodes, {})
+  assert.deepEqual(open.plans[0].at, { x: 110, y: 91 })
+  assert.equal(open.plans[0].shownWidth, 100)
+  assert.deepEqual(open.closed, [])
+  const shut = planCursors(cursors, [nodes[0], { ...nodes[1], hidden: true }], {})
+  assert.equal(shut.closed.length, 1)
+  assert.equal(shut.plans[0].shownWidth, undefined)
+  assert.ok(Math.abs(shut.plans[0].at.y - 150) > 60, 'not on the system\'s own name')
+  assert.equal(planCursors(cursors, [], {}).plans[0].at, null, 'nothing drawn yet')
+  assert.equal(closedSystems([node('db', 'infra', 0, 0, 10, 10)], new Map([['db', rect(0, 0, 10, 10)]]), {}).length, 0)
+  assert.equal(pointerSpot(rect(0, 0, 100, 100), false).at.y, 74)
 })
 
-test('every file gets its own code skeleton and scan pace, the same each time', async () => {
-  const { skeletonLines, scanPace } = await import('./agentCursorPlan.ts')
-  const names = ['routes.js', 'routes.test.js', 'fileStore.js', 'fileStore.test.js', 'reminders.js', 'restock.js', 'seed.js', 'server.js']
-  const shapes = names.map(name => JSON.stringify(skeletonLines(name)))
-  assert.equal(new Set(shapes).size, names.length, 'no two files look alike')
-  assert.deepEqual(skeletonLines('routes.js'), skeletonLines('routes.js'), 'a file always looks the same')
-  for (const name of names) {
-    const lines = skeletonLines(name)
-    assert.ok(lines.length >= 4 && lines.length <= 6)
-    for (const line of lines) assert.ok(line.width > 0 && line.indent + line.width <= 100, `${name} stays inside the card`)
-  }
-  assert.ok(new Set(names.map(name => scanPace(name)['--scan-pace'] + scanPace(name)['--scan-delay'])).size > names.length / 2, 'cards do not sweep in step')
+test('a label takes a side inside the map that covers nothing, and keeps it', () => {
+  const view = { width: 1000, height: 700 }, size = { width: 160, height: 26 }, clear = { view, labels: [], chrome: [], names: [] }
+  assert.equal(labelSide({ x: 300, y: 300 }, size, clear, 'below'), 'right')
+  assert.equal(labelSide({ x: 950, y: 300 }, size, clear, 'below'), 'left')
+  assert.equal(labelSide({ x: 300, y: 690 }, size, clear, 'below'), 'right-up')
+  const taken = { ...clear, labels: [labelRect({ x: 300, y: 300 }, size, 'right')] }
+  assert.equal(labelSide({ x: 300, y: 300 }, size, taken, 'below'), 'right-up')
+  assert.equal(labelSide({ x: 300, y: 300 }, size, clear, 'below', 'right-up'), 'right', 'back where it would rather be')
+  assert.equal(labelSide({ x: 300, y: 300 }, size, clear, 'beside'), 'left-up')
 })
 
-test('a turn that only used Ambio ends its cursor too, and a call landing as it ends starts no new one', () => {
-  const action = { id: 1, workspaceId: 'w', ts: 0, agent: 'codex', tool: 'get_architecture', kind: 'read', summary: 'Overview', targets: ['sys'], durationMs: 1, status: 'ok', sessionId: 's9' }
-  let cursors = applyActionToCursors({}, action, () => 'Pantry API', 1, 100)
-  assert.deepEqual(Object.keys(cursors), ['mcp:s9'])
-  cursors = applyStepToCursors(cursors, step({ threadId: 't9', agent: 'codex', ended: true, targets: [] }), resolve, 2, 200)
-  assert.equal(cursors['mcp:s9'].verb, 'done', 'the Ambio-only cursor is told the turn ended')
-  assert.equal(settleCursors(cursors, 200 + CURSOR_DONE_LINGER_MS)['mcp:s9'], undefined, 'and leaves, rather than thinking for 45 s')
-  const late = applyActionToCursors(cursors, { ...action, id: 2, sessionId: 's10' }, () => 'Pantry API', 3, 210)
-  assert.deepEqual(Object.keys(late), ['mcp:s9'], 'a late call joins the ending, not a new cursor')
-  // Another agent is untouched.
-  const other = applyActionToCursors({}, { ...action, agent: 'claude-code' }, () => 'X', 4, 100)
-  assert.equal(applyStepToCursors(other, step({ threadId: 't9', agent: 'codex', ended: true, targets: [] }), resolve, 5, 200)['mcp:s9'].verb, 'reading')
+test('off screen it waits at that edge, clear of what is there', () => {
+  const view = { width: 1000, height: 700 }, size = { width: 160, height: 26 }
+  assert.equal(edgeOf({ x: 500, y: 300 }, view), undefined)
+  assert.equal(edgeOf({ x: 1400, y: 300 }, view), 'right')
+  const label = edgeLabel({ x: 1400, y: 300 }, 'right', size, view, [])
+  assert.deepEqual([label.x, label.y], [828, 287])
+  const moved = edgeLabel({ x: 1400, y: 300 }, 'right', size, view, [label])
+  assert.ok(Math.abs(moved.y - label.y) >= 26 && moved.x === label.x)
 })
 
-test('a thought says what the agent is on without moving it, and a new step replaces it', () => {
-  let cursors = applyStepToCursors({}, step({ targets: [], thought: 'Planning the retry queue' }), resolve, 1, 100)
-  assert.equal(cursors['thread:t1'].verb, 'thinking', 'a thought before any file waits at home, thinking')
-  assert.deepEqual(cursors['thread:t1'].targets, [])
-  assert.equal(cursors['thread:t1'].thought, 'Planning the retry queue')
-  cursors = applyStepToCursors(cursors, step(), resolve, 2, 200)
-  assert.deepEqual(cursors['thread:t1'].targets, ['a'])
-  assert.equal(cursors['thread:t1'].thought, undefined)
-  cursors = applyStepToCursors(cursors, step({ targets: [], thought: 'Running npx tsx --test' }), resolve, 3, 300)
-  assert.equal(cursors['thread:t1'].thought, 'Running npx tsx --test')
-  assert.deepEqual(cursors['thread:t1'].targets, ['a'], 'a thought moves nothing')
-  assert.equal(cursors['thread:t1'].moveKey, 2)
-})
-
-test('an Ambio call says one phrase, using its own summary when its target is gone', () => {
-  const action = { id: 1, workspaceId: 'w', ts: 0, agent: 'codex', tool: 'edit_systems', kind: 'write', summary: 'Deleted a system', targets: ['gone'], durationMs: 1, status: 'ok' }
-  const gone = applyActionToCursors({}, action, () => undefined, 1, 100)
-  assert.equal(cursorActivity(Object.values(gone)[0]), 'deleted a system')
-  const map = applyActionToCursors({}, { ...action, targets: [] }, () => undefined, 1, 100)
-  assert.equal(cursorActivity(Object.values(map)[0]), 'updating the map')
-  const named = applyActionToCursors({}, action, () => 'Durable Storage', 1, 100)
-  assert.equal(cursorActivity(Object.values(named)[0]), 'updating Durable Storage')
-})
-
-test('a file being created takes the cursor to where it will appear, and onto it once the map has it', async () => {
-  const { nearAgentTarget } = await import('./agentFileActivity.ts')
-  const { resolvePendingCursors } = await import('./agentCursors.ts')
-  const files = [
-    { id: 'logger', path: '/repo/src/observability/logger.ts', relPath: 'src/observability/logger.ts', systemId: 'sys_obs' },
-    { id: 'api', path: '/repo/src/api/api.ts', relPath: 'src/api/api.ts', systemId: 'sys_api' },
-  ]
-  assert.equal(nearAgentTarget(files, '/repo/src/observability/metrics.ts'), 'sys_obs', 'its folder\'s system')
-  assert.equal(nearAgentTarget(files, '/repo/src/observability/health/checks.ts'), 'sys_obs', 'the nearest folder above with files')
-  assert.equal(nearAgentTarget(files, '/wt/src/api/rate.ts', '/wt'), 'sys_api', 'by its place in a worktree')
-  assert.equal(nearAgentTarget(files, '/elsewhere/new.ts'), undefined)
-  const create = step({ targets: [{ path: '/repo/src/observability/metrics.ts', operation: 'add' }] })
-  let cursors = applyStepToCursors({}, create, () => undefined, 1, 100, path => nearAgentTarget(files, path))
-  assert.deepEqual(cursors['thread:t1'].targets, ['sys_obs'])
-  assert.deepEqual(cursors['thread:t1'].pending.paths, ['/repo/src/observability/metrics.ts'])
-  // Indexed: it moves onto the new file.
-  cursors = resolvePendingCursors(cursors, path => path.endsWith('metrics.ts') ? 'metrics' : undefined, 2)
-  assert.deepEqual(cursors['thread:t1'].targets, ['metrics'])
-  assert.equal(cursors['thread:t1'].moveKey, 2)
-  assert.equal(cursors['thread:t1'].pending, undefined)
-})
-
-test('a thought bubble floats to a clear side of its cursor and keeps it while clear', () => {
-  const view = { width: 800, height: 600 }
-  const size = { width: 200, height: 30 }
-  // Open map: right and below, close in.
-  const open = bubblePlacement({ x: 300, y: 300 }, size, view, [])
-  assert.equal(open.side, 0)
-  assert.ok(open.x > 0 && open.y > 0)
-  // Another bubble there: it goes another way rather than moving the cursor.
-  const other = { x: 300 + open.x, y: 300 + open.y, width: 200, height: 30 }
-  const moved = bubblePlacement({ x: 300, y: 300 }, size, view, [other])
-  assert.notEqual(moved.side, 0)
-  const box = { x: 300 + moved.x, y: 300 + moved.y }
-  assert.ok(box.x + 200 <= other.x - 6 || box.x >= other.x + 206 || box.y + 30 <= other.y - 6 || box.y >= other.y + 36)
-  // Near the right edge it stays inside the view.
-  const edge = bubblePlacement({ x: 780, y: 300 }, size, view, [])
-  assert.ok(780 + edge.x >= 8 && 780 + edge.x + 200 <= 792)
-  // Its old side wins while it is still clear at the same reach.
-  assert.equal(bubblePlacement({ x: 300, y: 300 }, size, view, [], 1).side, 1)
-})
-
-test('a cursor stays for as long as its turn runs, however quiet the agent is', () => {
-  const working = new Set(['thread:t1'])
-  let cursors = settleCursors(applyStepToCursors({}, step(), resolve, 1, 0), CURSOR_THINKING_AFTER_MS, working)
-  assert.equal(cursors['thread:t1'].verb, 'thinking')
-  const later = CURSOR_IDLE_FORGET_MS * 4
-  assert.equal(settleCursors(cursors, later, working), cursors, 'two minutes of thought is not the end of the turn')
-  assert.equal(nextCursorChangeIn(cursors, later, working), CURSOR_IDLE_FORGET_MS, 'looked at again later, never in a busy loop')
-  assert.equal(settleCursors(cursors, later)['thread:t1'], undefined, 'one nobody says is working is let go')
-})
-
-test('an agent waiting for an answer keeps its cursor, and leaves or goes on once it has one', () => {
-  const ask = [{ threadId: 't1', client: 'claude-code' }]
-  const none = new Set(), working = new Set(['thread:t1'])
-  // One with nowhere to be yet gets a cursor to ask from.
-  let cursors = applyWaitingToCursors({}, ask, working, 1, 0)
-  assert.equal(cursorActivity(cursors['thread:t1']), 'needs you')
-  assert.equal(applyWaitingToCursors(cursors, ask, working, 2, 10), cursors)
-  assert.equal(settleCursors(cursors, CURSOR_IDLE_FORGET_MS * 10, none), cursors)
-  // Its turn ending does not take the question away.
-  cursors = applyStepToCursors(cursors, step({ targets: [], ended: true }), resolve, 2, 100)
-  assert.notEqual(cursors['thread:t1'].verb, 'done')
-  assert.equal(applyWaitingToCursors(cursors, [], none, 3, 200)['thread:t1'].verb, 'done')
-  const on = applyWaitingToCursors(cursors, [], working, 3, 200)['thread:t1']
-  assert.equal(on.asking, undefined)
-  assert.equal(on.verb, 'thinking')
-})
-
-test('a cursor whose turn is known to be over leaves soon, even if nothing said it ended', () => {
-  const cursors = applyActionToCursors({}, { id: 1, agent: 'claude-code', kind: 'write', status: 'ok', summary: 'x', targets: [], threadId: 't' }, () => undefined, 1, 0)
-  const over = new Set(['thread:t'])
-  assert.ok(nextCursorChangeIn(cursors, 3990, new Set(), over) <= 10)
-  const done = settleCursors(cursors, 4000, new Set(), over)
-  assert.equal(done['thread:t'].verb, 'done')
-  assert.deepEqual(settleCursors(done, 6400, new Set(), over), {})
-  // Still working or asking: it stays.
-  assert.notEqual(settleCursors(cursors, 4000, over, new Set())['thread:t'].verb, 'done')
+test('a flight leaves quickly and lands softly', () => {
+  assert.deepEqual([flightEase(0), flightEase(1)], [0, 1])
+  assert.ok(flightEase(0.5) > 0.7)
+  for (let t = 0.1; t <= 1; t += 0.1) assert.ok(flightEase(t) >= flightEase(t - 0.1))
 })

@@ -547,7 +547,7 @@ export class CodexAppServer {
     if (item.type === 'commandExecution') {
       const files = commandReadTargets(item.commandActions)
       const status = done && item.exitCode != null && item.exitCode !== 0 ? 'failed' : item.status ?? (done ? undefined : 'inProgress')
-      update(item.id, { kind: 'tool', text: `Shell · ${item.command ?? ''}`, status, output: String(item.aggregatedOutput ?? old?.output ?? '').slice(-16000), exitCode: item.exitCode, ...(files.length || old?.fileTargets ? { fileTargets: files.length ? files : old?.fileTargets } : {}) }, true)
+      update(item.id, { kind: 'tool', text: `Shell · ${item.command ?? ''}`, ...(item.command ? { command: String(item.command) } : {}), status, output: String(item.aggregatedOutput ?? old?.output ?? '').slice(-16000), exitCode: item.exitCode, ...(files.length || old?.fileTargets ? { fileTargets: files.length ? files : old?.fileTargets } : {}) }, true)
     }
     if (item.type === 'fileChange') update(item.id, { kind: 'tool', text: `Edit · ${(item.changes ?? []).map((change: any) => change.path).join(', ')}`, status: item.status ?? (done ? 'completed' : 'inProgress'), diff: (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n').slice(0, 64000), fileTargets: patchFileTargets(item.changes) }, true)
     if (item.type === 'mcpToolCall') {

@@ -202,6 +202,8 @@ export interface DeliveryEvent {
   status?: string
   /** What a tool was asked to do (its arguments), where it says more than the row's label. */
   input?: string
+  /** The whole command a shell step runs. Read as it passes for what it touches (shared/shellWork.ts), never stored. */
+  command?: string
   output?: string
   diff?: string
   exitCode?: number | null

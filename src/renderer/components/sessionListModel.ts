@@ -59,6 +59,8 @@ export interface SessionInput {
   parentId?: string
   /** Where it works; the project's folder when it does not say. */
   rootPath?: string
+  /** Its message carried a map clash to settle. */
+  settling?: boolean
   asking?: string
   team?: TeamRow[]
 }

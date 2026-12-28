@@ -45,6 +45,8 @@ export const OPERATIONS = {
   'image.read': { grant: 'read' },
   'conversation.rename': { grant: 'converse' },
   'commands.list': { grant: 'read' },
+  'map.clashes': { grant: 'read' },
+  'map.settle': { grant: 'converse' },
   'conversation.handoff': { grant: 'converse' },
   'explorer.list': { grant: 'read' },
   'explorer.read': { grant: 'read' },

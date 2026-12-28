@@ -14,7 +14,6 @@ import {
 import { ShapeBackdrop, shellPath } from './NodeShell'
 import { EditableNodeTitle } from './EditableNodeTitle'
 import { AgentPresenceBadge } from './AgentPresenceBadge'
-import { AgentFileActivityOutline } from './AgentFileActivityBadge'
 import { LanguageIcon, LanguagePicker } from '../languages'
 import { useSourcePreviewStore } from '../../store/sourcePreviewStore'
 import { fitPresentationScale } from '../resizeGeometry'
@@ -457,9 +456,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
       <ShapeBackdrop shape={shellShape} stroke={perimeter} strokeWidth={perimeterW}
         headBand={shellShape === 'box' || shellShape === 'classbox' ? 29 : undefined}
         headBandOpacity={detailAlpha}
-        width={shellWidth} height={shellHeight}>
-        <AgentFileActivityOutline mark={d.agentFileMark} path={shellPath(shellShape, shellWidth, shellHeight)} size={activitySize} height={shellHeight} />
-      </ShapeBackdrop>
+        width={shellWidth} height={shellHeight} />
       {detailMounted && <>
       {/* Name compartment: icon + filename left, line count right. Rule is
           INSET (not full-bleed) so it never collides with shaped silhouettes. */}

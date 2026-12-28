@@ -1,22 +1,27 @@
+import type { AgentFileStep, AgentTurnEnd } from '../../shared/agentFileActivity.ts'
 import type { AgentAction } from '../../shared/types.ts'
-import type { AgentFileStep } from '../../shared/agentFileActivity.ts'
+import type { AgentStop, AgentWork, PlacedWork } from './agentStops.ts'
 
 /**
- * Agent cursors: where each agent is working on the map, right now.
+ * Agent pointers: where each agent is working on the map, right now.
  *
- * One cursor per agent thread, like a collaborator's pointer in a shared
- * document. The cursor is attribution and attention only: what changed is
- * still animated by the semantic stream (agentActionVisual.ts), so a cursor
- * never adds a second animation for an edit. It says who, and where.
+ * One per conversation, from the moment its turn starts until it ends, like a
+ * collaborator's pointer in a shared document (DECISIONS 2026-12-28). It is
+ * always at one place: the file it works on, or the system that holds all of
+ * them. Work that is not a place (tests, Git, thinking) leaves it where it
+ * was and only changes its words. What changed on the map is animated by the
+ * map itself; a pointer says who, where and what.
  *
- * This module is the model, kept free of the canvas: the store folds file steps
- * and MCP actions into cursors here, and AgentCursorLayer draws them.
+ * This module is the model, kept free of the canvas: agentStops.ts turns work
+ * into stops, the store plays them (graphStore.ts), and AgentCursorLayer draws.
  */
 
 export type AgentCursorVerb =
-  | 'reading' | 'editing' | 'adding' | 'deleting'
-  | 'updating' | 'planning' | 'tracing' | 'investigating'
-  | 'thinking' | 'done'
+  | 'reading' | 'searching' | 'editing' | 'adding' | 'updating' | 'working'
+  | 'thinking' | 'done' | 'stopped'
+
+/** Lines a turn has changed in one file. */
+export type CountedFile = NonNullable<AgentFileStep['counts']>[number]
 
 export interface AgentCursor {
   id: string
@@ -24,34 +29,45 @@ export interface AgentCursor {
   agent: string
   name: string
   color: string
-  /** 2 for the second cursor of the same agent, so two Claude chats read apart. */
+  /** 2 for the second pointer of the same agent, so two Claude chats read apart. */
   ordinal: number
   verb: AgentCursorVerb
-  /** What the verb is about: a file name, "3 files", a system's name. */
-  subject: string
-  /** The whole phrase, when it is already a sentence ("deleted a system"). */
-  phrase?: string
-  /** What it is thinking or running now, shown under its tag while it thinks. */
-  thought?: string
-  /** How fast it flies, 1 normally; its session's timeline raises it when behind. */
-  pace?: number
-  /** Files its last step touched that the map does not have yet: it moves onto them once they appear. */
-  pending?: { paths: string[]; rootPath?: string }
-  /** Semantic node ids the cursor is at. Empty until it has somewhere to be. */
+  /** What it is doing: "Editing", then "queue.ts" or "3 files in 2 systems". */
+  lead: string
+  rest: string
+  /** `rest` only names the place it is at. */
+  sole?: boolean
+  /** The files it is on, by name. */
+  files: string[]
+  /** The node it is at, alone; empty until it has been somewhere. */
   targets: string[]
-  /** A step still in progress: the cursor stays parked and keeps scanning. */
-  running: boolean
-  /** It is stopped until the person answers: it stays where it is, and its bubble asks. */
+  /** Steps not finished yet, with what each does. */
+  running: Array<{ itemId: string; since: number } & PlacedWork>
+  /** The steps its words are about. */
+  saying: string[]
+  /** What it said last, oldest first. */
+  steps: string[]
+  /** Lines changed in the files it is on, once they are on disk. */
+  counts: CountedFile[]
+  /** Files its turn has changed: as its steps named them, and as Git found them. */
+  changed: string[]
+  counted?: string[]
+  /** It is stopped until the person answers. */
   asking?: true
-  /** The chat step behind the cursor, opened when its name is clicked. */
+  /** The chat step behind it, opened when its name is clicked. */
   step?: AgentFileStep
-  /** Bumps whenever the cursor goes somewhere new, so the layer flies, ripples and pops again. */
+  /** Files it is making that the map does not have yet: it moves onto them once they appear. */
+  pending?: { paths: string[]; rootPath?: string }
+  /** Bumps whenever it goes somewhere new. */
   moveKey: number
+  /** When it began what it is doing now. */
+  since: number
+  /** The last sign of life. */
   at: number
   /**
-   * The checkout the agent works in, when it said: a cursor is drawn on its
-   * own branch's map only (cursorOnFloor). Its targets are resolved by path
-   * within that checkout, so they hold when the Floor moves there.
+   * The checkout the agent works in, when it said: a pointer is drawn on its
+   * own branch's map only (cursorOnFloor). Its place is found by path within
+   * that checkout, so it holds when the Floor moves there.
    */
   checkout?: CursorCheckout
 }
@@ -97,22 +113,22 @@ export function floorCursors(cursors: AgentCursors, floor: { rootId: string; pat
 
 export type AgentCursors = Record<string, AgentCursor>
 
+/** How long a pointer stays at a stop, at least, so it can be read. */
+export const CURSOR_HOLD = 900
 /** Between tool calls for this long, an agent is thinking. */
 export const CURSOR_THINKING_AFTER_MS = 1500
-/** A finished turn's cursor says "done" this long before it leaves. */
-export const CURSOR_DONE_LINGER_MS = 2400
-/** A cursor's target that is nowhere on the map (a file in the Unsorted bin, a
- *  folder nothing on the map holds yet): it works in the open. */
-export const OFF_MAP = 'off-map'
+/** A turn that has not done anything yet is starting for this long, then thinking. */
+const CURSOR_STARTING_MS = 4000
+/** A finished turn's pointer says so this long before it leaves. */
+export const CURSOR_DONE_LINGER_MS = 3000
 /** An agent Ambio cannot see end its turn leaves after this much quiet. */
 export const CURSOR_IDLE_FORGET_MS = 45000
-/** A step that never reported finishing stops counting as running after this. */
-export const CURSOR_RUNNING_STALE_MS = 20000
-/** An MCP call within this long of a thread's last step belongs to that thread. */
-const THREAD_CLAIMS_MCP_MS = 60000
-
-/** A cursor whose turn is known to be over leaves after this little quiet, whatever kept it. */
+/** And one whose last step never reported finishing, after this. */
+export const CURSOR_RUNNING_STALE_MS = 600000
+/** A pointer whose turn is known to be over says so after this little quiet, whatever kept it. */
 export const CURSOR_OVER_MS = 4000
+/** How many of its last steps its details show. */
+const STEPS_KEPT = 4
 
 const NONE: ReadonlySet<string> = new Set()
 
@@ -142,16 +158,15 @@ export function agentIdentity(raw: string | undefined): { id: string; name: stri
   return { id, name, color: OTHER_COLORS[Math.abs(hash) % OTHER_COLORS.length] }
 }
 
-/** What the cursor's name tag says, for example "Claude 2". */
+/** What a pointer is called beside its conversation, for example "Claude 2". */
 export function cursorName(cursor: Pick<AgentCursor, 'name' | 'ordinal'>): string {
   return cursor.ordinal > 1 ? `${cursor.name} ${cursor.ordinal}` : cursor.name
 }
 
-const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path
+/** Its turn is over; it is only saying so. */
+export const cursorOver = (cursor: Pick<AgentCursor, 'verb'>) => cursor.verb === 'done' || cursor.verb === 'stopped'
 
-function sameTargets(a: readonly string[], b: readonly string[] | undefined): boolean {
-  return !!b && a.length === b.length && a.every((id, index) => id === b[index])
-}
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
 
 function nextOrdinal(cursors: AgentCursors, agent: string): number {
   const taken = new Set(Object.values(cursors).filter(cursor => cursor.agent === agent).map(cursor => cursor.ordinal))
@@ -160,187 +175,150 @@ function nextOrdinal(cursors: AgentCursors, agent: string): number {
   return ordinal
 }
 
-function fileVerb(step: AgentFileStep): AgentCursorVerb {
-  const operations = new Set(step.targets.map(target => target.operation))
-  if (operations.has('delete')) return 'deleting'
-  if (operations.has('add')) return 'adding'
-  if (operations.has('edit') || operations.has('write')) return 'editing'
-  return 'reading'
-}
-
-function place(
-  cursors: AgentCursors,
-  id: string,
-  agentRaw: string | undefined,
-  next: Pick<AgentCursor, 'verb' | 'subject' | 'running'> & { targets: string[]; step?: AgentFileStep; checkout?: CursorCheckout },
-  moveKey: number,
-  now: number,
-): AgentCursors {
+/** A conversation's turn has started: its pointer stands where it last worked, or beside its row. */
+export function beginCursor(cursors: AgentCursors, id: string, turn: { agent?: string; checkout?: CursorCheckout; place?: string }, now: number): AgentCursors {
   const prev = cursors[id]
-  const identity = agentIdentity(agentRaw ?? prev?.agent)
-  const base = prev ?? { id, agent: identity.id, name: identity.name, color: identity.color, ordinal: nextOrdinal(cursors, identity.id), targets: [], moveKey }
-  // Somewhere it cannot be shown (a file outside the map) keeps it where it is.
-  const targets = next.targets.length ? next.targets : base.targets
-  const moved = !prev || !sameTargets(targets, prev.targets)
-  return {
-    ...cursors,
-    [id]: {
-      ...base, verb: next.verb, subject: next.subject, targets, running: next.running,
-      step: next.step ?? prev?.step, moveKey: moved ? moveKey : base.moveKey, at: now,
-      checkout: next.checkout?.rootId || next.checkout?.rootPath ? next.checkout : base.checkout,
-    },
+  if (prev && !cursorOver(prev)) return cursors
+  const identity = agentIdentity(turn.agent ?? prev?.agent)
+  return { ...cursors, [id]: {
+    id, agent: identity.id, name: identity.name, color: identity.color, ordinal: prev?.ordinal ?? nextOrdinal(cursors, identity.id),
+    verb: 'thinking', lead: 'Starting', rest: '', files: [], targets: prev?.targets ?? (turn.place ? [turn.place] : []),
+    running: [], saying: [], steps: [], counts: [], changed: [], moveKey: (prev?.moveKey ?? 0) + 1, since: now, at: now,
+    checkout: turn.checkout?.rootId || turn.checkout?.rootPath ? turn.checkout : prev?.checkout,
+  } }
+}
+
+/** A step has started: it is running until it says otherwise, however long that takes. */
+export function stepStarted(cursors: AgentCursors, id: string, itemId: string, placed: PlacedWork, now: number): AgentCursors {
+  const cursor = cursors[id]
+  if (!cursor || cursorOver(cursor)) return cursors
+  return { ...cursors, [id]: { ...cursor, at: now, running: [...cursor.running.filter(step => step.itemId !== itemId), { itemId, since: now, ...placed }] } }
+}
+
+export function stepFinished(cursors: AgentCursors, id: string, itemId: string, now: number): AgentCursors {
+  const cursor = cursors[id]
+  if (!cursor?.running.some(step => step.itemId === itemId)) return cursors
+  return { ...cursors, [id]: { ...cursor, at: now, running: cursor.running.filter(step => step.itemId !== itemId) } }
+}
+
+/** What it is doing, in one phrase: "Editing routes.js", "Running tests", "Thinking". */
+export function cursorWords(cursor: Pick<AgentCursor, 'lead' | 'rest' | 'asking' | 'verb'>): string {
+  if (cursor.asking) return 'Needs you'
+  return cursor.rest ? `${cursor.lead}${cursorOver(cursor) && cursor.verb === 'done' ? ',' : ''} ${cursor.rest}` : cursor.lead
+}
+
+/** The same phrase inside a sentence. */
+export function cursorActivity(cursor: Pick<AgentCursor, 'lead' | 'rest' | 'asking' | 'verb'>): string {
+  const words = cursorWords(cursor)
+  return words[0].toLowerCase() + words.slice(1)
+}
+
+/** "+24 \u22126" */
+export function countWords(counts: readonly CountedFile[]): string {
+  if (!counts.length) return ''
+  const sum = (key: 'added' | 'removed') => counts.reduce((total, file) => total + file[key], 0)
+  return `+${sum('added')} \u2212${sum('removed')}`
+}
+
+/** A pointer goes to a stop, or stays where it is when the work is not a place. */
+export function arriveAt(cursors: AgentCursors, id: string, stop: AgentStop, by: { items?: string[]; step?: AgentFileStep; counts?: CountedFile[] }, now: number): AgentCursors {
+  const cursor = cursors[id]
+  if (!cursor || cursorOver(cursor)) return cursors
+  const targets = stop.place ? [stop.place] : cursor.targets
+  const moved = targets[0] !== cursor.targets[0]
+  const next: AgentCursor = {
+    ...cursor, verb: stop.verb, lead: stop.lead, rest: stop.rest, sole: stop.sole, files: stop.files, targets,
+    saying: by.items ?? [], step: by.step ?? cursor.step, pending: stop.pending, counts: by.counts ?? [],
+    changed: [...new Set([...cursor.changed, ...stop.changes])], moveKey: cursor.moveKey + (moved ? 1 : 0), at: now,
   }
+  const words = cursorWords({ ...next, asking: undefined })
+  // The same thing again is the same stop: its time goes on.
+  if (!moved && !cursor.asking && words === cursorWords(cursor)) next.since = cursor.since
+  else next.since = now
+  if (cursor.steps.at(-1) !== words) next.steps = [...cursor.steps, words].slice(-STEPS_KEPT)
+  return { ...cursors, [id]: next }
+}
+
+/** Git has said what a finished step's files amount to. */
+export function countChanges(cursors: AgentCursors, id: string, itemId: string, counts: readonly CountedFile[]): AgentCursors {
+  const cursor = cursors[id]
+  if (!cursor) return cursors
+  const counted = [...new Set([...cursor.counted ?? [], ...counts.map(file => file.path)])]
+  const next: AgentCursor = { ...cursor, counted }
+  if (cursor.saying.includes(itemId) && (cursor.verb === 'editing' || cursor.verb === 'adding')) {
+    next.counts = [...new Map([...cursor.counts, ...counts].map(file => [file.path, file])).values()]
+  }
+  if (cursor.verb === 'done') next.rest = changedWords(next)
+  return { ...cursors, [id]: next }
+}
+
+const changedWords = (cursor: Pick<AgentCursor, 'changed' | 'counted'>) => {
+  // What Git found is the truth; what the steps named stands in where there is no Git.
+  const files = cursor.counted ?? cursor.changed
+  return files.length ? `${plural(files.length, 'file')} changed` : ''
+}
+
+const ENDS: Record<Exclude<AgentTurnEnd, 'completed'>, string> = { stopped: '', failed: 'by an error', limit: 'by a usage limit' }
+
+/** Its turn is over: it says so where it is, then leaves. */
+export function endCursor(cursors: AgentCursors, id: string, outcome: AgentTurnEnd, now: number): AgentCursors {
+  const cursor = cursors[id]
+  if (!cursor || cursorOver(cursor)) return cursors
+  return { ...cursors, [id]: { ...cursor, ...(outcome === 'completed' ? { verb: 'done' as const, lead: 'Done', rest: changedWords(cursor) } : { verb: 'stopped' as const, lead: 'Stopped', rest: ENDS[outcome] }),
+    sole: undefined, files: [], counts: [], running: [], saying: [], pending: undefined, asking: undefined, since: now, at: now } }
+}
+
+export function thinkingCursor(cursors: AgentCursors, id: string, now: number): AgentCursors {
+  const cursor = cursors[id]
+  if (!cursor || cursorOver(cursor)) return cursors
+  // Thinking between steps waits out the stop it is at (settleCursors); only a turn that had nothing to say says so at once.
+  if (cursor.lead !== 'Starting') return { ...cursors, [id]: { ...cursor, at: cursor.verb === 'thinking' ? now : cursor.at } }
+  return { ...cursors, [id]: { ...cursor, lead: 'Thinking', at: now } }
+}
+
+/** What a map call does, as work. Nothing for one that is only bookkeeping. */
+export function actionWork(action: Pick<AgentAction, 'kind' | 'targets' | 'status'>): AgentWork | undefined {
+  if (action.status === 'error' || !['read', 'write', 'plan', 'trace', 'debug'].includes(action.kind)) return undefined
+  // A look at everything is not a place.
+  const nodes = [...new Set(action.targets ?? [])]
+  return { files: [], does: [action.kind === 'write' ? 'map-write' : 'map'], ...(nodes.length && nodes.length <= 12 ? { nodes } : {}) }
 }
 
 /**
- * Folds a native file step into the cursors. `resolve` finds the file on the
- * map, if it is indexed.
+ * Whose pointer a map call moves: the conversation it names; else the one of
+ * its agent that is calling Ambio right now, or was active last; else one of
+ * its own, for an agent working outside Ambio. Ambio's own chat only ever
+ * works inside it.
  */
-export function applyStepToCursors(
-  cursors: AgentCursors,
-  step: AgentFileStep,
-  resolve: (path: string) => { id: string } | undefined,
-  moveKey: number,
-  now: number,
-  /** Where a file the map does not have yet will appear (agentFileActivity.nearAgentTarget). */
-  near?: (path: string) => string | undefined,
-): AgentCursors {
-  if (!step.threadId) return cursors
-  const id = `thread:${step.threadId}`
-  const prev = cursors[id]
-  if (step.ended) {
-    // The turn is over: its cursor says done and leaves, and so does a cursor
-    // the same agent's Ambio calls made on their own (an agent that only used
-    // Ambio never had a thread cursor to end).
-    const agent = agentIdentity(step.agent ?? prev?.agent).id
-    let next = cursors
-    for (const cursor of Object.values(cursors)) {
-      // A question that outlives its turn is still asked: the cursor leaves once it is answered.
-      if (cursor.asking) continue
-      if (cursor.id === id || cursor.id.startsWith('mcp:') && cursor.agent === agent && cursor.verb !== 'done' && now - cursor.at < THREAD_CLAIMS_MCP_MS) {
-        next = { ...next, [cursor.id]: { ...cursor, verb: 'done', subject: '', running: false, at: now } }
-      }
-    }
-    return next
-  }
-  // A failed step looked at nothing: it moves nothing and says nothing.
-  if (step.phase === 'failed') return prev?.running ? { ...cursors, [id]: { ...prev, running: false, at: now } } : cursors
-  // A thought moves nothing: it says what the agent is on now, and keeps a
-  // thinking agent's cursor alive. One with nowhere to be yet waits at home.
-  if (step.thought) {
-    if (prev?.verb === 'done') return cursors
-    if (prev) return { ...cursors, [id]: { ...prev, thought: step.thought, at: now } }
-    const placed = place(cursors, id, step.agent, { verb: 'thinking', subject: '', targets: [],
-      running: false, checkout: step.rootPath ? { rootPath: step.rootPath } : undefined }, moveKey, now)
-    return { ...placed, [id]: { ...placed[id], thought: step.thought } }
-  }
-  if (!step.targets.length) return cursors
-  // An agent Ambio runs may call MCP before its first file step: that cursor
-  // was this thread all along, so the thread takes it over rather than
-  // showing the same agent twice.
-  if (!prev) {
-    const agent = agentIdentity(step.agent).id
-    const early = Object.values(cursors).find(cursor => cursor.id.startsWith('mcp:') && cursor.agent === agent && cursor.verb !== 'done' && now - cursor.at < THREAD_CLAIMS_MCP_MS)
-    if (early) {
-      const { [early.id]: _taken, ...rest } = cursors
-      cursors = { ...rest, [id]: { ...early, id } }
-    }
-  }
-  const found = step.targets.map(target => ({ path: target.path, id: resolve(target.path)?.id }))
-  const missing = found.filter(item => !item.id).map(item => item.path)
-  let targets = [...new Set(found.flatMap(item => item.id ?? []))]
-  // A file being created is not on the map yet: go to where it will appear.
-  // Nowhere on the map at all: it works in the open, never parked on an
-  // unrelated file while it says it is editing this one.
-  if (!targets.length && near) targets = [...new Set(missing.flatMap(path => near(path) ?? []))]
-  if (!targets.length) targets = [OFF_MAP]
-  const subject = step.targets.length === 1 ? baseName(step.targets[0].path) : `${step.targets.length} files`
-  const next = place(cursors, id, step.agent, { verb: fileVerb(step), subject, targets, running: step.phase === 'running', step,
-    checkout: step.rootPath ? { rootPath: step.rootPath } : undefined }, moveKey, now)
-  // A new step supersedes the last thought.
-  return { ...next, [id]: { ...next[id], thought: undefined, phrase: undefined,
-    pending: missing.length ? { paths: missing, rootPath: step.rootPath } : undefined } }
-}
-
-const ACTION_VERBS: Partial<Record<AgentAction['kind'], AgentCursorVerb>> = {
-  read: 'reading', write: 'updating', plan: 'planning', trace: 'tracing', debug: 'investigating',
+export function actionCursorId(cursors: AgentCursors, action: Pick<AgentAction, 'agent' | 'threadId' | 'sessionId'>): string | undefined {
+  if (action.threadId) return `thread:${action.threadId.replace(/^chat:/, '')}`
+  const { id: agent } = agentIdentity(action.agent)
+  const calling = (cursor: AgentCursor) => cursor.running.some(step => step.work.does.some(does => does === 'map' || does === 'map-write')) ? 1 : 0
+  const own = Object.values(cursors).filter(cursor => cursor.id.startsWith('thread:') && cursor.agent === agent)
+    .sort((a, b) => calling(b) - calling(a) || b.at - a.at)
+  const live = own.find(cursor => !cursorOver(cursor)) ?? own[0]
+  return live?.id ?? (agent === 'ambio-chat' ? undefined : `mcp:${action.sessionId || agent}`)
 }
 
 /**
- * Whose cursor an MCP call moves: the conversation it names, exactly; else
- * its agent's most recent thread; else a cursor of its own (an agent working
- * outside Ambio).
+ * Which agents wait for the person right now. Each has a pointer for as long
+ * as it waits, where it was working; one that was answered goes back to work,
+ * or says it is done if its turn is already over.
  */
-export function actionCursorId(cursors: AgentCursors, action: Pick<AgentAction, 'agent' | 'threadId' | 'sessionId'>, now: number): string {
-  if (action.threadId) return `thread:${action.threadId}`
-  const identity = agentIdentity(action.agent)
-  const thread = Object.values(cursors)
-    .filter(cursor => cursor.id.startsWith('thread:') && cursor.agent === identity.id && cursor.verb !== 'done' && now - cursor.at < THREAD_CLAIMS_MCP_MS)
-    .sort((a, b) => b.at - a.at)[0]
-  return thread?.id ?? `mcp:${action.sessionId || identity.id}`
-}
-
-/**
- * Folds an MCP call into the cursors. An agent Ambio launched calls MCP from
- * the same thread it reports file steps for, so a call joins that thread's
- * cursor; an agent working outside Ambio gets a cursor of its own.
- */
-export function applyActionToCursors(
-  cursors: AgentCursors,
-  action: AgentAction,
-  labelOf: (nodeId: string) => string | undefined,
-  moveKey: number,
-  now: number,
-): AgentCursors {
-  const verb = ACTION_VERBS[action.kind]
-  if (!verb || action.status === 'error') return cursors
-  const identity = agentIdentity(action.agent)
-  // A call that lands as its agent's turn ends is part of that turn: it does
-  // not start a new cursor that would linger, thinking, after the turn.
-  if (action.threadId ? cursors[`thread:${action.threadId}`]?.verb === 'done'
-    : Object.values(cursors).some(cursor => cursor.agent === identity.id && cursor.verb === 'done')) return cursors
-  const id = actionCursorId(cursors, action, now)
-  const targets = [...new Set(action.targets ?? [])]
-  const label = targets.length === 1 ? labelOf(targets[0]) : undefined
-  const subject = label ?? (targets.length > 1 ? `${targets.length} items` : 'the map')
-  // A target the map no longer has (a system just deleted): the call's own
-  // summary is the sentence, not "updating" plus a fragment.
-  const phrase = targets.length === 1 && !label && action.summary ? action.summary : undefined
-  // A whole-map overview is not a place: the cursor stays where it was.
-  const placed = targets.length > 12 ? [] : targets
-  const next = place(cursors, id, action.agent, { verb, subject, targets: placed, running: false,
-    checkout: action.rootId ? { rootId: action.rootId } : undefined }, moveKey, now)
-  return { ...next, [id]: { ...next[id], phrase, thought: undefined } }
-}
-
-/** An agent pinning a question goes to what it asks about, and leaves the tag there. */
-export function applyQuestionToCursors(cursors: AgentCursors, question: { threadId: string; client: string; about: { id: string; name: string }; rootPath?: string }, moveKey: number, now: number): AgentCursors {
-  const id = `thread:${question.threadId}`
-  if (cursors[id]?.verb === 'done') return cursors
-  const next = place(cursors, id, question.client, { verb: 'planning', subject: question.about.name, targets: [question.about.id], running: false,
-    checkout: question.rootPath ? { rootPath: question.rootPath } : undefined }, moveKey, now)
-  return { ...next, [id]: { ...next[id], phrase: `asking about ${question.about.name}`, thought: undefined } }
-}
-
-/**
- * Which agents wait for the person right now. Each has a cursor for as long as
- * it waits, where it was working or in the open; one that was answered goes
- * back to work, or leaves if its turn is already over.
- */
-export function applyWaitingToCursors(cursors: AgentCursors, waiting: readonly { threadId: string; client: string; rootPath?: string }[], working: ReadonlySet<string>, moveKey: number, now: number): AgentCursors {
+export function applyWaitingToCursors(cursors: AgentCursors, waiting: readonly { threadId: string; client: string; rootPath?: string }[], working: ReadonlySet<string>, now: number): AgentCursors {
   let next = cursors
   const ids = new Set(waiting.map(item => `thread:${item.threadId}`))
   for (const cursor of Object.values(cursors)) {
     if (!cursor.asking || ids.has(cursor.id)) continue
-    next = { ...next, [cursor.id]: { ...cursor, asking: undefined, at: now, ...(working.has(cursor.id) ? {} : { verb: 'done', subject: '', running: false }) } }
+    const answered: AgentCursor = { ...cursor, asking: undefined, verb: 'thinking', lead: 'Thinking', rest: '', files: [], since: now, at: now }
+    next = { ...next, [cursor.id]: answered }
+    if (!working.has(cursor.id)) next = endCursor(next, cursor.id, 'completed', now)
   }
   for (const { threadId, client, rootPath } of waiting) {
     const id = `thread:${threadId}`
-    const cursor = next[id]
-    if (cursor?.asking) continue
-    if (!cursor || cursor.verb === 'done') next = place(next, id, client, { verb: 'thinking', subject: '', targets: [], running: false,
-      checkout: rootPath ? { rootPath } : undefined }, moveKey, now)
-    next = { ...next, [id]: { ...next[id], asking: true, at: now } }
+    if (next[id]?.asking) continue
+    next = beginCursor(next, id, { agent: client, checkout: rootPath ? { rootPath } : undefined }, now)
+    next = { ...next, [id]: { ...next[id], asking: true, since: now, at: now } }
   }
   return next
 }
@@ -348,80 +326,56 @@ export function applyWaitingToCursors(cursors: AgentCursors, waiting: readonly {
 /**
  * Moves time forward: quiet agents are thinking, finished ones leave, and an
  * agent that went silent without saying it was done is let go. One whose turn
- * is still running (`working`, by cursor id) is never let go: a long think or
+ * is still running (`working`, by pointer id) is never let go: a long think or
  * a long command is quiet, not over. One whose turn is known not to run
- * (`over`) says done and leaves, even if nothing ever told the cursor so.
+ * (`over`) says done and leaves, even if nothing ever told the pointer so.
+ * With what it last did finished and something older still running, that is
+ * what it is doing again (`stopFor` puts it in words).
  */
-export function settleCursors(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE, over: ReadonlySet<string> = NONE): AgentCursors {
-  let changed = false
-  const next: AgentCursors = {}
-  for (const [id, original] of Object.entries(cursors)) {
-    const quiet = now - original.at
-    if (original.verb !== 'done' && !original.asking && over.has(id) && quiet >= CURSOR_OVER_MS) {
-      next[id] = { ...original, verb: 'done', subject: '', running: false, at: now }
-      changed = true
-      continue
-    }
-    const stale = original.running && quiet >= CURSOR_RUNNING_STALE_MS
-    const cursor = stale ? { ...original, running: false } : original
-    if (stale) changed = true
-    const held = !!cursor.asking || working.has(id)
-    if (cursor.verb === 'done' ? quiet >= CURSOR_DONE_LINGER_MS : !cursor.running && !held && quiet >= CURSOR_IDLE_FORGET_MS) {
-      changed = true
-      continue
-    }
-    if (!cursor.running && cursor.verb !== 'thinking' && cursor.verb !== 'done' && quiet >= CURSOR_THINKING_AFTER_MS) {
-      next[id] = { ...cursor, verb: 'thinking', subject: '' }
-      changed = true
-      continue
-    }
-    next[id] = cursor
-  }
-  return changed ? next : cursors
-}
-
-/** The soonest a cursor's state changes on its own, for the store's timer. */
-export function nextCursorChangeIn(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE, over: ReadonlySet<string> = NONE): number | null {
-  let soonest: number | null = null
-  for (const cursor of Object.values(cursors)) {
-    // Held where it is for as long as it works or asks; looked at again later, in case neither is said to end.
-    const held = cursor.verb === 'thinking' && (cursor.asking || working.has(cursor.id))
-    const due = held ? now + CURSOR_IDLE_FORGET_MS
-      : cursor.running ? cursor.at + CURSOR_RUNNING_STALE_MS
-      : cursor.verb === 'done' ? cursor.at + CURSOR_DONE_LINGER_MS
-      : cursor.verb === 'thinking' ? cursor.at + CURSOR_IDLE_FORGET_MS
-        : cursor.at + CURSOR_THINKING_AFTER_MS
-    const ends = cursor.verb !== 'done' && !cursor.asking && over.has(cursor.id) ? cursor.at + CURSOR_OVER_MS : Infinity
-    const wait = Math.max(0, Math.min(due, ends) - now)
-    if (soonest === null || wait < soonest) soonest = wait
-  }
-  return soonest
-}
-
-/**
- * Files a cursor was waiting on have appeared on the map: it moves onto them,
- * so the file appears where the agent is.
- */
-export function resolvePendingCursors(
-  cursors: AgentCursors,
-  resolve: (path: string, rootPath?: string) => string | undefined,
-  moveKey: number,
-): AgentCursors {
+export function settleCursors(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE, over: ReadonlySet<string> = NONE, stopFor?: (running: AgentCursor['running']) => AgentStop | undefined): AgentCursors {
   let next = cursors
-  for (const cursor of Object.values(cursors)) {
-    if (!cursor.pending || cursor.verb === 'done') continue
-    const ids = [...new Set(cursor.pending.paths.flatMap(path => resolve(path, cursor.pending!.rootPath) ?? []))]
-    if (!ids.length) continue
-    const still = cursor.pending.paths.filter(path => !resolve(path, cursor.pending!.rootPath))
-    next = { ...next, [cursor.id]: { ...cursor, targets: ids, moveKey,
-      pending: still.length ? { ...cursor.pending, paths: still } : undefined } }
+  for (const [id, cursor] of Object.entries(cursors)) {
+    const due = nextChange(cursor, working, over)
+    if (!due || due.at > now) continue
+    if (due.what === 'leave') {
+      const { [id]: _gone, ...rest } = next
+      next = rest
+    } else if (due.what === 'end') next = endCursor(next, id, 'completed', now)
+    else if (due.what === 'resume') {
+      const items = cursor.running.map(step => step.itemId), stop = stopFor?.(cursor.running)
+      next = stop ? arriveAt(next, id, stop, { items }, now) : { ...next, [id]: { ...cursor, saying: items } }
+    }
+    else next = { ...next, [id]: { ...cursor, verb: 'thinking', lead: 'Thinking', rest: '', sole: undefined, files: [], counts: [], saying: [], since: cursor.lead === 'Starting' ? cursor.since : cursor.at } }
   }
   return next
 }
 
-/** The tag's words, one phrase: "reading routes.js", "updating the map", "thinking". */
-export function cursorActivity(cursor: Pick<AgentCursor, 'verb' | 'subject' | 'phrase' | 'asking'>): string {
-  if (cursor.asking) return 'needs you'
-  if (cursor.phrase) return cursor.phrase[0].toLowerCase() + cursor.phrase.slice(1)
-  return cursor.subject ? `${cursor.verb} ${cursor.subject}` : cursor.verb
+/** What a pointer does by itself next, and when. */
+function nextChange(cursor: AgentCursor, working: ReadonlySet<string>, over: ReadonlySet<string>): { what: 'leave' | 'end' | 'think' | 'resume'; at: number } | undefined {
+  if (cursorOver(cursor)) return { what: 'leave', at: cursor.at + CURSOR_DONE_LINGER_MS }
+  if (cursor.asking) return undefined
+  if (over.has(cursor.id)) return { what: 'end', at: cursor.at + CURSOR_OVER_MS }
+  if (!cursor.running.length && cursor.lead === 'Starting') return { what: 'think', at: cursor.at + CURSOR_STARTING_MS }
+  if (!cursor.running.length && cursor.verb !== 'thinking') return { what: 'think', at: cursor.at + CURSOR_THINKING_AFTER_MS }
+  if (cursor.running.length && cursor.saying.length && !cursor.running.some(step => cursor.saying.includes(step.itemId))) return { what: 'resume', at: cursor.at + CURSOR_THINKING_AFTER_MS }
+  if (working.has(cursor.id)) return undefined
+  return { what: 'leave', at: cursor.at + (cursor.running.length ? CURSOR_RUNNING_STALE_MS : CURSOR_IDLE_FORGET_MS) }
+}
+
+/** How long until a pointer next changes by itself, for the store's timer. */
+export function nextCursorChangeIn(cursors: AgentCursors, now: number, working: ReadonlySet<string> = NONE, over: ReadonlySet<string> = NONE): number | null {
+  const due = Object.values(cursors).flatMap(cursor => nextChange(cursor, working, over)?.at ?? [])
+  return due.length ? Math.max(0, Math.min(...due) - now) : null
+}
+
+/** Files a pointer was making have appeared on the map: it moves onto them. */
+export function resolvePendingCursors(cursors: AgentCursors, stopAt: (pending: NonNullable<AgentCursor['pending']>) => AgentStop | undefined, now: number): AgentCursors {
+  let next = cursors
+  for (const cursor of Object.values(cursors)) {
+    if (!cursor.pending || cursorOver(cursor) || cursor.asking) continue
+    const stop = stopAt(cursor.pending)
+    if (!stop?.place || stop.pending || stop.place === cursor.targets[0]) continue
+    next = arriveAt(next, cursor.id, stop, { items: cursor.saying, counts: cursor.counts }, now)
+  }
+  return next
 }

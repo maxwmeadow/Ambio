@@ -15,6 +15,7 @@ import { AlertsOffer } from '../ui/AlertsOffer'
 import { AttentionCard } from '../ui/AttentionCard'
 import { ConnectionBanner } from '../ui/ConnectionBanner'
 import { ConversationRow } from '../ui/ConversationRow'
+import { MapClashes } from '../ui/MapClashes'
 import { SearchResultRow } from '../ui/SearchResultRow'
 import { useMessageSearch } from '../remote/sessionSearch'
 import { searchSessions, type SessionResult } from '@shared/remote/sessionSearch.ts'
@@ -168,6 +169,9 @@ export default function Home() {
     setMenu(undefined)
     setUndo({ item, pinned: placement(item) === 'pinned' })
   }
+  // The projects in view that agents worked in lately: a merge there can leave clashes on the map.
+  const mapped = project ? [project] : [...new Set(all.map(item => keyOf(item.hostId, item.workspaceId)))].slice(0, 5)
+    .flatMap(id => projects.find(entry => entry.id === id) ?? [])
   const search = query.trim()
   const namesOf = (item: Session) => [nameOf(item), agentName(item.client)]
   const messages = useMessageSearch(searching && !archiveOnly ? query : '')
@@ -266,6 +270,13 @@ export default function Home() {
               <ConnectionBanner key={entry.paired.host.id} reach={entry.state.reach}
                 stale={feeds.find(feed => feed.hostId === entry.paired.host.id)?.view.stale} />
             ))}
+            {mapped.map(entry => {
+              const own = all.filter(item => item.hostId === entry.hostId && item.workspaceId === entry.workspaceId)
+              return <ComputerScope key={entry.id} hostId={entry.hostId}>
+                <MapClashes workspaceId={entry.workspaceId} project={project ? undefined : names.get(entry.id)} sessions={own} enabled={focused}
+                  refresh={`${own[0]?.updatedAt ?? 0}:${Math.floor(now / 60_000)}`} />
+              </ComputerScope>
+            })}
           </View>
         }
         renderSectionHeader={({ section }) => (

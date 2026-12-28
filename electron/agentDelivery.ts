@@ -7,7 +7,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, agentName, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
-import { commandOf, ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
+import { commandOf, ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan, type DriverTurn } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { copilotSignInRequired } from './copilotHeadless.ts'
 import { grokSignInRequired } from './grokHeadless.ts'
@@ -20,7 +20,8 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { DeliveryUsage, MappingBinding } from '../src/shared/agentDelivery.ts'
 import { classifyFailure, failureFrom, mergeFailure, resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
-import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
+import { liveFileStepPhase, type AgentFileStep, type AgentStepWork } from '../src/shared/agentFileActivity.ts'
+import { stepWork } from '../src/shared/agentWork.ts'
 import { scopedFileTargets } from './agentFileTargets.ts'
 import { taskRunning } from '../src/shared/backgroundTasks.ts'
 import { TurnMemory, undoTurnNote, type TurnNotes } from './clientMemory.ts'
@@ -43,26 +44,6 @@ import type { CommandCall } from '../src/shared/agentCommands.ts'
 
 export interface DeliveryLauncher { command: string; args: string[]; bundledNode?: boolean }
 export interface DeliveryTarget extends DeliveryHost { launcher?: DeliveryLauncher }
-
-/**
- * The line an agent's cursor shows from what it is thinking: its latest
- * whole sentence, cut to fit. A sentence ends at a stop followed by a space
- * or the end, so "storage.ts" stays one word. While the text is still
- * streaming, its unfinished last sentence waits until it ends, unless it is
- * all there is and long enough to say something; then it stops at a whole
- * word. Empty when there is nothing worth showing yet.
- */
-export function thoughtLine(text: string, live = false): string {
-  const line = text.replace(/[*_`#>]+/g, '').split(/\n+/).map(part => part.trim()).filter(Boolean).at(-1) ?? ''
-  const sentences = line.split(/(?<=[.!?:])\s+/).map(part => part.trim()).filter(Boolean)
-  let sentence = sentences.at(-1) ?? ''
-  if (live && !/[.!?:]$/.test(sentence)) {
-    if (sentences.length > 1) sentence = sentences.at(-2)!
-    else if (sentence.length < 40) return ''
-    else sentence = sentence.replace(/\s+\S*$/, '')
-  }
-  return sentence.length > 110 ? `${sentence.slice(0, 109).replace(/\s+\S*$/, '').trimEnd()}…` : sentence
-}
 
 export function deliveryLauncherEnvironment(launcher: DeliveryLauncher, base = process.env): NodeJS.ProcessEnv {
   const env = { ...base }
@@ -275,15 +256,18 @@ export function selectedDeliveryCli(hostId: string, file: string, platform = pro
 }
 
 /** How one turn is started in a host: its arguments, stdin and session. */
-export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; codexMemory?: boolean; tools?: DeliveryLauncher; team?: { url: string; token: string }; sessions?: { url: string; token: string } } = {}): DriverPlan {
+/** What a turn asks of its driver: everything about it but the four things every plan names. */
+type PlanTurn = Partial<Omit<DriverTurn, 'hostId' | 'mcp' | 'workspaceId' | 'prompt'>>
+
+export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: PlanTurn = {}): DriverPlan {
   const driver = agentDriver(hostId)
   if (!driver) throw new Error('This host has no direct delivery route.')
-  return driver.plan({ hostId, mcp, workspaceId, prompt, readOnly: !!turn.readOnly, resume: turn.resume, messageId: turn.messageId, cwd: turn.cwd, model: turn.model, effort: turn.effort, mapping: turn.mapping, access: turn.access, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}), ...(turn.command ? { command: turn.command } : {}), ...(turn.tools ? { tools: turn.tools } : {}),
-    // A team's lead: its Ambio server offers the team tool (AGENT_TEAMS_PLAN §7.2).
-    ...(turn.team ? { team: turn.team } : {}), ...(turn.sessions ? { sessions: turn.sessions } : {}), ...(turn.codexMemory === undefined ? {} : { codexMemory: turn.codexMemory }) })
+  // The turn goes over whole. Copied out field by field, it once left the
+  // conversation behind, and its Ambio calls looked like another agent's.
+  return driver.plan({ ...turn, hostId, mcp, workspaceId, prompt, readOnly: !!turn.readOnly })
 }
 
-export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess } = {}): string[] {
+export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: PlanTurn = {}): string[] {
   return deliveryPlan(hostId, mcp, workspaceId, prompt, turn).args
 }
 
@@ -748,7 +732,7 @@ export class DeliveryRunner {
 
   /** A task's step belongs to the turn that started it, even when a later turn is under way. */
   private lateStep(run: DeliveryRun, event: Omit<DeliveryEvent, 'at'>): void {
-    fs.appendFileSync(this.eventsFile(run.key), `${JSON.stringify({ at: Date.now(), ...event, fileTargets: undefined })}\n`)
+    fs.appendFileSync(this.eventsFile(run.key), `${JSON.stringify({ at: Date.now(), ...event, fileTargets: undefined, command: undefined })}\n`)
     this.changed(run.workspaceId, run.key)
   }
 
@@ -956,7 +940,7 @@ export class DeliveryRunner {
       // Set when this attempt is given up for another: what it says after
       // that belongs to no turn.
       let superseded = false
-      const reportedFileSteps = new Map<string, string>()
+      const reportedFileSteps = new Map<string, { signature: string; work?: AgentStepWork }>()
       const memory = input.mapping ? undefined : new TurnMemory({ root: rootPath, home: os.homedir(), env: childEnv }, input.hostId)
       const instructed = (paths: string[]) => {
         const all = [...new Set([...run.instructionFiles ?? [], ...paths.filter(path => isAbsolute(path))])].slice(0, 200)
@@ -973,19 +957,11 @@ export class DeliveryRunner {
         if (lastFailure && ['usage_limit', 'auth'].includes(lastFailure.class) && !['usage_limit', 'auth'].includes(failure.class)) return
         lastFailure = mergeFailure(failure, lastFailure?.class === failure.class ? lastFailure : undefined)
       }
-      // What the agent is thinking or running, for its cursor on the map:
-      // the latest line, at most a few times a second.
-      let lastThought = ''
-      let lastThoughtAt = 0
-      const thought = (text: string, at: number, live = false) => {
-        if (input.mapping) return
-        const said = thoughtLine(text, live)
-        if (!said || said === lastThought || at - lastThoughtAt < 400) return
-        lastThought = said
-        lastThoughtAt = at
-        this.onFileStep?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId,
-          itemId: `thought:${at}`, runId: run.key, at, targets: [], agent: run.hostId, rootPath: run.rootPath, thought: said })
-      }
+      // Where a step stands, for the agent's pointer on the map.
+      const step = (more: Pick<AgentFileStep, 'itemId' | 'at'> & Partial<AgentFileStep>) => this.onFileStep?.({
+        workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId, runId: run.key, targets: [], agent: run.hostId, rootPath: run.rootPath,
+        ...(run.mappingAttemptId ? { mapping: true } : {}), ...more })
+      let thought = false
       const titled = (title: string, source: ConversationTitleSource) => {
         if (!input.mapping) this.onTitle?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId, title, source })
       }
@@ -1016,22 +992,23 @@ export class DeliveryRunner {
         if (event.signIn) this.onSignInRequired?.(event.signIn)
         const at = Date.now()
         const targets = scopedFileTargets(rootPath, event.fileTargets)
+        const { command, ...kept } = event
         const phase = event.kind === 'tool' ? liveFileStepPhase(event.status) : undefined
         const itemId = event.id ?? (targets.length ? `file:${reported}` : undefined)
-        const line = `${JSON.stringify({ at, ...event, id: itemId, fileTargets: targets.length ? targets : undefined })}\n`
+        const line = `${JSON.stringify({ at, ...kept, id: itemId, fileTargets: targets.length ? targets : undefined })}\n`
         fs.appendFileSync(this.eventsFile(key), line)
         this.changed(run.workspaceId, key)
-        if (event.kind === 'thinking' && event.text) thought(event.text, at, !!event.live)
-        else if (event.kind === 'tool' && !targets.length && event.text && phase === 'running') thought(event.text, at)
+        if (event.kind === 'thinking' && !thought) step({ itemId: `thinking:${at}`, at, thinking: true })
+        thought = event.kind === 'thinking'
         if (itemId && phase) {
           const previous = reportedFileSteps.get(itemId)
           const signature = JSON.stringify([phase, targets])
-          if (signature !== previous && (previous || (phase !== 'failed' && targets.length))) {
-            reportedFileSteps.set(itemId, signature)
-            this.onFileStep?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId,
-              itemId, runId: run.key, at, targets, agent: run.hostId, rootPath: run.rootPath,
-              ...(run.mappingAttemptId ? { mapping: true } : {}),
-              ...(phase === 'completed' ? {} : { phase }) })
+          // A result need not repeat the command it answers.
+          const work = signature === previous?.signature ? undefined
+            : command || targets.length || !previous?.work ? stepWork({ text: event.text, command, targets }, rootPath) : previous.work
+          if (signature !== previous?.signature && (previous || (phase !== 'failed' && work))) {
+            reportedFileSteps.set(itemId, { signature, work })
+            step({ itemId, at, targets, ...(work ? { work } : {}), ...(phase === 'completed' ? {} : { phase }) })
           }
         }
         eventBytes += Buffer.byteLength(line)

@@ -17,6 +17,8 @@ type MapMergeWrite struct {
 	Plan       MapMergePlan
 	Deferred   MapLayer
 	Resolved   []string
+	// Actor is who settled the conflicts; the person when nil.
+	Actor *MeaningActor
 }
 
 // ApplyMapMerge commits the meaning edits, journal, layer, pending files and
@@ -25,7 +27,11 @@ type MapMergeWrite struct {
 func ApplyMapMerge(database *sql.DB, workspaceID string, target *MeaningTarget, write MapMergeWrite) (MeaningResult, int, error) {
 	applied := 0
 	working := maps.Clone(write.Maps)
-	result, err := withMeaningBatch(database, target, workspaceID, MeaningActor{Kind: "human"}, func(b *meaningBatch) error {
+	actor := MeaningActor{Kind: "human"}
+	if write.Actor != nil {
+		actor = *write.Actor
+	}
+	result, err := withMeaningBatch(database, target, workspaceID, actor, func(b *meaningBatch) error {
 		state, err := GetBranchMapState(b.tx, workspaceID)
 		if err != nil {
 			return err

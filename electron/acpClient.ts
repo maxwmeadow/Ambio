@@ -4,7 +4,7 @@ import os from 'node:os'
 import { randomUUID } from 'node:crypto'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
 import { contextReading, type ContextReading } from '../src/shared/agentContext.ts'
-import { PROSE_MAX, prose, thoughts } from './agentDrivers.ts'
+import { PROSE_MAX, prose, shellCommand, thoughts } from './agentDrivers.ts'
 import { attachedImagesNote, fileUri, inlineImage } from './attachments.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import { commandLine, type AgentCommand, type CommandCall } from '../src/shared/agentCommands.ts'
@@ -822,7 +822,7 @@ export class AcpClient {
     const files = locations.length ? locations : nativeFileTargets(kind ?? '', update.rawInput)
     // A failed call stays a step, marked failed, beside the calls around it.
     const event: Omit<DeliveryEvent, 'at'> = {
-      ...prior, ...(id ? { id } : {}), kind: 'tool', text: label, ...(input ? { input } : {}),
+      ...prior, ...(id ? { id } : {}), kind: 'tool', text: label, ...(input ? { input } : {}), ...shellCommand(update.rawInput),
       ...(typeof status === 'string' ? { status } : {}), ...detail,
       ...(files.length ? { fileTargets: [...new Map([...(prior?.fileTargets ?? []), ...files].map(file => [file.path, file])).values()] } : {}),
     }

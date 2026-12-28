@@ -1,14 +1,7 @@
+import { clashCount, clashTask, waitingClashes } from '../../shared/mapClash.ts'
 import type { BranchMapConflict, BranchMapsView, BranchMapSummary } from '../canvas/branchMapApi.ts'
 
-/** How a branch is named to a person: "agent", not "ambio/fix-login-3fa2c1". */
-export function branchLabel(branch: string): string {
-  if (branch.startsWith('archive:')) return `previous ${branch.slice(branch.lastIndexOf(':') + 1)}`
-  if (branch.startsWith('@detached:')) return `detached at ${branch.slice(branch.lastIndexOf(':') + 1).slice(0, 8)}`
-  if (branch.startsWith('@base:')) return 'project base'
-  if (branch.startsWith('@')) return 'detached checkout'
-  const run = /^ambio\/(.+)-[0-9a-f]{6}$/.exec(branch)
-  return run ? run[1] : branch
-}
+export { branchLabel } from '../../shared/mapClash.ts'
 
 // Several worktrees can have Git's same "(detached)" label. Use the map
 // the daemon paired with this checkout, including its exact revision.
@@ -19,12 +12,8 @@ export function checkoutMapKey(view: BranchMapsView | null, rootId: string, bran
 
 const list = <T,>(value: T[] | null | undefined): T[] => Array.isArray(value) ? value : []
 
-/** Clashes a merge into the Floor's branch left, grouped for one choice each. */
-export function liveConflicts(view: BranchMapsView | null): BranchMapConflict[] {
-  if (view?.nested) return list(view.conflicts)
-  if (!view?.live) return []
-  return list(view.conflicts).filter(conflict => conflict.into === view.live)
-}
+/** Clashes a merge into the Floor's branch left, one choice each. */
+export const liveConflicts = (view: BranchMapsView | null): BranchMapConflict[] => waitingClashes(view)
 
 /** Branches Git no longer has whose map changes never came in. */
 export function goneBranches(view: BranchMapsView | null): BranchMapSummary[] {
@@ -52,12 +41,12 @@ export function pausedMerges(view: BranchMapsView | null): BranchMapSummary[] {
 }
 
 /** What the map's button says is wrong or waiting, the most pressing first. */
-export function mapMatters(view: BranchMapsView | null, error = ''): { tone: 'red' | 'gold'; words: string }[] {
-  const paused = pausedMerges(view).length, clashes = liveConflicts(view).length, gone = goneBranches(view).length
+export function mapMatters(view: BranchMapsView | null, error = '', placing = ''): { tone: 'red' | 'gold'; words: string }[] {
+  const paused = pausedMerges(view).length, clashes = liveConflicts(view), gone = goneBranches(view).length
   return [
     ...(error ? [{ tone: 'red' as const, words: 'Map problem' }] : []),
     ...(paused ? [{ tone: 'red' as const, words: paused === 1 ? 'Merge paused' : `${paused} merges paused` }] : []),
-    ...(clashes ? [{ tone: 'gold' as const, words: clashes === 1 ? '1 clash to settle' : `${clashes} clashes to settle` }] : []),
+    ...(clashes.length ? [{ tone: 'gold' as const, words: placing ? `${placing} is placing ${clashCount(clashes)}` : clashTask(clashes) }] : []),
     ...(gone ? [{ tone: 'gold' as const, words: gone === 1 ? 'Changes left behind' : `${gone} maps left behind` }] : []),
   ]
 }

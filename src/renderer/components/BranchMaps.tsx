@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CHECKOUTS_CHANGED, useCheckoutStore } from '../store/checkoutStore'
 import { BRANCH_MAPS_CHANGED, useBranchMapStore } from '../store/branchMapStore'
 import { GitIcon } from './GitIcon'
 import { Chevron } from './ui/Chevron'
 import { branchLabel, goneBranches, liveConflicts, mapChangeSummary, mapMatters, pausedMerges } from './branchMapModel'
-import type { BranchMapConflict } from '../canvas/branchMapApi'
+import { agentIdentity } from '../canvas/agentCursors'
+import { useAgentSessionStore } from '../store/agentSessionStore'
+import { MapClashTable } from './MapClashTable'
 import { emitCommand } from '../app/commands'
 import '../styles/branchMaps.css'
 
@@ -75,10 +77,15 @@ export function FloorBranchLabel() {
   const view = useBranchMapStore(s => s.view)
   const switching = useBranchMapStore(s => s.switching)
   const error = useBranchMapStore(s => s.error)
-  const [open, setOpen] = useState(false)
+  const open = useBranchMapStore(s => s.mattersOpen)
+  const setOpen = (mattersOpen: boolean) => useBranchMapStore.setState({ mattersOpen })
+  // Clashes just settled stay on show until the table is closed.
+  const [kept, setKept] = useState(false)
   const corner = useRef<HTMLDivElement>(null)
-  const matters = mapMatters(view, error)
-  const none = !matters.length
+  // Whoever was given the clash and is at work on it.
+  const placing = useAgentSessionStore(s => s.sessions.find(session => session.settling && session.working)?.agent)
+  const matters = mapMatters(view, error, placing && agentIdentity(placing).name)
+  const none = !matters.length && !kept
   useEffect(() => { if (none) setOpen(false) }, [none])
   useEffect(() => {
     if (!open) return
@@ -100,36 +107,37 @@ export function FloorBranchLabel() {
   if (none && live === view.root && others.length === 0) return null
   const own = view.branches.find(branch => branch.branch === live)
   const about = own && live !== view.root ? `${branchLabel(live)}'s map is ${view.root ? `${branchLabel(own.parent || view.root)}'s map with its own changes` : 'its own'}. ${mapChangeSummary(own)}.` : undefined
+  const clear = !matters.length
   const face = <>
     <GitIcon name="branch" size={20} />
     <strong>{branchLabel(live) || 'Map'}</strong>
-    {none ? <span className="ambio-floor-branch__label">Map{own && live !== view.root && own.parent ? <> over <b>{branchLabel(own.parent)}</b></> : null}</span>
+    {clear ? <span className="ambio-floor-branch__label">Map{own && live !== view.root && own.parent ? <> over <b>{branchLabel(own.parent)}</b></> : null}</span>
       : <span className="ambio-floor-branch__matter" role="status">{matters[0].words}{matters.length > 1 ? ` and ${matters.length - 1} more` : ''}</span>}
   </>
   return (
     <div ref={corner} className="ambio-floor-corner nodrag nowheel">
-      {open && !none && <MapMatters />}
+      {open && !none && <MapMatters onClose={() => setOpen(false)} onKept={setKept} />}
       {none ? <div className="ambio-floor-branch" title={about}>{face}</div>
-        : <button type="button" className="ambio-floor-branch" data-tone={matters[0].tone} aria-expanded={open} title={[about, ...matters.map(matter => `${matter.words}.`)].filter(Boolean).join('\n')} onClick={() => setOpen(!open)}>
-          {face}<Chevron size={11} expanded={open} />
+        : <button type="button" className="ambio-floor-branch" data-tone={matters[0]?.tone} aria-expanded={open} title={[about, ...matters.map(matter => `${matter.words}.`)].filter(Boolean).join('\n')} onClick={() => setOpen(!open)}>
+          {face}<Chevron size={11} direction={open ? 'up' : 'right'} />
         </button>}
     </div>
   )
 }
 
 /** What a merge left for the person, one section each, open above the map's button. */
-function MapMatters() {
+function MapMatters({ onClose, onKept }: { onClose: () => void; onKept: (kept: boolean) => void }) {
   const view = useBranchMapStore(s => s.view)
   const error = useBranchMapStore(s => s.error)
   const [busy, setBusy] = useState('')
+  const conflicts = useMemo(() => liveConflicts(view), [view])
+  const [kept, setKept] = useState(false)
+  const keep = useCallback((value: boolean) => { setKept(value); onKept(value) }, [onKept])
   if (!view) return null
-  const conflicts = liveConflicts(view)
   const act = async (key: string, run: () => Promise<unknown>) => {
     setBusy(key)
     try { await run() } finally { setBusy('') }
   }
-  const settle = (conflict: BranchMapConflict, choice: 'ours' | 'theirs') => { void act(conflict.keys.join('|'), () => useBranchMapStore.getState().resolve(conflict, choice)) }
-  const from = [...new Set(conflicts.map(conflict => conflict.from))]
   return (
     <section className="ambio-map-matters" aria-label="Map merges">
       {error && (
@@ -151,27 +159,7 @@ function MapMatters() {
           )}
         </div>
       ))}
-      {conflicts.length > 0 && (
-        <div className="ambio-branch-notice" data-kind="conflict">
-          <span className="ambio-branch-notice__label">Map clash</span>
-          <p>{conflicts.length === 1 ? '1 change' : `${conflicts.length} changes`} from {from.map(branchLabel).join(', ')} {conflicts.length === 1 ? 'needs' : 'need'} a choice.</p>
-          <ul className="ambio-branch-notice__clashes" aria-label="Map clashes">
-            {conflicts.map(conflict => (
-              <li key={conflict.revision ?? conflict.keys.join('|')}>
-                <span className="ambio-branch-notice__subject">{conflict.subject === 'system' ? 'System' : 'File'} <strong>{conflict.label || conflict.id}</strong></span>
-                <div className="ambio-branch-notice__sides">
-                  <button type="button" disabled={!!busy} onClick={() => settle(conflict, 'ours')}>
-                    <em>Keep {branchLabel(conflict.into)}'s</em><span>{conflict.ours}</span>
-                  </button>
-                  <button type="button" disabled={!!busy} onClick={() => settle(conflict, 'theirs')}>
-                    <em>Take {branchLabel(conflict.from)}'s</em><span>{conflict.theirs}</span>
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {(conflicts.length > 0 || kept) && <MapClashTable clashes={conflicts} onClose={onClose} onKept={keep} />}
       {goneBranches(view).map(branch => (
         <div key={branch.revision ?? branch.branch} className="ambio-branch-notice" data-kind="gone">
           <span className="ambio-branch-notice__label">{branch.branch.startsWith('archive:') ? 'Previous map' : 'Branch gone'}</span>

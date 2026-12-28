@@ -122,7 +122,9 @@ async function launch(start: Partial<Fixture> = {}, messages = MESSAGES) {
     } else if (url.pathname === '/api/checkouts') body = CHECKOUTS(fixture.live === 'main' ? 'main' : 'agent')
     else if (url.pathname === '/api/branch-maps') body = BRANCH_MAPS(fixture)
     else if (url.pathname === '/api/branch-maps/merge') { mergeRequests.push(json()); fixture.gone = false; body = { from: json().branch, into: 'main', applied: 2, conflicts: 0 } }
-    else if (url.pathname === '/api/branch-maps/resolve') { resolveRequests.push(json()); fixture.conflicts = []; body = { into: 'main', from: 'codex/retry-checkout', applied: 1, conflicts: 0 } }
+    else if (url.pathname === '/api/branch-maps/resolve') { resolveRequests.push(json())
+      const settled = new Set(json().choices.map((choice: { revision: string }) => choice.revision))
+      fixture.conflicts = fixture.conflicts.filter(clash => !settled.has((clash as { revision: string }).revision)); body = { eventIds: [], into: 'main', from: 'codex/retry-checkout', applied: 1, conflicts: 0 } }
     else if (url.pathname === '/api/branch-maps/dismiss') { dismissRequests.push(json()); fixture.gone = false; body = { branch: json().branch } }
     else if (url.pathname === '/api/canvas/history') body = { messages: [...messages].reverse(), nextCursor: '', availableCount: messages.length }
     else if (url.pathname === '/api/agent/permission') body = { requests: [{ id: 'p1', workspaceId: 'demo', messageId: 't-migrate', hostId: 'antigravity-cli', title: 'Run npm run migrate', askedAt: now, expiresAt: now + 600_000 }].filter(ask => messages.some(message => message.id === ask.messageId)) }
@@ -300,7 +302,7 @@ test('the properties panel docks beside the agent panel and moves the map contro
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'properties-and-agent.png') })
 })
 
-test('a cursor sets out from its session\'s row, says what it thinks, and goes home when the turn ends', async () => {
+test('a conversation at work has one pointer: level with its row, on what it touches, and gone when its turn ends', async () => {
   await launch({}, ONE_AT_WORK)
   await sessionsButton().click()
   const strip = page.getByRole('complementary', { name: 'Sessions', exact: true })
@@ -310,39 +312,28 @@ test('a cursor sets out from its session\'s row, says what it thinks, and goes h
     const store = (window as any).__ambioGraphStore
     store.getState().applyAgentFileStep({ workspaceId: 'demo', threadId: 't-explain', agent: 'claude-code', at: Date.now(), itemId: String(Math.random()), targets: [], ...fields })
   }, fields)
-  const near = async (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }, slack = 14) =>
-    Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)) < slack && Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)) < slack
 
-  // Thinking before it touches anything: it leaves its row for a clear
-  // spot on the map, named by its conversation, with what it is thinking
-  // under the tag, clear of the drawer and the minimap.
-  await step({ thought: 'Working out which canvas files draw nodes' })
+  // It is there from the start, before the agent touches anything.
   const cursor = page.locator('.ambio-agent-cursor')
-  const dot = cursor.locator('.ambio-agent-cursor__dot')
-  await expect(cursor).toHaveAttribute('data-placed', 'true')
-  await expect.poll(async () => near((await dot.boundingBox())!, (await square.boundingBox())!, 120)).toBe(false)
+  const pointer = cursor.locator('.ambio-agent-cursor__pointer')
   const tag = page.getByRole('button', { name: /^Claude, Explain how the canvas draws: / })
-  const clear = async (box: { x: number; y: number; width: number; height: number } | null, other: { x: number; y: number; width: number; height: number } | null) =>
-    !box || !other || box.x + box.width <= other.x || other.x + other.width <= box.x || box.y + box.height <= other.y || other.y + other.height <= box.y
-  await expect.poll(async () => clear(await tag.boundingBox(), await strip.boundingBox()) && clear(await tag.boundingBox(), await page.locator('.ambio-canvas-minimap').boundingBox())).toBe(true)
-  await expect(tag).toContainText('Explain how the canvas draws')
-  await expect(tag.locator('.ambio-agent-cursor__thought')).toHaveText('Working out which canvas files draw nodes')
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'cursor-home-thinking.png') })
+  await expect(cursor).toHaveCount(1)
+  await expect(tag).toHaveText(/^(Starting|Thinking)/)
+  await expect.poll(async () => Math.abs((await pointer.boundingBox())!.y - (await square.boundingBox())!.y)).toBeLessThan(20)
+  const from = (await strip.boundingBox())!
+  expect((await pointer.boundingBox())!.x).toBeGreaterThanOrEqual(from.x + from.width - 1)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'pointer-starting.png') })
 
-  // A file: it flies out, leaving a dotted trail that follows it and fades.
   const path = await page.evaluate(() => (window as any).__ambioGraphStore.getState().files[0].path)
   await step({ targets: [{ path, operation: 'read' }], phase: 'running' })
-  await expect(tag).toContainText(/Reading /)
-  await expect.poll(() => page.locator('.ambio-agent-cursors__trace').count()).toBeGreaterThan(2)
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'cursor-trail.png') })
-  await expect.poll(async () => near((await dot.boundingBox())!, (await square.boundingBox())!, 40)).toBe(false)
-  await expect.poll(() => page.locator('.ambio-agent-cursors__trace').count(), { timeout: 4000 }).toBe(0)
-  // It edits another file: the change waits until the cursor lands on it.
+  await expect(tag).toHaveAccessibleName(/: Reading /)
+  await page.waitForTimeout(1100)
+  // It edits another file: the change waits until the pointer lands on it.
   const other = await page.evaluate(() => {
     const files = (window as any).__ambioGraphStore.getState().files
     return { id: files[files.length - 1].id, path: files[files.length - 1].path, lines: files[files.length - 1].lineCount ?? 0 }
   })
-  await step({ targets: [{ path: other.path, operation: 'edit' }], phase: 'running' })
+  await step({ itemId: 'edit', targets: [{ path: other.path, operation: 'edit' }], phase: 'running' })
   await page.evaluate(other => {
     const store = (window as any).__ambioGraphStore
     const file = store.getState().files.find((candidate: { id: string }) => candidate.id === other.id)
@@ -351,15 +342,17 @@ test('a cursor sets out from its session\'s row, says what it thinks, and goes h
   const lines = () => page.evaluate(id => (window as any).__ambioGraphStore.getState().files.find((candidate: { id: string }) => candidate.id === id).lineCount ?? 0, other.id)
   expect(await lines()).toBe(other.lines)
   await expect.poll(lines, { timeout: 3000 }).toBe(other.lines + 7)
-  // Still: no endless ping around it.
-  await expect.poll(() => dot.evaluate(element => getComputedStyle(element, '::after').animationIterationCount)).toBe('1')
+  await step({ itemId: 'edit', counts: [{ path: 'src/last.ts', added: 24, removed: 6 }] })
+  await expect(tag).toContainText('+24 \u22126')
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'pointer-editing.png') })
 
-  // The turn ends: home to its row, then gone.
+  // The turn ends: it says so where it is, then it is gone.
+  await page.waitForTimeout(600)
+  const at = (await pointer.boundingBox())!
   await step({ ended: true })
-  await expect(cursor).toHaveAttribute('data-homing', 'true')
-  // Its tag is not left under the drawer on the way.
-  await expect(cursor.locator('.ambio-agent-cursor__tag')).toHaveCSS('opacity', '0')
-  await expect.poll(async () => near((await dot.boundingBox())!, (await square.boundingBox())!)).toBe(true)
+  await expect(tag).toHaveText('Done, 1 file changed')
+  const over = (await pointer.boundingBox())!
+  expect(Math.abs(over.x - at.x) + Math.abs(over.y - at.y)).toBeLessThan(2)
   await expect(cursor).toHaveCount(0, { timeout: 5000 })
 })
 
@@ -376,12 +369,12 @@ test('two sessions never cover each other, thinking or on the same file, and the
     return !!a && !!b && !overlap(a, b)
   }
 
-  await step('t-explain', 'claude-code', { thought: 'Reading how the canvas lays out nodes before changing anything' })
-  await step('t-migrate', 'antigravity-cli', { thought: 'Planning the orders migration and its rollback' })
+  await step('t-explain', 'claude-code', { thinking: true })
+  await step('t-migrate', 'antigravity-cli', { thinking: true })
   await expect(tags).toHaveCount(2)
   await page.waitForTimeout(1500)
   await expect.poll(apart).toBe(true)
-  // Out in the open, clear of the drawer buttons.
+  // Clear of the drawer buttons.
   const strip = (await page.getByRole('group', { name: 'Left sidebar' }).boundingBox())!
   for (const index of [0, 1]) expect(overlap((await tags.nth(index).boundingBox())!, strip)).toBe(false)
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'cursors-thinking-apart.png') })
@@ -393,15 +386,15 @@ test('two sessions never cover each other, thinking or on the same file, and the
   await expect.poll(apart).toBe(true)
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'cursors-same-file.png') })
   // Every line of a tag is whole: nothing is cut at the bottom.
-  for (const part of await page.locator('.ambio-agent-cursor__tag :is(strong, .ambio-agent-cursor__activity)').all()) {
+  for (const part of await page.locator('.ambio-agent-cursor__face > span').all()) {
     expect(await part.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true)
   }
 })
 
-test('a system an agent makes appears where its cursor lands; one it removes dissolves once the cursor is there', async () => {
+test('a system an agent makes appears where its pointer lands; one it removes dissolves once the pointer is there', async () => {
   await launch({}, ONE_AT_WORK)
   const store = (code: string, arg?: unknown) => page.evaluate(({ code, arg }) => new Function('store', 'arg', code)((window as any).__ambioGraphStore, arg), { code, arg })
-  const thought = { workspaceId: 'demo', threadId: 't-explain', agent: 'claude-code', itemId: 'th', targets: [], thought: 'Planning the search engine' }
+  const thought = { workspaceId: 'demo', threadId: 't-explain', agent: 'claude-code', itemId: 'th', targets: [], thinking: true }
   await store('store.getState().applyAgentFileStep({ ...arg, at: Date.now() })', thought)
   const cursor = page.locator('.ambio-agent-cursor')
   await expect(cursor).toHaveAttribute('data-placed', 'true')
@@ -417,7 +410,7 @@ test('a system an agent makes appears where its cursor lands; one it removes dis
   // The call arrives: the cursor goes there, and the system enters as it lands.
   await store("store.getState().applyAgentAction({ id: 99, workspaceId: 'demo', ts: Date.now(), agent: 'claude-code', tool: 'edit_systems', kind: 'write', summary: 'Created Search Engine', targets: ['sys_search'], durationMs: 1, status: 'ok' })")
   await expect.poll(() => store("return store.getState().nodeFx.sys_search?.kind"), { timeout: 3000 }).toBe('enter')
-  const dot = (await cursor.locator('.ambio-agent-cursor__dot').boundingBox())!
+  const dot = (await cursor.locator('.ambio-agent-cursor__pointer').boundingBox())!
   const box = (await node.boundingBox())!
   expect(dot.x + dot.width / 2).toBeGreaterThan(box.x - 20)
   expect(dot.x + dot.width / 2).toBeLessThan(box.x + box.width + 20)
@@ -432,48 +425,36 @@ test('a system an agent makes appears where its cursor lands; one it removes dis
   await store("store.getState().applyAgentAction({ id: 100, workspaceId: 'demo', ts: Date.now(), agent: 'claude-code', tool: 'edit_systems', kind: 'write', summary: 'Deleted a system', targets: [arg], durationMs: 1, status: 'ok' })", victim)
   await expect.poll(present, { timeout: 4000 }).toBe(false)
 
-  // A file with no place on the map: the cursor works in the open, its tag
-  // whole and inside the map, never down at the bin or on an unrelated file.
-  await store("store.getState().applyAgentFileStep({ workspaceId: 'demo', threadId: 't-explain', agent: 'claude-code', itemId: 'new', at: Date.now(), phase: 'running', targets: [{ path: '/elsewhere/brand-new.ts', operation: 'add' }] })")
-  const tag = page.getByRole('button', { name: /^Claude, Explain how the canvas draws: Adding brand-new\.ts/ })
-  await expect(tag).toBeVisible()
-  const bin = (await page.getByRole('button', { name: 'Unsorted files' }).boundingBox())!
-  const map = (await page.locator('.ambio-agent-cursors').boundingBox())!
-  await expect.poll(async () => {
-    const t = (await tag.boundingBox())!
-    return t.y + t.height <= map.y + map.height && t.x + t.width <= map.x + map.width && Math.hypot(t.x - bin.x, t.y - bin.y) > 200
-  }, { timeout: 4000 }).toBe(true)
+  // A file with no place on the map: it is named, and the pointer stays where it was.
+  await page.waitForTimeout(1200)
+  const stays = (await cursor.locator('.ambio-agent-cursor__pointer').boundingBox())!
+  await store("store.getState().applyAgentFileStep({ workspaceId: 'demo', threadId: 't-explain', agent: 'claude-code', itemId: 'new', at: Date.now(), phase: 'running', targets: [{ path: '/elsewhere/brand-new.ts', operation: 'read' }] })")
+  await expect(page.getByRole('button', { name: /^Claude, Explain how the canvas draws: Reading brand-new\.ts/ })).toBeVisible()
+  const still = (await cursor.locator('.ambio-agent-cursor__pointer').boundingBox())!
+  expect(Math.abs(still.x - stays.x) + Math.abs(still.y - stays.y)).toBeLessThan(2)
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'cursor-off-map.png') })
 })
 
-test('a fast agent\'s burst plays beat by beat: every change appears with the cursor on it', async () => {
+test('a fast agent\'s burst is gathered into its next stop: every change shows within moments', async () => {
   test.setTimeout(90_000)
   await launch({}, ONE_AT_WORK)
   const store = (code: string, arg?: unknown) => page.evaluate(({ code, arg }) => new Function('store', 'arg', code)((window as any).__ambioGraphStore, arg), { code, arg })
-  // Watch every frame: when a node starts to enter or show an edit, how far is the cursor?
+  // Every node that starts to enter or show an edit.
   await page.evaluate(() => {
     const w = window as any
     w.__reveals = []
     const seen = new Map()
-    const watch = () => {
-      const state = w.__ambioGraphStore.getState()
-      for (const [id, fx] of Object.entries<any>(state.nodeFx)) {
-        if ((fx.kind === 'enter' || fx.kind === 'edit') && seen.get(id) !== fx.key) {
-          seen.set(id, fx.key)
-          const node = document.querySelector(`.react-flow__node[data-id="${id}"]`)?.getBoundingClientRect()
-          const dot = document.querySelector('.ambio-agent-cursor__dot')?.getBoundingClientRect()
-          const distance = node && dot ? Math.max(0, Math.abs(dot.x - (node.x + node.width / 2)) - node.width / 2, Math.abs(dot.y - (node.y + node.height / 2)) - node.height / 2) : -1
-          w.__reveals.push({ id, kind: fx.kind, distance })
-        }
+    w.__ambioGraphStore.subscribe((state: any) => {
+      for (const [id, fx] of Object.entries<any>(state.nodeFx)) if ((fx.kind === 'enter' || fx.kind === 'edit') && seen.get(id) !== fx.key) {
+        seen.set(id, fx.key)
+        w.__reveals.push({ id, kind: fx.kind })
       }
-      requestAnimationFrame(watch)
-    }
-    requestAnimationFrame(watch)
+    })
   })
   const files = await store("return store.getState().files.filter(f => f.systemId).slice(0, 3).map(f => ({ id: f.id, path: f.path, file: f }))")
   const base = await store("return store.getState().systems.find(x => !x.parentId)")
   const step = { workspaceId: 'demo', threadId: 't-explain', agent: 'claude-code' }
-  await store("store.getState().applyAgentFileStep({ ...arg, itemId: 'go', at: Date.now(), targets: [], thought: 'Building fast' })", step)
+  await store("store.getState().applyAgentFileStep({ ...arg, itemId: 'go', at: Date.now(), targets: [], thinking: true })", step)
   // The whole burst lands in about 200 ms, the way a very fast model works.
   for (let index = 0; index < 3; index++) {
     const system = { ...base, id: `sys_fast_${index}`, name: `Fast ${index}`, parentId: null }
@@ -483,11 +464,10 @@ test('a fast agent\'s burst plays beat by beat: every change appears with the cu
     await store("store.getState().applyAgentFileStep({ ...arg.step, itemId: 'e' + arg.index, at: Date.now(), phase: 'running', targets: [{ path: arg.file.path, operation: 'edit' }] })", { step, file, index })
     await store("store.getState().applyDbPatch({ type: 'file:updated', payload: { file: { ...arg.file.file, lineCount: (arg.file.file.lineCount ?? 0) + 9 }, change: 'updated', animate: true } })", { file })
   }
-  // Everything shows, in its turn.
-  await expect.poll(() => page.evaluate(() => (window as any).__reveals.length), { timeout: 30_000 }).toBeGreaterThanOrEqual(6)
-  const reveals = await page.evaluate(() => (window as any).__reveals)
+  // The first stop, then one for all the rest: never a queue acted out long after.
+  await expect.poll(() => page.evaluate(() => new Set((window as any).__reveals.map((item: any) => `${item.kind} ${item.id}`)).size), { timeout: 5_000 }).toBeGreaterThanOrEqual(6)
+  await expect(page.locator('.ambio-agent-cursor')).toHaveCount(1)
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'burst-end.png') })
-  for (const reveal of reveals) expect(reveal.distance, `${reveal.kind} of ${reveal.id} appeared ${reveal.distance}px from the cursor`).toBeLessThan(60)
 })
 
 test('a session on another branch opens its conversation and swaps the Floor to its map', async () => {
@@ -555,24 +535,61 @@ test('the branch menu moves the Floor to another map, saying so clear of the map
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'map-label-dark.png') })
 })
 
-test('a clash a merge left is settled with one choice per system', async () => {
-  await launch({ conflicts: [{
-    into: 'main', from: 'codex/retry-checkout', subject: 'system', id: 'sys_canvas', label: 'Canvas Renderer',
-    keys: ['s/sys_canvas/name'], revision: 'reviewed', ours: 'named Canvas Core', theirs: 'named Canvas Shell',
-  }] })
+const CLASH = (id: string, ours: string, theirs: string) => ({ into: 'main', from: 'codex/retry-checkout', subject: 'file', id, label: id,
+  keys: [`f/${id}`], revision: `r-${id}`, ours: `in ${ours}`, theirs: `in ${theirs}`, oursId: 'sys_canvas', theirsId: 'sys_daemon' })
+const CLASHES = [CLASH('src/GearSection.cs', 'Ridge Settings', 'Gear Panel'), CLASH('src/RiverCurves.cs', 'River Networks', 'Smooth Shorelines'),
+  CLASH('src/RiverFords.cs', 'River Networks', 'Shallow Crossings'), CLASH('src/RiverPlanner.cs', 'River Networks', 'River Planning')]
+
+test('a map clash is settled in the table above the map button, pick by pick or a side at once', async () => {
+  await launch({ conflicts: CLASHES })
   const button = page.locator('button.ambio-floor-branch')
-  await expect(button).toContainText('1 clash to settle')
+  await expect(button).toContainText('4 files to place')
+  const chevron = button.locator('.ambio-chevron')
+  await expect(chevron).toHaveAttribute('data-direction', 'right')
   await button.click()
-  const notice = page.locator('.ambio-branch-notice[data-kind="conflict"]')
-  await expect(notice).toContainText('Map clash')
-  await expect(notice).toContainText('1 change from codex/retry-checkout needs a choice')
-  await expect(notice.getByRole('list', { name: 'Map clashes' })).toContainText('Canvas Renderer')
-  await expect(notice.getByRole('button', { name: /Keep main's named Canvas Core/ })).toBeVisible()
+  // It faces what it opened, above it.
+  await expect(chevron).toHaveAttribute('data-direction', 'up')
+  const table = page.getByRole('table', { name: 'Map clash between main and codex/retry-checkout' })
+  await expect(table.getByRole('row')).toHaveCount(5)
+  expect((await table.boundingBox())!.y).toBeLessThan((await button.boundingBox())!.y)
+  const fords = table.getByRole('row').filter({ hasText: 'RiverFords.cs' })
+  await fords.getByRole('button', { name: 'Shallow Crossings' }).click()
+  await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'main', actor: { kind: 'human' }, choices: [{ keys: ['f/src/RiverFords.cs'], revision: 'r-src/RiverFords.cs', choice: 'theirs' }] }])
+  // What was picked stays, highlighted, while the rest waits.
+  await expect(fords.getByRole('button', { name: 'Shallow Crossings' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(button).toContainText('3 files to place')
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'map-clash.png') })
-  await notice.getByRole('button', { name: /Take codex\/retry-checkout's named Canvas Shell/ }).click()
-  await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'main', keys: ['s/sys_canvas/name'], revision: 'reviewed', choice: 'theirs' }])
-  await expect(notice).toHaveCount(0)
-  await expect(button).toHaveCount(0)
+  await table.getByRole('button', { name: "Take all of main's" }).click()
+  await expect.poll(() => resolveRequests.length).toBe(2)
+  expect((resolveRequests[1] as { choices: unknown[] }).choices).toHaveLength(3)
+  await expect(button).not.toContainText('to place')
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(table).toHaveCount(0)
+})
+
+test('a map clash is given to a conversation, with the clash attached and the request written', async () => {
+  await launch({ conflicts: CLASHES })
+  const button = page.locator('button.ambio-floor-branch')
+  await button.click()
+  await page.getByRole('button', { name: 'Give to an agent' }).click()
+  const menu = page.getByRole('menu', { name: 'Give to an agent' })
+  // Whoever made the branch comes first.
+  await expect(menu.getByRole('menuitem').first()).toHaveText(/Retry failed checkout payments.*made this branch/)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'map-clash-give.png') })
+  await menu.getByRole('menuitem').first().click()
+  const panel = page.getByRole('complementary', { name: 'Agent inbox' })
+  await expect(panel.getByRole('heading', { name: 'Retry failed checkout payments' })).toBeVisible()
+  await expect(panel.locator('.ambio-inbox__chip-open').filter({ hasText: 'Map clash, 4 files' })).toBeVisible()
+  await expect(panel.getByRole('textbox').first()).toHaveValue("Place these files where they belong. Ask me if you can't tell.")
+  await expect(page.getByRole('table')).toHaveCount(0)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'map-clash-given.png') })
+  // The chip opens the table again; taken off, it can be attached from the box like any context.
+  await panel.locator('.ambio-inbox__chip-open').filter({ hasText: 'Map clash' }).click()
+  await expect(page.getByRole('table')).toBeVisible()
+  await panel.getByRole('button', { name: 'Remove Map clash, 4 files from message' }).click()
+  await panel.getByRole('button', { name: /Attach/ }).first().click()
+  await panel.getByRole('option', { name: /Map clash, 4 files/ }).click()
+  await expect(panel.locator('.ambio-inbox__chip-open').filter({ hasText: 'Map clash, 4 files' })).toBeVisible()
 })
 
 test('a nested recovery and conflict target the exact reviewed version', async () => {
@@ -584,9 +601,8 @@ test('a nested recovery and conflict target the exact reviewed version', async (
   const recovery = page.locator('.ambio-branch-notice[data-kind="gone"]').filter({ hasText: 'Later draft' })
   await recovery.getByRole('button', { name: 'Bring them in' }).click()
   await expect.poll(() => mergeRequests).toEqual([{ workspaceId: 'demo', branch: 'web / previous checkout', revision: 'version-1' }])
-  const conflict = page.locator('.ambio-branch-notice[data-kind="conflict"]')
-  await conflict.getByRole('button', { name: /Keep api \/ main's named Payments/ }).click()
-  await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'api / main', keys: ['s/sys_daemon/name'], revision: 'api-version', choice: 'ours' }])
+  await page.getByRole('table').getByRole('button', { name: 'Named Payments' }).click()
+  await expect.poll(() => resolveRequests).toEqual([{ workspaceId: 'demo', into: 'api / main', actor: { kind: 'human' }, choices: [{ keys: ['s/sys_daemon/name'], revision: 'api-version', choice: 'ours' }] }])
 })
 
 test('a background merge failure is visible without claiming success', async () => {

@@ -28,7 +28,12 @@ func TestNotesUseScopedNativeLayoutTransactions(t *testing.T) {
 	// The same sheet transaction handles its own note and Floor context geometry.
 	_, err = ApplySheetLayoutBatch(database, first.ID, "ws", []SheetLayout{{NodeID: "note:" + sheet.ID, NodeType: "note", ParentNodeID: &owner, ParentNodeType: &kind, PositionX: 40, PositionY: 110, Width: 260, Height: 180, Scale: 1, InteriorScale: 1}, {NodeID: layout.NodeID, NodeType: "note", ParentNodeID: &owner, ParentNodeType: &kind, PositionX: 60, PositionY: 120, Width: 260, Height: 180, Scale: 1, InteriorScale: 1}})
 	must(t, err)
-	if _, err = ApplyFloorLayoutBatch(database, "ws", []FloorLayout{{NodeID: "note:" + sheet.ID, NodeType: "note", Width: 260, Height: 180, Scale: 1}}); err == nil {
+	if _, err = ApplyFloorLayoutBatch(database, "ws", []FloorLayout{{NodeID: "note:" + sheet.ID, NodeType: "note", Width: 260, Height: 180, Scale: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	var leaked int
+	must(t, database.QueryRow(`SELECT count(*) FROM floor_layouts WHERE node_id=?`, "note:"+sheet.ID).Scan(&leaked))
+	if leaked != 0 {
 		t.Fatal("sheet note leaked into Floor layout")
 	}
 	if _, err = ApplySheetLayoutBatch(database, second.ID, "ws", []SheetLayout{{NodeID: "note:" + sheet.ID, NodeType: "note", Width: 260, Height: 180, Scale: 1}}); err == nil {

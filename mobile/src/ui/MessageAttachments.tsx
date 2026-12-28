@@ -181,11 +181,11 @@ export const MessageAttachments = memo(function MessageAttachments(props: (Props
       })}
     </View>}
     {items.map((item, position) => !isPhoto(item) && (
-      <Pressable key={position} disabled={props.local} accessibilityRole="button" accessibilityLabel={`Open ${item.label}`} onPress={() => open(position)}
+      <Pressable key={position} disabled={props.local || item.kind === 'clash'} accessibilityRole={item.kind === 'clash' ? 'text' : 'button'} accessibilityLabel={item.kind === 'clash' ? item.label : `Open ${item.label}`} onPress={() => open(position)}
         style={[styles.file, { backgroundColor: palette.onAccent + '16' }]}>
-        <Icon name="document" color={palette.onAccent} />
+        <Icon name={item.kind === 'clash' ? 'branch' : 'document'} color={palette.onAccent} />
         <Text numberOfLines={1} ellipsizeMode="middle" style={{ color: palette.onAccent, flex: 1, fontSize: 15 }}>{item.label}</Text>
-        <Icon name="next" size={12} color={palette.onAccent} />
+        {item.kind !== 'clash' && <Icon name="next" size={12} color={palette.onAccent} />}
       </Pressable>
     ))}
     {!props.local && start !== undefined && <Gallery {...props} start={start} close={() => open(undefined)} />}

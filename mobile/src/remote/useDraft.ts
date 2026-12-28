@@ -6,19 +6,33 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import type { Reply } from '@shared/remote/messages.ts'
 import type { SourceRef } from '@shared/remote/explorer.ts'
 
-interface Draft { text: string; reply?: Reply; file?: SourceRef }
+interface Draft {
+  text: string; reply?: Reply; file?: SourceRef
+  /** Map clashes going with it, as references (@shared/mapClash.ts). */
+  clashes?: string[]
+}
+
+const draftKey = (workspace: string, conversation?: string, fork?: string) => 'draft-' + bytesToHex(sha256(utf8ToBytes(JSON.stringify([workspace, conversation, fork]))))
+
+/** Adds to a conversation's draft before its screen opens. Words already there stay, above the new ones. */
+export function addToDraft(host: string, workspace: string, conversation: string | undefined, { text, clashes }: Required<Pick<Draft, 'text' | 'clashes'>>) {
+  const key = draftKey(workspace, conversation)
+  const draft = load(host, key, '')
+  const words = draft.text.trim()
+  writeDraft(host, key, JSON.stringify({ ...draft, text: words.includes(text) ? draft.text : words ? words + '\n\n' + text : text, clashes }))
+}
 
 function load(host: string, key: string, initial: string): Draft {
   try {
     const saved = readDraft(host, key)
     const draft = saved && JSON.parse(saved)
-    if (typeof draft?.text === 'string' && (!draft.file || typeof draft.file.relPath === 'string') && (!draft.reply || (typeof draft.reply.author === 'string' && typeof draft.reply.text === 'string'))) return draft
+    if (typeof draft?.text === 'string' && (!draft.file || typeof draft.file.relPath === 'string') && (!draft.clashes || Array.isArray(draft.clashes)) && (!draft.reply || (typeof draft.reply.author === 'string' && typeof draft.reply.text === 'string'))) return draft
   } catch { /* ignore incomplete writes */ }
   return { text: initial }
 }
 
 export function useDraft(host: string, workspace: string, conversation?: string, fork?: { id: string; initial: string }) {
-  const key = useMemo(() => 'draft-' + bytesToHex(sha256(utf8ToBytes(JSON.stringify([workspace, conversation, fork?.id])))),
+  const key = useMemo(() => draftKey(workspace, conversation, fork?.id),
     [workspace, conversation, fork?.id])
   const [entry, setEntry] = useState(() => ({ host, key, draft: load(host, key, fork?.initial ?? '') }))
   if (entry.key !== key || entry.host !== host) setEntry({ host, key, draft: load(host, key, fork?.initial ?? '') })
@@ -31,7 +45,7 @@ export function useDraft(host: string, workspace: string, conversation?: string,
     const flush = () => {
       clearTimeout(timer)
       if (!pending) return
-      writeDraft(host, key, pending.text || pending.file || pending.reply || fork?.initial ? JSON.stringify(pending) : undefined)
+      writeDraft(host, key, pending.text || pending.file || pending.clashes?.length || pending.reply || fork?.initial ? JSON.stringify(pending) : undefined)
       pending = undefined
     }
     return {

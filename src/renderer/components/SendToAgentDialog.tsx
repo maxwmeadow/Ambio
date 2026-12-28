@@ -12,6 +12,9 @@ import { useGraphStore } from '../store/graphStore'
 import { ConversationFind, type ConversationMatch } from './ConversationFind'
 import { useSheetStore, loadedTurns, loadEarlierInbox, refreshInbox, showInboxThreads, cancelInboxMessage, deleteInboxConversation, type CanvasMessage } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
+import { carriesClash, clashBranch } from '../../shared/mapClash'
+import { liveConflicts } from './branchMapModel'
+import { useBranchMapStore } from '../store/branchMapStore'
 import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, turnLabel, conversations, listedConversations, requestText, turnRequest, forkedNote, forkTranscript } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
 import { InboxIcon } from './InboxIcon'
@@ -304,7 +307,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       // A gesture that needs the code to change arrives with its instruction
       // written (docs/PRODUCT.md §2); a draft already here is kept above it.
       const drafted = detail?.note
-      if (drafted) setNote(current => current.trim() ? `${current.trimEnd()}\n\n${drafted}` : drafted)
+      if (drafted) setNote(current => current.includes(drafted) ? current : current.trim() ? `${current.trimEnd()}\n\n${drafted}` : drafted)
       const checks = detail?.codeFitFileIds
       if (checks?.length) setCodeFitFileIds(current => [...new Set([...current, ...checks])])
     }
@@ -393,7 +396,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       const cards = permissions.filter(request => request.conversationId === chatThreadId(entry.id))
       return {
         id: entry.id, title: entry.title, agent: 'ambio-chat', startedAt: conversation?.createdAt ?? entry.lastAt, lastAt: entry.lastAt,
-        working: conversation?.state === 'working', failed: conversation?.state === 'failed', unread: !!entry.unread,
+        settling: chat.settling.has(entry.id), working: conversation?.state === 'working', failed: conversation?.state === 'failed', unread: !!entry.unread,
         needs: (conversation?.state === 'waiting' ? 1 : 0) + cards.length, questions: asksOf(chatThreadId(entry.id)), rootPath: conversation?.rootPath,
         asking: cards[0]?.title, parentId: startedBy.get(entry.id),
       }
@@ -409,7 +412,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       startedAt: item?.startedAt ?? entry.lastAt, lastAt: Math.max(entry.lastAt, entry.replyAt),
       working: run ? runWorking(run) : entry.active, failed: !!run && !runWorking(run) && entry.active && (run.state === 'failed' || run.state === 'launch-failed'),
       unread: !!entry.unread, needs: cards.length, questions: asksOf(entry.id),
-      rootPath: run?.rootPath,
+      rootPath: run?.rootPath, settling: carriesClash(lastTurn?.selection),
       asking: cards[0]?.title, parentId: startedBy.get(entry.id),
     }
   })
@@ -481,12 +484,20 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       if (currentThreadId === id) { setThreadId(null); setChatActiveId(null) }
     } finally { setSending(false) }
   }
-  const latestDelete = useRef(deleteConversation)
-  latestDelete.current = deleteConversation
+  // Any conversation's turn, a teammate's included, not only the open one's.
+  const stopConversation = async (id: string) => {
+    try {
+      if (chat.conversations.some(item => item.id === id)) { await chat.stop(id); return }
+      const run = delivery.runs.filter(item => (item.threadId ?? item.messageId) === id && runWorking(item)).sort((a, b) => b.startedAt - a.startedAt)[0]
+      if (run && await delivery.stop(run)) await cancelInboxMessage(graph.workspaceId, run.messageId)
+    } catch (error) { setError(sendError(error)) }
+  }
+  const panelActions = useRef({ deleteConversation, stopConversation })
+  panelActions.current = { deleteConversation, stopConversation }
   useEffect(() => {
-    const remove = (id: string) => latestDelete.current(id)
-    useAgentSessionStore.setState({ remove })
-    return () => { if (useAgentSessionStore.getState().remove === remove) useAgentSessionStore.setState({ remove: null }) }
+    const remove = (id: string) => panelActions.current.deleteConversation(id), stop = (id: string) => panelActions.current.stopConversation(id)
+    useAgentSessionStore.setState({ remove, stop })
+    return () => { if (useAgentSessionStore.getState().remove === remove) useAgentSessionStore.setState({ remove: null, stop: null }) }
   }, [])
   useEffect(() => { setEditingQueued(null) }, [currentThreadId, isOpen])
   const currentEntry = everyEntry.find(entry => entry.id === currentThreadId)
@@ -973,6 +984,11 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
 
   if (!visible) return null
   const focus = (ref: string) => {
+    if (clashBranch(ref) !== null) {
+      if (liveConflicts(useBranchMapStore.getState().view).length) useBranchMapStore.setState({ mattersOpen: true })
+      else setError('This map clash is already settled.')
+      return
+    }
     const target = referenceTarget(ref)
     // Lines of code open in the editor there; files, systems and plans are shown on the map.
     const lines = referenceLines(ref)
@@ -1033,14 +1049,14 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     return refs.length > 0 && <div className="ambio-inbox__targets">{refs.map(ref => {
     const outside = attachmentOf(ref)
     const label = outside?.label ?? referenceTarget(ref).label
-    const icon = outside ? (outside.kind === 'folder' ? 'folder' : outside.kind === 'image' ? 'image' : outside.kind === 'text' ? 'text' : 'file') : referenceLines(ref) ? 'code' : 'canvas'
+    const icon = outside ? (outside.kind === 'folder' ? 'folder' : outside.kind === 'image' ? 'image' : outside.kind === 'text' ? 'text' : 'file') : referenceLines(ref) ? 'code' : clashBranch(ref) !== null ? 'map' : 'canvas'
     const image = outside?.kind === 'image'
     const open = () => image ? setViewing({ images, start: images.findIndex(item => item.path === outside!.path) })
       : outside ? void window.ambio.openAttachment(outside.path).catch(cause => setError(cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(cause)))
       : focus(ref)
     return <FileChip key={ref} kind={outside?.kind} label={label} path={outside?.path} open={open} editable={editable}>
       <button type="button" className="ambio-inbox__chip-open" onClick={open}
-        title={image ? `View ${label}${editable ? `. ${imageDeliveryHint(hostId, deliveryHost?.label ?? 'The agent')}` : ''}` : outside ? `Open ${outside.path}` : referenceLines(ref) ? 'Open these lines' : 'Show on canvas'}>
+        title={image ? `View ${label}${editable ? `. ${imageDeliveryHint(hostId, deliveryHost?.label ?? 'The agent')}` : ''}` : outside ? `Open ${outside.path}` : referenceLines(ref) ? 'Open these lines' : clashBranch(ref) !== null ? 'Open the map clash' : 'Show on canvas'}>
         {image ? <AttachmentThumbnail path={outside!.path} /> : <InboxIcon name={icon} size={12} />}<span>{label}</span>
       </button>
       {editable && <button type="button" className="ambio-inbox__chip-remove" disabled={locked} aria-label={`Remove ${label} from message`} title={`Remove ${label} from message`} onClick={() => removeFromMessage(ref)}>

@@ -44,6 +44,9 @@ type FloorLayoutBatchResult struct {
 	// as they were before, so the writer's Undo can put them back exactly.
 	// Their new state is in Layouts.
 	ReflowedBefore []FloorLayout `json:"reflowedBefore,omitempty"`
+	// Skipped are rows not saved because what they are about, or the frame
+	// they name, is gone. Layouts carries the saved row of any that has one.
+	Skipped []FloorLayoutRef `json:"skipped,omitempty"`
 }
 
 func GetFloorLayouts(db Reader, workspaceID string) ([]FloorLayout, error) {
@@ -138,6 +141,10 @@ func RemoveFloorLayouts(database *sql.DB, workspaceID string, refs []FloorLayout
 	return tx.Commit()
 }
 
+//
+// A row about something that went while the save was on its way (an agent
+// deleted the system it was in, say) is skipped and the rest are saved: one
+// removal must not cost everybody else's places. Skipped names those rows.
 func ApplyFloorLayoutBatch(db *sql.DB, workspaceID string, updates []FloorLayout) (*FloorLayoutBatchResult, error) {
 	if len(updates) == 0 {
 		return nil, fmt.Errorf("at least one layout is required")
@@ -147,14 +154,64 @@ func ApplyFloorLayoutBatch(db *sql.DB, workspaceID string, updates []FloorLayout
 		return nil, err
 	}
 	defer tx.Rollback()
+	updates, skipped, err := splitGoneLayouts(tx, workspaceID, updates)
+	if err != nil {
+		return nil, err
+	}
 	result, err := applyFloorLayoutBatch(tx, workspaceID, updates)
 	if err != nil {
 		return nil, err
+	}
+	result.Skipped = skipped
+	if len(skipped) > 0 {
+		saved, err := loadLayoutRows(tx, workspaceID)
+		if err != nil {
+			return nil, err
+		}
+		for _, ref := range skipped {
+			if row, ok := saved[layoutKey(ref.NodeType, ref.NodeID)]; ok {
+				result.Layouts = append(result.Layouts, row)
+			}
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+// splitGoneLayouts takes out the rows whose node, or the frame they sit in, is
+// no longer on the map.
+func splitGoneLayouts(tx *sql.Tx, workspaceID string, updates []FloorLayout) ([]FloorLayout, []FloorLayoutRef, error) {
+	here := map[string]bool{}
+	exists := func(nodeType, nodeID string) (bool, error) {
+		key := layoutKey(nodeType, nodeID)
+		if known, ok := here[key]; ok {
+			return known, nil
+		}
+		ok, err := nodeBelongsToWorkspace(tx, workspaceID, nodeType, nodeID)
+		here[key] = ok
+		return ok, err
+	}
+	kept, skipped := make([]FloorLayout, 0, len(updates)), []FloorLayoutRef{}
+	for _, u := range updates {
+		ok, err := exists(u.NodeType, u.NodeID)
+		if err == nil && ok && u.ParentNodeID != nil && u.ParentNodeType != nil {
+			// What cannot be a frame at all is refused with the batch, below.
+			if *u.ParentNodeType == "system" || *u.ParentNodeType == "infra" {
+				ok, err = exists(*u.ParentNodeType, *u.ParentNodeID)
+			}
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if ok {
+			kept = append(kept, u)
+		} else {
+			skipped = append(skipped, FloorLayoutRef{NodeID: u.NodeID, NodeType: u.NodeType})
+		}
+	}
+	return kept, skipped, nil
 }
 
 func applyFloorLayoutBatch(tx *sql.Tx, workspaceID string, updates []FloorLayout) (*FloorLayoutBatchResult, error) {

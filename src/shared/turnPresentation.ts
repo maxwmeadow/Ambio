@@ -58,11 +58,16 @@ export const deliveryWorkItems = (events: DeliveryEvent[], offset = 0, runId?: s
   })
 
 /** Ambio chat's message parts as work items. Its to-do list has its own place, beside the client. */
+/** A chat tool step's words, as every other agent's steps are written. */
+export function chatToolText(tool: string | undefined, target: string | undefined): string {
+  const name = tool?.startsWith('ambio_') ? `Ambio · ${tool.slice('ambio_'.length)}` : tool ?? 'Tool'
+  return target ? `${name} · ${target}` : name
+}
+
 export const chatWorkItems = (parts: ChatPart[]): WorkItem[] => parts.filter(part => !isTodoTool(part.tool)).map(part => {
   if (part.kind !== 'tool') return { key: part.id, kind: part.kind === 'reasoning' ? 'thinking' : 'text', text: part.text, live: part.live }
   // The driver label's own form (`Ambio · tool · target`), which toolRow reads.
-  const name = part.tool?.startsWith('ambio_') ? `Ambio · ${part.tool.slice('ambio_'.length)}` : part.tool ?? 'Tool'
-  return { key: part.id, kind: 'tool', text: part.toolTarget ? `${name} · ${part.toolTarget}` : name, status: part.state, input: part.input, output: part.text, fileTargets: part.fileTargets }
+  return { key: part.id, kind: 'tool', text: chatToolText(part.tool, part.toolTarget), status: part.state, input: part.input, output: part.text, fileTargets: part.fileTargets }
 })
 
 /** A host turn's items, as the phone and the remote protocol carry them, as work items. */

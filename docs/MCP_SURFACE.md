@@ -89,7 +89,7 @@ in the surface for exactly that reason.
 | Tool | Absorbs |
 |---|---|
 | `get_architecture` | outline, find, system, cross_dependencies, infra, infra_catalog, changes, branches |
-| `edit_systems` | create, update, delete, assign, merge, bulk |
+| `edit_systems` | create, update, delete, assign, merge, bulk, settle |
 | `edit_infra` | create, update, delete, connect, contents, require, decide, record |
 | `edit_sheet` | list, get, create, draw, add, move, rename, remove, connect, note, compare, bind, apply_nesting |
 | `investigation` | run, conclude, note - see INVESTIGATIONS.md |

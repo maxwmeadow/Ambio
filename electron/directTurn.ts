@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { attachmentOf } from '../src/shared/attachments.ts'
+import { clashBranch, clashBrief, type MapClash } from '../src/shared/mapClash.ts'
 import type { DeliveryEvent } from '../src/shared/agentDelivery.ts'
 import { TITLE_INSTRUCTION } from '../src/shared/conversationTitle.ts'
 import { IMAGE_INSTRUCTION } from '../src/shared/agentMessageFormat.ts'
@@ -32,6 +33,8 @@ export interface TurnRequest {
   /** Sent with /plan: the agent plans without changing files. */
   plan?: boolean
   selection?: string
+  /** Clashes on the project's maps now, for a message that carries one (src/shared/mapClash.ts). */
+  clashes?: readonly MapClash[]
   sheetId?: string | null
   sentSheetName?: string
   /** The sheet and build spec sent with the request, in full. */
@@ -57,7 +60,9 @@ const CONTEXT_LIMIT = 60_000
 const PLAN_LEAD_IN = 'Plan this first, without changing any files. Draw the plan on an Ambio sheet when that helps them review it, then tell them what to look at and wait for their go-ahead.'
 
 /** What a reference on the map or from this computer says, as a line for the agent. */
-function describeTarget(reference: string): string {
+function describeTarget(reference: string, clashes: readonly MapClash[] = []): string {
+  const branch = clashBranch(reference)
+  if (branch !== null) return clashBrief(clashes, branch)
   const attached = attachmentOf(reference)
   if (attached) {
     if (attached.kind === 'text') {
@@ -78,10 +83,10 @@ function describeTarget(reference: string): string {
   } catch { return `- ${reference}` }
 }
 
-function targets(selection?: string): string[] {
+function targets(selection?: string, clashes?: readonly MapClash[]): string[] {
   let references: unknown
   try { references = JSON.parse(selection || '[]') } catch { return [] }
-  return Array.isArray(references) ? references.filter((item): item is string => typeof item === 'string').map(describeTarget) : []
+  return Array.isArray(references) ? references.filter((item): item is string => typeof item === 'string').map(reference => describeTarget(reference, clashes)) : []
 }
 
 function earlierTurns(turns: EarlierTurn[], omitted = 0): string {
@@ -143,7 +148,7 @@ export function directTurnPrompt(request: TurnRequest, place: { withConversation
   // needs a heading, and so does one that starts with "/": a command the person
   // called has already gone first, and the request must not read as another.
   parts.push(parts.length || asked.startsWith('/') ? `## Request\n\n${asked}` : asked)
-  const attached = targets(request.selection)
+  const attached = targets(request.selection, request.clashes)
   if (attached.length) parts.push(`## Attached\n\nRead each of these; files and folders may be outside the project.\n\n${attached.join('\n')}`)
   if (request.context?.trim()) {
     const context = sentSheetText(request.context.trim())

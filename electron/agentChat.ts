@@ -16,7 +16,10 @@ import { ChatProviderProxy } from './chatProviderProxy.ts'
 import { mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
+import { stepWork } from '../src/shared/agentWork.ts'
 import { nativeFileTargets, patchFileTargets, scopedFileTargets } from './agentFileTargets.ts'
+import { shellCommand } from './agentDrivers.ts'
+import { chatToolText } from '../src/shared/turnPresentation.ts'
 import { hideTitle, TITLE_INSTRUCTION } from '../src/shared/conversationTitle.ts'
 import { characters, CHAT_INPUT_LIMIT } from '../src/shared/messageLimits.ts'
 import { forkedRequest } from '../src/shared/conversationFork.ts'
@@ -174,6 +177,12 @@ export function chatInstructionFiles(rootPath: string): string[] {
   return [join(rootPath, found ?? INSTRUCTION_FILES[0])]
 }
 
+/** What a tool step was about, in the words its row shows. */
+function chatToolTarget(part: Json): string | undefined {
+  const input = part.state?.input
+  return [input?.command, input?.query, input?.pattern, part.state?.title].find(value => typeof value === 'string' && value.trim())
+}
+
 function chatFileTargets(part: Json, root: string) {
   const files = part.tool === 'apply_patch' ? part.state?.metadata?.files : undefined
   const patches = Array.isArray(files) ? patchFileTargets(files.map(file => ({ path: file?.filePath ?? file?.path, kind: file?.type }))) : []
@@ -200,7 +209,7 @@ export function normalizeChatMessages(messages: Json[], root?: string): ChatMess
       if (part.type === 'tool') {
         const files = root ? chatFileTargets(part, root) : []
         const input = part.state?.input
-        const target = [input?.command, input?.query, input?.pattern, part.state?.title].find(value => typeof value === 'string' && value.trim())
+        const target = chatToolTarget(part)
         return [{ id: part.id, kind: 'tool', tool: part.tool, state: part.state?.status, text: String(part.state?.output ?? part.state?.error ?? '').slice(0, 60000),
           ...(target ? { toolTarget: target.slice(0, 2000) } : {}), ...(input && Object.keys(input).length ? { input: JSON.stringify(input, null, 2).slice(0, 8000) } : {}),
           ...(part.tool === 'todowrite' && part.state?.status === 'completed' ? { todos: todoList(input?.todos) } : {}),
@@ -514,10 +523,12 @@ export class AgentChat {
               const targets = chatFileTargets(part, conversation.rootPath)
               const previous = runtime.fileSteps.get(part.id)
               const signature = JSON.stringify([phase, targets])
-              if (signature === previous || (!previous && (phase === 'failed' || !targets.length))) continue
+              if (signature === previous) continue
+              const work = stepWork({ text: chatToolText(part.tool, chatToolTarget(part) ?? part.state?.input?.op ?? part.state?.input?.scope), ...shellCommand(part.state?.input), targets }, conversation.rootPath)
+              if (!previous && (phase === 'failed' || !work)) continue
               runtime.fileSteps.set(part.id, signature)
               if (runtime.fileSteps.size > 2000) runtime.fileSteps.delete(runtime.fileSteps.keys().next().value!)
-              this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: Date.now(), targets, agent: 'ambio-chat',
+              this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: Date.now(), targets, ...(work ? { work } : {}), agent: 'ambio-chat',
                 rootPath: conversation.rootPath, ...(conversation.mappingAttemptId ? { mapping: true } : {}), ...(phase === 'completed' ? {} : { phase }) })
             } else if (event.type === 'message.part.delta' && properties?.field === 'text') {
               const part = runtime.liveText.get(properties.partID) ?? { sessionID: properties.sessionID, messageID: properties.messageID, text: '' }

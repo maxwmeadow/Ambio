@@ -95,13 +95,13 @@ test('setup mapping draws no cursor on the Floor; other agents still do', () => 
     store.applyAgentFileStep({ workspaceId: 'w', threadId: 'map', itemId: 'i1', at: 1, agent: 'antigravity', mapping: true, targets: [{ path: 'a.js', operation: 'read' }] })
     store.applyAgentAction({ id: 1, workspaceId: 'w', ts: 1, agent: 'antigravity', tool: 'edit_systems', kind: 'plan', summary: '', targets: ['api'], durationMs: 0, status: 'ok', mapping: true })
     assert.deepEqual(useGraphStore.getState().agentCursors, {})
-    // performAgentAction is what a timeline beat plays.
-    store.performAgentAction({ id: 2, workspaceId: 'w', ts: 2, agent: 'codex', tool: 'get_architecture', kind: 'read', summary: '', targets: ['api'], durationMs: 0, status: 'ok' })
+    store.applyAgentAction({ id: 2, workspaceId: 'w', ts: 2, agent: 'codex', tool: 'get_architecture', kind: 'read', summary: '', targets: ['api'], durationMs: 0, status: 'ok' })
     assert.equal(Object.keys(useGraphStore.getState().agentCursors).length, 1)
+    useGraphStore.setState({ currentProject: null, agentCursors: {} })
   })
 })
 
-test('an agent\'s change plays on its timeline: it waits while the cursor flies and shows as it lands', async () => {
+test('an agent\'s change waits while its pointer flies there and shows as it lands', async () => {
   const { markCursorArrived, markCursorMoving } = await import('../canvas/cursorArrivals.ts')
   globalThis.window ??= globalThis
   reset()
@@ -112,14 +112,14 @@ test('an agent\'s change plays on its timeline: it waits while the cursor flies 
   useGraphStore.getState().applyDbPatch(edit(10))
   assert.equal(useGraphStore.getState().files[0].lineCount, 10)
 
-  // The agent edits a.js: its beat starts and the cursor sets off.
+  // The agent edits a.js: its pointer sets off.
   useGraphStore.getState().applyAgentFileStep({ workspaceId: 'w', threadId: 't', agent: 'codex', itemId: 'e', at: Date.now(), phase: 'running', targets: [{ path: '/a.js', operation: 'edit' }] })
-  await wait(30)
+  await wait(250)
   assert.deepEqual(useGraphStore.getState().agentCursors['thread:t'].targets, ['f1'])
   markCursorMoving('thread:t')
   useGraphStore.getState().applyDbPatch(edit(20))
   await wait(150)
-  assert.equal(useGraphStore.getState().files[0].lineCount, 10, 'held while the cursor flies')
+  assert.equal(useGraphStore.getState().files[0].lineCount, 10, 'held while the pointer flies')
   // It lands: the edit shows there.
   markCursorArrived('thread:t', ['f1'])
   await wait(150)

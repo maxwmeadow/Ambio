@@ -263,6 +263,7 @@ func (s *Server) applyMeaningAt(
 			jsonError(w, err.Error(), meaningStatus(err))
 			return db.MeaningResult{}, false
 		}
+		s.settlePlacedFiles(sqlDB, workspaceID, target.key, edits)
 		// Another branch's map: the Floor is not drawn from it.
 		return result, true
 	}
@@ -276,6 +277,9 @@ func (s *Server) applyMeaningAt(
 		return db.MeaningResult{}, false
 	}
 	s.broadcastMeaning(sqlDB, workspaceID, result)
+	if state, err := db.GetBranchMapState(sqlDB, workspaceID); err == nil && state != nil {
+		s.settlePlacedFiles(sqlDB, workspaceID, state.LiveBranch, edits)
+	}
 	result.CodeFit = codeFitAfter(sqlDB, workspaceID, result)
 	return result, true
 }

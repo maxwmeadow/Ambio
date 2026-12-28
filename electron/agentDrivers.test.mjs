@@ -136,11 +136,11 @@ test('Claude Code tool calls become one item each, completed by their result (2.
   const result = (content, extra = {}) => readClaudeMessage({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [content] }, ...extra }).events
   // A command: running, then its output and exit code; a failure reports "Exit code N".
   assert.deepEqual(use({ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'echo hi && exit 3' } }),
-    { id: 'claude:b1', kind: 'tool', text: 'Bash · echo hi && exit 3', status: 'inProgress' })
+    { id: 'claude:b1', kind: 'tool', text: 'Bash · echo hi && exit 3', status: 'inProgress', command: 'echo hi && exit 3' })
   assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'b1', is_error: true, content: 'Exit code 3\nhi' }),
-    [{ id: 'claude:b1', kind: 'tool', text: 'Bash · echo hi && exit 3', status: 'failed', output: 'hi', exitCode: 3 }])
+    [{ id: 'claude:b1', kind: 'tool', text: 'Bash · echo hi && exit 3', status: 'failed', command: 'echo hi && exit 3', output: 'hi', exitCode: 3 }])
   use({ type: 'tool_use', id: 'b2', name: 'Bash', input: { command: 'ls' } })
-  assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'b2', content: [{ type: 'text', text: 'a.txt' }] })[0], { id: 'claude:b2', kind: 'tool', text: 'Bash · ls', status: 'completed', output: 'a.txt', exitCode: 0 })
+  assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'b2', content: [{ type: 'text', text: 'a.txt' }] })[0], { id: 'claude:b2', kind: 'tool', text: 'Bash · ls', status: 'completed', command: 'ls', output: 'a.txt', exitCode: 0 })
   // An edit shows what it means to change, then the patch Claude applied.
   assert.match(use({ type: 'tool_use', id: 'e1', name: 'Edit', input: { file_path: 'notes.txt', old_string: 'beta', new_string: 'gamma' } }).diff, /-beta\n\+gamma/)
   const edited = result({ type: 'tool_result', tool_use_id: 'e1', content: 'The file notes.txt has been updated successfully.' },
@@ -224,7 +224,7 @@ test('each host\'s output is read for its session and for what the agent is doin
   const codex = agentDriver('codex')
   assert.equal(codex.read(JSON.stringify({ type: 'thread.started', thread_id: 't1' })).sessionId, 't1')
   assert.deepEqual(codex.read(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Done.' } })).events, [{ kind: 'text', text: 'Done.' }])
-  assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'go test ./...' } })).events, [{ kind: 'tool', text: 'Shell · go test ./...', status: 'inProgress' }])
+  assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'go test ./...' } })).events, [{ kind: 'tool', text: 'Shell · go test ./...', status: 'inProgress', command: 'go test ./...' }])
   assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'mcp_tool_call', server: 'ambio', tool: 'get_inbox' } })).events, [{ kind: 'tool', text: 'Ambio · get_inbox' }])
   assert.equal(codex.read(JSON.stringify({ type: 'turn.failed', error: { message: 'quota' } })).events[0].text, 'quota')
 
@@ -673,4 +673,15 @@ test('Codex’s memory follows the person’s choice, except while it maps the p
 test('Claude Code says which exact model a turn runs with', () => {
   const read = readClaudeMessage({ type: 'system', subtype: 'init', session_id: 's1', model: 'claude-opus-5-5' })
   assert.deepEqual([read.sessionId, read.usedModel], ['s1', 'claude-opus-5-5'])
+})
+
+test('every message of a conversation tells Ambio which conversation it is', () => {
+  // Without it, map calls from a second message on belonged to nobody, and drew a second pointer.
+  const mcp = { command: 'archd', args: [] }
+  for (const host of ['claude-code', 'codex']) {
+    const plan = deliveryPlan(host, mcp, 'ws', 'p', { messageId: 'message-2', threadId: 'thread-1', resume: 'session-1' })
+    const said = JSON.stringify(plan)
+    assert.match(said, /AMBIO_THREAD_ID[^,}]*thread-1/, host)
+    assert.doesNotMatch(said, /AMBIO_THREAD_ID[^,}]*message-2/, host)
+  }
 })

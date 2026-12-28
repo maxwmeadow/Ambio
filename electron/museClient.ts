@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { endedState } from './backgroundTasks.ts'
 import { toolInput, type AcpTurn, type AcpOutcome } from './acpClient.ts'
 import { fit, museForm } from './acpQuestions.ts'
-import { PROSE_MAX, prose, thoughts } from './agentDrivers.ts'
+import { PROSE_MAX, prose, shellCommand, thoughts } from './agentDrivers.ts'
 import { nativeFileTargets } from './agentFileTargets.ts'
 import { attachedImagesNote, inlineImage } from './attachments.ts'
 import type { AskPermission } from './claudeAgentSdk.ts'
@@ -232,7 +232,7 @@ export class MuseClient {
       this.items.set(item.itemId, { kind: item.kind, text: item.kind === 'toolCall' ? label : item.text ?? '', ...(input ? { input } : {}), ...(files.length ? { fileTargets: files } : {}) })
       if (item.kind === 'toolCall') this.turn.onEvent({ kind: 'tool', text: label,
         ...(item.itemId ? { id: `muse:${item.itemId}`, status: item.status ?? 'inProgress' } : {}),
-        ...(input ? { input } : {}),
+        ...(input ? { input } : {}), ...museCommand(item.args),
         ...(files.length ? { fileTargets: files } : {}) })
     }
     if (message.method === 'item/delta') {
@@ -616,6 +616,12 @@ export class MuseClient {
 function museArguments(args: unknown): string | undefined {
   if (typeof args !== 'string') return toolInput(args)
   try { return toolInput(JSON.parse(args)) } catch { return toolInput(args) }
+}
+
+/** The command a shell call runs, from arguments Muse sends as JSON text. */
+function museCommand(args: unknown): { command: string } | undefined {
+  if (typeof args !== 'string') return shellCommand(args)
+  try { return shellCommand(JSON.parse(args)) } catch { return undefined }
 }
 
 /** The skills a person can run by name. Compaction is Ambio's own row, so a skill of that name is left out. */

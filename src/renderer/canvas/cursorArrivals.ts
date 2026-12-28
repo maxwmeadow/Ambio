@@ -51,27 +51,6 @@ export function cursorArrived(cursorId: string, targets: readonly string[]): boo
   return arrived.get(cursorId) === targetsKey(targets)
 }
 
-/**
- * A cursor busy showing what it landed on (its card folding open, held, and
- * folding shut): its timeline waits, so the next move starts only once the
- * card is closed. `ms` caps the wait, in case the layer goes away mid-way.
- */
-const presenting = new Map<string, number>()
-
-export function holdCursor(cursorId: string, ms: number): void {
-  presenting.set(cursorId, Date.now() + ms)
-}
-
-export function releaseCursor(cursorId: string): void {
-  if (!presenting.delete(cursorId)) return
-  for (const listener of listeners) listener()
-}
-
-export function cursorPresenting(cursorId: string, now = Date.now()): boolean {
-  const until = presenting.get(cursorId)
-  return until !== undefined && now < until
-}
-
 export function onCursorArrival(listener: () => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }

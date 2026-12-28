@@ -10,7 +10,8 @@
  * images natively to agents that take them is a later step.
  */
 
-export type AttachmentKind = 'file' | 'folder' | 'image' | 'text'
+/** `clash` names no file: a map clash on the branch its path names (src/shared/mapClash.ts), sent from a phone. */
+export type AttachmentKind = 'file' | 'folder' | 'image' | 'text' | 'clash'
 
 export interface Attachment {
   path: string
@@ -23,6 +24,7 @@ const KINDS: readonly AttachmentKind[] = ['file', 'folder', 'image', 'text']
 
 /** The message reference for an attachment. */
 export function attachmentReference(attachment: Attachment): string {
+  if (attachment.kind === 'clash') return `ambio://clash/${encodeURIComponent(attachment.path)}?label=${encodeURIComponent(attachment.label)}`
   return `ambio://path/${encodeURIComponent(attachment.path)}?label=${encodeURIComponent(attachment.label)}&kind=${attachment.kind}`
 }
 

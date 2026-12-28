@@ -11,7 +11,7 @@ import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
 import type { ContextReading } from '../../src/shared/agentContext.ts'
 import { characters, MESSAGE_LIMIT } from '../../src/shared/messageLimits.ts'
 import { QUEUE_LIMIT, type Attention, type ConversationChange, type ConversationSummary, type ConversationTeam, type EffectiveCapability, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
-import type { SentAttachment } from '../../src/shared/remote/attachments.ts'
+import { sentAttachment, type SentAttachment } from '../../src/shared/remote/attachments.ts'
 import { route } from '../../src/shared/remote/routes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { Attachment } from '../../src/shared/attachments.ts'
@@ -203,7 +203,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
       changes.push(
         {
           kind: 'turn.started', turnId, at: ctx.now, by: ctx.by, commandId: ctx.commandId,
-          request: { text: command.text, plan: !!command.plan, ...(command.attachments?.length ? { attachments: command.attachments.map(({ kind, label }) => ({ kind: kind === 'image' ? 'image' as const : 'file' as const, label })) } : {}) },
+          request: { text: command.text, plan: !!command.plan, ...(command.attachments?.length ? { attachments: command.attachments.map(sentAttachment) } : {}) },
           route: { client: command.client },
           ...(command.model ? { model: command.model } : {}), ...(command.thinking ? { thinking: command.thinking } : {}),
           ...(command.access ? { access: command.access } : {}), effective: command.effective, ...(command.where ? { where: command.where } : {}),

@@ -14,7 +14,7 @@ interface AgentSessionState {
   panelOpen: boolean
   /** The panel cannot change conversations now: it is sending, or teaching. */
   locked: boolean
-  /** The row under the pointer: its agent's cursor stands out on the map. */
+  /** The row under the pointer: its agent's pointer stands out on the map. */
   hoveredId: string | null
   /** Sessions whose own sessions are folded away in the list. */
   folded: ReadonlySet<string>
@@ -22,6 +22,8 @@ interface AgentSessionState {
   openTeams: ReadonlySet<string>
   /** Deletes a conversation; the panel supplies it. */
   remove: ((id: string) => Promise<void>) | null
+  /** Stops a conversation's turn; the panel supplies it. */
+  stop: ((id: string) => Promise<void>) | null
   publish: (workspaceId: string, sessions: SessionInput[], currentId: string | null, panelOpen: boolean, locked: boolean) => void
   hover: (id: string | null) => void
   toggleFolded: (id: string) => void
@@ -32,7 +34,7 @@ const same = (a: SessionInput[], b: SessionInput[]) => a.length === b.length && 
   const other = b[index]
   return other && session.id === other.id && session.title === other.title && session.agent === other.agent &&
     session.working === other.working && session.failed === other.failed && session.unread === other.unread &&
-    session.needs === other.needs && session.questions === other.questions && session.asking === other.asking && session.rootPath === other.rootPath &&
+    session.needs === other.needs && session.questions === other.questions && session.asking === other.asking && session.settling === other.settling && session.rootPath === other.rootPath &&
     session.startedAt === other.startedAt && session.lastAt === other.lastAt && session.parentId === other.parentId &&
     (session.team === other.team || JSON.stringify(session.team) === JSON.stringify(other.team))
 })
@@ -64,6 +66,7 @@ export const useAgentSessionStore = create<AgentSessionState>((set, get) => ({
   folded: new Set(),
   openTeams: new Set(),
   remove: null,
+  stop: null,
   publish: (workspaceId, sessions, currentId, panelOpen, locked) => {
     const state = get()
     const unchanged = state.workspaceId === workspaceId && same(state.sessions, sessions)

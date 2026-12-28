@@ -32,7 +32,7 @@ import (
 //
 //	GET  /api/branch-maps?workspace=           branches, their changes, clashes
 //	POST /api/branch-maps/merge    {workspaceId, branch, into?}
-//	POST /api/branch-maps/resolve  {workspaceId, into, keys[], revision, choice: ours|theirs}
+//	POST /api/branch-maps/resolve  {workspaceId, into, actor?, choices[{keys[], revision, choice: ours|theirs}]}
 //	POST /api/branch-maps/dismiss  {workspaceId, branch}
 
 type branchMapRuntime struct {
@@ -940,7 +940,9 @@ type branchMergeResult struct {
 	Into      string `json:"into"`
 	Applied   int    `json:"applied"`
 	Conflicts int    `json:"conflicts"`
-	waiting   []string
+	// EventIDs are the edits it recorded, for Undo.
+	EventIDs []int64 `json:"eventIds,omitempty"`
+	waiting  []string
 }
 
 // mergeBranchMap brings a branch's map changes into another branch's map.
@@ -1004,7 +1006,7 @@ func (s *Server) mergeMap(sqlDB *sql.DB, workspaceID, from, into string, evidenc
 	if len(deferred) > 0 && len(plan.Conflicts) > 0 {
 		return result, nil
 	}
-	outstanding, err := db.GetBranchMapConflicts(sqlDB, workspaceID, into)
+	outstanding, err := openMapConflicts(sqlDB, workspaceID, into, maps)
 	if err != nil {
 		return result, err
 	}
@@ -1020,7 +1022,7 @@ func (s *Server) mergeMap(sqlDB *sql.DB, workspaceID, from, into string, evidenc
 		}
 	}
 	result.Conflicts = len(plan.Conflicts)
-	result.Applied, err = s.commitMapChanges(sqlDB, workspaceID, db.MapMergeWrite{
+	result.Applied, _, err = s.commitMapChanges(sqlDB, workspaceID, db.MapMergeWrite{
 		From: from, Into: into, Maps: maps, Plan: plan, Deferred: deferred,
 	}, evidence)
 	return result, err
@@ -1078,17 +1080,17 @@ func mapSubject(key string) string {
 
 // commitMapChanges runs under the workspace branch lock. Never publish
 // edits until the journal, layers and review state have all committed.
-func (s *Server) commitMapChanges(sqlDB *sql.DB, workspaceID string, write db.MapMergeWrite, evidence *mapMergeEvidence) (int, error) {
+func (s *Server) commitMapChanges(sqlDB *sql.DB, workspaceID string, write db.MapMergeWrite, evidence *mapMergeEvidence) (int, []int64, error) {
 	state, err := db.GetBranchMapState(sqlDB, workspaceID)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	floor, _, err := s.focusedRoot(sqlDB, workspaceID)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if state == nil || state.LiveBranch != branchKey(floor) {
-		return 0, errors.New("wait for the branch map to finish switching")
+		return 0, nil, errors.New("wait for the branch map to finish switching")
 	}
 	write.RootID = floor.ID
 	var target *db.MeaningTarget
@@ -1099,19 +1101,23 @@ func (s *Server) commitMapChanges(sqlDB *sql.DB, workspaceID string, write db.Ma
 		}
 		shadow, err := s.openBranchShadow(context.Background(), sqlDB, workspaceID, branch, write.Maps)
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		defer shadow.Close()
 		target = &db.MeaningTarget{Shadow: shadow, RootID: branch.root.ID, Branch: write.Into}
 	}
 	if evidence != nil {
 		if err := evidence.verify(write.Maps[write.From], write.Maps[write.Into]); err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 	}
 	result, applied, err := db.ApplyMapMerge(sqlDB, workspaceID, target, write)
 	if err != nil {
-		return 0, fmt.Errorf("map changes were not applied: %w", err)
+		return 0, nil, fmt.Errorf("map changes were not applied: %w", err)
+	}
+	eventIDs := []int64{}
+	for _, change := range result.Changes {
+		eventIDs = append(eventIDs, change.EventIDs...)
 	}
 	if len(write.Resolved) == 0 && len(write.Deferred) == 0 {
 		s.branchMaps.mu.Lock()
@@ -1121,12 +1127,12 @@ func (s *Server) commitMapChanges(sqlDB *sql.DB, workspaceID string, write db.Ma
 	s.broadcastBranchMaps(workspaceID, write.Into)
 	if target != nil {
 		if err := s.refreshLiveIfBuiltOn(sqlDB, workspaceID, write.Into, write.Maps); err != nil {
-			return applied, fmt.Errorf("map saved, but the Floor could not refresh: %w", err)
+			return applied, eventIDs, fmt.Errorf("map saved, but the Floor could not refresh: %w", err)
 		}
 	} else if len(result.Changes) > 0 {
 		s.broadcastMeaning(sqlDB, workspaceID, result)
 	}
-	return applied, nil
+	return applied, eventIDs, nil
 }
 
 func checkoutOf(sqlDB *sql.DB, workspaceID, key string) *db.Root {
@@ -1250,6 +1256,9 @@ type branchMapConflictGroup struct {
 	Ours     string   `json:"ours"`
 	Theirs   string   `json:"theirs"`
 	Revision string   `json:"revision"`
+	// For a file, the system each side puts it in; "" is none.
+	OursID   string `json:"oursId,omitempty"`
+	TheirsID string `json:"theirsId,omitempty"`
 	values   []db.BranchMapConflict
 }
 
@@ -1350,7 +1359,7 @@ func (s *Server) handleBranchMaps(w http.ResponseWriter, r *http.Request) {
 		}
 		summaries = append(summaries, summary)
 	}
-	conflicts, err := db.GetBranchMapConflicts(sqlDB, workspaceID, "")
+	conflicts, err := openMapConflicts(sqlDB, workspaceID, "", maps)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -1412,6 +1421,70 @@ func layerTouches(layer db.MapLayer, live db.MapModel) (touched, created []strin
 
 func mapExistsKey(id string) string { return "s/" + id + "/exists" }
 
+// openMapConflicts are the clashes still to settle. One whose sides now agree,
+// because someone made the target's map say what the branch's did, is settled:
+// it is forgotten here rather than left asking about nothing.
+func openMapConflicts(sqlDB *sql.DB, workspaceID, into string, maps map[string]db.BranchMap) ([]db.BranchMapConflict, error) {
+	conflicts, err := db.GetBranchMapConflicts(sqlDB, workspaceID, into)
+	if err != nil || len(conflicts) == 0 {
+		return conflicts, err
+	}
+	differs := map[string]bool{}
+	for _, group := range groupConflicts(conflicts, maps) {
+		_, haveInto := maps[group.Into]
+		_, haveFrom := maps[group.From]
+		for _, c := range group.values {
+			if !haveInto || !haveFrom || c.Ours != c.Theirs {
+				differs[group.Into+"\x00"+mapSubject(c.Key)] = true
+			}
+		}
+	}
+	open := []db.BranchMapConflict{}
+	agreed := map[string][]string{}
+	for _, c := range conflicts {
+		if differs[c.Into+"\x00"+mapSubject(c.Key)] {
+			open = append(open, c)
+		} else {
+			agreed[c.Into] = append(agreed[c.Into], c.Key)
+		}
+	}
+	for branch, keys := range agreed {
+		if err := db.DeleteBranchMapConflicts(sqlDB, workspaceID, branch, keys); err != nil {
+			return nil, err
+		}
+	}
+	return open, nil
+}
+
+// settlePlacedFiles settles the clashes about files someone just put in a
+// system on this branch's map: saying where a file belongs is the choice,
+// whichever side it agrees with. The edit is recorded already, so a failure
+// only leaves the question open.
+func (s *Server) settlePlacedFiles(sqlDB *sql.DB, workspaceID, branch string, edits []db.MeaningEdit) {
+	keys := []string{}
+	for _, edit := range edits {
+		if edit.Op == db.MeaningCreate || (edit.Op == db.MeaningAssign && edit.SystemID != "") {
+			for _, id := range edit.FileIDs {
+				if file, err := db.GetFileByID(sqlDB, id); err == nil && file != nil {
+					keys = append(keys, db.MapFileKey(file.RelPath))
+				}
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	conflicts, err := db.GetBranchMapConflicts(sqlDB, workspaceID, branch)
+	if err != nil || !slices.ContainsFunc(conflicts, func(c db.BranchMapConflict) bool { return slices.Contains(keys, c.Key) }) {
+		return
+	}
+	if err := db.DeleteBranchMapConflicts(sqlDB, workspaceID, branch, keys); err != nil {
+		log.Printf("[archd] settle map clashes on %s: %v", branch, err)
+		return
+	}
+	s.broadcastBranchMaps(workspaceID, branch)
+}
+
 // groupConflicts gathers clashes by what they are about, with plain words for
 // each side: one choice per system or file.
 func groupConflicts(conflicts []db.BranchMapConflict, maps map[string]db.BranchMap) []branchMapConflictGroup {
@@ -1463,6 +1536,9 @@ func groupConflicts(conflicts []db.BranchMapConflict, maps map[string]db.BranchM
 	for i := range groups {
 		g := &groups[i]
 		g.Ours, g.Theirs = describeConflictSides(g.values, model(g.Into), model(g.From))
+		if g.Subject == "file" {
+			g.OursID, g.TheirsID = db.MapFileSystem(g.values[0].Ours), db.MapFileSystem(g.values[0].Theirs)
+		}
 		// Include raw values too. Two different descriptions can have
 		// exactly the same human-readable summary.
 		review := []any{g, g.values}
@@ -1556,20 +1632,35 @@ func (s *Server) handleBranchMapMerge(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, result)
 }
 
+// mapChoice settles one clash: which side's version the branch keeps.
+type mapChoice struct {
+	Keys     []string `json:"keys"`
+	Choice   string   `json:"choice"`
+	Revision string   `json:"revision"`
+}
+
+// handleBranchMapResolve settles any number of one branch's clashes together,
+// so taking a whole side is one edit with one undo.
 func (s *Server) handleBranchMapResolve(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		WorkspaceID string   `json:"workspaceId"`
-		Into        string   `json:"into"`
-		Keys        []string `json:"keys"`
-		Choice      string   `json:"choice"`
-		Revision    string   `json:"revision"`
+		WorkspaceID string           `json:"workspaceId"`
+		Into        string           `json:"into"`
+		Actor       *db.MeaningActor `json:"actor"`
+		Choices     []mapChoice      `json:"choices"`
+		mapChoice                    // one clash, spelled without choices
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	if body.Choice != "ours" && body.Choice != "theirs" {
-		jsonError(w, `choice must be "ours" or "theirs"`, http.StatusBadRequest)
-		return
+	choices := body.Choices
+	if len(choices) == 0 {
+		choices = []mapChoice{body.mapChoice}
+	}
+	for _, choice := range choices {
+		if choice.Choice != "ours" && choice.Choice != "theirs" {
+			jsonError(w, `choice must be "ours" or "theirs"`, http.StatusBadRequest)
+			return
+		}
 	}
 	sqlDB, err := s.dbFor(body.WorkspaceID)
 	if err != nil {
@@ -1579,17 +1670,16 @@ func (s *Server) handleBranchMapResolve(w http.ResponseWriter, r *http.Request) 
 	unlock := s.branchLock(body.WorkspaceID)
 	defer unlock()
 	if strings.Contains(body.Into, " / ") {
-		result, err := s.decideNestedLocked(sqlDB, body.WorkspaceID, body.Into, body.Revision, body.Choice, body.Keys)
-		if err != nil {
-			jsonError(w, err.Error(), http.StatusConflict)
-			return
+		result := branchMergeResult{Into: body.Into}
+		for _, choice := range choices {
+			one, err := s.decideNestedLocked(sqlDB, body.WorkspaceID, body.Into, choice.Revision, choice.Choice, choice.Keys)
+			if err != nil {
+				jsonError(w, err.Error(), http.StatusConflict)
+				return
+			}
+			result.From, result.Applied = one.From, result.Applied+one.Applied
 		}
 		jsonOK(w, result)
-		return
-	}
-	conflicts, err := db.GetBranchMapConflicts(sqlDB, body.WorkspaceID, body.Into)
-	if err != nil {
-		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	if _, err := s.captureLiveBranchLocked(sqlDB, body.WorkspaceID); err != nil {
@@ -1601,29 +1691,37 @@ func (s *Server) handleBranchMapResolve(w http.ResponseWriter, r *http.Request) 
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	for _, group := range groupConflicts(conflicts, maps) {
-		if group.Into != body.Into || group.Revision != body.Revision || !slices.Equal(group.Keys, body.Keys) {
-			continue
+	conflicts, err := db.GetBranchMapConflicts(sqlDB, body.WorkspaceID, body.Into)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	groups := groupConflicts(conflicts, maps)
+	write := db.MapMergeWrite{Into: body.Into, Maps: maps, Actor: body.Actor}
+	layer := db.MapLayer{}
+	for _, choice := range choices {
+		at := slices.IndexFunc(groups, func(group branchMapConflictGroup) bool {
+			return group.Into == body.Into && group.Revision == choice.Revision && slices.Equal(group.Keys, choice.Keys)
+		})
+		if at < 0 {
+			jsonError(w, "This map choice has changed. Review the latest changes and choose again.", http.StatusConflict)
+			return
 		}
-		before := db.ResolveBranchMap(maps, body.Into)
-		layer := db.MapLayer{}
-		if body.Choice == "theirs" {
-			for _, c := range group.values {
+		write.From = groups[at].From
+		write.Resolved = append(write.Resolved, groups[at].Keys...)
+		if choice.Choice == "theirs" {
+			for _, c := range groups[at].values {
 				layer[c.Key] = db.LayerEntry{From: c.Ours, To: c.Theirs}
 			}
 		}
-		plan := db.PlanMapMerge(layer, before)
-		applied, err := s.commitMapChanges(sqlDB, body.WorkspaceID, db.MapMergeWrite{
-			From: group.From, Into: body.Into, Maps: maps, Plan: plan, Resolved: group.Keys,
-		}, nil)
-		if err != nil {
-			jsonError(w, err.Error(), http.StatusConflict)
-			return
-		}
-		jsonOK(w, branchMergeResult{Into: body.Into, From: group.From, Applied: applied})
+	}
+	write.Plan = db.PlanMapMerge(layer, db.ResolveBranchMap(maps, body.Into))
+	applied, eventIDs, err := s.commitMapChanges(sqlDB, body.WorkspaceID, write, nil)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusConflict)
 		return
 	}
-	jsonError(w, "This map choice has changed. Review the latest changes and choose again.", http.StatusConflict)
+	jsonOK(w, branchMergeResult{Into: body.Into, From: write.From, Applied: applied, EventIDs: eventIDs})
 }
 
 func (s *Server) handleBranchMapDismiss(w http.ResponseWriter, r *http.Request) {

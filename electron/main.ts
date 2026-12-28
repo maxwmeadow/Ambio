@@ -99,6 +99,7 @@ import { TurnSessions } from './turnSessions'
 import type { HistorySource } from '../src/shared/changeHistory'
 import { agentDriver, mcpEnvironment, toolsServer } from './agentDrivers'
 import { directTurnPrompt, turnAnswer, type TurnRequest } from './directTurn'
+import { carriesClash, type MapClash } from '../src/shared/mapClash'
 import type { AgentAccess, DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding, ModelOption } from '../src/shared/agentDelivery'
 import {
   createProjectId,
@@ -216,7 +217,14 @@ let spellingMenu: { id: number; word: string; suggestions: string[] } | undefine
 function sendAgentFileStep(step: import('../src/shared/agentFileActivity').AgentFileStep): void {
   const contents = mainWindow?.webContents
   if (contents && !contents.isDestroyed()) contents.send('agent:file-step', step)
+  // A finished step's files are counted from the disk, so the numbers are right whatever changed them.
+  const written = step.phase === 'running' || step.counts ? [] : step.work?.files.filter(file => file.operation === 'write') ?? []
+  if (written.length && step.threadId && !step.mapping) void countTurnChanges?.(step.workspaceId, step.threadId, written).then(counts => {
+    if (counts) sendAgentFileStep({ ...step, phase: undefined, work: undefined, targets: [], counts })
+  })
 }
+/** Set once Review Changes keeps the turns to count against. */
+let countTurnChanges: ChangeHistory['counts'] | undefined
 function sendDeliveryUpdated(workspaceId: string, key: string): void {
   const contents = mainWindow?.webContents
   if (contents && !contents.isDestroyed()) contents.send('agent:delivery-updated', { workspaceId, key })
@@ -1531,6 +1539,7 @@ function setupIPC(): void {
     if ((value?.kind === 'conversation' || value?.kind === 'turn' || value?.kind === 'commit') && typeof value.id === 'string' && value.id.length <= 128) return { kind: value.kind, id: value.id }
     throw new Error('Invalid change.')
   }
+  countTurnChanges = (...args) => changeHistory.counts(...args)
   ipcMain.handle('history:list', async (_event, workspaceId: string) => changeHistory.list(workspaceId, await focusedCheckout(workspaceId)))
   ipcMain.handle('history:files', async (_event, workspaceId: string, source: unknown) => changeHistory.files(await focusedCheckout(workspaceId), historySource(source)))
   ipcMain.handle('history:versions', async (_event, workspaceId: string, source: unknown, path: unknown, previousPath: unknown) => {
@@ -1570,7 +1579,8 @@ function setupIPC(): void {
         resumeScheduler?.schedule({ workspaceId: conversation.workspaceId, kind: 'chat', threadId: `chat:${conversation.id}`, client: 'ambio-chat',
           clientLabel: 'Ambio chat', model: conversation.model, failure: conversation.failure, failedTurn: `${conversation.id}:${conversation.updatedAt}` })
       }
-      sendAgentFileStep({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: `ended:${Date.now()}`, at: Date.now(), targets: [], agent: 'ambio-chat', ended: true })
+      sendAgentFileStep({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: `ended:${Date.now()}`, at: Date.now(), targets: [], agent: 'ambio-chat', ended: true,
+        outcome: outcome === 'failed' && conversation.failure?.class === 'usage_limit' ? 'limit' : outcome })
       const turn = chatTurns.get(conversation.id)
       chatTurns.delete(conversation.id)
       if (!turn) return
@@ -2795,7 +2805,10 @@ function setupIPC(): void {
       if (command?.standalone && !command.path && (held?.request.sheetId || held?.request.context || attachments.length)) {
         throw new Error('Add instructions on a new line to send attachments after this command.')
       }
-      const workRequest = held && (parsed ? { ...held.request, note: parsed.remainder } : held.request)
+      // A clash is read as it stands now, not as it stood when it was attached.
+      const clashes = held && carriesClash(held.request.selection)
+        ? ((await archdJson(`/api/branch-maps?workspace=${encodeURIComponent(project.id)}`)).body?.conflicts ?? []) as MapClash[] : undefined
+      const workRequest = held && { ...held.request, ...(parsed ? { note: parsed.remainder } : {}), ...(clashes ? { clashes } : {}) }
       const omitRequest = review || compact || command?.standalone && !command.path
       const title = !command?.standalone
       const freshPrompt = workRequest ? (omitRequest ? '' : `${leadBrief}${directTurnPrompt(workRequest, { withConversation: true, title })}`) : prompt
@@ -2838,9 +2851,10 @@ function setupIPC(): void {
         workspaceId: project.id, rootPath: workPath, conversationId: threadId, title: held?.request.note || body.note || 'Agent turn',
         agent: target.label, ...(turn.model ? { model: turn.model } : {}), ownCheckout: workPath !== project.rootPath,
       })
-      const endHistory = (state: DeliveryRun['state'], answer = '') => {
-        // The agent's cursor on the map says it is done and leaves.
-        sendAgentFileStep({ workspaceId: project.id, threadId, itemId: `ended:${request.messageId}`, at: Date.now(), targets: [], agent: request.hostId, ended: true, rootPath: workPath })
+      const endHistory = (state: DeliveryRun['state'], answer = '', limit = false) => {
+        // The agent's pointer on the map says how it ended and leaves.
+        sendAgentFileStep({ workspaceId: project.id, threadId, itemId: `ended:${request.messageId}`, at: Date.now(), targets: [], agent: request.hostId, ended: true, rootPath: workPath,
+          outcome: limit ? 'limit' : state === 'completed' ? 'completed' : state === 'stopped' || state === 'interrupted' ? 'stopped' : 'failed' })
         void changeHistory.end(project.id, historyId, state === 'completed' ? 'completed' : state === 'stopped' ? 'stopped' : state === 'interrupted' ? 'interrupted' : 'failed')
         void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
       }
@@ -2888,12 +2902,12 @@ function setupIPC(): void {
               ...(turn.model ? { model: turn.model } : {}), ...(ended.thinking ? { thinking: ended.thinking } : {}),
               ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })
           }
-          endHistory(ended.state, answer)
+          endHistory(ended.state, answer, ended.state === 'failed' && ended.failure?.class === 'usage_limit')
           return held?.settle(answer)
         } } : {}),
       })
       // A launch that never ran, or a run that had already happened, records nothing new.
-      if (!['starting', 'running'].includes(run.state)) endHistory(run.state)
+      if (!['starting', 'running'].includes(run.state)) endHistory(run.state, '', run.state === 'failed' && run.failure?.class === 'usage_limit')
       if (run.state === 'launch-failed') await held?.settle(undefined)
       else if (leadSession && freshPrompt && workRequest) teamEngine!.briefed(leadSession)
       else if (leftNote && freshPrompt && workRequest) teamEngine!.toldLeft(project.id, conversation, request.hostId)
