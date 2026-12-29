@@ -10,7 +10,8 @@ import type { AgentCommand, CommandCall } from '../src/shared/agentCommands.ts'
 import { commandReadTargets, patchFileTargets } from './agentFileTargets.ts'
 import { CODEX_CLIENT_INFO, CODEX_SIGN_IN_MESSAGE, codexAuthError, codexUsageFailure } from './codexProtocol.ts'
 import { classifyFailure, mergeFailure } from '../src/shared/agentFailure.ts'
-import { generatedImageMarkdown } from '../src/shared/agentMessageFormat.ts'
+import { sameFile } from './sameFile.ts'
+import { generatedImageMarkdown, replyImagePaths } from '../src/shared/agentMessageFormat.ts'
 
 export class CodexAuthError extends Error {
   constructor() { super(CODEX_SIGN_IN_MESSAGE) }
@@ -150,6 +151,8 @@ export class CodexAppServer {
   /** The turn's last finished reply, and the images Codex generated in it. */
   private lastMessage?: { id: string; text: string }
   private generatedImages: Array<{ path: string; caption: string }> = []
+  /** Image files the turn's messages show themselves. */
+  private shownImages: string[] = []
 
   /** When each command still running began, so one the agent has moved on from shows as a task. */
   private commands = new Map<string, { title: string; at: number }>()
@@ -405,7 +408,7 @@ export class CodexAppServer {
       void this.current.catch(() => {})
     }
     if (!this.accepting || params.threadId !== this.threadId || this.turnId && eventTurn && eventTurn !== this.turnId) return
-    if (message.method === 'turn/started' && params.turn?.id) { this.turnId = params.turn.id; this.lastMessage = undefined; this.generatedImages = [] }
+    if (message.method === 'turn/started' && params.turn?.id) { this.turnId = params.turn.id; this.lastMessage = undefined; this.generatedImages = []; this.shownImages = [] }
     if (message.method === 'turn/completed') {
       this.accepting = false; this.turn.onReady?.(false)
       this.finishImages()
@@ -498,11 +501,15 @@ export class CodexAppServer {
   /**
    * Codex's generated images end its reply, as if it had linked them; the
    * reply is the turn's last message, or the images alone when it wrote none.
+   * One it showed itself is left where it put it, also when what it linked is
+   * its own copy of the file.
    */
   private finishImages(): void {
     if (!this.generatedImages.length) return
-    const images = generatedImageMarkdown(this.generatedImages)
+    const unshown = this.generatedImages.filter(image => !this.shownImages.some(shown => sameFile(shown, image.path)))
     this.generatedImages = []
+    if (!unshown.length) return
+    const images = generatedImageMarkdown(unshown)
     if (this.lastMessage) this.update(this.lastMessage.id, { kind: 'text', text: `${this.lastMessage.text}\n\n${images}` }, true)
     else this.update('generated-images', { kind: 'text', text: images }, true)
   }
@@ -573,7 +580,10 @@ export class CodexAppServer {
     }
     if (item.type === 'functionCallOutput' && done) update(item.id, { kind: 'tool', text: `Tool · ${item.name}`, output: typeof item.output === 'string' ? item.output.slice(-16000) : JSON.stringify(item.output ?? '').slice(-16000) }, true)
     if (item.type === 'plan') { this.thinkingGroup = undefined; update(item.id, { kind: 'thinking', text: String(item.text ?? '').slice(0, 64000) }) }
-    if (item.type === 'agentMessage' && done && !actor) this.lastMessage = { id: item.id, text: String(item.text ?? '').slice(0, 64000) }
+    if (item.type === 'agentMessage' && done && !actor) {
+      this.lastMessage = { id: item.id, text: String(item.text ?? '').slice(0, 64000) }
+      this.shownImages.push(...replyImagePaths(this.lastMessage.text, this.turn.cwd))
+    }
     if (item.type === 'imageGeneration') {
       // Codex saves what it generates; the reply shows it (finishImages).
       const caption = String(item.revisedPrompt ?? '').replace(/\s+/g, ' ').trim()

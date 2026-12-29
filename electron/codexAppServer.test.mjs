@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import { CodexAppServer, codexAppServerPolicy, codexAccessLevels, codexServerVersion } from './codexAppServer.ts'
 import { agentDriver, codexSandbox } from './agentDrivers.ts'
@@ -81,6 +84,23 @@ test('images Codex generates end its reply, linked by where Codex saved them', a
   assert.equal(step.text, 'Generate image · A green [tree]')
   assert.equal(step.output, 'C:\\Users\\me\\.codex\\generated_images\\tree one.png')
   assert.equal(f.events.findLast(e => e.id === 'codex:message').text, 'Here is the tree.\n\n![A green tree](<C:/Users/me/.codex/generated_images/tree one.png>)')
+})
+
+test('an image Codex shows itself, or its own copy of one, is not added again', async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-images-'))
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
+  const file = (name, bytes) => { fs.writeFileSync(path.join(cwd, name), bytes); return path.join(cwd, name) }
+  const made = [file('one.png', 'first'), file('two.png', 'other'), file('three.png', 'third')]
+  file('River Ford.png', 'first')
+  const f = fixture(t, { cwd })
+  const { outcome } = await running(f)
+  made.forEach((savedPath, i) => f.notify('item/completed', { item: { type: 'imageGeneration', id: `image-${i}`, status: 'completed', savedPath } }))
+  f.notify('item/completed', { item: { type: 'agentMessage', id: 'early', text: `![Two](<${made[1].replace(/\\/g, '/')}>)` } })
+  const reply = 'Here:\n\n![The ford](River Ford.png)\n\nThe third is `![three](three.png)`.'
+  f.notify('item/completed', { item: { type: 'agentMessage', id: 'message', text: reply } })
+  f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+  await outcome
+  assert.equal(f.events.findLast(e => e.id === 'codex:message').text, `${reply}\n\n![](<${made[2].replace(/\\/g, '/')}>)`, 'only the one it never showed')
 })
 
 test('a generated image with no reply after it is the reply', async t => {

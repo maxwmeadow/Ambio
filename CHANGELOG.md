@@ -2,7 +2,7 @@
 
 All notable changes to Ambio are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/). Each release's section is shown
+[the rules in RELEASING.md](docs/RELEASING.md#version-numbers). Each release's section is shown
 in the app as "What's New" after updating, so write it for users.
 
 Group entries under `### ` headings and write each as `- **Short title.** One
@@ -14,6 +14,7 @@ leave out details they would never look for.
 ### Fixed
 
 - **An agent's thinking time is the same on the map and in its chat.** Both count from the last thing it did or said.
+- **Codex's images show once.** One it puts in its reply is no longer added again at the end.
 
 ## [0.2.9] - 2026-12-28
 

@@ -367,6 +367,14 @@ export function localMediaPath(url: string): string | null {
   try { return decodeURIComponent(match[1]) } catch { return null }
 }
 
+/** The image files a reply shows, in order. */
+export function replyImagePaths(text: string, projectRoot?: string): string[] {
+  return [...repairImagePaths(text).matchAll(CODE_OR_IMAGE)].flatMap(([, , , opening, target]) => {
+    const source = opening?.startsWith('!') && target ? messageImageSource(target.replace(/^<|>$/g, ''), projectRoot) : null
+    return source?.kind === 'file' ? [source.path] : []
+  })
+}
+
 /**
  * What an agent Ambio runs is told about images, once per session: Ambio shows
  * what messageImageSource reads, and no agent knows that on its own.
