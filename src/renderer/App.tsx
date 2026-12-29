@@ -29,6 +29,7 @@ import { TourCard } from './components/TourCard'
 import { TourWelcome } from './components/TourWelcome'
 import { PreviewNotice } from './components/PreviewNotice'
 import { FirstRunCurtain } from './components/FirstRunCurtain'
+import type { InterruptionKind } from '../shared/interruptions'
 import { InterruptionLane } from './components/InterruptionLane'
 import { EmptyIndexNotice } from './components/EmptyIndexNotice'
 import { HomeScreen } from './screens/HomeScreen'
@@ -179,6 +180,9 @@ async function stepHistory(direction: 'undo' | 'redo'): Promise<void> {
     raiseFailure(`history-${direction}`, direction === 'undo' ? "Couldn't undo" : "Couldn't redo", error)
   }
 }
+
+/** What a screen over the whole window still lets through (InterruptionLane). */
+const SURFACE_NOTICES: ReadonlySet<InterruptionKind> = new Set(['decision', 'failure'])
 
 export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
@@ -1033,7 +1037,7 @@ export default function App() {
       </ErrorBoundary>
     )
   }
-  if (projectSurface && !currentProject) return projectSurface
+  if (projectSurface && !currentProject) return <>{projectSurface}<div className="ambio-workspace-overlays" data-window><InterruptionLane only={SURFACE_NOTICES} /></div></>
 
   // Keep the static splash while deciding whether to resume. Once Harbor is
   // being prepared, the interactive splash offers an immediate way to skip.
@@ -1238,8 +1242,8 @@ export default function App() {
         {/* The primary canvas supplies the editor's live notes and map actions;
             its host portals here so the shell owns the workspace geometry. */}
         <div id="ambio-code-workspace" className="ambio-code-workspace" hidden={!codeOpen} />
-        <div className="ambio-workspace-overlays" style={{ left: codeOpen ? 0 : 'var(--drawer-inset)' }}>
-          <InterruptionLane />
+        <div className="ambio-workspace-overlays" style={codeOpen ? { '--notice-left': '0px' } as React.CSSProperties : undefined}>
+          {!projectSurface && <InterruptionLane />}
         </div>
         {!projectSurface && documentsPanel}
         {searchOpen && <SearchBar onClose={() => setSearchOpen(false)} />}
@@ -1253,7 +1257,10 @@ export default function App() {
         </>}
       </div>
     </ReactFlowProvider>
-    {projectSurface && <div className="ambio-project-surface">{projectSurface}</div>}
+    {projectSurface && <>
+      <div className="ambio-project-surface">{projectSurface}</div>
+      <div className="ambio-workspace-overlays" data-window><InterruptionLane only={SURFACE_NOTICES} /></div>
+    </>}
     </>
   )
 }

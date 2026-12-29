@@ -1328,7 +1328,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           ? <PinnedQuestionCard key={question.id} question={question} onShow={question.about ? () => showQuestion(question) : undefined} />
           : <PendingAnswer key={question.id} question={question} />)}
         {/* A question that names no turn on screen is still a question. */}
-        {permissions.filter(request => request.conversationId ? request.conversationId === leadThread : !shown.some(message => message.id === request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
+        {permissions.filter(request => request.conversationId ? request.conversationId === leadThread
+          // Another conversation's, or one nobody has claimed yet, is a notice's to ask (AgentAskNotices).
+          : !!currentThreadId && asks.some(ask => ask.id === request.id && ask.rowId === currentThreadId) && !shown.some(message => message.id === request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
         {taskHere && <DelegationNotes session={taskHere.session} task={taskHere.task} />}
       </div>
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}

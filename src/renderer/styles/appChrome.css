@@ -11,13 +11,20 @@
 .ambio-code-workspace {
   position: absolute; inset: 0 var(--workbench-sidebar-inset, 0px) 0 0;
 }
-/* Notices over the workspace centre on what is visible: clear of the agent
-   panel and, on the map, of the properties panel. */
+/* Notices belong to the window, not to the map: they are over every panel and
+   always have the room to be read. They centre on the map, or the code, clear
+   of the panels beside it; where those leave it too narrow, or cover it, they
+   centre on the window, under the panels' headers. */
 .ambio-workspace-overlays {
   position: absolute;
   /* The lane's own layer: measuring this room for it (spine.css) keeps its z-index in here. */
   z-index: 1400;
-  inset: 0 calc(var(--workbench-sidebar-inset, 0px) + var(--detail-panel-inset, 0px)) 0 0;
+  --notice-room: min(460px, 100%); /* NOTICE_ROOM (store/mapRoomStore.ts) */
+  --notice-left: var(--drawer-inset, 0px);
+  inset-block: 0;
+  /* The properties panel can take what the side panels left. */
+  left: min(var(--notice-left), 100% - var(--notice-room));
+  right: max(0px, min(var(--workbench-sidebar-inset, 0px) + var(--detail-panel-inset, 0px), 100% - var(--notice-left) - var(--notice-room)));
   container: ambio-lane-room / inline-size;
 }
 .ambio-code-workspace { display: flex; overflow: hidden; }
@@ -92,8 +99,10 @@ body[data-detail-panel-state='closing'] {
   visibility: hidden;
   --workbench-sidebar-inset: 0px;
 }
-.ambio-project-workbench[data-map-collapsed] :is(.ambio-floor-corner, .ambio-branch-notices) { visibility: hidden; }
-.ambio-project-workbench[data-map-collapsed] .ambio-workspace-overlays { inset-inline: 0 !important; }
+.ambio-project-workbench[data-map-collapsed] .ambio-floor-corner { visibility: hidden; }
+.ambio-project-workbench[data-map-narrow] .ambio-workspace-overlays { right: 0; top: 34px; }
+.ambio-project-workbench[data-map-narrow] .ambio-map-switch { visibility: hidden; }
+.ambio-workspace-overlays[data-window] { position: fixed; inset: 0; }
 .ambio-project-workbench[data-map-collapsed] :is(.ambio-inbox, .ambio-terminal, .ambio-browser) { box-shadow: none; }
 .ambio-workbench-sidebar[data-closing] .ambio-workbench-sidebar__body { pointer-events: none; }
 .ambio-workbench-sidebar[data-closing] :is(.ambio-inbox, .ambio-terminal, .ambio-browser) { box-shadow: none; }

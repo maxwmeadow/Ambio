@@ -1,3 +1,4 @@
+import { NOTICE_ROOM, useMapRoomStore } from '../store/mapRoomStore.ts'
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PANEL_EXIT_MS, usePresence } from './ui/usePresence'
 
@@ -205,6 +206,7 @@ export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH, drawer 
     previousDrawer.current = drawerWidth.current
     applyWidths(workbench, drag ? resizeSidebar(layout, drag.sidebar, drag.width, true) : layout)
     if (!drag) delete workbench.dataset.sidebarResizing
+    useMapRoomStore.setState({ width: mapRoom(layout) })
   }, [layout])
 
   useLayoutEffect(() => {
@@ -278,8 +280,12 @@ export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH, drawer 
   }
 }
 
+/** What the panels leave of the window beside the drawer. */
+export const mapRoom = (layout: SidebarLayout) => layout.mapCollapsed ? 0 : Math.max(0, layout.windowWidth - sum(layout.open, item => layout.widths[item]))
+
 function applyWidths(workbench: HTMLElement, layout: SidebarLayout) {
   workbench.toggleAttribute('data-map-collapsed', !!layout.mapCollapsed)
+  workbench.toggleAttribute('data-map-narrow', mapRoom(layout) < NOTICE_ROOM)
   for (const sidebar of SIDEBARS) {
     const width = layout.open.includes(sidebar) ? layout.widths[sidebar] : 0
     workbench.style.setProperty(visibleWidthProperties[sidebar], `${width}px`)

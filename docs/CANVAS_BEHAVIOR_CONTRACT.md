@@ -1371,6 +1371,16 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   one that still holds stays until it no longer does. It never shows an
   internal name or a raw error. "Nothing to undo" is a plain note, not a
   success. A project's first map is one of these notices too.
+- Notices belong to the window, not the map (Max, 2026-12-29: "having
+  notifications fully based on the map is a horrible idea"). They centre on the
+  map, or the code, clear of the panels beside it. With under 460px there
+  (`NOTICE_ROOM`), or none, they centre on everything beside the drawer, on top
+  of the panels and under their headers, at full width. Over a whole-window
+  screen (setup, mapping, review) what failed or needs an answer still shows.
+  The same width decides whether a pointer asks its agent's question or a
+  notice does, and a conversation shows only its own agent's questions.
+  A merged map and a map that is slow to arrive are notices too; nothing the
+  person has to know is drawn only on the map.
 - Workbench architecture drafts use that same lane, become unfinished after
   five minutes without an update, and remain recoverable from Agent →
   Architecture Draft after dismissal. Progress yields to decisions and failures.

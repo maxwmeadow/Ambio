@@ -8,6 +8,7 @@ import { agentIdentity } from '../canvas/agentCursors'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { MapClashTable } from './MapClashTable'
 import { emitCommand } from '../app/commands'
+import { raiseNotice, resolveInterruption, useInterruptionStore } from '../store/interruptionStore'
 import '../styles/branchMaps.css'
 
 /** Keeps the branch maps current: on archd's word, when checkouts change, and while a switch is on its way. */
@@ -37,6 +38,20 @@ export function BranchMapSync({ workspaceId }: { workspaceId: string }) {
     const timer = setInterval(() => { void refresh(workspaceId) }, 700)
     return () => clearInterval(timer)
   }, [switching, workspaceId, refresh])
+  // What the person has to know is said by a notice, which is there whether or not the map is.
+  const late = switching?.error ? switching : null
+  useEffect(() => {
+    if (!late) { resolveInterruption('map-switch'); return }
+    useInterruptionStore.getState().raise({ id: 'map-switch', kind: 'failure', title: `${branchLabel(late.branch)}'s map is not showing yet`, body: late.error,
+      createdAt: Date.now(), onDismiss: () => useBranchMapStore.getState().clearSwitch() })
+  }, [late])
+  const merged = useBranchMapStore(s => s.merged)
+  useEffect(() => {
+    if (!merged || merged.applied === 0) return
+    raiseNotice('map-merged', `${branchLabel(merged.from)}'s map is in ${branchLabel(merged.into)}`,
+      `${merged.applied} change${merged.applied === 1 ? '' : 's'}${merged.conflicts ? `, ${merged.conflicts} to settle` : ''}.`,
+      [{ label: 'Review Changes', run: () => { resolveInterruption('map-merged'); emitCommand('view.reviewChanges') } }])
+  }, [merged])
   return null
 }
 
@@ -47,22 +62,20 @@ export function BranchMapSync({ workspaceId }: { workspaceId: string }) {
  */
 export function MapSwitchVeil() {
   const switching = useBranchMapStore(s => s.switching)
-  const clear = useBranchMapStore(s => s.clearSwitch)
   useEffect(() => {
     const root = document.documentElement
     if (switching && !switching.arrivedAt && !switching.error) root.dataset.mapSwitching = 'true'
     else delete root.dataset.mapSwitching
     return () => { delete root.dataset.mapSwitching }
   }, [switching])
-  if (!switching) return null
+  if (!switching || switching.error) return null
   const name = branchLabel(switching.branch)
   return (
-    <div className="ambio-map-switch" role="status" aria-live="polite" data-arrived={switching.arrivedAt ? 'true' : undefined} data-error={switching.error ? 'true' : undefined}>
+    <div className="ambio-map-switch" role="status" aria-live="polite" data-arrived={switching.arrivedAt ? 'true' : undefined}>
       <span className="ambio-map-switch__icon"><GitIcon name={switching.arrivedAt ? 'clean' : 'branch'} size={18} /></span>
       <strong title={name}>{name}</strong>
       <span className="ambio-map-switch__detail">{switching.arrivedAt ? 'Now showing its map'
-        : switching.error || (switching.from ? `Switching from ${branchLabel(switching.from)}` : 'Switching map')}</span>
-      {switching.error && <button type="button" onClick={clear}>Dismiss</button>}
+        : switching.from ? `Switching from ${branchLabel(switching.from)}` : 'Switching map'}</span>
     </div>
   )
 }
@@ -171,28 +184,5 @@ function MapMatters({ onClose, onKept }: { onClose: () => void; onKept: (kept: b
         </div>
       ))}
     </section>
-  )
-}
-
-/** Says once, for a moment, that a merge brought a branch's map in. */
-export function MapMergedNotice() {
-  const enabled = useBranchMapStore(s => s.view?.enabled)
-  const merged = useBranchMapStore(s => s.merged)
-  const [shownMerge, setShownMerge] = useState<number | null>(null)
-  useEffect(() => {
-    if (!merged || merged.applied === 0) return
-    setShownMerge(merged.at)
-    const timer = setTimeout(() => setShownMerge(current => current === merged.at ? null : current), 6000)
-    return () => clearTimeout(timer)
-  }, [merged])
-  if (!enabled || !merged || shownMerge !== merged.at) return null
-  return (
-    <div className="ambio-branch-notices nodrag nowheel">
-      <div className="ambio-branch-notice" data-kind="merged" role="status">
-        <span className="ambio-branch-notice__label">Map merged</span>
-        <p><strong>{branchLabel(merged.from)}</strong>'s map is in <strong>{branchLabel(merged.into)}</strong>: {merged.applied} change{merged.applied === 1 ? '' : 's'}{merged.conflicts ? `, ${merged.conflicts} to settle` : ''}.</p>
-        <button type="button" onClick={() => emitCommand('view.reviewChanges')}>Review changes</button>
-      </div>
-    </div>
   )
 }

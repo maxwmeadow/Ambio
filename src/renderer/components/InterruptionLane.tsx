@@ -70,7 +70,8 @@ function useSeen(item: Interruption | null, held: boolean, over: (id: string) =>
   }, [item, held, inFront, over])
 }
 
-export function InterruptionLane() {
+/** `only`: a screen over the whole window says its own progress and offers; what failed or waits is still said here. */
+export function InterruptionLane({ only }: { only?: ReadonlySet<Interruption['kind']> }) {
   const { items, dismiss, resolve } = useInterruptionStore(useShallow(state => ({
     items: state.items,
     dismiss: state.dismiss,
@@ -79,7 +80,7 @@ export function InterruptionLane() {
 
   // Expiry is the store's job - each entry owns a timer that removes it, so
   // `items` changing is the only thing that can change what is rendered.
-  const { current, waiting } = laneState(items, Date.now())
+  const { current, waiting } = laneState(only ? items.filter(item => only.has(item.kind)) : items, Date.now())
   const [held, setHeld] = useState(false)
   useSeen(current, held, resolve)
 

@@ -9,6 +9,7 @@ import { markCursorArrived, markCursorMoving, markLayerFrame } from './cursorArr
 import { onPixel } from './pixelSnap'
 import { onQuestionSpace, questionSpace } from './questionSpace'
 import { useAgentSessionStore } from '../store/agentSessionStore'
+import { NOTICE_ROOM, useMapRoomStore } from '../store/mapRoomStore'
 import { askActions, askWords, openAsk, useAgentAskStore, type AgentAsk } from '../store/agentAskStore'
 import { useGraphStore } from '../store/graphStore'
 import { ConnectorLogo } from '../components/ConnectorLogo'
@@ -93,14 +94,16 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
   ])), [sessions])
   // What each agent here waits on the person for, asked under its words.
   const allAsks = useAgentAskStore(s => s.asks)
+  // On a map too narrow to read it, or behind the panels, a notice asks instead.
+  const readable = useMapRoomStore(s => s.width >= NOTICE_ROOM)
   const asks = React.useMemo(() => {
     const byCursor = new Map<string, AgentAsk[]>()
-    for (const ask of allAsks) {
+    if (readable) for (const ask of allAsks) {
       const id = `thread:${ask.rowId}`
       if (ask.rowId && cursors[id]) byCursor.set(id, [...byCursor.get(id) ?? [], ask])
     }
     return byCursor
-  }, [allAsks, cursors])
+  }, [allAsks, cursors, readable])
   React.useEffect(() => { useAgentAskStore.getState().showOnCursor([...asks.values()].flat().map(ask => ask.id)) }, [asks])
 
   const planned = React.useMemo(() => planCursors(cursors, nodes, visibilityOptions), [cursors, nodes, visibilityOptions])

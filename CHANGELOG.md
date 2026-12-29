@@ -13,6 +13,7 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **Notifications show wherever you are.** They no longer depend on the map: with it narrow, closed, or a setup screen in front, they keep their full width on top of the window. An agent's question moves there too when its pointer has no room to ask.
 - **Systems no longer overlap.** Systems an agent adds one after another, or that grow as files arrive, each keep a place of their own. A map that already has overlapping systems or files is put right when you open it.
 - **Running out of usage closes the turn.** What the agent did folds into its Worked for line, with one line saying when usage resets. When it continues, that is a new turn. The phone gets this with its next update.
 

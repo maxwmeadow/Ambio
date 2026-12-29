@@ -691,6 +691,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-29 `window-notices` Notices have their full width with the map narrow, closed or covered (`mapRoomStore.ts`, `data-map-narrow`); the merged-map and slow-map notices joined the lane; a question another conversation asks is no longer drawn in the open one. (`main`)
 - 2026-12-29 `no-overlap` Nothing overlaps on the Floor at any level: unsaved places count as taken, unsaved frames that grow look for room, and one separation pass (`separateOverlappingSteps`) repairs maps saved overlapping, replacing the repository-only repair. Checked on a copy of Max's map: 15 overlaps to none. Closes `floor-default-layout-overlap`. (`main`)
 - 2026-12-29 `usage-turn-folds` A turn that ran out of usage folds its work (`turnFolds`) above one usage line on desktop, phone and Ambio chat; the message that continues it is a notice. (`main`)
 - 2026-12-29 `held-session-open` A held Claude session stays open until Claude says it is idle (`session_state_changed`), so a reply to a finished task that starts another leaves a session the next message reaches; one that is closed with work left refuses a message instead of holding it at Starting, and a waiting message can be stopped. Messages between agents are drawn by `AgentLetter` on desktop and phone. (`main`)

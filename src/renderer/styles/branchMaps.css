@@ -36,7 +36,6 @@
   animation: ambioMapSwitchIn 0.18s ease-out both;
 }
 .ambio-map-switch[data-arrived] { animation: ambioMapSwitchOut 0.35s ease 0.5s both; }
-.ambio-map-switch[data-error] { pointer-events: auto; }
 @keyframes ambioMapSwitchIn { from { opacity: 0; scale: 0.98; } }
 @keyframes ambioMapSwitchOut { to { opacity: 0; } }
 /* The ring turns until the map is in. */
@@ -68,20 +67,6 @@
   white-space: nowrap;
 }
 .ambio-map-switch__detail { font-size: 11px; line-height: 1.35; opacity: 0.72; }
-.ambio-map-switch button {
-  grid-column: 2;
-  justify-self: start;
-  margin-top: 7px;
-  padding: 4px 11px;
-  border: 1px solid light-dark(#5c6d65, var(--dark-stroke));
-  border-radius: 3px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.ambio-map-switch button:hover { background: light-dark(#2f3f38, var(--dark-surface-hover)); }
 
 /* ─── Which map ──────────────────────────────────────────────────────────── */
 
@@ -215,18 +200,6 @@ button.ambio-floor-branch:focus-visible { outline: 2px solid light-dark(#61c2a4,
 
 /* ─── What a merge left ──────────────────────────────────────────────────── */
 
-.ambio-branch-notices {
-  position: fixed;
-  z-index: 177;
-  bottom: 16px;
-  left: calc(var(--drawer-inset, 0px) + (100vw - var(--drawer-inset, 0px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px)) / 2);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: min(520px, calc(100vw - var(--drawer-inset, 0px) - var(--workbench-sidebar-inset, 0px) - var(--detail-panel-inset, 0px) - 300px));
-  translate: -50% 0;
-}
 .ambio-branch-notice {
   width: 100%;
   padding: 9px 12px 10px;
@@ -242,10 +215,7 @@ button.ambio-floor-branch:focus-visible { outline: 2px solid light-dark(#61c2a4,
 }
 .ambio-branch-notice[data-kind='gone'] { --notice-ink: light-dark(#9a720f, var(--dark-gold)); }
 .ambio-branch-notice[data-kind='error'] { --notice-ink: light-dark(#b6534b, var(--dark-red)); }
-.ambio-branch-notice[data-kind='merged'] { --notice-ink: light-dark(#2fa35d, var(--dark-green)); display: flex; align-items: center; gap: 10px; }
-.ambio-branch-notice[data-kind='merged'] p { flex: 1; }
 .ambio-branch-notice p { margin: 5px 0 0; }
-.ambio-branch-notice[data-kind='merged'] p { margin: 0; }
 .ambio-branch-notice__label {
   color: var(--notice-ink, var(--accent));
   font-size: 11px;
@@ -254,15 +224,6 @@ button.ambio-floor-branch:focus-visible { outline: 2px solid light-dark(#61c2a4,
 }
 .ambio-branch-notice__actions { display: flex; gap: 8px; margin-top: 8px; }
 .ambio-branch-notice__actions button,
-.ambio-branch-notice[data-kind='merged'] > button {
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 3px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 11px;
-  cursor: pointer;
-}
 
 @media (prefers-reduced-motion: reduce) {
   :root[data-map-switching] .react-flow__viewport,
