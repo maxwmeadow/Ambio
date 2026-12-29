@@ -69,7 +69,7 @@
 .ambio-turn__thinking > [data-live='true'] code { -webkit-text-fill-color: currentColor; }
 /* Thoughts are Markdown like everything else the agent writes, set a little smaller. */
 .ambio-turn__thinking .ambio-inbox__prose, .ambio-turn__update .ambio-inbox__prose { color: light-dark(#2f3d37, var(--dark-ink)); font: 12.5px/1.55 var(--font-ui, sans-serif); overflow-wrap: anywhere; }
-.ambio-turn__thinking .ambio-inbox__prose p, .ambio-turn__update .ambio-inbox__prose p { margin: 0 0 2px; font: inherit; color: inherit; }
+.ambio-turn__thinking .ambio-inbox__prose p, .ambio-turn__update .ambio-inbox__prose p { margin: 0 0 8px; font: inherit; color: inherit; }
 .ambio-turn__thinking .ambio-inbox__prose :is(strong, h4) { font-weight: inherit; }
 
 /* A step: chevron (or its space), the word for what it did, what it acted on, and its state if any. Opened, its words wrap in full. */

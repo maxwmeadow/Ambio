@@ -19,6 +19,7 @@ leave out details they would never look for.
 - **New questions scroll into view.** A chat you are at the end of follows a question or permission request.
 - **Updates from other sessions look like updates.** A quiet line names the session and opens it, and says its turn ended instead of that it finished.
 - **Agents' pointers are sharp.** Their words and logos are no longer blurred.
+- **An agent's thoughts are spaced apart.** Several in a row no longer run together.
 
 ## [0.2.9] - 2026-12-28
 
