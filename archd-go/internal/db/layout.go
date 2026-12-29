@@ -141,7 +141,6 @@ func RemoveFloorLayouts(database *sql.DB, workspaceID string, refs []FloorLayout
 	return tx.Commit()
 }
 
-//
 // A row about something that went while the save was on its way (an agent
 // deleted the system it was in, say) is skipped and the rest are saved: one
 // removal must not cost everybody else's places. Skipped names those rows.
