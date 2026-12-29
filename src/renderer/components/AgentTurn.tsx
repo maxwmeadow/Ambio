@@ -17,7 +17,7 @@ import { activityBlocks } from '../../shared/agentActivity'
 import { questionAnswers } from '../../shared/agentQuestions'
 import { AnswerRecord } from './PinnedQuestion'
 import { saidRequest, turnNotice } from '../../shared/agentSessions'
-import { TurnNotice } from './SessionLinks'
+import { AgentLetter, TurnNotice } from './SessionLinks'
 import { useNow } from './ui/useNow'
 import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, thinkingSince, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
@@ -62,7 +62,7 @@ function AgentWork({ items, agent, rootPath, working = false, mapLinks }: { agen
 /** What reached the agent mid-turn, and who said it: the person, another session or a team's lead. */
 function SentWords({ text: sent }: { text: string }) {
   const { text, from, lead } = saidRequest(sent)
-  return <p><small>{from?.title ?? (lead ? 'From the lead' : 'You')}</small>{text}</p>
+  return from || lead ? <AgentLetter text={text} from={from} /> : <p><small>You</small>{text}</p>
 }
 
 function TimelineEntry({ item, agent, rootPath, working, mapLinks }: { item: WorkItem; agent: string; rootPath?: string; working: boolean; mapLinks?: boolean }) {

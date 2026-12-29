@@ -3,7 +3,7 @@ import { AnswerRecord } from './PinnedQuestion'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isTeamWake } from '../../shared/agentTeams'
 import { turnNotice, type SessionSender } from '../../shared/agentSessions'
-import { Sender, TurnNotice } from './SessionLinks'
+import { AgentLetter, TurnNotice } from './SessionLinks'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import type { AgentFailure } from '../../shared/agentFailure'
 import { clashBranch, clashBrief } from '../../shared/mapClash'
@@ -233,7 +233,9 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
         {said && turnNotice(said.text) && <TurnNotice text={said.text} />}
         {said?.lead?.tookOver && <p className="ambio-inbox__notice">{said.lead.tookOver}. {agentLabel} continued.</p>}
         {/* Results going back to a team's lead are its delegations' own; they are not the person's words. */}
-        {said && !given && !(said.lead?.tookOver && index > 0) && !isTeamWake(said.text) && !turnNotice(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={said.from} lead={!!said.lead} />{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
+        {said && !given && !(said.lead?.tookOver && index > 0) && !isTeamWake(said.text) && !turnNotice(said.text) && (said.from || said.lead
+          ? <AgentLetter text={said.text} from={said.from} tools={<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} />} />
+          : <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>)}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} thinkingAt={thinkingSince(chatPartTimes(turn.replies.flatMap(reply => reply.parts)))} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined}
           answeredAt={answer ? lastAt : undefined} onFork={onFork && answer ? () => forkAt(index) : undefined} footer={details} />}

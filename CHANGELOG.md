@@ -11,6 +11,15 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### New
+
+- **Messages between agents are easier to read.** A message from another conversation or a team's lead shows who sent it, keeps its formatting, folds when it is long, and opens the conversation it came from. On the computer and the phone.
+
+### Fixed
+
+- **Messages to Claude no longer sit at Starting.** When Claude answered a finished background task by starting another, your next message waited until that one ended, however long it took. It now reaches Claude right away.
+- **Stop works on a message that has not started.** A message still waiting for its agent can be stopped.
+
 ## [0.2.10] - 2026-12-29
 
 ### New

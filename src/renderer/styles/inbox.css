@@ -477,7 +477,6 @@
 .ambio-inbox__turn-actions { display: flex; align-items: center; gap: 12px; }
 .ambio-inbox .ambio-inbox__turn-action { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid light-dark(#8ea99a, var(--dark-rule)); background: light-dark(#fbfaf5, var(--dark-surface)); color: light-dark(#2f5d50, var(--dark-accent)); font: 600 11px var(--font-ui, sans-serif); }
 .ambio-inbox .ambio-inbox__turn-link { padding: 0; color: light-dark(#5c6b63, var(--dark-ink-muted)); font: 11px var(--font-ui, sans-serif); text-decoration: underline; text-underline-offset: 2px; }
-.ambio-inbox__sender { min-width: 0; overflow: hidden; font: 600 11px var(--font-ui, sans-serif); letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-inbox__entry-label time { margin-left: auto; color: light-dark(#6c7b72, var(--dark-ink-muted)); font: 500 9.5px var(--font-mono, monospace); letter-spacing: 0; }
 @keyframes ambio-turn-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ambio-inbox__turn-status[data-state='working'] .ambio-inbox__turn-pulse { animation: none; } }

@@ -59,7 +59,9 @@ const tasks = new Map()
 const list = () => out({ type: 'system', subtype: 'background_tasks_changed', tasks: [...tasks].map(([task_id, description]) => ({ task_id, description, task_type: 'local_bash' })) })
 const say = text => { out({ type: 'assistant', session_id: 'session', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } }); out({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }) }
 const end = (id, status) => { const summary = tasks.get(id); tasks.delete(id); list(); out({ type: 'system', subtype: 'task_notification', task_id: id, status, summary }) }
-const leave = () => { if (closed && !tasks.size) process.exit(0) }
+const state = state => out({ type: 'system', subtype: 'session_state_changed', state })
+const leave = () => { if (closed && !tasks.size && !stay) process.exit(0) }
+let stay = false
 let closed = false, seen = []
 process.stdin.on('end', () => { closed = true; setTimeout(leave, 50) })
 require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
@@ -80,6 +82,17 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     require('node:fs').writeFileSync('pid', String(process.pid))
     const timer = setInterval(() => { if (!require('node:fs').existsSync('finish')) return; clearInterval(timer); end('b1', 'completed'); say('the build passed'); setTimeout(leave, 50) }, 20)
   }
+  if (prompt === 'chain') {
+    tasks.set('b1', 'npm test'); list()
+    const timer = setInterval(() => {
+      if (!require('node:fs').existsSync('finish')) return
+      clearInterval(timer)
+      end('b1', 'completed'); state('running')
+      // It thinks a moment, then its reply about one task starts the next.
+      setTimeout(() => { tasks.set('b2', 'wait for the game to close'); list(); say('waiting'); state('idle') }, 300)
+    }, 20)
+  }
+  if (prompt === 'linger') { tasks.set('b1', 'npm test'); list(); stay = true; setInterval(() => {}, 1000); setTimeout(() => { end('b1', 'completed'); state('idle') }, 300) }
   if (prompt !== 'hang') say('heard ' + prompt + ' after ' + seen.filter(item => item !== 'initialize').join(','))
 })`
 const claude = (t) => conversation(t, 'claude-code', CLAUDE, (prompt, { options } = {}) => ({ args: [], sdk: { prompt, options: { permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true, ...options } } }))
@@ -123,6 +136,55 @@ test('Claude speaking by itself when a command ends is a turn of its own', { tim
   assert.deepEqual(woken[0].tasks.map(task => task.state), ['completed'])
   assert.deepEqual(c.states('first'), ['b1:completed'])
   assert.deepEqual(c.ended, ['first:completed', 'wake:completed'])
+})
+
+test('a reply that starts another command when one ends leaves a session the next message still reaches', { timeout: 30000 }, async t => {
+  const c = claude(t)
+  c.runner.onWake = async () => { await c.send('wake', { wake: true }) }
+  await c.send('chain')
+  const first = await c.settled('chain')
+  fs.writeFileSync(path.join(c.root, 'finish'), '')
+  await c.settled('wake')
+  assert.deepEqual(c.states('wake'), ['b2:running'])
+  await c.send('second')
+  const second = await c.settled('second')
+  assert.equal(second.state, 'completed')
+  assert.equal(second.pid, first.pid)
+  assert.deepEqual(c.states('second'), ['b2:running'])
+})
+
+test('a message waiting for a session that is closing can be stopped, and one to a closed session with work left is refused', { timeout: 40000 }, async t => {
+  const c = claude(t)
+  await c.send('linger')
+  const first = await c.settled('linger')
+  await until(() => c.states('linger')[0] === 'b1:completed', 'its task to end')
+  const held = c.runner.held.get(first.key)
+  held.sdk.close()
+  const waiting = c.send('second')
+  await until(() => c.run('second')?.state === 'starting', 'the message to wait')
+  await c.runner.stop('ws', c.run('second').key)
+  assert.equal((await waiting).state, 'stopped')
+
+  held.tasks.start({ id: 'late', kind: 'command', title: 'wait', stop: 'task' })
+  const refused = await c.send('third')
+  assert.equal(refused.state, 'launch-failed')
+  assert.match(refused.detail, /takes no message until its background work ends/)
+  // Its Stop ends the process, which hears nothing else.
+  await c.runner.stopTask('ws', first.key, 'late')
+  assert.equal(alive(first.pid), false)
+})
+
+test('a closed session with nothing left to do that does not leave is ended, and the message waiting for it goes', { timeout: 40000 }, async t => {
+  const c = claude(t)
+  await c.send('linger')
+  const first = await c.settled('linger')
+  const held = c.runner.held.get(first.key)
+  await until(() => held.closing, 'the session to be closed')
+  await c.send('second')
+  const second = await c.settled('second')
+  assert.equal(second.state, 'completed')
+  assert.notEqual(second.pid, first.pid)
+  assert.equal(alive(first.pid), false)
 })
 
 test('Stop ends a Claude reply and leaves its command running; stopping everything does not', { timeout: 30000 }, async t => {

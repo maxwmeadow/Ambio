@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { sessionNewsItems, sessionNewsWords, turnNotice, type SessionLink, type SessionSender } from '../../shared/agentSessions'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { useConversationPreferences } from '../store/conversationPreferences'
 import { useGraphStore } from '../store/graphStore'
+import { AgentMessageContent } from './AgentMessageContent'
 import { Chevron } from './ui/Chevron'
 import '../styles/sessionNews.css'
 
@@ -24,23 +25,55 @@ export function useSessionLinks(workspaceId: string | undefined): ReadonlyMap<st
   return useMemo(() => new Map(links.map(link => [rowId(link.id), rowId(link.parentId)])), [links])
 }
 
-/** Who wrote a message: the person, the session that sent it, or the lead whose task this is. */
-export function Sender({ from, lead }: { from?: SessionSender; lead?: boolean }) {
-  if (lead) return <>FROM THE LEAD</>
-  return from ? <span className="ambio-inbox__sender" title={from.title}>{from.title}</span> : <>YOU</>
+/** Opens another conversation of this project by its host's id, where the list has it. */
+function useOpenSession(): (hostId: string) => (() => void) | undefined {
+  const sessions = useAgentSessionStore(s => s.sessions)
+  const workspaceId = useGraphStore(s => s.currentProject?.id)
+  return hostId => {
+    const id = rowId(hostId)
+    return workspaceId && sessions.some(session => session.id === id || session.team?.some(task => task.rowId === id))
+      ? () => useConversationPreferences.setState({ requested: { workspaceId, threadId: id } }) : undefined
+  }
+}
+
+/** What another agent, a session or a team's lead, wrote to this one: its name, which opens its conversation, and its words, set apart from the person's own. */
+export function AgentLetter({ text, from, tools, children }: { text: string; from?: SessionSender; tools?: ReactNode; children?: ReactNode }) {
+  const open = useOpenSession()(from?.id ?? '')
+  const [whole, setWhole] = useState(false)
+  const [long, setLong] = useState(false)
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = body.current
+    if (!element || whole) return
+    const measure = () => setLong(element.scrollHeight > element.clientHeight + 2)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [text, whole])
+  const name = from ? <><span>From</span><strong>{from.title}</strong></> : <span>From the lead</span>
+  return <section className="ambio-letter" aria-label={from ? `Message from ${from.title}` : 'Message from the lead'}>
+    <header>
+      {open ? <button type="button" className="ambio-letter__from" title={`Open ${from!.title}`} onClick={open}>{name}<Chevron size={10} /></button>
+        : <span className="ambio-letter__from" title={from?.title}>{name}</span>}
+      {tools}
+    </header>
+    <div ref={body} className="ambio-letter__body" data-folded={!whole || undefined} data-long={long || undefined}><AgentMessageContent text={text} mapLinks={false} /></div>
+    {(long || whole) && <button type="button" className="ambio-letter__more" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? 'Show less' : 'Show all'}</button>}
+    {children}
+  </section>
 }
 
 /** A turn or message nobody wrote: a finished background task, or what became of other sessions, each opening its conversation. */
 export function TurnNotice({ text }: { text: string }) {
-  const sessions = useAgentSessionStore(s => s.sessions)
-  const workspaceId = useGraphStore(s => s.currentProject?.id)
+  const openSession = useOpenSession()
   const news = sessionNewsItems(text)
   if (!news.length) return <p className="ambio-inbox__notice">{turnNotice(text)}</p>
   return <div className="ambio-session-news">{news.map(item => {
-    const id = rowId(item.id), known = !!workspaceId && sessions.some(session => session.id === id || session.team?.some(task => task.rowId === id))
+    const open = openSession(item.id)
     const words = <><span>Update from</span><span className="ambio-session-news__name"><strong>{item.title}</strong>:</span><span>{sessionNewsWords(item)}</span></>
-    return known
-      ? <button key={item.id} type="button" title={`Open ${item.title}`} onClick={() => useConversationPreferences.setState({ requested: { workspaceId, threadId: id } })}>{words}<Chevron size={10} /></button>
+    return open
+      ? <button key={item.id} type="button" title={`Open ${item.title}`} onClick={open}>{words}<Chevron size={10} /></button>
       : <p key={item.id}>{words}</p>
   })}</div>
 }

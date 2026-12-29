@@ -692,6 +692,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-29 `held-session-open` A held Claude session stays open until Claude says it is idle (`session_state_changed`), so a reply to a finished task that starts another leaves a session the next message reaches; one that is closed with work left refuses a message instead of holding it at Starting, and a waiting message can be stopped. Messages between agents are drawn by `AgentLetter` on desktop and phone. (`main`)
 - 2026-12-29 `copied-project-pointer` A path written from the home folder (`~/...`, as Antigravity's steps show them) is a whole path, so files in a copy of the project are found on the map; an edit outside the project names its file. Codex's answer to a steered message is recorded after it (`steer`'s `taken`). (`main`)
 - 2026-12-29 `plan-approval` Approve all on a sheet and `edit_sheet` `approve` for a yes in the conversation, one transaction for additions, connections, moves and renames; blocking questions are cards; `/` commands anywhere in a message; messages between sessions no longer show their wrapping. (`main`)
 - 2026-12-28 `codex-async-questions` Codex's `request_user_input_async` questions are kept and answered as pinned questions are; news from other sessions is a line that opens each one (`TurnNotice`); pointers and question tags are drawn on whole pixels (`pixelSnap.ts`). (`main`)

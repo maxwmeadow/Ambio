@@ -841,7 +841,9 @@ lead, while a started session is the person's own, which they open and steer.
   A session waiting for its own sessions reports when they are done. One the
   person stopped, or that is out of usage, hears its news when it next runs.
 - **Words** (`src/shared/agentSessions.ts`): a message carries who sent it; the
-  desktop and phone show the sender's title and the text, and news as one line.
+  desktop and phone show the sender's title, which opens its conversation, and the
+  text as formatted prose that folds when long (`AgentLetter`, also a lead's brief),
+  and news as one line.
 - **Endpoint**: `/sessions` on `TeamEndpoint`. Each conversation's server has its
   own token (`AMBIO_SESSIONS_URL`/`AMBIO_SESSIONS_TOKEN`); Ambio chat's harness has
   the project's and passes its id as `from`; a server from a client's own
@@ -2294,7 +2296,10 @@ Claude, Codex, Grok and Muse report and stop tasks one by one. For other ACP
 agents a command still open once the agent has gone on is a task, and stopping
 it ends the process (`stop: 'session'`). A one-shot CLI still running after its
 reply takes no message until it exits (`tasksHold`). Team tasks and mapping
-turns are never held. Quitting stops everything; `recoverTasks` ends what a
+turns are never held. A held Claude session with no task left is closed only
+once it says it is idle (`session_state_changed`): its reply about the last task
+may start another. One closed with work still running refuses a message rather
+than keeping it waiting. Quitting stops everything; `recoverTasks` ends what a
 crash left running. Each task keeps the message whose turn started it
 (`origin`) and the step that started it (`step`), so that turn shows it running
 after its reply; the composer's Running now button lists what runs, with the team's tasks. A phone

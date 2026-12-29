@@ -17,6 +17,7 @@
 .ambio-turn .ambio-turn__work > li[data-kind='error'] { color: light-dark(#8c3b22, var(--dark-red)); font-size: 12px; }
 .ambio-turn__work > li[data-kind='sent'] small { margin-right: 7px; color: light-dark(#6b8478, var(--dark-ink-muted)); font: 700 9px var(--font-mono, monospace); letter-spacing: .06em; text-transform: uppercase; }
 .ambio-turn .ambio-turn__work > li[data-kind='sent'] { justify-self: end; max-width: 85%; padding: 4px 10px; border: 1px solid light-dark(#cdd6ca, var(--dark-rule)); border-radius: 6px; background: light-dark(#e9eee8, var(--dark-surface)); color: light-dark(#2f4c40, var(--dark-accent)); font-size: 12px; font-weight: 500; }
+.ambio-turn__work > li[data-kind='sent'] > p { white-space: pre-wrap; }
 /* The caret follows text still being written, at the end of its last line. */
 .ambio-turn .ambio-turn__work > li[data-live='true']::after { content: none; }
 .ambio-turn__work > li[data-live='true'] .ambio-inbox__prose > :last-child::after { content: '▍'; margin-left: 1px; color: light-dark(#548b75, var(--dark-accent)); animation: ambio-inbox-caret 1s steps(2) infinite; }

@@ -376,7 +376,10 @@ interface AgentSession {
   /** What the agent said by itself before its turn was there to take it. */
   early: Array<(turn: Turn) => void>
   waking: boolean
+  /** Its input is closed: it takes no more messages, and leaves once it has nothing left to run. */
   closing: boolean
+  /** Whether it says it is working, where it says (Claude's session_state_changed). */
+  busy?: boolean
   exit?: { code: number | null; signal: NodeJS.Signals | null }
   exited: Promise<void>
   check?: ReturnType<typeof setTimeout>
@@ -388,6 +391,8 @@ const STREAM_STOP_GRACE = 5000
 const TASK_POLL = 2000
 /** How long a held agent with nothing left to run is given to speak before it is closed. */
 const HELD_GRACE = 5000
+/** How long an agent that has nothing left to do may take to exit after it is closed. */
+const LEAVE_GRACE = 10000
 /** How long a one-shot CLI may take to exit after its reply before that counts as background work. */
 const EXIT_GRACE = 5000
 
@@ -417,6 +422,8 @@ export function checkDeliveryMessage(message: { id?: string; workspaceId?: strin
  * executes the same request again. Ambio's claim on the request fences its reply. */
 export class DeliveryRunner {
   private starting = new Map<string, DeliveryRun>()
+  /** Turns waiting for their conversation's last process to leave, and how to give each up. */
+  private queued = new Map<string, () => void>()
   private live = new Map<string, { child: ChildProcess; run: DeliveryRun; agent: AgentSession }>()
   /** Agents whose reply is over and whose background tasks are not, by their last run. */
   private held = new Map<string, AgentSession>()
@@ -718,9 +725,22 @@ export class DeliveryRunner {
     const label = CLI_CLIENTS.find(client => client.id === input.hostId)?.label ?? 'The agent'
     const refuse = (reason: string) => fail(new Error(reason))
     if (agent.waking) { refuse(`${label} has just begun a reply about a finished background task. Send this again when it is done.`); return }
+    if (agent.closing && !agent.exit && agent.tasks.running().length) {
+      // It stays for that work, however long it takes, and cannot be spoken to.
+      refuse(`${label} takes no message until its background work ends. Stop that work, or send this again when it has finished.`)
+      return
+    }
     if (agent.closing || agent.exit) {
       this.starting.set(run.key, run)
-      await agent.exited
+      const stopped = new Promise<boolean>(resolve => { this.queued.set(run.key, () => resolve(true)) })
+      const given = await Promise.race([agent.exited.then(() => false), stopped])
+      this.queued.delete(run.key)
+      if (given) {
+        this.starting.delete(run.key)
+        run.state = 'stopped'; run.detail = 'Stopped before the agent began.'
+        this.save(run); settle()
+        return
+      }
       this.launch(input, run, attempt, settle, fail)
       return
     }
@@ -766,8 +786,21 @@ export class DeliveryRunner {
     const { sdk, protocol } = agent
     const running = agent.tasks.running().length > 0
     if (sdk) {
-      // Told there is nothing more to come, Claude still says what it has to about the last task, then leaves.
-      if (!running) { agent.closing = true; sdk.close() }
+      if (running) return
+      // Claude speaks about the task that ended, and may start another: its input stays open until it is idle,
+      // or the new task would hold a session that takes no message.
+      agent.check = setTimeout(() => {
+        if (agent.turn || agent.waking || agent.closing || agent.exit || agent.busy || agent.tasks.running().length) return
+        agent.closing = true
+        sdk.close()
+        if (agent.busy === undefined) return
+        agent.check = setTimeout(() => {
+          if (agent.turn || agent.waking || agent.exit || agent.busy || agent.tasks.running().length || !agent.child.pid) return
+          void terminateAgentProcess(agent.child.pid, true).catch(() => { agent.child.kill() })
+        }, LEAVE_GRACE)
+        agent.check.unref()
+      }, HELD_GRACE)
+      agent.check.unref()
       return
     }
     // A one-shot CLI leaves by itself.
@@ -798,7 +831,8 @@ export class DeliveryRunner {
     const agent = this.held.get(key) ?? this.live.get(key)?.agent
     const task = agent?.run.workspaceId === workspaceId ? agent.tasks.get(taskId) : undefined
     if (!agent || !task || !taskRunning(task)) return
-    if (task.stop === 'session') {
+    // A closed session hears no request to stop one task either.
+    if (task.stop === 'session' || agent.closing && !agent.turn) {
       if (agent.turn) throw new Error('This agent can only stop its background work together with its reply. Use Stop.')
       await this.stopHeld(agent)
       return
@@ -864,6 +898,8 @@ export class DeliveryRunner {
       ...(input.grokMemory === undefined ? {} : { GROK_MEMORY: input.grokMemory ? '1' : '0' }) })
     // Claude Code gives its newer models no to-do tools unless the app that shows the list asks for them.
     if (input.hostId === 'claude-code' && !input.mapping) env.CLAUDE_CODE_ENABLE_TODO_TOOLS ??= '1'
+    // It says when it is working and when it is idle, between turns too.
+    if (input.hostId === 'claude-code') env.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS = '1'
     // Antigravity also starts the Ambio server named in its own settings; it belongs to this conversation too.
     if (input.hostId === 'antigravity-cli' && run.threadId) env.AMBIO_THREAD_ID = run.threadId
     if (input.acp?.access?.env) Object.assign(env, input.acp.access.env)
@@ -1229,7 +1265,7 @@ export class DeliveryRunner {
         // A streaming host ends a stopped turn as an error; Stop already says what happened.
         for (const event of events) if (!(read.ended && event.kind === 'error' && attempt.sdk && run.state === 'stopping')) report(event)
         const sent = read.delivered ? waiting.get(read.delivered) : undefined
-        if (sent) { waiting.delete(read.delivered!); report({ kind: 'sent', text: isSessionNews(sent.text) ? sessionNewsHeads(sent.text) : sent.text.replace(/\s+/g, ' ').trim().slice(0, 1200) }); sent.resolve() }
+        if (sent) { waiting.delete(read.delivered!); report({ kind: 'sent', text: isSessionNews(sent.text) ? sessionNewsHeads(sent.text) : sent.text.trim().slice(0, 12000) }); sent.resolve() }
       }
       const sdkOutput = (message: SDKMessage) => {
         const read = input.driver!.readMessage!(message)
@@ -1605,7 +1641,7 @@ export class DeliveryRunner {
         onEditing: path => agent?.turn?.editing(path),
         onInstructions: path => agent?.turn?.instructed([path]),
         onError: error => { if (!agent) launchFailed(error); else agent.turn?.error(error) },
-        onClosed: () => agent?.turn?.closed(),
+        onClosed: () => { if (agent) agent.closing = true; agent?.turn?.closed() },
         onStream: value => { stream = value; if (agent) agent.sdk = value },
       })).catch(error => { if (!agent) launchFailed(error); else agent.turn?.error(error) })
     } catch (error) { launchFailed(error) }
@@ -1613,6 +1649,10 @@ export class DeliveryRunner {
   private claudeSaid(agent: AgentSession, message: SDKMessage): { ended?: boolean; failed?: boolean } {
     readClaudeTasks(agent.tasks, message)
     agent.todos.readClaude(message)
+    if (message.type === 'system' && message.subtype === 'session_state_changed') {
+      agent.busy = message.state !== 'idle'
+      if (!agent.busy && !agent.turn) this.watch(agent)
+    }
     if (agent.turn) return agent.turn.message(message)
     // Between turns, background agents' own steps pass by; the main agent speaking is a turn of its own.
     if (!agent.waking && !((message.type === 'assistant' || message.type === 'stream_event') && !message.parent_tool_use_id)) return {}
@@ -1620,6 +1660,8 @@ export class DeliveryRunner {
     return {}
   }
   async stop(workspaceId: string, key: string): Promise<void> {
+    const giveUp = this.queued.get(key)
+    if (giveUp && this.starting.get(key)?.workspaceId === workspaceId) { giveUp(); return }
     const entry = this.live.get(key)
     if (!entry || entry.run.workspaceId !== workspaceId) throw new Error('This run is no longer controlled by Ambio. Check the agent separately.')
     this.mappingContinuations.delete(key)

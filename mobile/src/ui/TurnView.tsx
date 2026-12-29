@@ -7,7 +7,7 @@ import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode 
 import Motion, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import { StyleSheet, Text, View } from 'react-native'
 import { FinishedTasks, TurnActivity } from './TurnActivity'
-import { TurnNotice } from './TurnNotice'
+import { AgentLetter, TurnNotice } from './TurnNotice'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnSavedNotes } from '@shared/memory.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
@@ -54,13 +54,8 @@ function PromptBubble({ request, origin, source, menu, marks, children }: {
   const palette = usePalette()
   const { text, forked, from, lead } = saidRequest(request.text)
   const { body, quote } = splitReply(text)
-  // The lead's task for its team is a brief, not something the person said.
-  if (lead) return <View style={[styles.brief, { backgroundColor: palette.surface }]}>
-    <Text style={{ color: palette.muted, fontSize: 13, fontWeight: '600' }}>From the lead</Text>
-    <Text accessibilityActions={menu ? [{ name: 'actions', label: 'Message actions' }] : undefined} onAccessibilityAction={menu}
-      style={{ color: palette.ink, fontSize: 16, lineHeight: 23 }}><MarkedText text={body} marks={marks} /></Text>
-    {children}
-  </View>
+  // Another session's message or the lead's brief is not something the person said.
+  if (from || lead) return <AgentLetter from={from} menu={menu}><Markdown size="work" text={text} marks={marks} />{children}</AgentLetter>
   return (
     <View style={[styles.request, { backgroundColor: palette.accent }]}>
       {(origin === 'desktop' || origin === 'device') && (
@@ -68,7 +63,6 @@ function PromptBubble({ request, origin, source, menu, marks, children }: {
           <Icon name={origin === 'desktop' ? 'computer' : 'phone'} color={palette.faint} size={15} />
         </View>
       )}
-      {from && <Text numberOfLines={1} style={{ color: palette.onAccent, fontWeight: '600', fontSize: 13 }}>{from.title}</Text>}
       {quote && <View style={[styles.quote, { borderColor: palette.onAccent }]}>
         <Text style={{ color: palette.onAccent, fontWeight: '600', fontSize: 13 }}>{quote.author}</Text>
         <Text numberOfLines={3} style={{ color: palette.onAccent, fontSize: 14 }}>{quote.text}</Text>
@@ -229,7 +223,6 @@ export const TurnView = memo(function TurnView({ turn, index = 0, marker, waitin
 
 const styles = StyleSheet.create({
   turn: { gap: 10 },
-  brief: { borderRadius: 16, padding: 14, gap: 5 },
   quote: { borderLeftWidth: 2, paddingLeft: 9, gap: 2, opacity: 0.82, marginBottom: 3 },
   origin: { position: 'absolute', right: '100%', marginRight: 8, bottom: 7 },
   request: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 23, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },

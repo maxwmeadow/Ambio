@@ -7,3 +7,27 @@
 .ambio-session-news > button:hover strong { color: light-dark(#1f5c50, var(--dark-accent)); }
 .ambio-session-news > button:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: 1px; }
 .ambio-session-news .ambio-chevron { flex: none; opacity: .7; }
+
+/* What another agent wrote to this one: beside a rule, in the type of the conversation, so it reads as neither the person's words nor the agent's own. */
+.ambio-letter { box-sizing: border-box; min-width: 0; padding: 1px 0 1px 12px; border-left: 2px solid light-dark(#c3cec4, var(--dark-stroke)); overflow-wrap: anywhere; }
+/* Inside a turn's work, which has a rule of its own, its name and quieter words are enough. */
+.ambio-turn__work .ambio-letter { margin: 4px 0; padding: 0; border: 0; }
+.ambio-turn__work .ambio-letter__body { color: light-dark(#55645d, var(--dark-ink-muted)); }
+.ambio-letter > header { display: flex; align-items: center; gap: 4px; min-width: 0; margin-bottom: 3px; }
+.ambio-letter .ambio-letter__from { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: light-dark(#5f7067, var(--dark-ink-muted)); font: 400 12px/1.5 var(--font-ui, sans-serif); text-align: left; white-space: nowrap; }
+.ambio-letter__from > span { flex: none; }
+.ambio-letter__from > strong { min-width: 0; overflow: hidden; color: light-dark(#33433d, var(--dark-ink)); font-weight: 600; text-overflow: ellipsis; }
+.ambio-letter__from > .ambio-chevron { flex: none; opacity: .7; }
+.ambio-letter button.ambio-letter__from { cursor: pointer; }
+.ambio-letter button.ambio-letter__from:hover strong { color: light-dark(#1f5c50, var(--dark-accent)); }
+.ambio-letter button:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: 1px; }
+.ambio-letter > header > time { flex: none; margin-left: auto; color: light-dark(#6c7b72, var(--dark-ink-muted)); font: 500 9.5px var(--font-mono, monospace); }
+.ambio-letter > header > .ambio-message-tools { margin: -6px 4px -6px auto; }
+.ambio-letter > header > .ambio-message-tools ~ :is(time, .ambio-inbox__turn-state) { margin-left: 0; }
+.ambio-letter:is(:hover, :focus-within) .ambio-message-tools { opacity: 1; visibility: visible; transition-delay: 0s; }
+.ambio-letter__body { color: light-dark(#3a4843, var(--dark-ink)); font: 400 13px/1.55 var(--font-ui, sans-serif); }
+.ambio-letter__body[data-folded] { max-height: 7.75em; overflow: hidden; }
+.ambio-letter__body[data-folded][data-long] { mask-image: linear-gradient(#000 calc(100% - 2.2em), transparent); }
+.ambio-letter__body .ambio-inbox__prose > :last-child { margin-bottom: 0; }
+.ambio-letter .ambio-letter__more { margin-top: 3px; padding: 0; border: 0; background: none; color: light-dark(#4f6f61, var(--dark-ink-muted)); font: 500 12px/1.5 var(--font-ui, sans-serif); cursor: pointer; }
+.ambio-letter .ambio-letter__more:hover { color: light-dark(#1f5c50, var(--dark-accent)); }

@@ -3,6 +3,7 @@ import { createHmac, createPublicKey, generateKeyPairSync, randomUUID, sign, ver
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { sessionMessage } from '../../src/shared/agentSessions'
 import type { ConversationSummary } from '../../src/shared/remote/changes'
 import { pairWithHost, RemoteClient } from '../../src/shared/remote/client/remoteClient'
 import type { ConversationState } from '../../src/shared/remote/projection'
@@ -74,9 +75,11 @@ test('an agent starts a session the person allows, which nests under it and answ
     const parent = inbox.getByRole('button', { name: /^Started by Build the widget/ })
     await expect(parent).toBeVisible()
     // The message is shown as the one who sent it wrote it, under its name.
-    await expect(inbox.locator('.ambio-inbox__user')).toContainText('Write the tests for the widget.')
-    await expect(inbox.locator('.ambio-inbox__user')).not.toContainText('ambio-session')
-    await expect(inbox.locator('.ambio-inbox__sender')).toContainText('Build the widget')
+    const letter = inbox.getByRole('region', { name: /^Message from Build the widget/ })
+    await expect(letter).toContainText('Write the tests for the widget.')
+    await expect(letter).not.toContainText('ambio-session')
+    await expect(letter.getByRole('button', { name: /^From\s*Build the widget/ })).toBeVisible()
+    await expect(inbox.locator('.ambio-inbox__user')).toHaveCount(0)
     // It runs, and may do no more than the session that started it.
     await expect(inbox.locator('.ambio-turn')).toBeVisible({ timeout: 2500 })
     expect(await page.evaluate(async () => (await window.ambio.listDeliveryRuns('shop')).map(run => run.access))).toEqual(['confirm', 'confirm'])
@@ -90,7 +93,28 @@ test('an agent starts a session the person allows, which nests under it and answ
     await expect(update).toBeVisible()
     await expect(inbox.getByText('News from other sessions.')).toHaveCount(0)
     await page.screenshot({ path: 'test-results/session-parent.png' })
+    // One that reaches a working agent sits in its work under the sender's name, folded when it is long.
+    const childId = (await list.locator('li li [data-session]').getAttribute('data-session'))!
+    const run = (await page.evaluate(() => window.ambio.listDeliveryRuns('shop'))).find(item => !item.sessionId || item.threadId !== childId)!
+    const sent = sessionMessage({ id: childId, title: 'Write the tests' }, 'Max asked me to cover the **checkout** next. Please leave these files alone:\n\n- `shop/checkout.ts`\n- `shop/cart.ts`\n- `shop/orders.ts`\n- `shop/payments.ts`\n\nI will write again when the tests pass.\n\nNo edits are needed from you.', true)
+    fs.appendFileSync(path.join(home, '.ambio', 'delivery', `${run.key}.events.jsonl`), `${JSON.stringify({ at: Date.now(), kind: 'sent', text: sent })}\n`)
     await update.click()
+    await expect(parent).toBeVisible()
+    await page.reload()
+    await page.evaluate(() => window.ambio.waitForArchdPorts())
+    if (!(await list.isVisible())) await page.getByRole('button', { name: /^Sessions/ }).first().click()
+    await list.getByRole('button', { name: /^Build the widget/ }).first().click()
+    const midTurn = inbox.getByRole('region', { name: 'Message from Write the tests' })
+    if (!(await midTurn.isVisible())) await inbox.locator('.ambio-turn__fold > summary').first().click()
+    await expect(midTurn).toContainText('Max asked me to cover the checkout next.')
+    await expect(midTurn).not.toContainText('ambio-session')
+    await page.screenshot({ path: 'test-results/session-letter.png' })
+    await midTurn.getByRole('button', { name: 'Show all' }).click()
+    await expect(midTurn.getByRole('button', { name: 'Show less' })).toBeVisible()
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.screenshot({ path: 'test-results/session-letter-open.png' })
+    await page.emulateMedia({ colorScheme: null })
+    await midTurn.getByRole('button', { name: /^From\s*Write the tests/ }).click()
     await expect(parent).toBeVisible()
     await parent.click()
 

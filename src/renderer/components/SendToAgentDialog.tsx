@@ -66,7 +66,7 @@ import { useAgentSessionStore } from '../store/agentSessionStore'
 import type { SessionInput } from './sessionListModel'
 import { fileEntries, useFileMenu } from './fileMenu'
 import { attachToMessage, carriesFile, draggedFile } from './messageFiles'
-import { rowId, Sender, TurnNotice, useSessionLinks } from './SessionLinks'
+import { AgentLetter, rowId, TurnNotice, useSessionLinks } from './SessionLinks'
 import { nowDoing } from '../../shared/agentActivity'
 import { resetWords } from '../../shared/agentFailure'
 import { delegationMark, delegationOrder, delegationsByTurn } from '../../shared/teamTasks'
@@ -1243,9 +1243,14 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {turnNotice(turnRequest(message).text) && <TurnNotice text={turnRequest(message).text} />}
           {turnRequest(message).lead?.tookOver && <p className="ambio-inbox__notice">{turnRequest(message).lead!.tookOver}. {agentName(run?.hostId ?? message.reply?.agent ?? 'Another agent')} continued.</p>}
           {/* Results going back to a team's lead are its delegations' own; they are not the person's words. */}
-          {!questionAnswers(message.note) && !(turnRequest(message).lead?.tookOver && index > 0) && !isTeamWake(turnRequest(message).text) && !turnNotice(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={turnRequest(message).from} lead={!!turnRequest(message).lead} />{turnLabel(turnRequest(message).plan) && <span className="ambio-inbox__turn-plan">{turnLabel(turnRequest(message).plan)}</span>}{turnRequest(message).forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={turnRequest(message).text} what="message" onFork={() => forkAt(index, true)} />{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
-            {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
-          </div>}
+          {!questionAnswers(message.note) && !(turnRequest(message).lead?.tookOver && index > 0) && !isTeamWake(turnRequest(message).text) && !turnNotice(turnRequest(message).text) && (() => {
+            const { text, from, lead, plan, forked } = turnRequest(message)
+            const attached = <>{chips(messageReferences(message.selection))}
+            {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}</>
+            const tools = <><MessageTools text={text} what="message" onFork={() => forkAt(index, true)} />{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></>
+            if (from || lead) return <AgentLetter text={text} from={from} tools={tools}>{attached}</AgentLetter>
+            return <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{forked && <span className="ambio-inbox__turn-plan">Forked</span>}{tools}</span><p>{text}</p>{attached}</div>
+          })()}
           {(() => {
             const unanswered = message.status === 'queued' || message.status === 'delivered'
             const details = (message.reply || message.review?.decision === 'reopened') && agentTurnDetails({ message, workspaceId: graph.workspaceId,
