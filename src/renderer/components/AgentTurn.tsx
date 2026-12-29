@@ -19,7 +19,7 @@ import { AnswerRecord } from './PinnedQuestion'
 import { saidRequest, turnNotice } from '../../shared/agentSessions'
 import { AgentLetter, TurnNotice } from './SessionLinks'
 import { useNow } from './ui/useNow'
-import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, thinkingSince, turnEnding, turnFolds, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, thinkingSince, turnEnding, turnFolds, turnWork, workSummary, type NextTurn, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
 
@@ -62,7 +62,8 @@ function AgentWork({ items, agent, rootPath, working = false, mapLinks }: { agen
 /** What reached the agent mid-turn, and who said it: the person, another session or a team's lead. */
 function SentWords({ text: sent }: { text: string }) {
   const { text, from, lead } = saidRequest(sent)
-  return from || lead ? <AgentLetter text={text} from={from} /> : <p><small>You</small>{text}</p>
+  // The person's words look the same wherever they were said.
+  return from || lead ? <AgentLetter text={text} from={from} /> : <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU</span><p>{text}</p></div>
 }
 
 function TimelineEntry({ item, agent, rootPath, working, mapLinks }: { item: WorkItem; agent: string; rootPath?: string; working: boolean; mapLinks?: boolean }) {
@@ -338,7 +339,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
       <AnswerRecord answer={given} agent={heard} />{said && <AgentMessageContent text={said} mapLinks={mapLinks} />}
     </div>)}
     {working && compacting && <p className="ambio-turn__starting" role="status" data-live="true">Compacting the conversation…</p>}
-    {(status || ending) && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended" data-tone={ending?.tone}>{status ?? ending?.text}</p>}
+    {(status || ending?.text) && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended" data-tone={ending?.tone}>{status ?? ending?.text}</p>}
     {(actions || footer && !showDisclosure) && <div className="ambio-turn__footer">{actions}{!showDisclosure && footer}</div>}
     {signIn && <AgentSignIn hostId={signIn} surface="turn" />}
     {answer && !working && answerMode !== 'pending' && <TurnAnswer text={answer.text} reveal={answerMode === 'reveal'} mapLinks={mapLinks} />}
@@ -352,11 +353,13 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
  * it works, then folded above the reply. Without a run (an agent outside
  * Ambio replied) it is just the reply.
  */
-export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, retryDisabled, onFork, details, background }: {
+export function AgentRunTurn({ run, next, opening, hosts, events = [], reply, onRetry, retryDisabled, onFork, details, background }: {
   run?: DeliveryRun; hosts: DeliveryHost[]; events?: DeliveryEvent[]
   /** The tasks this turn started that still run. */
   background?: BackgroundTask[]
   opening?: { hostId: string; startedAt: number }
+  /** How the conversation's next turn went, once it has one. */
+  next?: NextTurn
   reply?: { agent: string; body: string; createdAt?: number }
   onRetry?: () => void; retryDisabled?: boolean; onFork?: () => void
   details?: ReactNode
@@ -372,11 +375,11 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   // Out of usage is not an error: say when it resets and that Ambio continues then.
   const outOfUsage = !working && !reply && run?.failure?.class === 'usage_limit' ? run.failure : undefined
   const resumes = useResumeEntries(run?.workspaceId)
-  const plan = outOfUsage ? resumes.find(entry => entry.threadId === run?.threadId) : undefined
+  const plan = outOfUsage && !next ? resumes.find(entry => entry.threadId === run?.threadId) : undefined
   const items = deliveryWorkItems(events, 0, run?.key)
   // Stopped is said by the heading; anything else that ended without an answer says how, as the phone does.
-  const ending = run && !wasStopped ? turnEnding({ agent: label, outcome: run.state, answered: !!reply, failure: run.failure, items, detail: run.detail, resume: plan }) : undefined
-  const usage = outOfUsage && <UsageLimitNotice agent={label} failure={outOfUsage} entry={plan} />
+  const ending = run && !wasStopped ? turnEnding({ agent: label, outcome: run.state, answered: !!reply, failure: run.failure, items, detail: run.detail, resume: plan, next }) : undefined
+  const usage = outOfUsage && !next && <UsageLimitNotice failure={outOfUsage} entry={plan} />
   // A turn that only compacted did what it was asked.
   const compactedOnly = run?.state === 'completed' && items.some(item => item.kind === 'compacted')
   const retry = onRetry && !outOfUsage && !compactedOnly && <button type="button" className="ambio-inbox__turn-action" disabled={retryDisabled} onClick={onRetry}>Try again</button>

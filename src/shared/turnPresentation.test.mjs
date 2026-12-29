@@ -37,11 +37,15 @@ test('every way a turn ends without an answer has one sentence', () => {
   assert.equal(end('unknown').text, 'Ambio lost track of Claude Code. Check on your computer before sending this again.')
   // A status note is not a reason.
   assert.equal(end('failed', { detail: 'The agent could not finish this turn.' }).text, 'Claude Code stopped without an answer.')
-  assert.deepEqual(end('failed', { failure: { class: 'usage_limit', message: 'limit', retryable: true } }), { tone: 'usage', text: 'Claude Code is out of usage.' })
+  assert.deepEqual(end('failed', { failure: { class: 'usage_limit', message: 'limit', retryable: true } }), { tone: 'usage', text: 'Out of usage.' })
   // Its reset has passed, and the client's own line for it is not said twice.
   const said = "You've hit your 5-hour limit, resets 7:50am"
   assert.deepEqual(end('failed', { failure: { class: 'usage_limit', message: 'limit', retryable: true, resetAt: '2026-01-01T00:00:00Z' }, items: [{ key: '1', kind: 'error', text: said }] }),
-    { tone: 'usage', text: 'Claude Code ran out of usage.', says: said })
+    { tone: 'usage', text: 'Ran out of usage.', says: said })
+  // Tried again: the latest turn says it for them all. Carried on: it is over.
+  const later = { failure: { class: 'usage_limit', message: 'limit', retryable: true, resetAt: '2099-01-01T00:00:00Z' } }
+  assert.equal(end('failed', { ...later, next: 'again' }).text, '')
+  assert.equal(end('failed', { ...later, next: 'went-on' }).text, 'Ran out of usage.')
   for (const outcome of ['starting', 'running', 'stopping', undefined]) assert.equal(end(outcome), undefined)
   assert.equal(turnEnding({ agent, outcome: 'failed', answered: true, items: [] }), undefined)
 })

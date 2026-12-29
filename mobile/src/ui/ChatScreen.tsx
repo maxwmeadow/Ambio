@@ -43,7 +43,7 @@ import { ConnectionBanner } from './ConnectionBanner'
 import { Icon } from './Icon'
 import { ProjectPicker } from './ProjectPicker'
 import { RenameSheet } from './RenameSheet'
-import { Button } from './Button'
+import { TextAction } from './Button'
 import { FirstTurn, TurnView, type FirstRequest } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
 import { AgentTodosButton, useAgentTodos } from './AgentTodos'
@@ -55,7 +55,7 @@ import { TeamTaskLine, useTeam } from './Team'
 import { AttachImage } from './ImageMenu'
 import { CHAT_DELIVERY } from '@shared/agentDelivery.ts'
 import { delegationLive, delegationOrder, delegationsByTurn } from '@shared/teamTasks.ts'
-import { remoteWorkItems, tasksReturned } from '@shared/turnPresentation.ts'
+import { nextTurn, remoteWorkItems, tasksReturned } from '@shared/turnPresentation.ts'
 import { FinishedTasks } from './TurnActivity'
 import { OpenConversation } from './TurnNotice'
 import { agentsFor, continuesConversation, leavesTeam, runClient, waitsForTeam } from '@shared/remote/teams.ts'
@@ -473,13 +473,14 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               {turns.map((turn, index) => <Fragment key={turn.id}><TurnView turn={turn} index={index} old={!turn.ended && (updating || (behind && phase === 'idle'))} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => !item.pinned && (item.kind === 'permission' || item.kind === 'question'))}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
+                next={nextTurn(index + 1 < turns.length, turns[index + 1]?.ended?.failure)}
                 resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />
                 {handed[index]?.map(task => <TeamTaskLine key={task.id} task={task} workspaceId={workspaceId} />)}
               </Fragment>)}
               {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
                 <View style={styles.resume}>
-                  <Button label="Continue now" kind="secondary" disabled={busy || !online || !!paused} onPress={() => { void resumeAct('resume.now') }} />
-                  {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
+                  <TextAction label="Continue now" disabled={busy || !online || !!paused} onPress={() => { void resumeAct('resume.now') }} />
+                  {resume.state === 'scheduled' && <TextAction label="Cancel" quiet disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
                 </View>
               )}
               {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
@@ -587,7 +588,7 @@ const styles = StyleSheet.create({
   originLabel: { flexDirection: 'row', gap: 7, alignItems: 'center' },
   branch: { width: '100%', maxWidth: 360, flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: -10 },
   excerpt: { width: '100%', maxWidth: 360, paddingLeft: 25, marginTop: 6 },
-  resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 },
   screen: { flex: 1 },
   top: { position: 'absolute', top: 0 },
   fade: { position: 'absolute', top: 0, left: 0, right: 0, height: FADE },

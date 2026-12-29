@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { sessionNewsItems, sessionNewsWords, turnNotice, type SessionLink, type SessionSender } from '../../shared/agentSessions'
+import { isResumeMessage } from '../../shared/agentResume'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { useConversationPreferences } from '../store/conversationPreferences'
 import { useGraphStore } from '../store/graphStore'
@@ -67,6 +68,8 @@ export function AgentLetter({ text, from, tools, children }: { text: string; fro
 /** A turn or message nobody wrote: a finished background task, or what became of other sessions, each opening its conversation. */
 export function TurnNotice({ text }: { text: string }) {
   const openSession = useOpenSession()
+  // Usage reset and it goes on: the new turn says that by itself.
+  if (isResumeMessage(text)) return null
   const news = sessionNewsItems(text)
   if (!news.length) return <p className="ambio-inbox__notice">{turnNotice(text)}</p>
   return <div className="ambio-session-news">{news.map(item => {

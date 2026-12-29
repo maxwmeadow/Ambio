@@ -80,6 +80,21 @@ export function delegationOrder<T extends Delegation>(tasks: readonly T[]): T[] 
   return [...tasks].sort((a, b) => rank(a) - rank(b) || newest(b) - newest(a))
 }
 
+/** How many finished tasks a list shows before the person asks for more, and how many each press adds. */
+export const TASK_PAGE = 10
+
+/**
+ * The tasks a long list shows, of those in `delegationOrder`: the first
+ * `limit`, and past it the ones that need the person and the one that is open.
+ */
+export function delegationPage<T extends Pick<Delegation, 'state' | 'waiting'>>(ordered: readonly T[], limit: number, open: (task: T) => boolean = () => false): { shown: T[]; more: number } {
+  const shown = ordered.filter((task, index) => index < limit || delegationMark(task) === 'needs-you' || open(task))
+  return { shown, more: ordered.length - shown.length }
+}
+
+/** The button under a list that shows only some. */
+export const moreTasksLabel = (more: number) => more <= TASK_PAGE ? `Show ${more} more` : `Show ${TASK_PAGE} more of ${more}`
+
 /**
  * The delegations each of the lead's turns handed out, in order. One handed
  * out before the first turn shown belongs to messages not loaded yet, and

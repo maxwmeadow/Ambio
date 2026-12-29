@@ -181,8 +181,8 @@ function Said({ item, context }: { item: WorkItem; context: WorkContext }) {
     {item.kind === 'error' ? <Text selectable style={[styles.said, { color: palette.danger }]}><MarkedText text={errorLine(item.text, rootPath)} marks={marks} /></Text>
       : item.kind === 'sent' && turnNotice(item.text) ? <TurnNotice text={item.text} />
       : sent.from || sent.lead ? <AgentLetter from={sent.from}><Markdown size="work" text={sent.text} rootPath={rootPath} images={images} /></AgentLetter>
-      : item.kind === 'sent' ? <View style={[styles.sent, { backgroundColor: palette.surface }]}>
-        <Text selectable style={[styles.said, { color: palette.ink }]}>{sent.text === item.text ? <MarkedText text={item.text} marks={marks} /> : sent.text}</Text>
+      : item.kind === 'sent' ? <View style={[styles.sent, { backgroundColor: palette.accent }]}>
+        <Text selectable style={{ color: palette.onAccent, fontSize: 17, lineHeight: 24 }}>{sent.text === item.text ? <MarkedText text={item.text} marks={marks} /> : sent.text}</Text>
       </View>
         : item.kind === 'compacted' ? <Text style={[styles.quiet, { color: palette.muted }]}>{item.text}</Text>
         : <Markdown size="work" text={item.kind === 'thinking' ? normalizeThinkingText(item.text) : item.text} rootPath={rootPath} images={images} marks={marks} />}
@@ -274,7 +274,8 @@ const styles = StyleSheet.create({
   tasks: { gap: 6, paddingVertical: 2 },
   work: { gap: 6, marginLeft: 5, paddingLeft: 13, borderLeftWidth: 2, marginBottom: 6 },
   said: { fontSize: 15.5, lineHeight: 22 },
-  sent: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 16, borderBottomRightRadius: 5, paddingHorizontal: 12, paddingVertical: 7 },
+  // The person's own bubble (PromptBubble), said mid-turn.
+  sent: { alignSelf: 'flex-end', maxWidth: '87%', borderRadius: 23, borderBottomRightRadius: 6, paddingHorizontal: 14, paddingVertical: 10, marginVertical: 4 },
   // Every tool line, alone or a run of them. A run's guide falls from its
   // chevron and its rows start under its title (5 + 2 + 11 = 11 + 7).
   row: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44 },

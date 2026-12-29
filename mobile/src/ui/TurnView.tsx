@@ -1,3 +1,4 @@
+import { isResumeMessage } from '@shared/agentResume.ts'
 import { saidRequest, turnNotice } from '@shared/agentSessions.ts'
 import { isTeamWake } from '@shared/agentTeams.ts'
 import { messagesOf, messageKey, splitReply } from '@shared/remote/messages.ts'
@@ -13,7 +14,7 @@ import type { TurnSavedNotes } from '@shared/memory.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { questionAnswers } from '@shared/agentQuestions.ts'
 import { AnswerRecord } from './InboxQuestion'
-import { answeredInTurn, remoteWorkItems, turnEnding, turnFolds, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
+import { answeredInTurn, remoteWorkItems, turnEnding, turnFolds, turnWork, type NextTurn, type TurnEnding } from '@shared/turnPresentation.ts'
 import { AgentMark, agentName } from './Artwork'
 import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
@@ -29,7 +30,7 @@ import { type, usePalette, type Palette } from './theme'
 const settle = LinearTransition.duration(240)
 const reveal = FadeIn.duration(220)
 
-const endingColour = (ending: TurnEnding, palette: Palette) => ending.tone === 'failed' ? palette.danger : ending.tone === 'usage' ? palette.warning : palette.muted
+const endingColour = (ending: TurnEnding, palette: Palette) => ending.tone === 'failed' ? palette.danger : palette.muted
 
 /** The files an ended reply names, asked of the computer once. */
 function useReplyFiles(lookup: ReplyFiles | undefined, turnId: string, answer: string | undefined, links?: Omit<FileLinks, 'paths'>): FileLinks | undefined {
@@ -107,7 +108,7 @@ function NewMarker() {
 }
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export const TurnView = memo(function TurnView({ turn, index = 0, marker, waiting, receipts, conversationId, lookup, files: links, resume, actions, record, background, notes, saved, savedActions, marks, compacting, old }: {
+export const TurnView = memo(function TurnView({ turn, index = 0, marker, waiting, receipts, conversationId, lookup, files: links, resume, next, actions, record, background, notes, saved, savedActions, marks, compacting, old }: {
   /** The words a search lights up in this turn. */
   marks?: TurnMarks
   /** The agent is summarizing the conversation to free its context. */
@@ -128,6 +129,8 @@ export const TurnView = memo(function TurnView({ turn, index = 0, marker, waitin
   files?: Omit<FileLinks, 'paths'>
   /** The planned continuation, when this turn ran out of usage. */
   resume?: ResumeEntry
+  /** How the conversation's next turn went, once it has one. */
+  next?: NextTurn
   /** What this turn left running after its reply. */
   background?: { count: number; steps: ReadonlySet<string> }
   /** Tasks that ended after this turn, where the agent did not come back to them. */
@@ -151,7 +154,7 @@ export const TurnView = memo(function TurnView({ turn, index = 0, marker, waitin
   const images = useMemo<ReplyImages | undefined>(() => (conversationId ? { conversationId, turnId: turn.id } : undefined), [conversationId, turn.id])
   const ending = turnEnding({
     agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer,
-    failure: turn.ended?.failure, items, detail: turn.ended?.detail, ...(resume ? { resume } : {}),
+    failure: turn.ended?.failure, items, detail: turn.ended?.detail, ...(resume ? { resume } : {}), next,
   })
   const finished = useContext(FinishedTasks)
   const work = turnWork(items, { answer, ending, settling: working, teamTasks: finished.ids }).filter(item => item.kind !== 'sent' || !questionAnswers(item.text))
@@ -160,7 +163,7 @@ export const TurnView = memo(function TurnView({ turn, index = 0, marker, waitin
   const given = questionAnswers(turn.request.text)
   const tookOver = saidRequest(turn.request.text).lead?.tookOver
   // Its team's results reach the lead as a message; they are the tasks' own.
-  const unsaid = isTeamWake(turn.request.text) || (!!tookOver && index > 0)
+  const unsaid = isTeamWake(turn.request.text) || isResumeMessage(turn.request.text) || (!!tookOver && index > 0)
   const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''
   return (
     <Motion.View layout={finishing ? settle : undefined} style={styles.turn} onLayout={event => record(messageKey(prompt), event.nativeEvent.layout.y)}>
@@ -205,7 +208,7 @@ export const TurnView = memo(function TurnView({ turn, index = 0, marker, waitin
             </MessageBody>
           </Motion.View>
         : <>
-            {ending && <Text style={{ color: endingColour(ending, palette), fontWeight: '600' }}>{ending.text}</Text>}
+            {!!ending?.text && <Text style={{ color: endingColour(ending, palette), fontWeight: ending.tone === 'usage' ? '400' : '600' }}>{ending.text}</Text>}
             {signedOut && (
               <View accessibilityRole="alert" style={[styles.signIn, { backgroundColor: palette.surface }]}>
                 <Icon name="computer" color={palette.muted} size={16} />

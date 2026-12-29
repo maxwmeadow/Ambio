@@ -70,7 +70,7 @@ import { AgentLetter, rowId, TurnNotice, useSessionLinks } from './SessionLinks'
 import { nowDoing } from '../../shared/agentActivity'
 import { resetWords } from '../../shared/agentFailure'
 import { delegationMark, delegationOrder, delegationsByTurn } from '../../shared/teamTasks'
-import { deliveryWorkItems, tasksReturned, type WorkItem } from '../../shared/turnPresentation'
+import { deliveryWorkItems, nextTurn, tasksReturned, type WorkItem } from '../../shared/turnPresentation'
 import { turnNotice } from '../../shared/agentSessions'
 import { useComposerDictation } from './useComposerDictation'
 import { dictatedDraft } from '../../shared/dictation'
@@ -1261,7 +1261,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
               actions={outsideSteps} hosts={delivery.hosts} working={unanswered && !!message.sessions?.some(session => !session.endedAt)}
               answer={message.reply ? { text: message.reply.body } : undefined} answeredAt={message.reply?.createdAt} onFork={() => forkAt(index)} footer={details} />
             // The agent's turn, from its first step to its answer, in one card.
-            if (message.reply || run || opening) return <AgentRunTurn run={run} hosts={delivery.hosts} events={events} reply={message.reply} details={details}
+            if (message.reply || run || opening) return <AgentRunTurn run={run} next={nextTurn(index + 1 < shown.length, shown[index + 1] && latestRun(shown[index + 1].id)?.failure)} hosts={delivery.hosts} events={events} reply={message.reply} details={details}
               background={backgroundTasks.filter(({ run: owner, task }) => (task.origin ?? owner.messageId) === message.id).map(({ task }) => task)}
               opening={opening && { hostId: opening.hostId, startedAt: opening.message.createdAt }}
               onFork={() => forkAt(index)}
@@ -1289,7 +1289,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {queuedForThread.map(item => {
             const text = item.kind === 'chat' ? item.draft.text : item.draft.codexReview ? '/review' : item.draft.note
             return <li key={item.id}>
-              <small role="status">{dispatching === item.id ? 'Sending…' : item.error ? 'Could not send' : 'Queued'}</small>
+              <small className="ambio-inbox__entry-label" role="status">{dispatching === item.id ? 'Sending…' : item.error ? 'Could not send' : 'Queued'}</small>
               {editingQueued === item.id ? <form onSubmit={event => {
                 event.preventDefault()
                 const next = String(new FormData(event.currentTarget).get('message') ?? '').trim()

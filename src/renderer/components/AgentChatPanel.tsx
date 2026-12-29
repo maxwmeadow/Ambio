@@ -243,7 +243,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
         {(working || stopped || limit || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} thinkingAt={thinkingSince(chatPartTimes(turn.replies.flatMap(reply => reply.parts)))} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined}
           answeredAt={answer ? lastAt : undefined} onFork={onFork && answer ? () => forkAt(index) : undefined} footer={details}
-          ending={ranOut ? { tone: 'usage', text: `${agentLabel} ran out of usage.` } : undefined} status={limit ? <ChatUsageLimit failure={limit} workspaceId={snapshot.conversation.workspaceId} conversationId={snapshot.conversation.id} /> : undefined} />}
+          ending={ranOut ? { tone: 'usage', text: 'Ran out of usage.' } : undefined} status={limit ? <ChatUsageLimit failure={limit} workspaceId={snapshot.conversation.workspaceId} conversationId={snapshot.conversation.id} /> : undefined} />}
         {order && <>
           {!stopped && <div className="ambio-inbox__meta"><span className={`ambio-inbox__status ambio-inbox__status--${order.status}`}>{inboxStatus(order)}</span></div>}
           {order.codeChecks && order.codeChecks.length > 0 && <WorkOrderCodeChecks checks={order.codeChecks} />}
@@ -272,7 +272,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
 
 function ChatUsageLimit({ failure, workspaceId, conversationId }: { failure: AgentFailure; workspaceId: string; conversationId: string }) {
   const plan = useResumeEntries(workspaceId).find(entry => entry.threadId === `chat:${conversationId}`)
-  return <UsageLimitNotice agent="Ambio chat" failure={failure} entry={plan} />
+  return <UsageLimitNotice failure={failure} entry={plan} />
 }
 
 function QuestionCard({ item, conversationId, done, fail }: { item: ChatQuestion; conversationId: string; done: () => void; fail: (error: unknown) => void }) {

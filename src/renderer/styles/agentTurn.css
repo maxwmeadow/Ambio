@@ -15,9 +15,8 @@
 .ambio-turn__work > li > p { margin: 0; }
 .ambio-turn__work .ambio-inbox__prose p:last-child { margin-bottom: 0; }
 .ambio-turn .ambio-turn__work > li[data-kind='error'] { color: light-dark(#8c3b22, var(--dark-red)); font-size: 12px; }
-.ambio-turn__work > li[data-kind='sent'] small { margin-right: 7px; color: light-dark(#6b8478, var(--dark-ink-muted)); font: 700 9px var(--font-mono, monospace); letter-spacing: .06em; text-transform: uppercase; }
-.ambio-turn .ambio-turn__work > li[data-kind='sent'] { justify-self: end; max-width: 85%; padding: 4px 10px; border: 1px solid light-dark(#cdd6ca, var(--dark-rule)); border-radius: 6px; background: light-dark(#e9eee8, var(--dark-surface)); color: light-dark(#2f4c40, var(--dark-accent)); font-size: 12px; font-weight: 500; }
-.ambio-turn__work > li[data-kind='sent'] > p { white-space: pre-wrap; }
+/* What the person said mid-turn is their message, the same as the one that began it. */
+.ambio-turn .ambio-turn__work > li[data-kind='sent'] { margin: 6px 0; font-weight: 400; }
 /* The caret follows text still being written, at the end of its last line. */
 .ambio-turn .ambio-turn__work > li[data-live='true']::after { content: none; }
 .ambio-turn__work > li[data-live='true'] .ambio-inbox__prose > :last-child::after { content: '▍'; margin-left: 1px; color: light-dark(#548b75, var(--dark-accent)); animation: ambio-inbox-caret 1s steps(2) infinite; }
@@ -120,8 +119,11 @@ button.ambio-turn__tool:focus-visible { outline: 2px solid light-dark(#69a799, v
   .ambio-turn__step-reveal:not([data-open]) { transition: none; }
 }
 
-/* A turn that ran out of usage: a quiet note, not an error (AGENT_TEAMS_PLAN §6.2). */
-.ambio-usage-limit { display: grid; gap: 6px; }
-.ambio-usage-limit > p { margin: 0; }
-.ambio-usage-limit__actions { display: flex; align-items: center; gap: 10px; }
-.ambio-usage-limit__error { color: light-dark(#8a3b2a, var(--dark-red)); }
+/* A turn that ran out of usage: a line like the work's own, not an error in a box (AGENT_TEAMS_PLAN §6.2). */
+.ambio-turn .ambio-inbox__turn-status[data-tone='usage'] { margin: 2px 0 0; padding: 0; border: 0; background: none; color: light-dark(#5d6c65, var(--dark-ink-muted)); }
+.ambio-usage-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
+.ambio-usage-limit > svg { flex: none; width: 14px; height: 14px; fill: none; stroke: light-dark(#a8792a, var(--dark-gold, #d9b36a)); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.ambio-inbox .ambio-usage-limit > button { padding: 1px 4px; border: 0; border-radius: 3px; background: none; color: light-dark(#5c6b63, var(--dark-ink-muted)); font: 500 12px var(--font-ui, sans-serif); cursor: pointer; }
+.ambio-inbox .ambio-usage-limit > button:first-of-type { margin-left: 5px; color: light-dark(#2f6a5d, var(--dark-accent)); }
+.ambio-inbox .ambio-usage-limit > button:hover:not(:disabled) { background: light-dark(#e2e9e0, var(--dark-surface-hover)); color: light-dark(#24564b, var(--dark-ink)); }
+.ambio-usage-limit__error { flex-basis: 100%; color: light-dark(#8a3b2a, var(--dark-red)); }

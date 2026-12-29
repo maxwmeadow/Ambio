@@ -78,4 +78,3 @@
 .ambio-question-tag__body, .ambio-question-tag__close { opacity: var(--tag-card, 0); }
 .ambio-question-tag__paper img { left: 0; top: 0; translate: var(--tag-logo, 8px 8px); }
 .ambio-turn__answered { display: grid; gap: 7px; }
-.ambio-turn .ambio-turn__work.ambio-inbox__activity > li[data-kind='sent']:has(> :is(.ambio-turn__answered, .ambio-session-news, .ambio-letter, .ambio-inbox__notice)) { justify-self: stretch; max-width: none; padding: 0; border: 0; background: none; font-weight: 400; }

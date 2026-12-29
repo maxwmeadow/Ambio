@@ -691,6 +691,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-29 `chat-tidy` Team lists page by ten, nested sessions are ordered by activity, usage stops are one line with no repeated error and no continuation message, and queued and steered messages use the person's own card. Desktop and phone. (`main`)
+- 2026-12-29 `deep-map-settles` Saving a map is the exact inverse of drawing it (`savedFrame`): separating overlaps had made a map nested past a scale of 0.0001 rearrange itself forever. (`main`)
 - 2026-12-29 `window-notices` Notices have their full width with the map narrow, closed or covered (`mapRoomStore.ts`, `data-map-narrow`); the merged-map and slow-map notices joined the lane; a question another conversation asks is no longer drawn in the open one. (`main`)
 - 2026-12-29 `no-overlap` Nothing overlaps on the Floor at any level: unsaved places count as taken, unsaved frames that grow look for room, and one separation pass (`separateOverlappingSteps`) repairs maps saved overlapping, replacing the repository-only repair. Checked on a copy of Max's map: 15 overlaps to none. Closes `floor-default-layout-overlap`. (`main`)
 - 2026-12-29 `usage-turn-folds` A turn that ran out of usage folds its work (`turnFolds`) above one usage line on desktop, phone and Ambio chat; the message that continues it is a notice. (`main`)

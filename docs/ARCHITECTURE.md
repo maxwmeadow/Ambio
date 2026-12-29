@@ -2623,7 +2623,7 @@ The phone's `TurnActivity` shows the same disclosure as the desktop, from the sa
 `stepGroup`, `stepView` and `workSummary`: open under "Working…" with thinking and updates inline and
 adjacent tools grouped, then folded to "Worked for …" above the answer. A turn without an answer stays
 open, except one that ran out of usage (`turnFolds`): it folds above its usage line, and the message that
-continues it (`RESUME_MESSAGE`) is drawn as a notice, since nobody wrote it. The clock and the animated Lookout sit in the heading only while it works. `currentActivity`
+continues it (`RESUME_MESSAGE`) is not shown, since nobody wrote it: the new turn says enough. The clock and the animated Lookout sit in the heading only while it works. `currentActivity`
 (`src/shared/remote/activity.ts`) words the step under way for the inbox and the Live Activity. The phone
 derives all of it from the turn without extra relay events.
 

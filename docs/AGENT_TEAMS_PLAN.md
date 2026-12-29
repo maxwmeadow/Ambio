@@ -224,8 +224,8 @@ client's `/usage` reading (earliest window at 100% with a future reset).
 ### 6.2 What the person sees
 
 A turn that ran out ends with a quiet line in its card (no red error):
-"Claude Code is out of usage. It resets at 10:00 pm; Ambio will continue
-then." with **Continue now**, **Don't continue**, and **Switch model**
+"Out of usage until 10:00 pm. Continues then." with **Continue now**,
+**Cancel**, and **Switch model**
 (opens the composer's model row). In a team, the line names what happened
 next: "Antigravity is out of usage until 9:00 pm, so Codex (GPT-6 Luna)
 continued this task."

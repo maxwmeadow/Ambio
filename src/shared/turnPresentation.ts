@@ -103,17 +103,21 @@ export interface TurnEnding {
  */
 export const turnFolds = (answered: boolean, ending: TurnEnding | undefined) => answered || ending?.tone === 'usage'
 
-/** What a turn that ran out of usage says, and what will happen next. */
-export function usageLimitWords(agent: string, failure: AgentFailure, entry: ResumeEntry | undefined, now = Date.now()): string {
-  const when = resetWords(entry?.resetAt ?? failure.resetAt)
-  if (entry?.state === 'scheduled') {
-    return when ? `${agent} is out of usage. It resets at ${when}; Ambio will continue then.`
-      : `${agent} is out of usage. Ambio will continue once it resets.`
-  }
-  if (entry?.state === 'gave-up') return `${agent} is out of usage, and it has not reset in a day.`
+export type NextTurn = 'again' | 'went-on'
+
+/** How the turn after one that ran out of usage went, by the failure it ended in. */
+export const nextTurn = (exists: boolean, failure: AgentFailure | undefined): NextTurn | undefined =>
+  !exists ? undefined : failure?.class === 'usage_limit' ? 'again' : 'went-on'
+
+/** What a turn that ran out of usage says under its agent's name, and what will happen next. */
+export function usageLimitWords(failure: AgentFailure, entry: ResumeEntry | undefined, now = Date.now()): string {
+  if (entry?.state === 'gave-up') return 'Out of usage. It has not reset in a day.'
+  const reset = entry?.resetAt ?? failure.resetAt
   // Read back later, it is no longer out of usage.
-  if (Date.parse(entry?.resetAt ?? failure.resetAt ?? '') <= now) return `${agent} ran out of usage.`
-  return when ? `${agent} is out of usage. It resets at ${when}.` : `${agent} is out of usage.`
+  if (entry?.state !== 'scheduled' && Date.parse(reset ?? '') <= now) return 'Ran out of usage.'
+  const when = resetWords(reset)
+  const until = when ? `Out of usage until ${when}.` : 'Out of usage.'
+  return entry?.state === 'scheduled' ? `${until} ${when ? 'Continues then.' : 'Continues once it resets.'}` : until
 }
 
 const sentence = (text: string) => /[.!?)]$/.test(text) ? text : `${text}.`
@@ -124,7 +128,7 @@ const sentence = (text: string) => /[.!?)]$/.test(text) ? text : `${text}.`
  * recorded, else the last error the agent reported; `detail` is only what
  * Ambio had to infer itself (a turn it lost track of across a restart).
  */
-export function turnEnding({ agent, outcome, answered, failure, items, detail, resume }: {
+export function turnEnding({ agent, outcome, answered, failure, items, detail, resume, next }: {
   agent: string
   outcome: TurnOutcome | undefined
   answered: boolean
@@ -132,6 +136,8 @@ export function turnEnding({ agent, outcome, answered, failure, items, detail, r
   items: readonly WorkItem[]
   detail?: string
   resume?: ResumeEntry
+  /** What the turn after this one did: `again` ran out of usage too, `went-on` did not. */
+  next?: NextTurn
 }): TurnEnding | undefined {
   if (answered || !outcome || outcome === 'starting' || outcome === 'running' || outcome === 'stopping') return undefined
   if (outcome === 'stopped') return { tone: 'quiet', text: 'Stopped.' }
@@ -139,9 +145,10 @@ export function turnEnding({ agent, outcome, answered, failure, items, detail, r
   if (outcome === 'completed' && items.some(item => item.kind === 'compacted')) return undefined
   if (outcome === 'completed') return { tone: 'quiet', text: `${agent} finished without replying.` }
   if (failure?.class === 'usage_limit') {
-    // The client's own words for it, printed last, would say it twice.
+    // The client's own words for it, printed last, would say it twice. Tried
+    // again and still out, only the latest turn says so.
     const last = items.at(-1)
-    return { tone: 'usage', text: usageLimitWords(agent, failure, resume), ...(last?.kind === 'error' && last.text.trim() ? { says: last.text.trim() } : {}) }
+    return { tone: 'usage', text: next === 'again' ? '' : next ? 'Ran out of usage.' : usageLimitWords(failure, resume), ...(last?.kind === 'error' && last.text.trim() ? { says: last.text.trim() } : {}) }
   }
   const lastError = items.findLast(item => item.kind === 'error' && !!item.text.trim())?.text.trim()
   const inferred = outcome === 'unknown' || outcome === 'interrupted' ? detail?.trim() : undefined

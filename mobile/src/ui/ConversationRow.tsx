@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 import type { ConversationSummary } from '@shared/remote/changes.ts'
 import { taskOf, type Nesting, type Placement, type Session } from '@shared/remote/liveInbox.ts'
 import { ago, standing } from '@shared/remote/inbox.ts'
-import { delegationLive, delegationMark, delegationSentence, delegationWords, teamLine } from '@shared/teamTasks.ts'
+import { delegationLive, delegationMark, delegationPage, delegationSentence, delegationWords, moreTasksLabel, TASK_PAGE, teamLine } from '@shared/teamTasks.ts'
 import { AgentMark, agentName, TeamMark } from './Artwork'
 import { Icon } from './Icon'
 import { Clock } from './TurnActivity'
@@ -190,6 +190,10 @@ function TeamRows({ tasks, sessions, line, lines, follows, now, team }: {
 }) {
   const palette = usePalette()
   const depth = lines.length + 1
+  const [limit, setLimit] = useState(TASK_PAGE)
+  useEffect(() => { if (!team.open) setLimit(TASK_PAGE) }, [team.open])
+  const { shown, more } = delegationPage(tasks, limit)
+  const sessionOf = new Map(tasks.map((task, index) => [task.id, sessions[index]]))
   return <>
     <View>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: team.open }} accessibilityLabel={line.text} onPress={() => { tick(); team.toggle() }}
@@ -200,19 +204,26 @@ function TeamRows({ tasks, sessions, line, lines, follows, now, team }: {
       </Pressable>
       <Tree lines={[...lines, follows]} />
     </View>
-    {team.open && tasks.map((task, index) => {
+    {team.open && shown.map((task, index) => {
       const mark = delegationMark(task)
       const over = !delegationLive(task)
       return <View key={task.id}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}, ${task.role}, ${delegationSentence(task, now)}`} onPress={() => team.onTask(sessions[index])}
+        <Pressable accessibilityRole="button" accessibilityLabel={`${task.title}, ${task.role}, ${delegationSentence(task, now)}`} onPress={() => team.onTask(sessionOf.get(task.id)!)}
           style={({ pressed }) => [styles.task, { paddingLeft: lineAt(depth + 1) + ELBOW + 12, backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
           <Text numberOfLines={1} style={[styles.taskTitle, { color: over ? palette.muted : palette.ink }]}>{task.title}</Text>
           {mark === 'working' && <View style={[styles.live, { backgroundColor: palette.accent }]} />}
           <Text style={{ fontSize: 13, color: mark === 'needs-you' || mark === 'out-of-usage' ? palette.warning : mark === 'failed' ? palette.danger : palette.muted }}>{delegationWords(task, now, true)}</Text>
         </Pressable>
-        <Tree lines={[...lines, follows, index < tasks.length - 1]} />
+        <Tree lines={[...lines, follows, index < shown.length - 1 || more > 0]} />
       </View>
     })}
+    {team.open && more > 0 && <View>
+      <Pressable accessibilityRole="button" onPress={() => { tick(); setLimit(limit + TASK_PAGE) }}
+        style={({ pressed }) => [styles.task, { paddingLeft: lineAt(depth + 1) + ELBOW + 12, backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
+        <Text style={[styles.taskTitle, { color: palette.accent }]}>{moreTasksLabel(more)}</Text>
+      </Pressable>
+      <Tree lines={[...lines, follows, false]} />
+    </View>}
   </>
 }
 

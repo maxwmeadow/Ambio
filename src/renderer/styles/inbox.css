@@ -514,19 +514,20 @@
 .ambio-inbox__compose-tools > span { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ambio-inbox__compose-tools > span:empty { display: none; }
 .ambio-inbox__compose-tools > .ambio-inbox__mode { margin-left: auto; }
-.ambio-inbox .ambio-inbox__queue button {
-  padding: 3px 6px; color: light-dark(#53675e, var(--dark-ink-muted)); font: 600 11px var(--font-ui, sans-serif);
-}
-.ambio-inbox .ambio-inbox__queue button:hover:not(:disabled) { background: light-dark(#e2e9e0, var(--dark-surface-hover)); color: light-dark(#285e53, var(--dark-accent)); }
-.ambio-inbox__queue { display: grid; gap: 7px; list-style: none; margin: 0; padding: 0; }
-.ambio-inbox__queue li { display: grid; gap: 4px; padding: 7px 9px; border: 1px dashed light-dark(#a6b6aa, var(--dark-rule)); background: light-dark(#eef0e8, var(--dark-surface)); }
-.ambio-inbox__queue li > small { color: light-dark(#576b61, var(--dark-ink-muted)); font: 600 11px var(--font-ui, sans-serif); }
-.ambio-inbox__queue li > p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; color: light-dark(#34463d, var(--dark-ink)); font: 13px/1.4 var(--font-ui, sans-serif); }
-.ambio-inbox__queue-actions { display: flex; align-items: center; gap: 4px; }
-.ambio-inbox .ambio-inbox__queue .ambio-inbox__queue-steer { margin-right: auto; color: light-dark(#2f6456, var(--dark-accent)); border: 1px solid light-dark(#afc2b4, var(--dark-rule)); }
-.ambio-inbox__queue li > .ambio-inbox__queue-error { overflow-wrap: anywhere; }
-.ambio-inbox__queue form { min-width: 0; }
-.ambio-inbox__queue textarea { width: 100%; min-height: 40px; padding: 4px 6px; resize: vertical; color: light-dark(#27332f, var(--dark-ink)); background: light-dark(#faf9f2, var(--dark-surface)); border: 1px solid light-dark(#a6b6aa, var(--dark-rule)); font: 12px var(--font-ui, sans-serif); }
+/* A message that waits is the person's message, not sent yet: the same card in
+   outline, with what can be done to it at the end of its label's line. */
+.ambio-inbox__queue { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.ambio-inbox__queue li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 8px 13px 11px; border: 1px solid light-dark(#d2d9cd, var(--dark-rule)); border-radius: 6px; }
+.ambio-inbox__queue li > .ambio-inbox__entry-label { grid-area: 1 / 1; min-height: 20px; margin: 0; color: light-dark(#6c7b72, var(--dark-ink-muted)); text-transform: uppercase; }
+.ambio-inbox__queue li > :is(p, form, .ambio-inbox__queue-error) { grid-column: 1 / -1; }
+.ambio-inbox__queue li > p { margin: 3px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.5; color: light-dark(#53635b, var(--dark-ink-muted)); }
+.ambio-inbox__queue li > .ambio-inbox__queue-error { margin-top: 4px; overflow-wrap: anywhere; color: light-dark(#8a3b2a, var(--dark-red)); font: 12px/1.45 var(--font-ui, sans-serif); }
+.ambio-inbox__queue-actions { grid-area: 1 / 2; display: flex; align-items: center; gap: 2px; margin-right: -6px; }
+.ambio-inbox .ambio-inbox__queue button { display: inline-flex; align-items: center; min-height: 20px; padding: 1px 6px; border: 0; border-radius: 3px; background: none; color: light-dark(#5c6b63, var(--dark-ink-muted)); font: 500 12px var(--font-ui, sans-serif); }
+.ambio-inbox .ambio-inbox__queue .ambio-inbox__queue-steer { color: light-dark(#2f6456, var(--dark-accent)); }
+.ambio-inbox .ambio-inbox__queue button:hover:not(:disabled) { background: light-dark(#e2e9e0, var(--dark-surface-hover)); color: light-dark(#285e53, var(--dark-ink)); }
+.ambio-inbox__queue form { min-width: 0; margin-top: 4px; }
+.ambio-inbox__queue textarea { width: 100%; min-height: 40px; padding: 4px 6px; resize: vertical; color: light-dark(#27332f, var(--dark-ink)); background: light-dark(#faf9f2, var(--dark-surface)); border: 1px solid light-dark(#a6b6aa, var(--dark-rule)); font: 13px var(--font-ui, sans-serif); }
 .ambio-inbox__agent-picker { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 auto; }
 /* One control for the agent, its model and thinking level. Closed: the model and
    level (or the agent), sized to its words. Open: labelled rows; the agent and

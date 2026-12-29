@@ -103,8 +103,8 @@ export function buildSessions(
 }
 
 /**
- * Sessions under the one that started them, to any depth, in the order they
- * were started. One whose parent is gone, or that would loop back to itself,
+ * Sessions under the one that started them, to any depth, each level in the
+ * order `buildSessions` gives: pinned, then the latest activity. One whose parent is gone, or that would loop back to itself,
  * stands on its own.
  */
 export function sessionTree(sessions: readonly Session[]): SessionNode[] {
@@ -119,7 +119,6 @@ export function sessionTree(sessions: readonly Session[]): SessionNode[] {
   }
   const roots: SessionNode[] = []
   for (const node of nodes.values()) (parentOf(node.session)?.children ?? roots).push(node)
-  for (const node of nodes.values()) node.children.sort((a, b) => a.session.startedAt - b.session.startedAt || a.session.id.localeCompare(b.session.id))
   return roots
 }
 

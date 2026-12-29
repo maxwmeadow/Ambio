@@ -50,7 +50,7 @@ test('sessions stay under the one that started them, in the section of the busie
   const ids = result => result.sections.map(section => [section.key, section.data.map(item => item.id)])
   const quiet = homeSections(items, () => undefined)
   assert.deepEqual(ids(quiet)[0], ['needs', ['asks']])
-  assert.deepEqual(ids(quiet)[1][1].slice(0, 6), ['other', 'a', 'c', 'deep', 'b', 'orphan'])
+  assert.deepEqual(ids(quiet)[1][1].slice(0, 6), ['other', 'a', 'b', 'c', 'deep', 'orphan'], 'in the order of the list, latest first')
   assert.deepEqual([...ids(quiet)[1][1]].sort(), items.filter(item => !item.waiting).map(item => item.id).sort(), 'nothing is lost, a loop included')
   assert.deepEqual(['a', 'c', 'deep', 'b', 'other'].map(id => quiet.nesting.get(sessionKey(make(id)))?.depth), [0, 1, 2, 1, undefined])
   assert.equal(quiet.nesting.get(sessionKey(items[2])).children, 3)

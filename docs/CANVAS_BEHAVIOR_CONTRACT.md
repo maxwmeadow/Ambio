@@ -1667,7 +1667,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   that is not the Floor's. A quiet one shows nothing more.
 - Pinned rows come first, in the order pinned, then the latest to say
   something. A conversation started by another nests under it, to any depth,
-  in the order started, and its parent folds; a folded parent shows the most
+  each level in that same order, and its parent folds. A team's list shows ten
+  tasks and adds ten at a time, always with those that need the person and the
+  open one (`delegationPage`, the phone too); a folded parent shows the most
   urgent state among the rows it hides. Neither the rows nor their order depend
   on which messages have been read: opening a conversation or loading its
   earlier messages changes nothing in the list.

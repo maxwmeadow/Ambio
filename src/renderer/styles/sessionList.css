@@ -52,6 +52,9 @@
 .ambio-session-list ul ul.ambio-session-team__tasks > li:first-child::before { top: 0; }
 .ambio-session-list ul ul.ambio-session-team__tasks > li:last-child::before { height: 15px; }
 .ambio-session-team__tasks .ambio-session-row { height: 29px; }
+.ambio-session-team__more { box-sizing: border-box; width: 100%; height: 29px; padding: 0 9px 0 15px; border: 0; background: none; color: var(--session-ink); font: 400 12px var(--font-ui); text-align: left; opacity: .7; cursor: pointer; }
+.ambio-session-team__more:hover { background: var(--session-hover); opacity: 1; }
+.ambio-session-team__more:focus-visible { outline: 2px solid var(--session-selected-edge); outline-offset: -2px; opacity: 1; }
 .ambio-session-team__tasks .ambio-session-row__open { padding-left: 15px; }
 .ambio-session-team__tasks .ambio-session-row__open:disabled { cursor: default; }
 .ambio-session-team__tasks .ambio-session-row__title { font-size: 12px; }

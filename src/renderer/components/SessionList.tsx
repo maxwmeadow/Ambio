@@ -9,7 +9,7 @@ import { SESSION_ACTIONS } from '../../shared/appMenu'
 import { useGraphStore } from '../store/graphStore'
 import { cursorActivity } from '../canvas/agentCursors'
 import { buildSessions, nodeMark, sessionPlace, sessionSentence, sessionTree, type Session, type SessionNode, type TeamRow } from './sessionListModel'
-import { delegationLive, delegationMark, delegationOrder, delegationSentence, delegationWords, teamLine } from '../../shared/teamTasks'
+import { delegationLive, delegationMark, delegationOrder, delegationPage, delegationSentence, delegationWords, moreTasksLabel, TASK_PAGE, teamLine } from '../../shared/teamTasks'
 import { DelegationDot } from './TeamView'
 import { useNow } from './ui/useNow'
 import { ConnectorLogo } from './ConnectorLogo'
@@ -160,13 +160,16 @@ function TeamTasks({ tasks, lead, open, onToggle, currentId, onOpen, onHover, on
   const line = teamLine(tasks)
   const now = useNow(open && tasks.some(delegationLive))
   const ordered = delegationOrder(tasks)
+  const [limit, setLimit] = useState(TASK_PAGE)
+  useEffect(() => { if (!open) setLimit(TASK_PAGE) }, [open])
+  const { shown, more } = delegationPage(ordered, limit, task => !!task.rowId && task.rowId === currentId)
   return <li className="ambio-session-team">
     <button type="button" className="ambio-session-team__line" aria-expanded={open} aria-label={`${line.text}, handed out by ${lead}`} data-gold={line.needsYou || undefined} onClick={onToggle}>
       <ConnectorLogo clientId={ordered[0].client ?? ''} className="ambio-session-team__logo" />
       <span>{line.text}</span>
       <Chevron size={11} expanded={open} />
     </button>
-    {open && <ul className="ambio-session-team__tasks">{ordered.map(task => {
+    {open && <ul className="ambio-session-team__tasks">{shown.map(task => {
       const id = task.rowId, sentence = delegationSentence(task, now)
       return <li key={task.id}>{renaming(task) ?? <div className="ambio-session-row" data-session={id} data-selected={!!id && id === currentId || undefined} data-over={!delegationLive(task) || undefined}
         onPointerEnter={() => onHover(id ?? null)} onPointerLeave={() => onHover(null)}
@@ -178,7 +181,9 @@ function TeamTasks({ tasks, lead, open, onToggle, currentId, onOpen, onHover, on
         <time data-mark={delegationMark(task)}>{delegationWords(task, now, true)}</time>
         {delegationLive(task) && <DelegationDot task={task} />}
       </div>}</li>
-    })}</ul>}
+    })}
+      {more > 0 && <li key="more"><button type="button" className="ambio-session-team__more" onClick={() => setLimit(limit + TASK_PAGE)}>{moreTasksLabel(more)}</button></li>}
+    </ul>}
   </li>
 }
 

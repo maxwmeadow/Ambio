@@ -36,12 +36,12 @@ test('pinned conversations stay first, in the order they were pinned', () => {
   assert.deepEqual(sessions.map(session => [session.id, session.pinned]), [['c', true], ['b', true], ['a', false]])
 })
 
-test('sessions nest under the one that started them, to any depth, in the order they were started', () => {
+test('sessions nest under the one that started them, to any depth, the latest activity first at every level', () => {
   const sessions = build([
     input('root', { lastAt: 5 }), input('late', { parentId: 'root', startedAt: 3, lastAt: 9 }), input('early', { parentId: 'root', startedAt: 1 }),
     input('deep', { parentId: 'early', startedAt: 2 }), input('other', { lastAt: 7 }),
   ])
-  assert.deepEqual(shape(sessionTree(sessions)), ['other', ['root', [['early', ['deep']], 'late']]])
+  assert.deepEqual(shape(sessionTree(sessions)), ['other', ['root', ['late', ['early', ['deep']]]]])
 })
 
 test('a session whose parent was deleted, or that loops, still has a row', () => {

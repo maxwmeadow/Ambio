@@ -61,7 +61,7 @@ const urgency = (item: Session) => {
   return tone === 'failed' ? 3 : tone === 'working' ? 2 : item.unread ? 1 : 0
 }
 
-/** Each session followed by those it started, oldest first, as one family per topmost session. */
+/** Each session followed by those it started, latest activity first as the list is, as one family per topmost session. */
 function families(items: Session[]) {
   const byKey = new Map(items.map(item => [sessionKey(item), item]))
   const children = new Map<string, Session[]>()
@@ -75,7 +75,7 @@ function families(items: Session[]) {
     else roots.push(item)
   }
   const under = (item: Session, depth: number): { item: Session; depth: number }[] => [{ item, depth },
-    ...(children.get(sessionKey(item)) ?? []).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)).flatMap(child => under(child, depth + 1))]
+    ...(children.get(sessionKey(item)) ?? []).flatMap(child => under(child, depth + 1))]
   return roots.map(root => under(root, 0))
 }
 

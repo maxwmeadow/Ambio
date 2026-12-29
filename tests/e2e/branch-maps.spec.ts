@@ -734,3 +734,40 @@ test('a notice reads the same whether the map is wide, narrow or closed', async 
   await page.waitForTimeout(300)
   await page.screenshot({ path: 'test-results/notice-closed-map.png' })
 })
+
+test('a long team list shows ten tasks at a time, and started sessions list the latest first', async () => {
+  await launch()
+  await page.emulateMedia({ colorScheme: null })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+  await app.evaluate(({ BrowserWindow }, at) => {
+    const member = { client: 'codex' }
+    const sessions = [{
+      id: 's1', workspaceId: 'demo', createdAt: at - 9e6, updatedAt: at,
+      team: { id: 'team', name: 'Builders', lead: { candidates: [member] }, roles: [{ id: 'executor', name: 'Executor', purpose: '', candidates: [member] }] },
+      lead: { threadId: 't-retry', candidate: 0, member },
+      tasks: Array.from({ length: 39 }, (_, index) => ({
+        id: `task${index}`, role: 'executor', roleName: 'Executor', title: `Task ${index + 1}`, brief: '', isolation: 'shared', state: index === 0 ? 'working' : 'done',
+        attempts: [], delivered: true, createdAt: at - (index + 2) * 60_000, updatedAt: at - (index + 1) * 60_000,
+      })),
+    }]
+    const window = BrowserWindow.getAllWindows()[0]
+    window.webContents.send('team-sessions:changed', { workspaceId: 'demo', sessions })
+    window.webContents.send('session-links:changed', { workspaceId: 'demo', links: [{ id: 't-explain', parentId: 't-retry' }, { id: 't-migrate', parentId: 't-retry' }] })
+  }, now)
+  const list = sessionList()
+  if (!await list.isVisible()) await page.getByRole('button', { name: /^Sessions/ }).first().click()
+  await list.getByRole('button', { name: /1 of 39 team tasks working/ }).click()
+  const tasks = list.locator('.ambio-session-team__tasks .ambio-session-row')
+  await expect(tasks).toHaveCount(10)
+  await expect(tasks.first()).toContainText('Task 1')
+  await page.screenshot({ path: 'test-results/team-list-paged.png' })
+  await list.getByRole('button', { name: 'Show 10 more of 29' }).click()
+  await expect(tasks).toHaveCount(20)
+  await list.getByRole('button', { name: 'Show 10 more of 19' }).click()
+  await list.getByRole('button', { name: 'Show 9 more' }).click()
+  await expect(tasks).toHaveCount(39)
+  await expect(list.getByRole('button', { name: /^Show \d+ more/ })).toHaveCount(0)
+  // Migrate spoke last, so it is above Explain, which started before it.
+  const nested = await list.locator('[data-session="t-explain"], [data-session="t-migrate"]').evaluateAll(rows => rows.map(row => row.getAttribute('data-session')))
+  expect(nested).toEqual(['t-migrate', 't-explain'])
+})

@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { saidRequest } from './agentSessions.ts'
-import { delegationMark, delegationOrder, delegationSentence, delegationTime, delegationWords, delegationsByTurn, leadMessage, readLeadMessage, teamLine } from './teamTasks.ts'
+import { delegationMark, delegationOrder, delegationPage, delegationSentence, delegationTime, delegationWords, delegationsByTurn, leadMessage, moreTasksLabel, readLeadMessage, teamLine } from './teamTasks.ts'
 
 const task = (id, state, more = {}) => ({ id, title: id, role: 'Executor', state, createdAt: 0, ...more })
+
+test('a long list shows its first tasks, what needs the person and the open one', () => {
+  const tasks = [...Array.from({ length: 38 }, (_, index) => task(`t${index}`, 'done')), task('asks', 'working', { waiting: 1 })]
+  assert.deepEqual(delegationPage(tasks, 10).shown.map(item => item.id), [...Array.from({ length: 10 }, (_, index) => `t${index}`), 'asks'])
+  assert.equal(delegationPage(tasks, 10).more, 28)
+  assert.equal(delegationPage(tasks, 10, item => item.id === 't30').shown.at(-2).id, 't30')
+  assert.deepEqual(delegationPage(tasks, 40), { shown: tasks, more: 0 })
+  assert.deepEqual([moreTasksLabel(28), moreTasksLabel(4)], ['Show 10 more of 28', 'Show 4 more'])
+})
 
 test('the count line says what most needs saying', () => {
   const done = task('a', 'done'), works = task('b', 'working'), asks = task('c', 'working', { waiting: 2 }), out = task('d', 'waiting-reset')
