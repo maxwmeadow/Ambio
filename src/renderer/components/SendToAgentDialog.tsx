@@ -66,7 +66,7 @@ import { useAgentSessionStore } from '../store/agentSessionStore'
 import type { SessionInput } from './sessionListModel'
 import { fileEntries, useFileMenu } from './fileMenu'
 import { attachToMessage, carriesFile, draggedFile } from './messageFiles'
-import { rowId, Sender, useSessionLinks } from './SessionLinks'
+import { rowId, Sender, TurnNotice, useSessionLinks } from './SessionLinks'
 import { nowDoing } from '../../shared/agentActivity'
 import { resetWords } from '../../shared/agentFailure'
 import { delegationMark, delegationOrder, delegationsByTurn } from '../../shared/teamTasks'
@@ -712,13 +712,15 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const messageVersion = shown.map(message => `${message.id}:${message.status}:${message.reply?.createdAt ?? ''}:${message.review?.id ?? ''}:${message.sessions?.map(session => `${session.id}:${session.endedAt}:${session.notes.length}`).join(',') ?? ''}`).join('|')
   // A turn under way grows as its agent works; the view follows it while the person is at the bottom.
   const workVersion = Object.entries(delivery.events).map(([key, events]) => `${key}:${events.length}:${events.at(-1)?.text.length ?? 0}:${events.at(-1)?.status ?? ''}`).join('|')
+  // What an agent asks is drawn under the turns, so it has to be followed too.
+  const askVersion = [...ownQuestions.map(question => `${question.id}:${question.state}`), ...permissions.map(request => request.id)].join('|')
   useLayoutEffect(() => {
     const el = history.current
     if (!el) return
     if (olderAnchor.current) { el.scrollTop = olderAnchor.current.top + el.scrollHeight - olderAnchor.current.height; olderAnchor.current = null }
     else if (nearBottom.current) latest()
     else setUnseen(true)
-  }, [isOpen, messageVersion, chatVersion, workVersion, queue.length, caseTarget?.id, caseFile?.messages.length, caseFile?.messages.map(message => message.deliveredAt).join()])
+  }, [isOpen, messageVersion, chatVersion, workVersion, askVersion, queue.length, caseTarget?.id, caseFile?.messages.length, caseFile?.messages.map(message => message.deliveredAt).join()])
   // Opening another conversation starts at its latest turn.
   useLayoutEffect(() => { if (fileStep?.threadId !== currentThreadId && find?.threadId !== currentThreadId) latest() }, [currentThreadId])
   useLayoutEffect(() => {
@@ -1225,7 +1227,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {/* A turn nobody wrote: a background task ended, or a session it started has news. */}
           {/* An answer that began this turn: a session idle when the person answered. */}
           {questionAnswers(message.note) && <div className="ambio-turn__answered">{questionAnswers(message.note)!.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agentName(run?.hostId ?? message.reply?.agent ?? 'Your agent')} />)}</div>}
-          {turnNotice(turnRequest(message).text) && <p className="ambio-inbox__notice">{turnNotice(turnRequest(message).text)}</p>}
+          {turnNotice(turnRequest(message).text) && <TurnNotice text={turnRequest(message).text} />}
           {turnRequest(message).lead?.tookOver && <p className="ambio-inbox__notice">{turnRequest(message).lead!.tookOver}. {agentName(run?.hostId ?? message.reply?.agent ?? 'Another agent')} continued.</p>}
           {/* Results going back to a team's lead are its delegations' own; they are not the person's words. */}
           {!questionAnswers(message.note) && !(turnRequest(message).lead?.tookOver && index > 0) && !isTeamWake(turnRequest(message).text) && !turnNotice(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={turnRequest(message).from} lead={!!turnRequest(message).lead} />{turnLabel(turnRequest(message).plan) && <span className="ambio-inbox__turn-plan">{turnLabel(turnRequest(message).plan)}</span>}{turnRequest(message).forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={turnRequest(message).text} what="message" onFork={() => forkAt(index, true)} />{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}

@@ -16,7 +16,7 @@
   left: 0;
   top: 0;
   will-change: transform;
-  animation: ambioAgentCursorIn 0.2s ease-out both;
+  animation: ambioAgentCursorIn 0.2s ease-out backwards;
 }
 .ambio-agent-cursor[data-placed='false'] { visibility: hidden; }
 .ambio-agent-cursor[data-asking] { z-index: 3; }

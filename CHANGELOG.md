@@ -15,6 +15,10 @@ leave out details they would never look for.
 
 - **An agent's thinking time is the same on the map and in its chat.** Both count from the last thing it did or said.
 - **Codex's images show once.** One it puts in its reply is no longer added again at the end.
+- **Codex's questions can be answered.** One it asks while it keeps working is a card with its choices, on the computer and the phone, instead of a list in its text.
+- **New questions scroll into view.** A chat you are at the end of follows a question or permission request.
+- **Updates from other sessions look like updates.** A quiet line names the session and opens it, and says its turn ended instead of that it finished.
+- **Agents' pointers are sharp.** Their words and logos are no longer blurred.
 
 ## [0.2.9] - 2026-12-28
 

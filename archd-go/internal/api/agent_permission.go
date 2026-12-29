@@ -130,6 +130,9 @@ const (
 	maxAnswerLength    = 4000
 	maxResolved        = 200
 	maxDecidedBy       = 200
+	// Bytes: 2000 characters of any script, and 200 for a choice.
+	maxQuestionLength = 8000
+	maxOptionLength   = 800
 )
 
 // add reports false when a request with that id already waits.
@@ -232,13 +235,13 @@ func validQuestions(questions []AgentQuestion) bool {
 	}
 	seen := map[string]bool{}
 	for _, question := range questions {
-		if strings.TrimSpace(question.Question) == "" || len(question.Question) > 1000 || len(question.Header) > 120 ||
+		if strings.TrimSpace(question.Question) == "" || len(question.Question) > maxQuestionLength || len(question.Header) > 120 ||
 			len(question.Options) > maxQuestionOptions || seen[question.Question] {
 			return false
 		}
 		seen[question.Question] = true
 		for _, option := range question.Options {
-			if strings.TrimSpace(option.Label) == "" || len(option.Label) > 200 || len(option.Description) > 1000 {
+			if strings.TrimSpace(option.Label) == "" || len(option.Label) > maxOptionLength || len(option.Description) > 1000 {
 				return false
 			}
 		}

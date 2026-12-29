@@ -1624,7 +1624,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Off screen, it is a label at the edge toward its place, with an arrow; a click
   goes there. Nothing an agent does moves the camera, and there is no follow
   mode.
-- Pointers and labels are one size at every zoom and never move a node.
+- Pointers and labels are one size at every zoom and never move a node. They
+  are drawn on whole screen pixels (`pixelSnap.ts`), so their words stay sharp.
 - A question an agent pins (Max, December 23, 2026) is an amber tag on its
   system's top edge, one size at every zoom. It rises from behind the edge
   once the pointer arrives. Without room it hangs from the bottom edge, else it

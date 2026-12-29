@@ -251,6 +251,22 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await expect(inbox.locator('.ambio-turn').last().locator('.ambio-turn__step-list').last()).toBeVisible()
     await inbox.locator('.ambio-turn').last().screenshot({ path: 'test-results/codex-native-steps.png' })
     // Structured questions use the shared card for choices and the user's own words.
+    // A question it does not wait for is a card with its choices, never a list in the text, and the answer goes back into the turn.
+    setMode('async-question')
+    await composer.fill('Add the trees'); await send.click()
+    const play = inbox.getByRole('group', { name: 'Question: May I stop Play mode?' })
+    await expect(play).toBeVisible({ timeout: 15_000 })
+    await expect(play.getByRole('button', { name: 'Keep playing' })).toBeVisible()
+    await expect(inbox.getByText('May I stop Play mode?')).toHaveCount(1)
+    // The conversation follows it, instead of leaving it below what is on screen.
+    await expect(play.getByRole('button', { name: 'You decide' })).toBeInViewport()
+    await page.screenshot({ path: 'test-results/codex-native-async-question.png' })
+    await play.getByRole('button', { name: 'Yes, stop it' }).click()
+    await expect.poll(() => JSON.stringify(captured().corrections ?? [])).toContain('Yes, stop it')
+    await expect(play).toHaveCount(0)
+    await expect(inbox.locator('.ambio-pinned-answer')).toContainText('Yes, stop it')
+    await expect(inbox.getByText('Stopping it now.')).toBeVisible()
+    await page.screenshot({ path: 'test-results/codex-native-async-answered.png' })
     setMode('question')
     await composer.fill('Ask me which color to use'); await send.click()
     await expect.poll(async () => app.evaluate(() => (globalThis as any).codexPermission?.kind)).toBe('question')

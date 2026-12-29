@@ -3199,7 +3199,7 @@ function setupIPC(): void {
     },
     raise: async (question, signal) => {
       const { status, body } = await archdJson('/api/agent/permission', { method: 'POST', signal, body: JSON.stringify({
-        id: question.id, workspaceId: question.workspaceId, conversationId: question.threadId, hostId: question.client, title: question.question,
+        id: question.id, workspaceId: question.workspaceId, conversationId: question.threadId, hostId: question.client, title: question.question.length > 130 ? `${question.question.slice(0, 129)}…` : question.question,
         questions: [{ question: question.question, ...(question.options.length ? { options: question.options } : {}) }],
         pinned: { ...(question.about ? { about: question.about.name } : {}), ...(question.meanwhile ? { meanwhile: question.meanwhile } : {}) },
         ...(question.allows ? { allows: question.allows } : {}),
@@ -3216,6 +3216,7 @@ function setupIPC(): void {
     tell: (workspaceId, threadId, id, text) => agentSessions!.tell(workspaceId, threadId, id, text),
     changed: (workspaceId, questions) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent-questions:changed', { workspaceId, questions }) },
   })
+  deliveryRunner.onAsked = (run, questions) => agentQuestions.asked(run.workspaceId, run.threadId ?? run.messageId, questions)
   agentQuestions.start()
   forgetQuestions = threadId => {
     agentQuestions.forget(threadId)

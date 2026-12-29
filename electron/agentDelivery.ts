@@ -1,3 +1,5 @@
+import type { NativeQuestion } from '../src/shared/agentQuestions.ts'
+import { isSessionNews, sessionNewsHeads } from '../src/shared/agentSessions.ts'
 import fs from 'node:fs'
 import os from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join } from 'node:path'
@@ -439,6 +441,8 @@ export class DeliveryRunner {
   onWake?: (run: DeliveryRun, input: RunInput) => Promise<void>
   /** Told when a conversation's own agent summarised it to make room. */
   onCompacted?: (run: DeliveryRun) => void
+  /** Questions an agent asked with its client's own tool and does not wait for. False when they cannot be answered. */
+  onAsked?: (run: DeliveryRun, questions: NativeQuestion[]) => boolean
 
   constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
     onFileStep?: (step: AgentFileStep) => void, onTitle?: (title: ConversationTitle) => void,
@@ -1121,6 +1125,7 @@ export class DeliveryRunner {
         onInstructions: instructed,
         onUsage: usage => { run.usage = usage; this.save(run) }, onContext: inContext, inContext: run.context?.used, onCompacting: compacting, onCompacted: compacted,
         approve: askPermission,
+        ask: questions => !input.mapping && (this.onAsked?.(run, questions) ?? false),
       } : undefined
       const protocol = agent.protocol ??= codexTurn ? new CodexAppServer(codexTurn) : museTurn ? new MuseClient(museTurn) : acpTurn ? new AcpClient(acpTurn) : undefined
       const codex = protocol instanceof CodexAppServer ? protocol : undefined
@@ -1226,7 +1231,7 @@ export class DeliveryRunner {
         // A streaming host ends a stopped turn as an error; Stop already says what happened.
         for (const event of events) if (!(read.ended && event.kind === 'error' && attempt.sdk && run.state === 'stopping')) report(event)
         const sent = read.delivered ? waiting.get(read.delivered) : undefined
-        if (sent) { waiting.delete(read.delivered!); report({ kind: 'sent', text: sent.text.replace(/\s+/g, ' ').trim().slice(0, 1200) }); sent.resolve() }
+        if (sent) { waiting.delete(read.delivered!); report({ kind: 'sent', text: isSessionNews(sent.text) ? sessionNewsHeads(sent.text) : sent.text.replace(/\s+/g, ' ').trim().slice(0, 1200) }); sent.resolve() }
       }
       const sdkOutput = (message: SDKMessage) => {
         const read = input.driver!.readMessage!(message)

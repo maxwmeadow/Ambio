@@ -74,7 +74,7 @@ test('a phone answers through the desk, and a blank answer leaves it to the agen
   await until(() => w.desk.has(asked), 'at the desk')
   w.desk.get(asked)('')
   await until(() => w.told.length, 'told')
-  assert.match(w.told[0].text, /left the question you pinned to you/)
+  assert.match(w.told[0].text, /left the question you asked to you/)
 })
 
 test('it is answered even while the daemon is away', async t => {
@@ -112,4 +112,17 @@ test('what an agent may ask', async t => {
   w.engine.forget('me')
   assert.deepEqual(w.engine.list('p'), [])
   await until(() => !w.desk.size, 'the desk is clear')
+})
+
+test('a question asked with the client\u2019s own tool is kept and answered like any other', async t => {
+  const w = world(t)
+  const long = 'Which of these? '.repeat(60).trim()
+  assert.equal(w.engine.asked('p', 'me', [{ question: 'Stop the game?', options: ['Yes', 'No', 'Yes'] }, { question: long, options: [] }]), true)
+  assert.equal(w.engine.asked('p', 'me', [{ question: 'stop the game?', options: [] }]), true, 'asked again, it is the same question')
+  assert.deepEqual(w.engine.list('p').map(item => [item.question, item.options.map(option => option.label), item.agent]), [['Stop the game?', ['Yes', 'No'], 'Codex'], [long, [], 'Codex']])
+  await w.engine.answer('p', w.only().id, 'No')
+  await until(() => w.told.length === 1, 'told')
+  assert.deepEqual(questionAnswers(w.told[0].text).map(item => [item.question, item.answer]), [['Stop the game?', 'No']])
+  // Nobody to answer: the conversation shows it as text.
+  for (const [from, options] of [['task', []], ['gone', []], ['me', ['x'.repeat(201)]]]) assert.equal(w.engine.asked('p', from, [{ question: 'Now?', options }]), false)
 })

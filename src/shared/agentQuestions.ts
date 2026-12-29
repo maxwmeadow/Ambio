@@ -1,6 +1,6 @@
 /**
- * Questions an agent pins to a system or sheet and carries on from (WORK
- * `agent-ask-on-map`): what one is, and the words Ambio puts around the
+ * Questions an agent carries on from, pinned to a system or sheet (WORK
+ * `agent-ask-on-map`) or asked with its client's own tool: what one is, and the words Ambio puts around the
  * person's answer when it goes back to the same session. The agent reads all
  * of it; the person sees the question and what they answered.
  */
@@ -8,6 +8,13 @@
 export const QUESTION_MAX = 300
 export const QUESTION_OPTIONS_MAX = 5
 export const QUESTION_ANSWER_MAX = 4000
+
+/** What a client's own question may hold: more than one asked of Ambio, since the agent was told its client's limits, not these. */
+export const NATIVE_QUESTION_MAX = 2000
+export const NATIVE_OPTIONS_MAX = 12
+export const NATIVE_OPTION_MAX = 200
+/** A question an agent asked with its client's own tool and does not wait for. */
+export interface NativeQuestion { question: string; options: string[] }
 
 export interface QuestionOption { label: string; description?: string }
 /** What a question is pinned to. Without one it waits in the conversation only. */
@@ -55,8 +62,8 @@ const decode = (value: string) => value.replace(/&quot;/g, '"').replace(/&lt;/g,
 export function answerMessage({ id, about, question, answer }: QuestionAnswer): string {
   const said = answer.trim()
   return `${OPEN}id="${encode(id)}"${about ? ` about="${encode(about)}"` : ''} question="${encode(question)}"${said ? '' : ' left="yes"'}>\n${
-    said ? 'The person answered the question you pinned. First say in one short sentence what you will do with their answer, then carry on. Change what you already built where it differs.'
-      : 'The person left the question you pinned to you. Keep to what you assumed, say so in one short sentence, and carry on.'}\n${CLOSE}\n${said}`
+    said ? 'The person answered the question you asked. First say in one short sentence what you will do with their answer, then carry on. Change what you already built where it differs.'
+      : 'The person left the question you asked to you. Keep to what you assumed, say so in one short sentence, and carry on.'}\n${CLOSE}\n${said}`
 }
 
 const HEAD = /<ambio-answer id="([^"]*)"(?: about="([^"]*)")? question="([^"]*)"( left="yes")?>[\s\S]*?<\/ambio-answer>\s*/g

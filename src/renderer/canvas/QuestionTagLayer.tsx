@@ -1,5 +1,6 @@
 import React from 'react'
 import { useStoreApi, type Node } from '@xyflow/react'
+import { onPixel } from './pixelSnap'
 import { LEFT_TO_AGENT, receiptLine, type PinnedQuestion } from '../../shared/agentQuestions'
 import { ConnectorLogo } from '../components/ConnectorLogo'
 import { rowId } from '../components/SessionLinks'
@@ -231,9 +232,9 @@ function ActiveQuestionTags({ questions, nodes, visibilityOptions, sheetIds, onB
       const x = ax - (Math.max(0, ax + w + 8 - width) + Math.min(0, ax - 8)) * inside
       const y = ay - (Math.max(0, ay + h + 8 - height) + Math.min(0, ay - 8)) * inside
       const out = 1 - tag.show.v, from = tag.under.v > 0.5 ? -1 : 1
-      el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`
-      el.style.width = `${w.toFixed(2)}px`
-      el.style.height = `${h.toFixed(2)}px`
+      el.style.transform = `translate3d(${onPixel(x, chrome.current.box?.left)}px, ${onPixel(y, chrome.current.box?.top)}px, 0)`
+      el.style.width = `${onPixel(w)}px`
+      el.style.height = `${onPixel(h)}px`
       el.style.visibility = tag.show.v > 0.001 ? 'visible' : 'hidden'
       // It comes out from behind the system's edge.
       el.style.clipPath = out && s < 0.5 ? from > 0 ? 'inset(-4px -6px 0 -4px)' : 'inset(0 -6px -4px -4px)' : 'none'

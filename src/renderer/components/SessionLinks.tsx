@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { SessionLink, SessionSender } from '../../shared/agentSessions'
+import { sessionNewsItems, sessionNewsWords, turnNotice, type SessionLink, type SessionSender } from '../../shared/agentSessions'
+import { useAgentSessionStore } from '../store/agentSessionStore'
+import { useConversationPreferences } from '../store/conversationPreferences'
+import { useGraphStore } from '../store/graphStore'
+import { Chevron } from './ui/Chevron'
+import '../styles/sessionNews.css'
 
 /** The panel and the list know an Ambio chat conversation by its bare id. */
 export const rowId = (hostId: string) => hostId.startsWith('chat:') ? hostId.slice('chat:'.length) : hostId
@@ -23,4 +28,19 @@ export function useSessionLinks(workspaceId: string | undefined): ReadonlyMap<st
 export function Sender({ from, lead }: { from?: SessionSender; lead?: boolean }) {
   if (lead) return <>FROM THE LEAD</>
   return from ? <span className="ambio-inbox__sender" title={from.title}>{from.title}</span> : <>YOU</>
+}
+
+/** A turn or message nobody wrote: a finished background task, or what became of other sessions, each opening its conversation. */
+export function TurnNotice({ text }: { text: string }) {
+  const sessions = useAgentSessionStore(s => s.sessions)
+  const workspaceId = useGraphStore(s => s.currentProject?.id)
+  const news = sessionNewsItems(text)
+  if (!news.length) return <p className="ambio-inbox__notice">{turnNotice(text)}</p>
+  return <div className="ambio-session-news">{news.map(item => {
+    const id = rowId(item.id), known = !!workspaceId && sessions.some(session => session.id === id || session.team?.some(task => task.rowId === id))
+    const words = <><span>Update from</span><span className="ambio-session-news__name"><strong>{item.title}</strong>:</span><span>{sessionNewsWords(item)}</span></>
+    return known
+      ? <button key={item.id} type="button" title={`Open ${item.title}`} onClick={() => useConversationPreferences.setState({ requested: { workspaceId, threadId: id } })}>{words}<Chevron size={10} /></button>
+      : <p key={item.id}>{words}</p>
+  })}</div>
 }

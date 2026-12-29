@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { namedTarget, type Named } from '../src/shared/agentScreen.ts'
-import { answerMessage, QUESTION_ANSWER_MAX, QUESTION_MAX, QUESTION_OPTIONS_MAX, type PinnedQuestion, type QuestionOption, type QuestionPlace } from '../src/shared/agentQuestions.ts'
+import { answerMessage, NATIVE_OPTION_MAX, NATIVE_OPTIONS_MAX, NATIVE_QUESTION_MAX, type NativeQuestion, QUESTION_ANSWER_MAX, QUESTION_MAX, QUESTION_OPTIONS_MAX, type PinnedQuestion, type QuestionOption, type QuestionPlace } from '../src/shared/agentQuestions.ts'
 
 /**
  * Questions agents pin to a system or sheet and carry on from (`screen` op
@@ -105,6 +105,27 @@ export class AgentQuestions {
     this.save(workspaceId)
     this.raise(question)
     return { asked: question.id, ...(about ? { on: about.name } : {}), next }
+  }
+
+  /**
+   * Questions a client asked with its own tool, which its agent does not wait
+   * for (Codex's request_user_input_async). They are kept and answered like any
+   * other. False when they cannot be, so the conversation shows them as text.
+   */
+  asked(workspaceId: string, threadId: string, questions: readonly NativeQuestion[]): boolean {
+    const caller = this.host.caller(workspaceId, threadId)
+    const asks = questions.map(({ question, options }) => ({ question: question.trim(), options: [...new Set(options.map(option => option.trim()).filter(Boolean))] }))
+    if (!caller || caller.teamTask || !asks.length || asks.some(({ question, options }) =>
+      !question || question.length > NATIVE_QUESTION_MAX || options.length > NATIVE_OPTIONS_MAX || options.some(option => option.length > NATIVE_OPTION_MAX))) return false
+    const added = asks.filter(({ question }) => !this.questions.some(item => item.workspaceId === workspaceId && item.threadId === threadId && item.state === 'open' && same(item.question, question)))
+      .map(({ question, options }): Kept => ({
+        id: randomUUID(), workspaceId, threadId, client: caller.client, agent: caller.agent, question, options: options.map(label => ({ label })),
+        ...(caller.rootPath ? { rootPath: caller.rootPath } : {}), ...(caller.allows ? { allows: caller.allows } : {}), askedAt: Date.now(), state: 'open',
+      }))
+    this.questions.push(...added)
+    this.save(workspaceId)
+    for (const question of added) this.raise(question)
+    return true
   }
 
   private options(value: unknown): QuestionOption[] {

@@ -6,6 +6,7 @@ import { countWords, cursorName, cursorOver, cursorWords, type AgentCursor, type
 import { closedName, edgeLabel, edgeOf, flightEase, flightMs, labelRect, labelSide, planCursors, type CursorPlan, type LabelSide, type Point } from './agentCursorPlan.ts'
 import { openAgentFileStep, useConversationPreferences } from '../store/conversationPreferences'
 import { markCursorArrived, markCursorMoving, markLayerFrame } from './cursorArrivals'
+import { onPixel } from './pixelSnap'
 import { onQuestionSpace, questionSpace } from './questionSpace'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { askActions, askWords, openAsk, useAgentAskStore, type AgentAsk } from '../store/agentAskStore'
@@ -112,7 +113,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
   const awaited = React.useRef(new Map<string, { key: number; since: number }>())
   // The frame loop only writes. What it needs from the page is read here, at
   // most every MEASURE_MS, and each label's size comes from a ResizeObserver.
-  const measured = React.useRef<{ at: number; chrome: LivingRect[]; rows: Map<string, number> }>({ at: -Infinity, chrome: [], rows: new Map() })
+  const measured = React.useRef<{ at: number; origin: Point; chrome: LivingRect[]; rows: Map<string, number> }>({ at: -Infinity, origin: { x: 0, y: 0 }, chrome: [], rows: new Map() })
   const sizes = React.useRef(new Map<Element, { width: number; height: number }>())
   const observer = React.useRef<ResizeObserver | null>(null)
   const frame = React.useRef(0)
@@ -140,8 +141,10 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
           if (box) rows.set(cursor.id, box.top + box.height / 2 - layer.top)
         }
       }
-      measured.current = { at: now, chrome, rows }
+      measured.current = { at: now, origin: { x: layer?.left ?? 0, y: layer?.top ?? 0 }, chrome, rows }
     }
+    const { origin } = measured.current
+    const place = (el: HTMLElement, p: Point) => { el.style.transform = `translate(${onPixel(p.x, origin.x)}px, ${onPixel(p.y, origin.y)}px)` }
 
     const names = closed.map(rect => closedName(rect, { x: tx, y: ty, zoom }))
     const chrome = [...measured.current.chrome, ...questionSpace()]
@@ -193,7 +196,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
         el.toggleAttribute('data-high', rect.y > height - DETAILS_ROOM)
         el.toggleAttribute('data-left', rect.x + rect.width / 2 > width / 2)
         el.removeAttribute('data-up')
-        el.style.transform = `translate(${rect.x.toFixed(1)}px, ${rect.y.toFixed(1)}px)`
+        place(el, rect)
         continue
       }
       delete el.dataset.edge
@@ -207,7 +210,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
       el.toggleAttribute('data-left', flight.side.startsWith('left'))
       el.toggleAttribute('data-up', flight.side.endsWith('up'))
       el.toggleAttribute('data-high', at.y > height - DETAILS_ROOM)
-      el.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`
+      place(el, at)
     }
     for (const id of flights.current.keys()) if (!plans.some(plan => plan.cursor.id === id)) { flights.current.delete(id); awaited.current.delete(id) }
     if (busy) kick()

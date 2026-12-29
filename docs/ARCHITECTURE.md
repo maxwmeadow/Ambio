@@ -762,6 +762,11 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 
 `screen` op `ask` pins a question to a system or sheet and returns at once.
 
+- **Asking with the client's own tool**: a question Codex does not wait for
+  (`request_user_input_async`) arrives as a message carrying its choices.
+  `CodexAppServer` hands it to `AgentQuestions.asked`, and it is kept, shown and
+  answered like the ones below, on the phone too. Where nobody can be asked (a
+  team task) it stays text.
 - **Asking** (`electron/agentQuestions.ts`): opens an archd permission request
   marked `pinned`, whose id is the question's. Desktop and phone therefore answer
   through one path. Pinned requests never count as an agent waiting.

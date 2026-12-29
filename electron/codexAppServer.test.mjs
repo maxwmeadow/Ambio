@@ -86,6 +86,21 @@ test('images Codex generates end its reply, linked by where Codex saved them', a
   assert.equal(f.events.findLast(e => e.id === 'codex:message').text, 'Here is the tree.\n\n![A green tree](<C:/Users/me/.codex/generated_images/tree one.png>)')
 })
 
+test('a question Codex does not wait for is asked with its choices, and is text only where nobody can be asked', async t => {
+  const item = { type: 'agentMessage', id: 'ask', delivery: 'async', text: 'Stop it?\n- Yes', questions: [{ title: 'Stop it?', options: ['Yes'] }, { title: 'Why?', options: null }] }
+  for (const answerable of [true, false]) {
+    const asked = []
+    const f = fixture(t, { ask: questions => { asked.push(questions); return answerable } })
+    const { outcome } = await running(f)
+    f.notify('item/started', { item }); f.notify('item/completed', { item })
+    f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } })
+    await outcome
+    assert.deepEqual(asked, [[{ question: 'Stop it?', options: ['Yes'] }, { question: 'Why?', options: [] }]])
+    // A turn that did nothing else still has a reply.
+    assert.deepEqual(f.events.filter(e => e.kind === 'text').map(e => e.text), [answerable ? 'Stop it?\n\nWhy?' : item.text])
+  }
+})
+
 test('an image Codex shows itself, or its own copy of one, is not added again', async t => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-images-'))
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))

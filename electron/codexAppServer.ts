@@ -10,6 +10,7 @@ import type { AgentCommand, CommandCall } from '../src/shared/agentCommands.ts'
 import { commandReadTargets, patchFileTargets } from './agentFileTargets.ts'
 import { CODEX_CLIENT_INFO, CODEX_SIGN_IN_MESSAGE, codexAuthError, codexUsageFailure } from './codexProtocol.ts'
 import { classifyFailure, mergeFailure } from '../src/shared/agentFailure.ts'
+import type { NativeQuestion } from '../src/shared/agentQuestions.ts'
 import { sameFile } from './sameFile.ts'
 import { generatedImageMarkdown, replyImagePaths } from '../src/shared/agentMessageFormat.ts'
 
@@ -111,6 +112,8 @@ export interface CodexAppServerTurn {
   /** Commands Codex leaves running, across the turns of this process. */
   tasks?: TaskTracker
   todos?: TodoTracker
+  /** Questions Codex asks and does not wait for; the answers come to its thread as messages. False when nobody can be asked. */
+  ask?: (questions: NativeQuestion[]) => boolean
   approve?: (question: { title: string; detail: string; kind: string; questions?: Question[] }, signal: AbortSignal) => Promise<boolean | { answers: Record<string, string> }>
 }
 
@@ -153,6 +156,8 @@ export class CodexAppServer {
   private generatedImages: Array<{ path: string; caption: string }> = []
   /** Image files the turn's messages show themselves. */
   private shownImages: string[] = []
+  /** What the turn asked the person without waiting. */
+  private asked: NativeQuestion[] = []
 
   /** When each command still running began, so one the agent has moved on from shows as a task. */
   private commands = new Map<string, { title: string; at: number }>()
@@ -408,9 +413,14 @@ export class CodexAppServer {
       void this.current.catch(() => {})
     }
     if (!this.accepting || params.threadId !== this.threadId || this.turnId && eventTurn && eventTurn !== this.turnId) return
-    if (message.method === 'turn/started' && params.turn?.id) { this.turnId = params.turn.id; this.lastMessage = undefined; this.generatedImages = []; this.shownImages = [] }
+    if (message.method === 'turn/started' && params.turn?.id) { this.turnId = params.turn.id; this.lastMessage = undefined; this.generatedImages = []; this.shownImages = []; this.asked = [] }
     if (message.method === 'turn/completed') {
       this.accepting = false; this.turn.onReady?.(false)
+      // A turn that only asked still says so: its reply is the last thing it wrote.
+      if (this.asked.length && !this.lastMessage) {
+        this.lastMessage = { id: 'asked', text: this.asked.map(item => item.question).join('\n\n') }
+        this.update('asked', { kind: 'text', text: this.lastMessage.text }, true)
+      }
       this.finishImages()
       for (const id of this.items.keys()) if (!this.commands.has(id)) this.completedItems.add(id)
       this.flush(); this.abortApprovals()
@@ -535,6 +545,12 @@ export class CodexAppServer {
     if (actor && ['userMessage', 'agentMessage', 'reasoning', 'plan', 'enteredReviewMode', 'exitedReviewMode'].includes(item.type)) return
     const update = (id: string, activity: Activity, immediate = false) => this.update(actor ? `${actor.threadId}:${id}` : id, actor && !activity.text.startsWith('Subagent ·') ? { ...activity, text: `Subagent · ${actor.label} · ${activity.text}` } : activity, done, immediate)
     const old = this.items.get(actor ? `${actor.threadId}:${item.id}` : item.id)
+    // A question it carries on without comes as a message that also carries its choices.
+    if (item.type === 'agentMessage' && Array.isArray(item.questions) && item.questions.length && this.turn.ask) {
+      if (!done) return
+      const questions = item.questions.map((asked: any) => ({ question: String(asked?.title ?? ''), options: Array.isArray(asked?.options) ? asked.options.map(String) : [] }))
+      if (this.turn.ask(questions)) { this.asked.push(...questions); return }
+    }
     if (item.type === 'agentMessage' && (done || !old)) update(item.id, { kind: 'text', text: String(item.text ?? '').slice(0, 64000) })
     if (item.type === 'reasoning' && done) {
       const summaryParts = Array.isArray(item.summary) ? item.summary.map((part: unknown) => String(part ?? '').trim()).filter(Boolean) : []

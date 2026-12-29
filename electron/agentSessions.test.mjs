@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { AgentSessions, cardAllows, MAX_RUNNING } from './agentSessions.ts'
-import { isSessionNews, sessionMessage, sessionNews, sessionNewsLine, sessionRequest } from '../src/shared/agentSessions.ts'
+import { isSessionNews, sessionMessage, sessionNews, sessionNewsHeads, sessionNewsItems, sessionNewsLine, sessionRequest } from '../src/shared/agentSessions.ts'
 
 const LEVELS = ['confirm', 'edits', 'auto', 'full']
 const until = async (check, what) => {
@@ -55,7 +55,9 @@ test('a message says who sent it to the agent, and shows only its words to the p
   assert.doesNotMatch(sessionMessage({ id: 'a1', title: 'x' }, 'y', false), /goes back/)
   const news = sessionNews([{ id: 'b', title: 'Tests', words: 'It finished.', body: '### Not a session\nDone' }, { id: 'c', title: 'Docs', words: 'It failed.' }])
   assert.ok(isSessionNews(news))
-  assert.equal(sessionNewsLine(news), 'Tests: It finished. Docs: It failed.')
+  assert.equal(sessionNewsLine(news), 'Update from Tests: its turn ended. Update from Docs: it failed.')
+  // Kept without what they said, and read from a record that folded its lines.
+  for (const kept of [sessionNewsHeads(news), news.replace(/\s+/g, ' ')]) assert.deepEqual(sessionNewsItems(kept).map(item => [item.id, item.title]), [['b', 'Tests'], ['c', 'Docs']])
 })
 
 test('a session whose record is not written yet goes by what it was asked', async t => {

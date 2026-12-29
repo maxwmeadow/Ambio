@@ -53,15 +53,30 @@ export const sessionNews = (news: readonly SessionNews[]) => [
 
 export const isSessionNews = (text: string | undefined) => !!text && text.startsWith(NEWS_OPENER)
 
-/** The same turn in one line, for the person: each session and how it ended. */
+/** How a session came to its news, as `sessionNews` writes it. */
+const HEAD = /^### (.+)\n(.+) \(session ([^\s()]+)\)$/gm
+/** One line of news as some clients record it, its line breaks folded away. */
+const FOLDED_HEAD = /### ((?:(?!### ).){1,300}?) ((?:It |Its turn )[^#]{1,120}?\.) \(session ([^\s()]+)\)/g
+
+/** The sessions a turn of news is about, and how each came to it. */
+export function sessionNewsItems(text: string): SessionNews[] {
+  if (!isSessionNews(text)) return []
+  return [...text.matchAll(text.includes('\n') ? HEAD : FOLDED_HEAD)].map(([, title, words, id]) => ({ id, title, words }))
+}
+
+/** The news without what each session said, which its own conversation holds. */
+export const sessionNewsHeads = (text: string): string =>
+  [NEWS_OPENER, ...sessionNewsItems(text).map(item => `### ${item.title}\n${item.words} (session ${item.id})`)].join('\n\n')
+
+/** How it came to its news, after its name: "its turn ended". A turn that ended may have finished nothing. */
+export function sessionNewsWords({ words }: Pick<SessionNews, 'words'>): string {
+  const said = words === 'It finished.' ? 'Its turn ended.' : words
+  return `${said[0].toLowerCase()}${said.slice(1)}`.replace(/\.$/, '')
+}
+
+/** The same turn in one line, for the person: each session and what became of it. */
 export function sessionNewsLine(text: string): string {
-  const lines = text.split('\n')
-  const said = lines.flatMap((line, index) => {
-    // Only a heading this file wrote: its next line names the session.
-    const how = line.startsWith('### ') && lines[index + 1]?.match(/^(.*) \(session [^\s()]+\)$/)
-    return how ? [`${line.slice(4)}: ${how[1]}`] : []
-  })
-  return said.join(' ') || 'News from another session.'
+  return sessionNewsItems(text).map(item => `Update from ${item.title}: ${sessionNewsWords(item)}.`).join(' ') || 'Update from another session.'
 }
 
 /** A turn nobody wrote, as the one line that says what began it: a finished background task, or news from other sessions. */

@@ -569,7 +569,7 @@ export class AgentSessions {
       }
       item.news = {
         id: threadId, title: item.title,
-        words: ended.state === 'completed' ? 'It finished.' : ended.state === 'stopped' ? 'It was stopped.' : 'It failed.',
+        words: ended.state === 'completed' ? 'Its turn ended.' : ended.state === 'stopped' ? 'It was stopped.' : 'It failed.',
         body: [
           ...(files.length ? [`Files changed: ${files.slice(0, 40).join(', ')}${files.length > 40 ? ', and more' : ''}`] : []),
           ...(ended.rootPath && ended.worktree ? [`It works in its own worktree at ${ended.rootPath}; its changes are not in your checkout.`] : []),

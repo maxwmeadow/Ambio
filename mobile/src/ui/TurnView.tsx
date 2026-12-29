@@ -7,6 +7,7 @@ import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode 
 import Motion, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import { StyleSheet, Text, View } from 'react-native'
 import { FinishedTasks, TurnActivity } from './TurnActivity'
+import { TurnNotice } from './TurnNotice'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnSavedNotes } from '@shared/memory.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
@@ -174,7 +175,7 @@ export const TurnView = memo(function TurnView({ turn, index = 0, marker, waitin
       {!unsaid && <MessageBody message={prompt} actions={actions}>
         {/* A turn nobody wrote (a background task ended, or a session has news) is not something the person said. */}
         {given ? <View style={{ gap: 8 }}>{given.map(entry => <AnswerRecord key={entry.id} answer={entry} agent={agentName(turn.route.client)} />)}</View>
-          : turnNotice(turn.request.text) ? <Text style={[type.small, { color: palette.muted }]}>{turnNotice(turn.request.text)}</Text>
+          : turnNotice(turn.request.text) ? <TurnNotice text={turn.request.text} />
           : <MatchPlace at={marksIn('request')?.at}><PromptBubble marks={marksIn('request')} request={turn.request} origin={turn.by.kind} source={by} menu={() => actions.menu({ message: prompt })}>
           {!!turn.request.attachments?.length && (
             <MessageAttachments conversationId={conversationId ?? ''} turnId={turn.id} items={turn.request.attachments} />

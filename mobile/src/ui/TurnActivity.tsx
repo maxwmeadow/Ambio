@@ -5,6 +5,7 @@ import { activityBlocks } from '@shared/agentActivity.ts'
 import { normalizeThinkingText } from '@shared/agentChat.ts'
 import { betweenSteps, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
 import { turnNotice } from '@shared/agentSessions.ts'
+import { TurnNotice } from './TurnNotice'
 import { activityTime } from '@shared/remote/activity.ts'
 import { AgentMark, agentName } from './Artwork'
 import { Icon } from './Icon'
@@ -177,7 +178,7 @@ function Said({ item, context }: { item: WorkItem; context: WorkContext }) {
   const { here, marks } = marksOf(item.kind === 'thinking' ? undefined : context.marks, item.key)
   return <MatchPlace at={here ? item.key : undefined}>
     {item.kind === 'error' ? <Text selectable style={[styles.said, { color: palette.danger }]}><MarkedText text={errorLine(item.text, rootPath)} marks={marks} /></Text>
-      : item.kind === 'sent' && turnNotice(item.text) ? <Text style={[styles.quiet, { color: palette.muted }]}>{turnNotice(item.text)}</Text>
+      : item.kind === 'sent' && turnNotice(item.text) ? <TurnNotice text={item.text} />
       : item.kind === 'sent' ? <View style={[styles.sent, { backgroundColor: palette.surface }]}><Text selectable style={[styles.said, { color: palette.ink }]}><MarkedText text={item.text} marks={marks} /></Text></View>
         : item.kind === 'compacted' ? <Text style={[styles.quiet, { color: palette.muted }]}>{item.text}</Text>
         : <Markdown size="work" text={item.kind === 'thinking' ? normalizeThinkingText(item.text) : item.text} rootPath={rootPath} images={images} marks={marks} />}

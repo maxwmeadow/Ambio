@@ -1,0 +1,9 @@
+.ambio-session-news { display: grid; justify-items: start; gap: 2px; min-width: 0; }
+.ambio-session-news > :is(p, button) { display: flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; margin: 0; padding: 2px 0; border: 0; background: none; color: light-dark(#5f7067, var(--dark-ink-muted)); font: 400 12px/1.5 var(--font-ui, sans-serif); text-align: left; white-space: nowrap; }
+.ambio-session-news > :is(p, button) > span { flex: none; }
+.ambio-session-news > * > .ambio-session-news__name { display: flex; flex: 0 1 auto; min-width: 0; }
+.ambio-session-news strong { min-width: 0; overflow: hidden; color: light-dark(#33433d, var(--dark-ink)); font-weight: 500; text-overflow: ellipsis; }
+.ambio-session-news > button { cursor: pointer; }
+.ambio-session-news > button:hover strong { color: light-dark(#1f5c50, var(--dark-accent)); }
+.ambio-session-news > button:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: 1px; }
+.ambio-session-news .ambio-chevron { flex: none; opacity: .7; }

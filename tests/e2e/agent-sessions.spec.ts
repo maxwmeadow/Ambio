@@ -86,9 +86,13 @@ test('an agent starts a session the person allows, which nests under it and answ
     await parent.click()
     await expect(parent).toHaveCount(0)
     await expect(inbox.getByText('The tests are in.')).toBeVisible({ timeout: 30_000 })
-    await expect(inbox.locator('.ambio-inbox__notice').filter({ hasText: /^Write the tests: / })).toBeVisible()
+    const update = inbox.locator('.ambio-session-news').getByRole('button', { name: /^Update from\s*Write the tests.*its turn ended/ })
+    await expect(update).toBeVisible()
     await expect(inbox.getByText('News from other sessions.')).toHaveCount(0)
     await page.screenshot({ path: 'test-results/session-parent.png' })
+    await update.click()
+    await expect(parent).toBeVisible()
+    await parent.click()
 
     // Another project is the person's to open, and a no is a no.
     await box.fill('Look in Site for me.')

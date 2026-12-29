@@ -57,6 +57,7 @@ import { CHAT_DELIVERY } from '@shared/agentDelivery.ts'
 import { delegationLive, delegationOrder, delegationsByTurn } from '@shared/teamTasks.ts'
 import { remoteWorkItems, tasksReturned } from '@shared/turnPresentation.ts'
 import { FinishedTasks } from './TurnActivity'
+import { OpenConversation } from './TurnNotice'
 import { agentsFor, continuesConversation, leavesTeam, runClient, waitsForTeam } from '@shared/remote/teams.ts'
 import { type, usePalette } from './theme'
 
@@ -297,6 +298,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     open: (turn, note) => router.push({ pathname: '/memory/[workspaceId]/note', params: { ...hostParam, workspaceId: workspaceId!, clientId: turn.clientId, noteId: note.id, ...(conversationId ? { conversationId } : {}) } }),
     ...(mayEdit && online ? { undo: (turn, note) => { tap(); void run('memory.undo', { workspaceId, run: turn.run, noteId: note.id }).then(done => { if (done) reloadSaved() }) } } : {}),
   }), [busy, mayEdit, online, run, reloadSaved, workspaceId, paired?.host.id])
+  const openConversation = (id: string) => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId: workspaceId!, conversationId: id } })
   const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: conversationId! } })
   const switchAgent = (next: TurnChoice) => {
     const target = agents.find(item => item.client === next.client)
@@ -419,7 +421,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     <Animated.View style={[styles.screen, { backgroundColor: paper }, keyboardRoom]}>
       <NavigationBar title={title} subtitle={subtitle} actions={conversationId ? actions : undefined}
         onExplore={workspaceId && !sendingFirst ? () => setExplorer({}) : undefined}
-        parent={parent && { title: parent.title || 'Conversation', onPress: () => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: parent.id } }) }}
+        parent={parent && { title: parent.title || 'Conversation', onPress: () => openConversation(parent.id) }}
         beside={state?.summary.context && <ContextGauge context={state.summary.context} agent={agentName(state.summary.client)} />} />
       {isNew ? (
         <View style={styles.empty} onLayout={event => setSpace(event.nativeEvent.layout.height)}>
@@ -467,7 +469,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {!!refused && <Text accessibilityRole="alert" style={[type.small, { color: palette.muted }]}>{refused.message}</Text>}
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
-            {state && <AttachImage.Provider value={canAttach ? attachments.addImage : undefined}><RevealMatch.Provider value={transcript.reveal}><FinishedTasks.Provider value={finishedTasks}>
+            {state && <AttachImage.Provider value={canAttach ? attachments.addImage : undefined}><RevealMatch.Provider value={transcript.reveal}><OpenConversation.Provider value={openConversation}><FinishedTasks.Provider value={finishedTasks}>
               {turns.map((turn, index) => <Fragment key={turn.id}><TurnView turn={turn} index={index} old={!turn.ended && (updating || (behind && phase === 'idle'))} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => !item.pinned && (item.kind === 'permission' || item.kind === 'question'))}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
@@ -491,7 +493,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               ))}
               {unread.map(entry => <AnswerRecord key={entry.id} received={false} agent={agentName(client ?? '')}
                 answer={{ id: entry.id, question: entry.question, answer: entry.text, ...entry.pinned }} />)}
-            </FinishedTasks.Provider></RevealMatch.Provider></AttachImage.Provider>}
+            </FinishedTasks.Provider></OpenConversation.Provider></RevealMatch.Provider></AttachImage.Provider>}
           </ScrollView>
           {/* What scrolls under the header fades out instead of being cut off. */}
           <View pointerEvents="none" style={[styles.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${paper}, ${paper}cc 35%, ${paper}00)` }]} />

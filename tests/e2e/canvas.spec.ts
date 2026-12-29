@@ -1256,6 +1256,9 @@ test('panning the map never moves a pointer that has not been anywhere yet', asy
   const pointer = page.locator('.ambio-agent-cursor__pointer')
   await expect(page.locator('.ambio-agent-cursor')).toHaveAttribute('data-placed', 'true')
   await page.waitForTimeout(500)
+  // On the screen's own pixels: between two, its words and logo are smeared over both.
+  const off = await page.locator('.ambio-agent-cursor').evaluate(el => { const { left, top } = el.getBoundingClientRect(); return [left, top].map(at => Math.abs(at * devicePixelRatio - Math.round(at * devicePixelRatio))) })
+  expect(Math.max(...off)).toBeLessThan(0.01)
   const before = (await pointer.boundingBox())!
   const canvas = (await page.locator('[data-ambio-canvas]').first().boundingBox())!
   // Round and round, as with WASD held.

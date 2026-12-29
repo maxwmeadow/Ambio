@@ -68,6 +68,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       send({ method: 'thread/started', params: { thread: { id: 'child', parentThreadId: session, agentNickname: 'Reviewer', agentRole: 'explorer' } } })
       notify('item/completed', { item: { id: 'collab', type: 'collabAgentToolCall', senderThreadId: session, receiverThreadIds: ['child'], tool: 'spawnAgent', status: 'completed', prompt: 'Inspect the fixture', agentsStates: { child: { status: 'completed' } } } })
     }
+    if (mode() === 'async-question') {
+      // Codex's request_user_input_async: a message carrying its choices, and the turn goes on.
+      notify('item/completed', { item: { id: 'ask', type: 'agentMessage', delivery: 'async', text: 'May I stop Play mode?\n- Yes, stop it\n- Keep playing', questions: [{ title: 'May I stop Play mode?', options: ['Yes, stop it', 'Keep playing'] }] } })
+      notify('item/completed', { item: { id: 'step', type: 'commandExecution', command: 'stage changes', exitCode: 0, status: 'completed' } })
+      return
+    }
     if (mode() === 'approval') return send({ id: 900, method: 'item/commandExecution/requestApproval', params: { threadId: session, turnId: turn, itemId: 'shell', command: 'fixture check', cwd: process.cwd(), reason: 'Fixture access request' } })
     if (mode() === 'question') return send({ id: 901, method: 'item/tool/requestUserInput', params: { threadId: session, turnId: turn, itemId: 'question', questions: [{ id: 'color', header: 'Color', question: 'Which color should the fixture use?', isOther: true, isSecret: false, options: [{ label: 'Blue', description: 'Use the cool color' }, { label: 'Red', description: 'Use the warm color' }] }, { id: 'reason', header: 'Reason', question: 'Why this color?', isOther: true, isSecret: false, options: null }] } })
     if (mode() === 'fail') return setTimeout(() => { notify('turn/completed', { turn: { id: turn, status: 'failed', error: { message: 'Fixture quota error' } } }); process.exitCode = 0 }, 300)
@@ -76,6 +82,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   }
   if (m.method === 'turn/steer') {
     captured.corrections.push(m.params); capture(); reply({ turnId: turn })
+    if (mode() === 'async-question') notify('item/completed', { item: { id: 'heard', type: 'agentMessage', text: 'Stopping it now.' } })
     if (mode() !== 'hold') return complete()
     // Nothing left to do but think about it.
     notify('item/completed', { item: { id: 'text', type: 'agentMessage', text: 'Fixture is reading the project.' } })

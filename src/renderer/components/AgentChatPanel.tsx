@@ -3,7 +3,7 @@ import { AnswerRecord } from './PinnedQuestion'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isTeamWake } from '../../shared/agentTeams'
 import { turnNotice, type SessionSender } from '../../shared/agentSessions'
-import { Sender } from './SessionLinks'
+import { Sender, TurnNotice } from './SessionLinks'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import type { AgentFailure } from '../../shared/agentFailure'
 import { clashBranch, clashBrief } from '../../shared/mapClash'
@@ -230,7 +230,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       const details = order?.reply && agentTurnDetails({ message: order, workspaceId, currentSheet: useSheetStore.getState().sheets.find(item => item.id === order.sheetId) })
       return <article key={turn.user?.id ?? `turn-${index}`} data-turn={turn.user?.id} className="ambio-inbox__message">
         {given && <div className="ambio-turn__answered">{given.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agentLabel} />)}</div>}
-        {said && turnNotice(said.text) && <p className="ambio-inbox__notice">{turnNotice(said.text)}</p>}
+        {said && turnNotice(said.text) && <TurnNotice text={said.text} />}
         {said?.lead?.tookOver && <p className="ambio-inbox__notice">{said.lead.tookOver}. {agentLabel} continued.</p>}
         {/* Results going back to a team's lead are its delegations' own; they are not the person's words. */}
         {said && !given && !(said.lead?.tookOver && index > 0) && !isTeamWake(said.text) && !turnNotice(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={said.from} lead={!!said.lead} />{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
