@@ -27,6 +27,7 @@ import {
   packingGapWithin,
   positiveFinite,
 } from './nodeGeometry.ts'
+import { divisor } from './frameGeometry.ts'
 import { packFrame, placeNearest } from './packing.ts'
 import { type FloorLayoutWrite } from './resizePersistence.ts'
 
@@ -211,7 +212,7 @@ export function buildDropFrame({
       (root.data as Record<string, unknown>).worldScale,
       siblingWorldScale,
     )
-    const parityFactor = siblingWorldScale / Math.max(0.0001, currentWorldScale)
+    const parityFactor = siblingWorldScale / divisor(currentWorldScale)
     return {
       ...rect,
       width: rect.width * parityFactor,
@@ -321,7 +322,7 @@ export function buildDropFrame({
           minChildWorldScale: smallestChildWorldScale(allNodes, target.id, incomingIds, siblingWorldScale),
           // Authored in world units, so it converts INTO the container's
           // content space, which is the space this whole plan is computed in.
-          clearance: clearance / Math.max(0.0001, targetContentScale),
+          clearance: clearance / divisor(targetContentScale),
         },
         slideIncomingIntoFreeSlot,
       )
@@ -372,7 +373,7 @@ export function buildDropFrame({
 
 /** Absolute world rect -> the container's content coordinate space. */
 function toContentSpace(rect: Rect, containerAbsolute: Point, contentScale: number): Rect {
-  const scale = Math.max(0.0001, contentScale)
+  const scale = divisor(contentScale)
   return {
     x: (rect.x - containerAbsolute.x) / scale,
     y: (rect.y - containerAbsolute.y) / scale,
@@ -389,7 +390,7 @@ function incomingSizeInContentSpace(
   incomingBounds: Rect,
   contentScale: number,
 ): { width: number; height: number } {
-  const scale = Math.max(0.0001, contentScale)
+  const scale = divisor(contentScale)
   return {
     width: incomingBounds.width / scale,
     height: incomingBounds.height / scale,
@@ -480,7 +481,7 @@ export function worldPositionFor(rect: Rect & { id: string }, frame: DropFrame):
 function compressedLocalPosition(rect: Rect, frame: DropFrame): Point {
   const plan = frame.compression!
   const bounds = frame.incomingBounds ?? rect
-  const scale = Math.max(0.0001, frame.targetContentScale)
+  const scale = divisor(frame.targetContentScale)
   const offsetX = (rect.x - bounds.x) / scale
   const offsetY = (rect.y - bounds.y) / scale
   return { x: plan.placement.x + offsetX, y: plan.placement.y + offsetY }
@@ -528,7 +529,7 @@ function containerCompressionWrite(
   const data = target.data as Record<string, unknown>
   const ownScale = positiveFinite(data.frameScale)
   const worldScale = positiveFinite(data.worldScale, ownScale)
-  const parentContentScale = target.parentId ? worldScale / Math.max(0.0001, ownScale) : 1
+  const parentContentScale = target.parentId ? worldScale / divisor(ownScale) : 1
   const parentNodeType: FloorLayoutWrite['parentNodeType'] = target.parentId
     ? (infraIds.has(target.parentId) ? 'infra' : 'system')
     : null
@@ -538,8 +539,8 @@ function containerCompressionWrite(
     parentNodeId: target.parentId ?? null,
     parentNodeType,
     containmentKind: parentNodeType === 'infra' ? 'hosted_by' : parentNodeType === 'system' ? 'part_of' : 'root',
-    positionX: target.position.x / Math.max(0.0001, parentContentScale),
-    positionY: target.position.y / Math.max(0.0001, parentContentScale),
+    positionX: target.position.x / divisor(parentContentScale),
+    positionY: target.position.y / divisor(parentContentScale),
     width: positiveFinite(target.style?.width ?? target.measured?.width, 1) / worldScale,
     height: positiveFinite(target.style?.height ?? target.measured?.height, 1) / worldScale,
     scale: ownScale,
@@ -609,7 +610,7 @@ export function planCanvasDrop({
           y: (rect.y - frame.targetAbsolute.y) / frame.targetContentScale,
           // Keep its current rendered size on arrival; the size-parity change
           // is one of the things that should be seen happening.
-          scale: ownWorldScale / Math.max(0.0001, frame.targetContentScale),
+          scale: ownWorldScale / divisor(frame.targetContentScale),
         }
       : { x: rect.x, y: rect.y, scale: ownWorldScale })
   }
@@ -658,7 +659,7 @@ export function planCanvasDrop({
           // ride the same space and end up the same size, which is the whole
           // point of adopting the siblings' scale rather than keeping its own.
           scale: frame.siblingWorldScale !== null && frame.incomingIds.has(root.id)
-            ? frame.siblingWorldScale / Math.max(0.0001, frame.targetContentScale)
+            ? frame.siblingWorldScale / divisor(frame.targetContentScale)
             : localScaleAfterWorldFit(oldWorldScale, frame.fit, frame.target ? frame.targetContentScale : 1),
           interiorScale: previous?.interiorScale
             ?? positiveFinite((root.data as Record<string, unknown>).interiorScale),

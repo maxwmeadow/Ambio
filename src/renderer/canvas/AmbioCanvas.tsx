@@ -92,7 +92,8 @@ import {
   apiRemoveFloorLayouts,
   apiSaveFloorLayouts,
 } from './arcdApi'
-import { contentRectFor, FRAME_ITEM_GAP } from './frameGeometry'
+import { contentRectFor, divisor, FRAME_ITEM_GAP } from './frameGeometry'
+import { savedFrame } from './floorSceneProjection'
 import { packFrame } from './packing'
 import { resizeChanged, type NodeResizeParams } from './resizeGeometry'
 import { planCanvasResize, replaceFloorLayouts, type ResizeSessionStart } from './resizePersistence'
@@ -2454,8 +2455,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             containmentKind: scopeId ? 'part_of' : 'root',
             positionX: position.x,
             positionY: position.y,
-            width: previous?.width ?? Number(child.style?.width ?? BASE_FILE_W) / Math.max(0.0001, worldScale),
-            height: previous?.height ?? Number(child.style?.height ?? BASE_FILE_H) / Math.max(0.0001, worldScale),
+            width: previous?.width ?? Number(child.style?.width ?? BASE_FILE_W) / divisor(worldScale),
+            height: previous?.height ?? Number(child.style?.height ?? BASE_FILE_H) / divisor(worldScale),
             scale: previous?.scale ?? Number((child.data as any).frameScale ?? 1),
             interiorScale: previous?.interiorScale ?? Number((child.data as any).interiorScale ?? 1),
             placedBy: 'auto' as const,
@@ -2479,8 +2480,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             containmentKind: parentNodeType === 'infra' ? 'hosted_by' : parentNodeType ? 'part_of' : 'root',
             positionX: position.x,
             positionY: position.y,
-            width: previous?.width ?? Number(child.style?.width ?? BASE_FILE_W) / Math.max(0.0001, worldScale),
-            height: previous?.height ?? Number(child.style?.height ?? BASE_FILE_H) / Math.max(0.0001, worldScale),
+            width: previous?.width ?? Number(child.style?.width ?? BASE_FILE_W) / divisor(worldScale),
+            height: previous?.height ?? Number(child.style?.height ?? BASE_FILE_H) / divisor(worldScale),
             scale: previous?.scale ?? Number(data.frameScale ?? 1),
             interiorScale: previous?.interiorScale ?? Number(data.interiorScale ?? 1),
           }
@@ -2502,8 +2503,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             parentNodeType: scopeId ? (graph.infraNodes.some(item => item.id === scopeId) ? 'infra' : 'system') : null,
             containmentKind: scopeId ? (graph.infraNodes.some(item => item.id === scopeId) ? 'hosted_by' : 'part_of') : 'root',
             positionX: position.x, positionY: position.y,
-            width: previous?.width ?? Number(child.style?.width ?? BASE_FILE_W) / Math.max(0.0001, worldScale),
-            height: previous?.height ?? Number(child.style?.height ?? BASE_FILE_H) / Math.max(0.0001, worldScale),
+            width: previous?.width ?? Number(child.style?.width ?? BASE_FILE_W) / divisor(worldScale),
+            height: previous?.height ?? Number(child.style?.height ?? BASE_FILE_H) / divisor(worldScale),
             scale: ownScale,
             // Tidy rearranges a frame's contents; it says nothing about how the
             // children themselves compress theirs. Carry it through unchanged.
@@ -2779,11 +2780,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     const serializeFloorNode = (node: Node): Omit<FloorLayout, 'workspaceId' | 'updatedAt'> => {
       const nodeType: FloorNodeType = node.type === 'note' ? 'note' : persistence().systems.has(node.id)
         ? 'system' : persistence().files.has(node.id) ? 'file' : 'infra'
-      const ownScale = Number((node.data as any).frameScale ?? 1)
-      const worldScale = Number((node.data as any).worldScale ?? ownScale)
-      // The parent factor that produced this node's world position is the
-      // parent's CONTENT scale; dividing it back out recovers canonical coords.
-      const parentWorldScale = node.parentId ? worldScale / Math.max(0.0001, ownScale) : 1
+      const saved = savedFrame(node)
       const parentNodeType = node.parentId
         ? (persistence().infra.has(node.parentId) ? 'infra' : 'system')
         : null
@@ -2793,12 +2790,12 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         parentNodeId: node.parentId ?? null,
         parentNodeType,
         containmentKind: parentNodeType === 'infra' ? 'hosted_by' : parentNodeType === 'system' ? 'part_of' : 'root',
-        positionX: node.position.x / Math.max(0.0001, parentWorldScale),
-        positionY: node.position.y / Math.max(0.0001, parentWorldScale),
-        width: Number(node.style?.width ?? node.measured?.width ?? 1) / Math.max(0.0001, worldScale),
-        height: Number(node.style?.height ?? node.measured?.height ?? 1) / Math.max(0.0001, worldScale),
-        scale: ownScale,
-        interiorScale: Number((node.data as any).interiorScale ?? 1),
+        positionX: saved.x,
+        positionY: saved.y,
+        width: saved.width,
+        height: saved.height,
+        scale: saved.scale,
+        interiorScale: saved.interiorScale,
         // Ambio is placing or fitting this node. A row you placed stays
         // yours when Ambio only grows or compresses it to fit a newcomer.
         placedBy: placedByOf(nodeType, node.id),

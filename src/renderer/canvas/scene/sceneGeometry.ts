@@ -856,6 +856,12 @@ export function* prepareFloorGeometrySteps(
     const base = defaultSize(containerId)
     return frameContentInsets(container?.height ?? base.height, depthOf(containerId))
   }
+  /** Where a frame's members may start, in the units their positions are in: a compressed interior shows them smaller. */
+  const contentStart = (containerId: string) => {
+    const { left, top } = insetsOf(containerId)
+    const interior = geometryById.get(containerId)?.interiorScale || 1
+    return { left: left / interior, top: top / interior }
+  }
 
   // A genuinely fresh Floor is packed bottom-up: deepest frames first, each
   // frame sized from its packed contents, so a parent can never be smaller
@@ -1043,7 +1049,7 @@ export function* prepareFloorGeometrySteps(
         if (!remembered.arranged && occupied.some(other => overlaps(grown, other))) {
           const spot = placeNearest(grown, occupied, {
             baseGap: parentId ? FRAME_ITEM_GAP : FRAME_ROOT_GAP, preferred: { x, y },
-            bounds: parentId ? { x: insetsOf(parentId).left, y: insetsOf(parentId).top, width: Infinity, height: Infinity } : null,
+            bounds: parentId ? { x: contentStart(parentId).left, y: contentStart(parentId).top, width: Infinity, height: Infinity } : null,
           })
           if (spot) {
             x = spot.x
@@ -1151,7 +1157,7 @@ export function* prepareFloorGeometrySteps(
   }
   function* separateMembers(parentId: string | null) {
     if (!separateOverlaps) return
-    const bounds = parentId ? insetsOf(parentId) : undefined
+    const bounds = parentId ? contentStart(parentId) : undefined
     const members = (siblingsByParent.get(parentId) ?? []).flatMap(id => {
       const geometry = geometryById.get(id)
       // A note may lie on what it is about.
@@ -1209,7 +1215,7 @@ export function* prepareFloorGeometrySteps(
       const parentId = parentById.get(containerId) ?? null
       const grown = growFrameToContainChildren({ ...container, interiorScale: hasIncomingChild ? Math.max(1, container.interiorScale) : container.interiorScale }, childFrames, insetsOf(containerId).right)
       // Top-level frames are arranged together below, once every size is known.
-      const settled = parentId ? moveFrameClear(grown, siblingRectsOf(containerId), FRAME_ITEM_GAP, insetsOf(parentId)) : grown
+      const settled = parentId ? moveFrameClear(grown, siblingRectsOf(containerId), FRAME_ITEM_GAP, contentStart(parentId)) : grown
       geometryById.set(containerId, settled)
       if (settled.x !== container.x || settled.y !== container.y || settled.width !== container.width || settled.height !== container.height || settled.interiorScale !== container.interiorScale) resizedContainerIds.add(containerId)
       continue
@@ -1237,7 +1243,7 @@ export function* prepareFloorGeometrySteps(
     let fitted = fitFrameAmongSiblings(
       container, childFrames, insetsOf(containerId).right, siblingRects,
       containerParent ? FRAME_ITEM_GAP : FRAME_ROOT_GAP,
-      containerParent ? insetsOf(containerParent) : undefined,
+      containerParent ? contentStart(containerParent) : undefined,
     )
     // Hemmed in, it compresses its interior: anchored at where its children
     // start, so the first stays clear of the title (the contract's rule).

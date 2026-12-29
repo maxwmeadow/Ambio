@@ -2,7 +2,7 @@ import { traceSync } from './perfTrace.ts'
 import { INFRA_CARD_SIZE, PLATFORM_FRAME_SIZE } from './infraRoles.ts'
 import type { Node } from '@xyflow/react'
 import type { DbFile, DbInfraNode, DbSystem, FloorNodeType } from '../../shared/types'
-import { frameContentInsets, type FrameGeometry } from './frameGeometry.ts'
+import { divisor, frameContentInsets, type FrameGeometry } from './frameGeometry.ts'
 import { fitPresentationScale, minimumContainerSize } from './resizeGeometry.ts'
 import type { FileNodeData, InfraNodeData, SystemNodeData } from './sceneTypes'
 import { infraLabel } from '../../shared/infraLabel.ts'
@@ -33,6 +33,23 @@ interface FloorSceneProjectionInput {
   worldScaleById: Map<string, number>
   contentScaleById: Map<string, number>
   currentZoom: number
+}
+
+/** A drawn node's canonical geometry, to save: the exact inverse of `projectFloorNodes`. */
+export function savedFrame(node: Node): FrameGeometry {
+  const data = node.data as { frameScale?: number; worldScale?: number; interiorScale?: number }
+  const scale = Number(data.frameScale ?? 1), worldScale = Number(data.worldScale ?? scale)
+  // The parent factor that produced this node's world position is the parent's
+  // CONTENT scale; dividing it back out recovers canonical coords.
+  const parentScale = node.parentId ? worldScale / divisor(scale) : 1
+  return {
+    x: node.position.x / divisor(parentScale),
+    y: node.position.y / divisor(parentScale),
+    width: Number(node.style?.width ?? node.measured?.width ?? 1) / divisor(worldScale),
+    height: Number(node.style?.height ?? node.measured?.height ?? 1) / divisor(worldScale),
+    scale,
+    interiorScale: Number(data.interiorScale ?? 1),
+  }
 }
 
 /** Convert canonical Floor descriptors into the React Flow scene model. */

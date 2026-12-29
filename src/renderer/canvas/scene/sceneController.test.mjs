@@ -4,6 +4,8 @@ import { createSceneController } from './sceneController.ts'
 import { prepareFloorGeometry, prepareFloorGeometrySteps, numericGeometryInput } from './sceneGeometry.ts'
 import { sameGeometryInput } from './sceneInputs.ts'
 import { FRAME_ITEM_GAP, frameContentInsets } from '../frameGeometry.ts'
+import { projectFloorNodes, savedFrame } from '../floorSceneProjection.ts'
+import { canvasScaleFixture } from '../../../../tests/fixtures/canvasScale.ts'
 import { readFileSync } from 'node:fs'
 
 const input = (count = 1) => ({ systems: [], infraNodes: [], dependencies: [], placements: new Map(),
@@ -305,4 +307,28 @@ test('new visibility scenes replace in-flight uploads, including a large-to-smal
   assert.equal(messages.length, count)
   assert.equal(messages.at(-1).scene, 2)
   controller.stop()
+})
+
+test('a map saved as it is drawn settles, however deep it is nested', () => {
+  for (const depth of [2, 8, 16, 30]) {
+    const { systems, files, floorLayouts } = canvasScaleFixture({ entities: 210, visibleSystems: 30, depth })
+    let layouts = floorLayouts, placements = new Map(), moved = Infinity
+    for (let pass = 0; pass < 12 && moved > 0; pass++) {
+      const input = numericGeometryInput(systems, files, [], [], layouts, placements, [], true, true)
+      const geometry = prepare(input)
+      placements = new Map(geometry.generatedPlacements)
+      const drawn = new Map(projectFloorNodes({ systems, files, infraNodes: [], ...geometry, currentZoom: 1 }).map(node => [node.id, savedFrame(node)]))
+      moved = 0
+      layouts = layouts.map(row => {
+        if (!geometry.resizedContainerIds.has(row.nodeId)) return row
+        const { x, y, width, height, scale, interiorScale } = drawn.get(row.nodeId)
+        const next = { ...row, positionX: x, positionY: y, width, height, scale, interiorScale, placedBy: 'auto' }
+        // Rounding in the last digits is not a move.
+        const same = (a, b) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a))
+        if (!['positionX', 'positionY', 'width', 'height', 'scale', 'interiorScale'].every(key => same(row[key], next[key]))) moved++
+        return next
+      })
+    }
+    assert.equal(moved, 0, `${depth} deep`)
+  }
 })

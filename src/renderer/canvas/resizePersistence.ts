@@ -1,5 +1,6 @@
 import type { Node } from '@xyflow/react'
 import type { FloorLayout, FloorNodeType } from '../../shared/types'
+import { divisor } from './frameGeometry.ts'
 import { childPositionAfterParentResize, toCanonicalResizeGeometry, type NodeResizeParams } from './resizeGeometry.ts'
 
 export interface ResizeSessionStart extends NodeResizeParams {
@@ -119,8 +120,8 @@ export function planCanvasResize({
       containmentKind: nodeType === 'infra' ? 'hosted_by' : 'part_of',
       positionX: position.x,
       positionY: position.y,
-      width: childPrevious?.width ?? Number(childNode.style?.width ?? childNode.measured?.width ?? 1) / Math.max(0.0001, childWorldScale),
-      height: childPrevious?.height ?? Number(childNode.style?.height ?? childNode.measured?.height ?? 1) / Math.max(0.0001, childWorldScale),
+      width: childPrevious?.width ?? Number(childNode.style?.width ?? childNode.measured?.width ?? 1) / divisor(childWorldScale),
+      height: childPrevious?.height ?? Number(childNode.style?.height ?? childNode.measured?.height ?? 1) / divisor(childWorldScale),
       scale: childOwnScale,
       interiorScale: childPrevious?.interiorScale ?? Number(childData.interiorScale ?? 1),
       // Compensating an edge drag keeps the child where it was on screen; it

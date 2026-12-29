@@ -144,6 +144,14 @@ export function frameContentInsets(
   }
 }
 
+/**
+ * What to divide by to undo drawing at a scale. Only a scale that cannot be
+ * divided by is replaced. A floor here made saving something nested very deep
+ * other than the inverse of drawing it, so each save changed its size and the
+ * map arranged itself again, forever.
+ */
+export const divisor = (scale: number) => Number.isFinite(scale) && scale > 0 ? scale : 1
+
 export function finiteOr(value: number | null | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
