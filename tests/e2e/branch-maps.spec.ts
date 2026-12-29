@@ -756,7 +756,7 @@ test('a long team list shows ten tasks at a time, and started sessions list the 
   }, now)
   const list = sessionList()
   if (!await list.isVisible()) await page.getByRole('button', { name: /^Sessions/ }).first().click()
-  await list.getByRole('button', { name: /1 of 39 team tasks working/ }).click()
+  await list.getByRole('button', { name: /^1 of 39 team tasks working/ }).click()
   const tasks = list.locator('.ambio-session-team__tasks .ambio-session-row')
   await expect(tasks).toHaveCount(10)
   await expect(tasks.first()).toContainText('Task 1')
