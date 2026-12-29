@@ -167,6 +167,22 @@ test('command approvals go through the callback once and accept only a live owni
   f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
 })
 
+test('a message is recorded before what Codex says to it, however fast', async t => {
+  const order = []
+  const f = fixture(t, { onEvent: event => order.push(event.text) }, (m, client) => {
+    if (m.method !== 'turn/steer') return undefined
+    // Its reply, its answer and the end of the turn in one read.
+    client.receive(JSON.stringify({ id: m.id, result: { turnId: 'turn' } }))
+    for (const [method, params] of [['item/completed', { item: { id: 'heard', type: 'agentMessage', text: 'Stopping it now.' } }], ['turn/completed', { turn: { id: 'turn', status: 'completed' } }]]) {
+      client.receive(JSON.stringify({ method, params: { threadId: 'thread', turnId: 'turn', ...params } }))
+    }
+  })
+  await running(f)
+  f.notify('item/agentMessage/delta', { itemId: 'text', delta: 'Before it.' })
+  await f.client.steer('Yes, stop it', () => order.push('sent'))
+  assert.deepEqual(order, ['Before it.', 'sent', 'Stopping it now.'])
+})
+
 test('steer targets the active turn; Stop sends interrupt and blocks further input', async t => {
   const f = fixture(t, {}, m => m.method === 'turn/steer' ? { turnId: 'turn' } : m.method === 'turn/interrupt' ? {} : undefined)
   await assert.rejects(f.client.steer('too soon'), /not accepting/)

@@ -167,7 +167,7 @@ export class CodexAppServer {
   private turn: CodexAppServerTurn
   constructor(turn: CodexAppServerTurn) { this.turn = turn }
 
-  private request(method: string, params: unknown, timeout = 30000, afterStop = false): Promise<any> {
+  private request(method: string, params: unknown, timeout = 30000, afterStop = false, replied?: (result: any) => void): Promise<any> {
     if (this.closed || this.cancelled && !afterStop) return Promise.reject(new Error('The Codex session is closed.'))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
@@ -175,7 +175,8 @@ export class CodexAppServer {
         this.pending.delete(id)
         reject(new Error(`Codex did not answer ${method}. Check its installed version and output. No turn was retried.`))
       }, timeout)
-      this.pending.set(id, { resolve, reject, timer })
+      // `replied` runs before anything Codex says next is read.
+      this.pending.set(id, { resolve: result => { replied?.(result); resolve(result) }, reject, timer })
       try { this.turn.send(JSON.stringify({ id, method, params })) }
       catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error) }
     })
@@ -332,9 +333,11 @@ export class CodexAppServer {
     return completed
   }
 
-  async steer(text: string): Promise<void> {
+  /** `taken` hears that Codex has the message before anything it says in answer, so the turn's record keeps that order. */
+  async steer(text: string, taken?: () => void): Promise<void> {
     if (!this.accepting || !this.turnId || this.cancelled) throw new Error('Codex is not accepting corrections. Your draft is kept; send it as the next message.')
-    const result = await this.request('turn/steer', { threadId: this.threadId, expectedTurnId: this.turnId, input: [{ type: 'text', text }] })
+    const result = await this.request('turn/steer', { threadId: this.threadId, expectedTurnId: this.turnId, input: [{ type: 'text', text }] }, undefined, false,
+      reply => { if (reply?.turnId === this.turnId) { this.flush(); taken?.() } })
     if (result.turnId !== this.turnId) throw new Error('Codex did not confirm the active turn. Check its output before retrying.')
   }
 

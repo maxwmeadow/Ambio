@@ -18,6 +18,12 @@ leave out details they would never look for.
 - **Codex's questions can be answered.** One it asks while it keeps working is a card with its choices, on the computer and the phone, instead of a list in its text.
 - **New questions scroll into view.** A chat you are at the end of follows a question or permission request.
 - **Updates from other sessions look like updates.** A quiet line names the session and opens it, and says its turn ended instead of that it finished.
+- **Agents ask with cards.** A question an agent needs answered before it can go on is a card with buttons too, instead of a line in its reply.
+- **Approve a whole plan at once.** A sheet with several changes has Approve all, and moves and renames are approved together with the rest.
+- **Approve a plan by saying so.** Tell the agent to go ahead, and it records your approval on the sheet and builds.
+- **Commands work anywhere in a message.** Type / after or between other words, on the computer or the phone. What you wrote is kept.
+- **Messages from other sessions read as messages.** One that arrives while an agent works shows who sent it and what it says, without Ambio's own wrapping.
+- **Pointers follow agents working in a copy of the project.** A teammate given its own copy to work in is shown on the map at the same files, instead of waiting in the corner.
 - **Agents' pointers are sharp.** Their words and logos are no longer blurred.
 - **An agent's thoughts are spaced apart.** Several in a row no longer run together.
 

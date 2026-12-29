@@ -42,7 +42,8 @@ export interface StopMap {
 interface FileIndex { path: Map<string, DbFile>; rel: Map<string, DbFile>; name: Map<string, DbFile[]>; folder: Map<string, DbFile[]>; fold: boolean }
 const indexes = new WeakMap<readonly DbFile[], FileIndex>()
 const windowsPath = (path: string) => /^[a-z]:[\\/]|^\\\\/i.test(path)
-const isAbsolute = (path: string) => path.startsWith('/') || windowsPath(path)
+/** A whole path, also with the home folder written `~`, as steps are shown. */
+export const isAbsolute = (path: string) => /^~?[\\/]/.test(path) || windowsPath(path)
 
 function indexOf(files: readonly DbFile[]): FileIndex {
   const known = indexes.get(files)
@@ -157,7 +158,8 @@ export function stopFor(works: readonly PlacedWork[], map: StopMap): AgentStop |
 
   const edit = new Map<string, DbFile>(), read = new Map<string, DbFile>(), look = new Map<string, DbFile>()
   const fresh: Array<{ path: string; rootPath?: string; near?: string }> = [], changes = new Set<string>(), nodes: string[] = []
-  let doc: string | undefined
+  /** A file the map does not have: named, and nowhere to go. */
+  let doc: string | undefined, outside: string | undefined
   for (const { work, rootPath } of works) {
     for (const named of work.files) {
       const found = findFiles(map.files, named.path, rootPath, named.loose)
@@ -172,6 +174,8 @@ export function stopFor(works: readonly PlacedWork[], map: StopMap): AgentStop |
       const into = found.folder || named.operation === 'look' ? look : named.operation === 'write' ? edit : read
       for (const file of found.files) into.set(file.id, file)
       if (!found.files.length && named.operation === 'read' && !named.loose && FILE_NAME.test(nameOf(named.path))) doc ??= nameOf(named.path)
+      // Where a command sends its output is not what it is doing; an edit is.
+      if (!found.files.length && !found.within && named.operation === 'write' && !work.does.length && FILE_NAME.test(nameOf(named.path))) outside ??= nameOf(named.path)
     }
     nodes.push(...work.nodes ?? [])
   }
@@ -200,6 +204,7 @@ export function stopFor(works: readonly PlacedWork[], map: StopMap): AgentStop |
     const at = [...look.values()], place = placeOf(at)
     if (place) return { ...base, verb: 'searching', lead: 'Searching', place, rest: at.length === 1 ? nameOf(at[0].relPath) : systems.get(place)?.name ?? plural(at.length, 'file'), sole: true }
   }
+  if (outside) return { ...base, verb: 'editing', lead: 'Editing', rest: outside }
   if (doc) return { ...base, verb: 'reading', lead: 'Reading', rest: doc }
   const plain = PLAIN.find(([kind]) => does.has(kind))
   if (!plain) return undefined

@@ -11,16 +11,20 @@ import (
 // SheetProposalChoice identifies the exact requirements the person reviewed.
 // Groups are presentation; decisions remain on their original nodes and edges.
 type SheetProposalChoice struct {
+	// addition, relationship, move or rename. The last two name a sheet element.
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
 }
 
 type SheetReviewResult struct {
-	Sheet        *Sheet        `json:"sheet"`
-	Planned      []PlannedNode `json:"planned"`
-	PlannedEdges []PlannedEdge `json:"plannedEdges"`
+	Sheet        *Sheet         `json:"sheet"`
+	Planned      []PlannedNode  `json:"planned"`
+	PlannedEdges []PlannedEdge  `json:"plannedEdges"`
+	Elements     []SheetElement `json:"elements"`
 }
 
+// DecideSheetProposals records one decision on everything named, or on nothing:
+// a plan is never left half approved.
 func DecideSheetProposals(database *sql.DB, workspaceID, sheetID string, revision int, choices []SheetProposalChoice, decision, reason string) (*SheetReviewResult, error) {
 	if decision != "approved" && decision != "rejected" {
 		return nil, fmt.Errorf("decision must be approved or rejected")
@@ -49,6 +53,14 @@ func DecideSheetProposals(database *sql.DB, workspaceID, sheetID string, revisio
 	if err != nil {
 		return nil, err
 	}
+	elements, err := GetSheetElements(tx, sheetID)
+	if err != nil {
+		return nil, err
+	}
+	elementByID := map[string]SheetElement{}
+	for _, element := range elements {
+		elementByID[element.ID] = element
+	}
 	nodeByID := map[string]PlannedNode{}
 	edgeByID := map[string]PlannedEdge{}
 	for _, node := range nodes {
@@ -75,6 +87,16 @@ func DecideSheetProposals(database *sql.DB, workspaceID, sheetID string, revisio
 			if !ok || edge.ApprovalStatus != "pending" {
 				return nil, fmt.Errorf("a connection is no longer awaiting review")
 			}
+		case "move":
+			element, ok := elementByID[choice.ID]
+			if !ok || element.ApprovalStatus != "pending" {
+				return nil, fmt.Errorf("a move is no longer awaiting review")
+			}
+		case "rename":
+			element, ok := elementByID[choice.ID]
+			if !ok || element.RenameStatus != "pending" || element.ProposedName == "" {
+				return nil, fmt.Errorf("a rename is no longer awaiting review")
+			}
 		default:
 			return nil, fmt.Errorf("unsupported proposal detail")
 		}
@@ -88,6 +110,15 @@ func DecideSheetProposals(database *sql.DB, workspaceID, sheetID string, revisio
 			return decision == "approved"
 		}
 		return node.ApprovalStatus == "approved"
+	}
+	for _, choice := range choices {
+		if choice.Kind != "move" || decision != "approved" {
+			continue
+		}
+		element := elementByID[choice.ID]
+		if parent := element.ParentSystemID; parent != nil && strings.HasPrefix(*parent, "planned:") && !approved(strings.TrimPrefix(*parent, "planned:")) {
+			return nil, fmt.Errorf("review the planned system %s moves into together with this change", element.Label)
+		}
 	}
 	// A partial decision must not authorize an orphaned child or connection.
 	for _, node := range nodes {
@@ -113,14 +144,24 @@ func DecideSheetProposals(database *sql.DB, workspaceID, sheetID string, revisio
 		}
 	}
 	for _, choice := range choices {
-		label, kind, table := "", "planned element", "planned_nodes"
-		if choice.Kind == "addition" {
-			label = nodeByID[choice.ID].Name
-		} else {
-			label, kind, table = "Proposed connection", "relationship", "planned_edges"
+		var label, kind string
+		var err error
+		switch choice.Kind {
+		case "addition":
+			label, kind = nodeByID[choice.ID].Name, "planned element"
+			_, err = tx.Exec(`UPDATE planned_nodes SET approval_status=? WHERE id=? AND sheet_id=?`, decision, choice.ID, sheetID)
+		case "relationship":
+			label, kind = "Proposed connection", "relationship"
+			_, err = tx.Exec(`UPDATE planned_edges SET approval_status=? WHERE id=? AND sheet_id=?`, decision, choice.ID, sheetID)
+		case "move":
+			label, kind = elementByID[choice.ID].Label, "move of"
+			err = decideSheetMove(tx, sheetID, choice.ID, decision)
+		case "rename":
+			element := elementByID[choice.ID]
+			label, kind = element.Label+" to "+element.ProposedName, "rename of"
+			err = decideSheetRename(tx, sheetID, choice.ID, decision)
 		}
-		// table is chosen only from the two literals above, never from input.
-		if _, err := tx.Exec("UPDATE "+table+" SET approval_status=? WHERE id=? AND sheet_id=?", decision, choice.ID, sheetID); err != nil {
+		if err != nil {
 			return nil, err
 		}
 		detail, _ := json.Marshal(map[string]string{"decision": decision, "reason": strings.TrimSpace(reason), "kind": kind, "where": sheet.Name, "sheetId": sheetID})
@@ -145,8 +186,12 @@ func DecideSheetProposals(database *sql.DB, workspaceID, sheetID string, revisio
 	if err != nil {
 		return nil, err
 	}
+	elements, err = GetSheetElements(tx, sheetID)
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return &SheetReviewResult{Sheet: sheet, Planned: nodes, PlannedEdges: edges}, nil
+	return &SheetReviewResult{Sheet: sheet, Planned: nodes, PlannedEdges: edges, Elements: elements}, nil
 }

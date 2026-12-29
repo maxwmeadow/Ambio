@@ -24,13 +24,12 @@ interface ReviewItem {
   target?: string
   /** Node/connection decisions carry the change request to the next session. */
   asksWhy: boolean
-  decide: (decision: 'approved' | 'rejected', why?: string) => Promise<void>
 }
 
 /**
  * Everything an agent proposes arrives pending - a new system or file, an
  * existing one moved to another boundary, a new relationship - and is not part
- * of any work order until you confirm it. Each is one click either way.
+ * of any work order until you confirm it, one by one or all at once.
  */
 export function SheetProposalReview({ workspaceId }: { workspaceId: string }) {
   const layer = useSheetStore(s => (s.activeSheetId ? s.layersById[s.activeSheetId] : undefined))
@@ -90,10 +89,7 @@ function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId
   const practice = useTutorialStore(state => workspaceId === TUTORIAL_PROJECT_ID && layer.sheet.name === TUTORIAL_SHEETS.proposed
     && state.open && TOUR_STOPS[state.stop].practice === 'approve')
   useLayoutEffect(() => { root.current?.toggleAttribute('inert', closing) }, [closing, root])
-  const { decidePlanned, decideMove, decideRename, decideRelationship, reviewProposals } = useSheetStore(useShallow(s => ({
-    decidePlanned: s.setPlannedApproval, decideMove: s.decideSheetMove, decideRename: s.decideSheetRename, decideRelationship: s.decideSheetRelationship,
-    reviewProposals: s.reviewSheetProposals,
-  })))
+  const reviewProposals = useSheetStore(s => s.reviewSheetProposals)
   const { systems, files } = useGraphStore(useShallow(s => ({ systems: s.systems, files: s.files })))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -117,7 +113,6 @@ function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId
       key: `planned:${node.id}`, kind: 'addition', name: `Add ${nameOf(`planned:${node.id}`)}`, label: nameOf(`planned:${node.id}`),
       detail: node.parentSystemId ? `in ${nameOf(node.parentSystemId)}` : undefined,
       focus: `planned:${node.id}`, asksWhy: true,
-      decide: (decision: 'approved' | 'rejected', why?: string) => decidePlanned(workspaceId, node.id, decision, why),
     })),
     ...layer.elements.filter(element => element.approvalStatus === 'pending').map(element => {
       const nodeId = element.systemId ?? element.fileId ?? ''
@@ -125,14 +120,12 @@ function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId
         key: `move:${element.id}`, kind: 'move', name: `Move ${nameOf(nodeId)} into ${nameOf(element.parentSystemId)}`,
         detail: `From ${nameOf(systems.find(system => system.id === nodeId)?.parentId ?? files.find(file => file.id === nodeId)?.systemId)}`,
         focus: nodeId, asksWhy: false,
-        decide: (decision: 'approved' | 'rejected') => decideMove(workspaceId, sheetId, element.id, decision),
       }
     }),
     ...layer.elements.filter(element => element.renameStatus === 'pending' && element.proposedName && element.systemId).map(element => ({
       key: `rename:${element.id}`, kind: 'rename', name: nameOf(element.systemId),
       detail: `to ${element.proposedName}`,
       focus: element.systemId!, asksWhy: false,
-      decide: (decision: 'approved' | 'rejected') => decideRename(workspaceId, sheetId, element.id, decision),
     })),
     ...layer.plannedEdges.filter(edge => edge.approvalStatus === 'pending').map(edge => {
       const source = edge.srcPlanned ? `planned:${edge.srcPlanned}` : edge.srcLive ?? ''
@@ -142,7 +135,6 @@ function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId
         detail: edge.note || 'Proposed relationship', relationship: edge.id,
         source, target,
         focus: source, asksWhy: true,
-        decide: (decision: 'approved' | 'rejected') => decideRelationship(workspaceId, sheetId, edge.id, decision),
       }
     }),
   ]
@@ -153,11 +145,7 @@ function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId
     setBusy(true)
     setError('')
     try {
-      if (chosen.every(item => item.kind === 'addition' || item.kind === 'relationship')) {
-        await reviewProposals(workspaceId, sheetId, revision, chosen.map(item => ({ kind: item.kind, id: item.key.slice(item.key.indexOf(':') + 1) })), decision, why)
-      } else {
-        for (const item of chosen) await item.decide(decision, why)
-      }
+      await reviewProposals(workspaceId, sheetId, revision, chosen.map(item => ({ kind: item.kind, id: item.key.slice(item.key.indexOf(':') + 1) })), decision, why)
       if (practice && decision === 'approved') useTutorialStore.getState().completePractice('approve')
       setRejecting(null)
       setReason('')
@@ -189,6 +177,9 @@ function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId
         <span className="ambio-sheet-rail__review-count" aria-label={`${groups.length} ${groups.length === 1 ? 'change' : 'changes'} to review`}>{groups.length}</span>
         <span className="ambio-sheet-rail__section-rule" />
       </div>
+      {groups.length > 1 && <div className="ambio-sheet-review-actions ambio-sheet-review-all">
+        <button type="button" disabled={busy || closing} title="Approve every change on this sheet" onClick={() => void run(items, 'approved')}>Approve all {groups.length}</button>
+      </div>}
       <ul>
         {groups.map(group => {
           const additions = group.items.filter(item => item.kind === 'addition')

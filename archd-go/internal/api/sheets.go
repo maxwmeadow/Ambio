@@ -270,6 +270,12 @@ func (s *Server) handleSheetByID(w http.ResponseWriter, r *http.Request) {
 			s.broadcastPatch("planned:edge", edge)
 		}
 		s.broadcastPatch("sheet:upserted", result.Sheet)
+		for _, choice := range body.Choices {
+			if choice.Kind == "move" || choice.Kind == "rename" {
+				s.broadcastSheetLayoutState(sqlDB, id)
+				break
+			}
+		}
 		jsonOK(w, result)
 		return
 	}

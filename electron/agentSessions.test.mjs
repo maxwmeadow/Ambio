@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { AgentSessions, cardAllows, MAX_RUNNING } from './agentSessions.ts'
-import { isSessionNews, sessionMessage, sessionNews, sessionNewsHeads, sessionNewsItems, sessionNewsLine, sessionRequest } from '../src/shared/agentSessions.ts'
+import { isSessionNews, saidRequest, sessionMessage, sessionNews, sessionNewsHeads, sessionNewsItems, sessionNewsLine, sessionRequest } from '../src/shared/agentSessions.ts'
 
 const LEVELS = ['confirm', 'edits', 'auto', 'full']
 const until = async (check, what) => {
@@ -419,4 +419,10 @@ test('an answer wakes a session the person had stopped, and is dropped with a de
   w.engine.untell('p1', 'me')
   await new Promise(resolve => setTimeout(resolve, 60))
   assert.equal(w.turns.length, 1)
+})
+
+test('what another session sent reads as its words, also as a client recorded it on one line', () => {
+  const sent = sessionMessage({ id: 's1', title: 'Building "Radial"' }, 'Ready for screenshots!\nPlease refresh.', true)
+  assert.deepEqual(saidRequest(sent), { text: 'Ready for screenshots!\nPlease refresh.', from: { id: 's1', title: 'Building Radial' }, forked: false })
+  assert.deepEqual(saidRequest(sent.replace(/\s+/g, ' ')), { text: 'Ready for screenshots! Please refresh.', from: { id: 's1', title: 'Building Radial' }, forked: false })
 })

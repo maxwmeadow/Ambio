@@ -36,13 +36,12 @@ function fakeArchd() {
       const body = JSON.parse(init.body)
       if (body.revision !== layer.sheet.revision) return { status: 409, body: { error: 'the plan changed; refresh and review its current details' } }
       for (const choice of body.choices) {
-        const item = choice.kind === 'addition' ? layer.planned.find(node => node.id === choice.id) : layer.plannedEdges.find(edge => edge.id === choice.id)
+        const item = [...layer.planned, ...layer.plannedEdges, ...layer.elements].find(item => item.id === choice.id)
         item.approvalStatus = body.decision
       }
       layer.sheet.revision++
       return { status: 200, body: {} }
     }
-    if (url === '/api/sheets/s1/elements/e1/approval') { layer.elements[0].approvalStatus = JSON.parse(init.body).decision; return { status: 200, body: [] } }
     return { status: 404, body: { error: 'not found' } }
   }
   return { archd, calls, layer }
@@ -83,7 +82,7 @@ test('deciding a plan needs the approve grant, the revision reviewed, and sends 
   const decided = await remote.run(phone, 'r3', 'plan.decide', { workspaceId: 'ws1', sheetId: 's1', revision: 4, keys: ['planned:p1', 'edge:g1', 'move:e1'], decision: 'rejected', reason: 'Keep the UI where it is' })
   assert.equal(decided.ok, true, JSON.stringify(decided))
   const review = calls.find(call => call[0] === '/api/sheets/s1/review')
-  assert.deepEqual(review[2], { workspaceId: 'ws1', revision: 4, choices: [{ kind: 'addition', id: 'p1' }, { kind: 'relationship', id: 'g1' }], decision: 'rejected', reason: 'Keep the UI where it is' })
+  assert.deepEqual(review[2], { workspaceId: 'ws1', revision: 4, choices: [{ kind: 'addition', id: 'p1' }, { kind: 'relationship', id: 'g1' }, { kind: 'move', id: 'e1' }], decision: 'rejected', reason: 'Keep the UI where it is' })
   assert.equal(layer.elements[0].approvalStatus, 'rejected')
   assert.deepEqual(decided.result.items.map(item => item.key), ['rename:e2'])
   // A change already decided is refused, not decided twice.

@@ -1,13 +1,36 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AMBIO_COMMANDS, commandCall, commandConnection, commandInput, commandLine, commandToken, matchCommands, remoteCommandCall, typedCommand, validCommandCall } from './agentCommands.ts'
+import { AMBIO_COMMANDS, commandCall, commandConnection, commandInput, commandLine, commandToken, matchCommands, placeCommand, remoteCommandCall, typedCommand, validCommandCall, withoutCommand } from './agentCommands.ts'
 
 test('the menu opens while a command name is typed at the start of the box', () => {
-  assert.equal(typedCommand('/'), '')
-  assert.equal(typedCommand('/pla'), 'pla')
-  assert.equal(typedCommand('/frontend-design:frontend-design'), 'frontend-design:frontend-design')
-  assert.equal(typedCommand('/plan the cache'), null, 'once arguments start, the menu has done its job')
-  assert.equal(typedCommand('use /plan'), null)
+  const name = (text, caret) => typedCommand(text, caret)?.name ?? null
+  assert.equal(name('/'), '')
+  assert.equal(name('/pla'), 'pla')
+  assert.equal(name('/frontend-design:frontend-design'), 'frontend-design:frontend-design')
+  assert.equal(name('/plan the cache'), null, 'once arguments start, the menu has done its job')
+  assert.equal(name('use /plan'), 'plan', 'after other words too')
+  assert.equal(name('/pla the cache', 4), 'pla', 'before other words')
+  assert.equal(name('fix /pla the cache', 8), 'pla')
+  assert.equal(name('fix\n/pla'), 'pla')
+  assert.equal(name('fix /plan the', 7), null, 'not from inside a word')
+  assert.equal(typedCommand('/fix the cart', 1, true).name, '', 'typed right before a word')
+  assert.equal(typedCommand('use $rev').prefix, '$')
+  for (const text of ['src/plan', 'and/or', '1/2', '/usr/bin', 'https://a']) assert.equal(name(text), null, text)
+})
+
+test('a command chosen in a message keeps what was written', () => {
+  const pick = (text, token, caret, below) => placeCommand(text, typedCommand(text, caret), token, below)
+  assert.equal(pick('/pla', '/plan'), '/plan ')
+  assert.equal(pick('fix the cart /rev', '/review'), '/review fix the cart')
+  assert.equal(pick('fix /rev the cart', '/review', 8), '/review fix the cart')
+  assert.equal(pick('one\ntwo /rev', '/review'), '/review\none\ntwo')
+  assert.equal(pick('fix the cart /rev', '/review', undefined, true), '/review\nfix the cart')
+  assert.equal(pick('/rev', '/review', undefined, true), '/review ')
+  const without = (text, caret) => withoutCommand(text, typedCommand(text, caret))
+  assert.equal(without('fix the cart /plan'), 'fix the cart')
+  assert.equal(without('fix /plan the cart', 9), 'fix the cart')
+  assert.equal(without('/plan fix it', 5), 'fix it')
+  assert.equal(placeCommand('/revfix the cart', typedCommand('/revfix the cart', 4, true), '/review'), '/review fix the cart')
 })
 
 test('matching is by name, names that start with what is typed first; descriptions only when asked', () => {

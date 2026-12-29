@@ -59,7 +59,7 @@ import { ConversationClientIcon, conversationClients } from './ConversationClien
 import { attachesPaste, attachmentOf, attachmentReference, imageDeliveryHint, type Attachment } from '../../shared/attachments'
 import { AttachmentThumbnail, ImageLightbox } from './AttachmentImage'
 import { UsagePanel } from './UsagePanel'
-import { AMBIO_COMMANDS, commandCall, commandConnection, commandInput, commandToken, matchCommands, nativeMaintenance, typedCommand, type AgentCommand, type AmbioCommandName } from '../../shared/agentCommands'
+import { AMBIO_COMMANDS, commandCall, commandConnection, commandInput, commandToken, matchCommands, nativeMaintenance, placeCommand, typedCommand, withoutCommand, type AgentCommand, type AmbioCommandName } from '../../shared/agentCommands'
 import { emitCommand } from '../app/commands'
 import { readAgentQueue, type ChatTurnDraft, type DeliveryTurnDraft, type QueuedAgentMessage } from './agentMessageQueue'
 import { useAgentSessionStore } from '../store/agentSessionStore'
@@ -208,6 +208,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // The / menu: the highlighted row, and whether Escape put it away for this command.
   const [commandIndex, setCommandIndex] = useState(0)
   const [commandsDismissed, setCommandsDismissed] = useState(false)
+  /** Where the caret is in the message, which is where a command is being typed. */
+  const [caret, setCaret] = useState({ at: 0, typing: false })
+  const placeCaret = useRef<number | null>(null)
   // /usage (the chosen agent) or /usage-all (every agent): plan limits.
   const [usageOpen, setUsageOpen] = useState<'current' | 'all' | null>(null)
   // The chosen agent's own commands (electron/agentCommands.ts).
@@ -725,13 +728,15 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   useLayoutEffect(() => { if (fileStep?.threadId !== currentThreadId && find?.threadId !== currentThreadId) latest() }, [currentThreadId])
   useLayoutEffect(() => {
     const el = textarea.current
+    if (el && placeCaret.current !== null) el.setSelectionRange(placeCaret.current, placeCaret.current)
+    placeCaret.current = null
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 180)}px` }
   }, [isOpen, note, sending, tutorial, tutorialChat.sent])
 
   // Escape or a click elsewhere closes the / menu. This sits above the early
   // return so the hooks run in the same order whether or not the box is open;
   // the handlers act only while the menu is on screen (commandsArea is set).
-  const commandTyped = !tutorial && isOpen && !caseTarget && !commandsDismissed && typedCommand(note) !== null
+  const commandTyped = !tutorial && isOpen && !caseTarget && !commandsDismissed && typedCommand(note, caret.at, caret.typing) !== null
   useEffect(() => {
     if (!commandTyped) return
     const escape = (event: KeyboardEvent) => {
@@ -1069,8 +1074,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   }
   // The / menu (src/shared/agentCommands.ts): Ambio's own commands act here; the
   // agent's go with the message and run before the request.
-  const skillsOnly = commandHost === 'codex' && note.startsWith('$')
-  const typed = caseTarget ? null : typedCommand(skillsOnly ? `/${note.slice(1)}` : note)
+  const found = caseTarget ? null : typedCommand(note, caret.at, caret.typing)
+  const skillsOnly = commandHost === 'codex' && found?.prefix === '$'
+  const commandAt = found?.prefix === '/' || skillsOnly ? found : null
+  const typed = commandAt?.name ?? null
   const agentMenu = (connection ? agentCommands : []).filter(command => !skillsOnly || !!command.path)
     .map(command => ({ ...command, token: commandToken(command, commandHost) }))
   const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
@@ -1080,12 +1087,18 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   ]
   // Names first, in every group; descriptions only when no name matches.
   const byName = rowsBy('name')
-  const commandRows = byName.length ? byName : rowsBy('description')
-  const commandsOpen = typed !== null && !dictation.phase && !commandsDismissed && (commandRows.length > 0 || !!connection)
+  const commandRows = byName.length || commandAt?.start ? byName : rowsBy('description')
+  const commandsOpen = typed !== null && !dictation.phase && !commandsDismissed && (commandRows.length > 0 || !!connection && commandAt?.start === 0)
   const chooseCommand = (row: typeof commandRows[number]) => {
     setCommandIndex(0)
-    if (!row.ambio) { setNote(`${row.token} `); textarea.current?.focus(); return }
-    setNote('')
+    if (!row.ambio) {
+      const next = commandAt ? placeCommand(note, commandAt, row.token, !('path' in row && row.path) && !!(outgoing.length || attachedSheetId || codeFitFileIds.length)) : `${row.token} `
+      setNote(next); setCaret({ at: next.length, typing: false }); placeCaret.current = next.length
+      textarea.current?.focus(); return
+    }
+    // It acts here and leaves the message; what was written around it stays.
+    const kept = commandAt ? withoutCommand(note, commandAt) : ''
+    setNote(kept); setCaret({ at: kept.length, typing: false }); placeCaret.current = kept.length
     const name = row.name as AmbioCommandName
     if (name === 'plan') { setPlanNext(true); setWorktreeNext(false) }
     else if (name === 'worktree') setWorktreeNext(true)
@@ -1141,7 +1154,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         const instruction = [parsed.args, parsed.remainder].filter(Boolean).join('\n')
         if (instruction && action.name !== 'plan' && action.name !== 'worktree') { setError(`Send /${action.name} on its own.`); return }
         chooseCommand({ ...action, ambio: true, token: `/${action.name}`, inputHint: undefined })
-        if (instruction) setNote(instruction)
+        if (instruction) { setNote(instruction); placeCaret.current = null }
         return
       }
       const problem = commandError(note, toChat ? AMBIO_CHAT_CLIENT : inProgress ? openRun?.hostId : runHost?.id)
@@ -1354,8 +1367,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           disabled={tutorial ? tutorialChat.sent : locked || stopping || !!caseTarget && !caseAvailable} readOnly={tutorial || !!dictationPhase} onChange={event => {
           // An edit takes ownership of the visible draft before the final result arrives.
           if (waitingForTranscript) dictation.cancel()
-          setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false)
+          setNote(event.target.value); setCaret({ at: event.target.selectionStart, typing: true }); setCommandIndex(0); setCommandsDismissed(false)
         }}
+          onSelect={event => { const { selectionStart, selectionEnd } = event.currentTarget; if (selectionStart === selectionEnd) setCaret(current => current.at === selectionStart ? current : { at: selectionStart, typing: false }) }}
           // A pasted screenshot or copied files attach; so does a long block of
           // text, which would otherwise bury what the person is asking.
           onPaste={event => {
@@ -1386,29 +1400,30 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           <button type="button" className="ambio-inbox__icon" aria-label="Dismiss dictation message" title="Dismiss"
             onClick={() => { dictation.dismissError(); textarea.current?.focus() }}><InboxIcon name="close" size={13} /></button>
         </div>}
+        {/* Above the whole box, so what is written stays in sight. */}
+        {commandsOpen && <div ref={commandsArea} className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
+          {commandRows.map((row, index) => <div key={`${row.ambio ? 'ambio' : 'agent'}:${row.name}`} role="presentation">
+            {(index === 0 || commandRows[index - 1].ambio !== row.ambio) && <div className="ambio-inbox__picker-label" role="presentation">
+              <span>{row.ambio ? 'Ambio' : toChat ? 'Ambio chat' : runHost?.label ?? 'Agent'}</span>
+              {index === 0 && <button type="button" className="ambio-inbox__icon" style={{ color: '#e9efe8', padding: 0, width: 14, height: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} aria-label="Close commands" title="Close commands (Esc)" onClick={() => { setCommandsDismissed(true); textarea.current?.focus() }}><InboxIcon name="close" size={11} /></button>}
+            </div>}
+            <button type="button" role="option" aria-selected={index === Math.min(commandIndex, commandRows.length - 1)} tabIndex={-1}
+              onMouseMove={() => { if (commandIndex !== index) setCommandIndex(index) }} onMouseDown={event => event.preventDefault()} onClick={() => chooseCommand(row)}>
+              <span className="ambio-inbox__command-name">{row.token}</span>
+              <span><small>{[row.description, row.inputHint].filter(Boolean).join(' — ')}</small></span>
+            </button>
+          </div>)}
+          {connection && <div className="ambio-inbox__command-catalog" role="presentation">
+            <span role="status">{commandState === 'loading' ? 'Loading commands…' : commandState === 'failed' ? 'Could not load commands' : !agentMenu.length ? 'No commands available for this connection' : ''}</span>
+            <button type="button" disabled={commandState === 'loading'} onClick={() => refreshCommands(value => value + 1)}>Refresh commands</button>
+          </div>}
+          {!connection && commandHost && <div className="ambio-inbox__command-catalog" role="status">This connection offers Ambio commands.</div>}
+        </div>}
         <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`} data-dictating={!!dictationPhase || undefined}>
           {dictationPhase ? <>
             <DictationWaveform analyser={dictationPhase.status === 'recording' ? dictationPhase.analyser : undefined} />
           </> : <>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
           <button type="button" className="ambio-inbox__icon" disabled={tutorial || locked} aria-label="Attach context" aria-haspopup="dialog" aria-expanded={pickerOpen} title="Attach a sheet, system, file or function (@)" onClick={() => setPickerOpen(!pickerOpen)}><InboxIcon name="attach" size={18} /></button>
-          {commandsOpen && <div ref={commandsArea} className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
-            {commandRows.map((row, index) => <div key={`${row.ambio ? 'ambio' : 'agent'}:${row.name}`} role="presentation">
-              {(index === 0 || commandRows[index - 1].ambio !== row.ambio) && <div className="ambio-inbox__picker-label" role="presentation">
-                <span>{row.ambio ? 'Ambio' : toChat ? 'Ambio chat' : runHost?.label ?? 'Agent'}</span>
-                {index === 0 && <button type="button" className="ambio-inbox__icon" style={{ color: '#e9efe8', padding: 0, width: 14, height: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} aria-label="Close commands" title="Close commands (Esc)" onClick={() => { setCommandsDismissed(true); textarea.current?.focus() }}><InboxIcon name="close" size={11} /></button>}
-              </div>}
-              <button type="button" role="option" aria-selected={index === Math.min(commandIndex, commandRows.length - 1)} tabIndex={-1}
-                onMouseMove={() => { if (commandIndex !== index) setCommandIndex(index) }} onMouseDown={event => event.preventDefault()} onClick={() => chooseCommand(row)}>
-                <span className="ambio-inbox__command-name">{row.token}</span>
-                <span><small>{[row.description, row.inputHint].filter(Boolean).join(' — ')}</small></span>
-              </button>
-            </div>)}
-            {connection && <div className="ambio-inbox__command-catalog" role="presentation">
-              <span role="status">{commandState === 'loading' ? 'Loading commands…' : commandState === 'failed' ? 'Could not load commands' : !agentMenu.length ? 'No commands available for this connection' : ''}</span>
-              <button type="button" disabled={commandState === 'loading'} onClick={() => refreshCommands(value => value + 1)}>Refresh commands</button>
-            </div>}
-            {!connection && commandHost && <div className="ambio-inbox__command-catalog" role="status">This connection offers Ambio commands.</div>}
-          </div>}
           {pickerOpen && <InboxSheetPicker sheets={sheet.sheets} attachedId={effectiveSheetId} attachedRefs={outgoing} onClose={dismissPicker} onSelect={id => { attachSheet(id); dismissPicker() }}
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}

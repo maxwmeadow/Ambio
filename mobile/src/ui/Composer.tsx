@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, type TextInputInstance, View } from 'react-native'
-import { matchCommands, type AgentCommandView } from '@shared/agentCommands.ts'
+import { matchCommands, placeCommand, typedCommand, type AgentCommandView } from '@shared/agentCommands.ts'
 import { AGENT_ACCESS, CHAT_DELIVERY, agentAccessDescriptions } from '@shared/agentDelivery.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { fixedAccess, recommendedAccess, type TurnChoice } from '@shared/remote/turnChoice.ts'
@@ -128,10 +128,12 @@ export function Composer({
     if (sendAfterAccess && choice) { setSendAfterAccess(false); onSend({ ...choice, access: level }) }
   }
 
-  // A command being typed at the start of the box: the agent's commands that match it.
-  const typed = /^([/$])([\w:.-]*)$/.exec(text)
+  // A command being typed where the caret is: the agent's commands that match it.
+  const [caret, setCaret] = useState({ at: text.length, typing: false })
+  const edited = useRef(false)
+  const typed = typedCommand(text, Math.min(caret.at, text.length), caret.typing)
   const suggestions = typed && commands?.length
-    ? matchCommands(typed[2], commands.filter(item => item.token.startsWith(typed[1])).map(item => ({ ...item, name: item.token.slice(1) }))).slice(0, 8)
+    ? matchCommands(typed.name, commands.filter(item => item.token.startsWith(typed.prefix)).map(item => ({ ...item, name: item.token.slice(1) }))).slice(0, 8)
     : []
 
   const descriptions = agent ? agentAccessDescriptions(agent.client) : undefined
@@ -167,7 +169,7 @@ export function Composer({
         <ScrollView style={styles.suggestions} keyboardShouldPersistTaps="always" accessibilityLabel="Agent commands">
           {suggestions.map(item => (
             <Pressable key={item.token} accessibilityRole="button" accessibilityLabel={`${item.token}, ${item.description}`}
-              onPress={() => onText(`${item.token} `)}
+              onPress={() => { const next = placeCommand(text, typed!, item.token); onText(next); setCaret({ at: next.length, typing: false }) }}
               style={({ pressed }) => [styles.suggestion, { backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
               <Text numberOfLines={1} style={[styles.suggestionName, { color: palette.ink }]}>{item.token}{!!item.inputHint && <Text style={{ color: palette.muted, fontWeight: '400' }}>{` ${item.inputHint}`}</Text>}</Text>
               {!!item.description && <Text numberOfLines={2} style={[styles.suggestionDetail, { color: palette.muted }]}>{item.description}</Text>}
@@ -177,9 +179,9 @@ export function Composer({
       )}
       {attached.length > 0 && <AttachmentStrip items={attached} onRemove={id => attachments!.remove(id)} onRetry={id => attachments!.retry(id)} />}
       <View style={styles.row}>
-        <TextInput ref={inputRef} multiline placeholder={placeholder} placeholderTextColor={palette.faint} value={text} onChangeText={onText}
+        <TextInput ref={inputRef} multiline placeholder={placeholder} placeholderTextColor={palette.faint} value={text} onChangeText={next => { edited.current = true; setCaret(current => ({ ...current, typing: true })); onText(next) }}
           accessibilityLabel={placeholder} editable={!busy && !dictation.listening}
-          onSelectionChange={event => dictation.select(event.nativeEvent.selection.start, event.nativeEvent.selection.end)}
+          onSelectionChange={event => { const { start, end } = event.nativeEvent.selection; dictation.select(start, end); if (start === end) setCaret({ at: start, typing: edited.current }); edited.current = false }}
           style={[styles.input, { color: palette.ink }]} />
       </View>
       {dictation.listening ? (

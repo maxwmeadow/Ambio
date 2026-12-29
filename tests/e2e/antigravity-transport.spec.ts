@@ -98,6 +98,12 @@ test('Antigravity uses its reported models, asks permission and finishes steered
     await expect.poll(() => captured().filter(item => item.catalog === 'acp').length).toBe(2)
     await expect(commands.getByRole('option', { name: /^\/goal/ })).toBeVisible()
     await page.screenshot({ path: 'test-results/slash-commands.png' })
+    // After other words it opens too; the agent's command goes first, with the request and its attachment below it.
+    await textbox.fill('Ship the cart /goa')
+    await commands.getByRole('option', { name: /^\/goal/ }).click()
+    await expect(textbox).toHaveValue('/goal\nShip the cart')
+    await textbox.fill('src/goal')
+    await expect(commands).toHaveCount(0)
     // Ambio's commands act at once and are not sent.
     await expect(commands.getByRole('option', { name: /^\/(ask|propose|build)\b/ })).toHaveCount(0)
     // /plan asks for a plan first, for the next message only; its chip takes it back.

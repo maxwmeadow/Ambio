@@ -4,7 +4,7 @@ import Motion, { FadeIn, LinearTransition, useReducedMotion } from 'react-native
 import { activityBlocks } from '@shared/agentActivity.ts'
 import { normalizeThinkingText } from '@shared/agentChat.ts'
 import { betweenSteps, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
-import { turnNotice } from '@shared/agentSessions.ts'
+import { saidRequest, turnNotice } from '@shared/agentSessions.ts'
 import { TurnNotice } from './TurnNotice'
 import { activityTime } from '@shared/remote/activity.ts'
 import { AgentMark, agentName } from './Artwork'
@@ -176,10 +176,14 @@ export const FinishedTasks = createContext<{ ids: ReadonlySet<string>; line: (id
 function Said({ item, context }: { item: WorkItem; context: WorkContext }) {
   const { palette, rootPath, images } = context
   const { here, marks } = marksOf(item.kind === 'thinking' ? undefined : context.marks, item.key)
+  const sent = saidRequest(item.kind === 'sent' ? item.text : '')
   return <MatchPlace at={here ? item.key : undefined}>
     {item.kind === 'error' ? <Text selectable style={[styles.said, { color: palette.danger }]}><MarkedText text={errorLine(item.text, rootPath)} marks={marks} /></Text>
       : item.kind === 'sent' && turnNotice(item.text) ? <TurnNotice text={item.text} />
-      : item.kind === 'sent' ? <View style={[styles.sent, { backgroundColor: palette.surface }]}><Text selectable style={[styles.said, { color: palette.ink }]}><MarkedText text={item.text} marks={marks} /></Text></View>
+      : item.kind === 'sent' ? <View style={[styles.sent, { backgroundColor: palette.surface }]}>
+        {!!(sent.from || sent.lead) && <Text numberOfLines={1} style={[styles.quiet, { color: palette.muted }]}>{sent.from?.title ?? 'From the lead'}</Text>}
+        <Text selectable style={[styles.said, { color: palette.ink }]}>{sent.text === item.text ? <MarkedText text={item.text} marks={marks} /> : sent.text}</Text>
+      </View>
         : item.kind === 'compacted' ? <Text style={[styles.quiet, { color: palette.muted }]}>{item.text}</Text>
         : <Markdown size="work" text={item.kind === 'thinking' ? normalizeThinkingText(item.text) : item.text} rootPath={rootPath} images={images} marks={marks} />}
   </MatchPlace>

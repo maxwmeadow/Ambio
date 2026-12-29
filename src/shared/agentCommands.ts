@@ -74,10 +74,43 @@ export const AMBIO_COMMANDS = [
 
 export type AmbioCommandName = typeof AMBIO_COMMANDS[number]['name']
 
-/** The command name being typed at the start of the box ("/pla" gives "pla"), or null when none is. */
-export function typedCommand(text: string): string | null {
-  const found = /^\/([\w:.-]*)$/.exec(text)
-  return found ? found[1] : null
+export interface TypedCommand {
+  /** `/`, or `$` for Codex's own skills. */
+  prefix: string
+  /** What is typed after it so far. */
+  name: string
+  start: number
+  end: number
+}
+
+/**
+ * The command being typed where the caret is, anywhere in the message
+ * ("fix this /pla|" gives "pla"), or null when none is. It starts a word, so a
+ * path or a fraction never opens the menu. `typing`: the person just typed
+ * there, so a word right after the caret is one they put the command before;
+ * otherwise the caret was only moved into a word.
+ */
+export function typedCommand(text: string, caret = text.length, typing = false): TypedCommand | null {
+  const found = /(?:^|\s)([/$])([\w:.-]*)$/.exec(text.slice(0, caret))
+  if (!found || !typing && /^\S/.test(text.slice(caret))) return null
+  return { prefix: found[1], name: found[2], start: caret - found[2].length - 1, end: caret }
+}
+
+/** The message without the command being typed in it. */
+export function withoutCommand(text: string, { start, end }: TypedCommand): string {
+  const before = text.slice(0, start), after = text.slice(end)
+  return !before.trim() ? after.trimStart() : !after.trim() ? before.trimEnd() : /\s$/.test(before) ? before + after.replace(/^[ \t]/, '') : before + after
+}
+
+/**
+ * The message with a chosen command in it. Agents only run a command a message
+ * starts with, so it goes first and what was written follows it: on its line,
+ * or `below` it where attachments must go with a request rather than a command.
+ */
+export function placeCommand(text: string, typed: TypedCommand, token: string, below = false): string {
+  const rest = withoutCommand(text, typed).trim()
+  // Only its first line is the command's own; longer writing stays whole below it.
+  return `${token}${rest && below || /[\r\n]/.test(rest) || rest.length > 4000 ? '\n' : ' '}${rest}`
 }
 
 /**

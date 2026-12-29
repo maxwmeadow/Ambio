@@ -97,6 +97,7 @@ const SHEET_OPS: Record<string, string> = {
   rename: 'rename_on_sheet',
   remove: 'propose_sheet_removal',
   draw: 'plan_element',
+  approve: 'approve_sheet',
   connect: 'connect_sheet',
   compare: 'compare_sheet',
   bind: 'bind_sheet',

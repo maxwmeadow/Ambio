@@ -16,7 +16,7 @@ import { SavedNotes } from './MemoryPanel'
 import { activityBlocks } from '../../shared/agentActivity'
 import { questionAnswers } from '../../shared/agentQuestions'
 import { AnswerRecord } from './PinnedQuestion'
-import { turnNotice } from '../../shared/agentSessions'
+import { saidRequest, turnNotice } from '../../shared/agentSessions'
 import { TurnNotice } from './SessionLinks'
 import { useNow } from './ui/useNow'
 import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, thinkingSince, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
@@ -59,6 +59,12 @@ function AgentWork({ items, agent, rootPath, working = false, mapLinks }: { agen
   </ol>
 }
 
+/** What reached the agent mid-turn, and who said it: the person, another session or a team's lead. */
+function SentWords({ text: sent }: { text: string }) {
+  const { text, from, lead } = saidRequest(sent)
+  return <p><small>{from?.title ?? (lead ? 'From the lead' : 'You')}</small>{text}</p>
+}
+
 function TimelineEntry({ item, agent, rootPath, working, mapLinks }: { item: WorkItem; agent: string; rootPath?: string; working: boolean; mapLinks?: boolean }) {
   switch (item.kind) {
     case 'tool': return <ToolLine item={item} rootPath={rootPath} revealed working={working} />
@@ -75,7 +81,7 @@ function TimelineEntry({ item, agent, rootPath, working, mapLinks }: { item: Wor
       return answers ? <div className="ambio-turn__answered">{answers.map(answer => <AnswerRecord key={answer.id} answer={answer} agent={agent} />)}</div>
         // A finished background task, or news from another session: nobody's words.
         : turnNotice(item.text) ? <TurnNotice text={item.text} />
-          : <p><small>You</small>{item.text}</p>
+          : <SentWords text={item.text} />
     }
     case 'compacted': return <p className="ambio-inbox__notice">{item.text}</p>
     case 'error': return <p>{errorLine(item.text, rootPath)}</p>

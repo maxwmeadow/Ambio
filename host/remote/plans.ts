@@ -95,29 +95,21 @@ export class Plans {
 
   /**
    * Approves or rejects the named changes of the plan as it stood at
-   * `revision`. Additions and relationships go together, so a plan that changed
-   * meanwhile refuses them all; moves and renames one by one, as the desktop
-   * decides them. The reason reaches the agent.
+   * `revision`, all or none: a plan that changed meanwhile refuses them. The
+   * reason reaches the agent.
    */
   async decide(workspaceId: string, sheetId: string, revision: number, keys: readonly string[], decision: 'approved' | 'rejected', reason?: string): Promise<PlanView> {
     const current = await this.open(workspaceId, sheetId)
     if (current.revision !== revision) throw new PlanProblem('The plan changed; look at its current changes', 'conflict')
     const waiting = new Set(current.items.map(item => item.key))
     if (!keys.length || keys.some(key => !waiting.has(key))) throw new PlanProblem('A change is no longer waiting; look at the plan again', 'conflict')
+    const choices = keys.map(key => {
+      const at = key.indexOf(':'), kind = key.slice(0, at)
+      return { kind: kind === 'planned' ? 'addition' : kind === 'edge' ? 'relationship' : kind, id: key.slice(at + 1) }
+    })
     const why = reason?.trim() ? { reason: reason.trim().slice(0, 2000) } : {}
-    const sheet = encodeURIComponent(sheetId)
-    const together = keys.filter(key => key.startsWith('planned:') || key.startsWith('edge:'))
-    if (together.length) {
-      const choices = together.map(key => ({ kind: key.startsWith('edge:') ? 'relationship' : 'addition', id: key.slice(key.indexOf(':') + 1) }))
-      const answer = await this.archd(`/api/sheets/${sheet}/review`, { method: 'POST', body: JSON.stringify({ workspaceId, revision, choices, decision, ...why }) })
-      if (answer.status !== 200) throw new PlanProblem(failure(answer.body, 'The plan could not be decided'), answer.status === 409 ? 'conflict' : 'unavailable')
-    }
-    for (const key of keys.filter(item => item.startsWith('move:') || item.startsWith('rename:'))) {
-      const element = encodeURIComponent(key.slice(key.indexOf(':') + 1))
-      const path = key.startsWith('move:') ? `/api/sheets/${sheet}/elements/${element}/approval` : `/api/sheets/${sheet}/elements/${element}/rename-approval`
-      const answer = await this.archd(path, { method: 'POST', body: JSON.stringify({ workspaceId, decision }) })
-      if (answer.status !== 200) throw new PlanProblem(failure(answer.body, 'The plan could not be decided'), 'unavailable')
-    }
+    const answer = await this.archd(`/api/sheets/${encodeURIComponent(sheetId)}/review`, { method: 'POST', body: JSON.stringify({ workspaceId, revision, choices, decision, ...why }) })
+    if (answer.status !== 200) throw new PlanProblem(failure(answer.body, 'The plan could not be decided'), answer.status === 409 ? 'conflict' : 'unavailable')
     return this.open(workspaceId, sheetId)
   }
 

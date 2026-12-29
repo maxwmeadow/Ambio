@@ -44,6 +44,19 @@ test('one file is the stop itself; several are the system that holds them', () =
   assert.deepEqual([apart.place, said(apart)], ['api', 'Reading 3 files in 2 systems'], 'where most of it is')
 })
 
+test('an agent working in a copy of the project is where the same files are on the map', () => {
+  // As Antigravity names them: the home folder is written `~`.
+  for (const path of ['~/AppData/Local/Temp/copy/src/jobs/queue.ts', '~\\copy\\src\\jobs\\queue.ts', 'C:/Temp/copy/src/jobs/queue.ts', '/tmp/copy/src/jobs/queue.ts']) {
+    assert.deepEqual([stop(read(path)).place, said(stop(read(path)))], ['d', 'Reading queue.ts'], path)
+    assert.equal(stop(write(path)).place, 'd', path)
+  }
+  // A file only the copy has is named without a place, and so is an edit to it.
+  assert.deepEqual([stop(read('~/copy/notes.md')).place, said(stop(read('~/copy/notes.md')))], [undefined, 'Reading notes.md'])
+  const outside = stop(write('~/copy/notes.md'))
+  assert.deepEqual([outside.place, said(outside), outside.changes, outside.pending], [undefined, 'Editing notes.md', [], undefined])
+  assert.equal(said(stop({ files: [{ path: '/tmp/out.log', operation: 'write' }], does: ['tests'] })), 'Running tests')
+})
+
 test('a change says so over anything read beside it', () => {
   const both = stop(read('src/api/routes.ts'), write('src/jobs/queue.ts'))
   assert.deepEqual([both.place, said(both), both.changes], ['d', 'Editing queue.ts', ['src/jobs/queue.ts']])

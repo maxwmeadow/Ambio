@@ -5,8 +5,8 @@ import { namedTarget, type Named } from '../src/shared/agentScreen.ts'
 import { answerMessage, NATIVE_OPTION_MAX, NATIVE_OPTIONS_MAX, NATIVE_QUESTION_MAX, type NativeQuestion, QUESTION_ANSWER_MAX, QUESTION_MAX, QUESTION_OPTIONS_MAX, type PinnedQuestion, type QuestionOption, type QuestionPlace } from '../src/shared/agentQuestions.ts'
 
 /**
- * Questions agents pin to a system or sheet and carry on from (`screen` op
- * `ask`). Each is kept here until the session that asked has the answer, so
+ * Questions agents put to the person (`screen` op `ask`), pinned to a system or
+ * sheet when they are about one, and carry on from or end their turn with. Each is kept here until the session that asked has the answer, so
  * neither a finished turn nor a closed Ambio loses one. While one is open it
  * also waits at the daemon's desk, which is where a paired phone finds it and
  * answers it.
@@ -89,15 +89,16 @@ export class AgentQuestions {
     }
     if (!text) throw new Error('Give the question.')
     const meanwhile = words(args.meanwhile, QUESTION_MAX, '`meanwhile`')
-    if (!meanwhile) throw new Error('Say in `meanwhile` what you assume and build until they answer. If you cannot carry on without the answer, ask in your reply instead.')
     const already = open.find(item => same(item.question, text))
-    const next = 'Carry on with what you assumed; do not wait or ask again. The answer comes to this session as a message, during this turn or after it.'
+    const next = meanwhile
+      ? 'Carry on with what you assumed; do not wait or ask again. The answer comes to this session as a message, during this turn or after it.'
+      : 'They see it as a card. Do what does not depend on it, then end your turn without repeating the question; the answer starts your next turn.'
     if (already) return { asked: already.id, next }
     if (open.length >= MAX_OPEN) throw new Error(`You already have ${open.length} open questions. Withdraw one that no longer matters, or decide this yourself and say so.`)
     const options = this.options(args.options)
     const about = await this.place(workspaceId, args)
     const question: Kept = {
-      id: randomUUID(), workspaceId, threadId, client: caller.client, agent: caller.agent, question: text, options, meanwhile,
+      id: randomUUID(), workspaceId, threadId, client: caller.client, agent: caller.agent, question: text, options, ...(meanwhile ? { meanwhile } : {}),
       ...(about ? { about } : {}), ...(caller.rootPath ? { rootPath: caller.rootPath } : {}), ...(caller.allows ? { allows: caller.allows } : {}),
       askedAt: Date.now(), state: 'open',
     }

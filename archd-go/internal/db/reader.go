@@ -15,6 +15,12 @@ type Writer interface {
 	Prepare(string) (*sql.Stmt, error)
 }
 
+// readWriter is what a decision needs that may be part of a larger transaction.
+type readWriter interface {
+	Reader
+	Writer
+}
+
 // inTx runs write in one transaction.
 func inTx(db *sql.DB, write func(tx *sql.Tx) error) error {
 	tx, err := db.Begin()

@@ -595,7 +595,8 @@ Ambio runs is told its thread (`deliveryPlan`), so its calls name it; a call
 naming none joins the pointer of that agent that is calling Ambio, else the
 latest, else gets its own. `canvas/agentStops.ts` finds the named paths among
 the project's files and makes one stop of one or more steps: at most one place,
-and a short phrase.
+and a short phrase. A whole path (also one written `~/...`) in another checkout
+or a plain copy of the project is found by the path it ends in.
 A pointer whose turn is running (`workingCursors` in `graphStore`) or that asks
 something is never let go for being quiet; one whose listed session runs no
 turn (`overCursors`) leaves after four seconds. One subscription times every
@@ -760,7 +761,9 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 
 ## Questions that do not stop the agent
 
-`screen` op `ask` pins a question to a system or sheet and returns at once.
+`screen` op `ask` puts a question to the person and returns at once, pinned to a
+system or sheet when it is about one. With `meanwhile` the agent carries on;
+without it the agent ends its turn, and the answer starts the next one.
 
 - **Asking with the client's own tool**: a question Codex does not wait for
   (`request_user_input_async`) arrives as a message carrying its choices.
@@ -2473,6 +2476,10 @@ launch receipts and integrated chat's persisted request IDs prevent replay
 after a lost acknowledgement.
 
 Message Agent builds the slash picker for the selected client and connection.
+It opens wherever a command is typed (`typedCommand`, from the caret), on the
+phone too. Agents only run a command a message starts with, so choosing one
+puts it first and keeps the rest (`placeCommand`); Ambio's own commands act and
+leave the message.
 It derives the checkout and session from delivery receipts. ACP and Claude
 SDK session updates replace startup discovery for the same checkout and
 session, including an empty inventory. Antigravity can start with its model

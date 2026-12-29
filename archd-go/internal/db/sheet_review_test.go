@@ -103,3 +103,57 @@ func TestSheetReviewCannotLeaveAnApprovedChildWithoutItsParent(t *testing.T) {
 		t.Fatal("failed rejection changed the parent")
 	}
 }
+
+// Approve all covers moves and renames with the rest, and none of it lands
+// when one part cannot.
+func TestSheetReviewDecidesAWholePlanAtOnce(t *testing.T) {
+	database, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	_ = UpsertWorkspace(database, Workspace{ID: "ws", Name: "test"})
+	for _, id := range []string{"ui", "api"} {
+		if err := UpsertSystem(database, System{ID: id, WorkspaceID: "ws", Name: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sheet := Sheet{ID: "sheet", WorkspaceID: "ws", Name: "Shoreline"}
+	_ = CreateSheet(database, &sheet)
+	node := PlannedNode{ID: "water", SheetID: "sheet", WorkspaceID: "ws", Kind: "system", Name: "Water", CreatedBy: "agent"}
+	if err := UpsertPlannedNode(database, &node); err != nil {
+		t.Fatal(err)
+	}
+	ui, api, into := "ui", "api", "planned:water"
+	moved, err := ProposeSheetMove(database, "sheet", "ws", []SheetElement{{SystemID: &ui, Label: "ui", AddedBy: "agent"}}, &into)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed, err := ProposeSheetRename(database, "sheet", SheetElement{SystemID: &api, Label: "api", AddedBy: "agent"}, "Gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	move, rename := SheetProposalChoice{Kind: "move", ID: moved[0].ID}, SheetProposalChoice{Kind: "rename", ID: renamed.ID}
+	current, _ := GetSheet(database, "sheet")
+	if _, err := DecideSheetProposals(database, "ws", "sheet", current.Revision, []SheetProposalChoice{rename, move}, "approved", ""); err == nil {
+		t.Fatal("a move was approved into a system nobody approved")
+	}
+	if elements, _ := GetSheetElements(database, "sheet"); len(elements) != 2 || elements[0].ApprovalStatus == "approved" || elements[1].RenameStatus == "approved" {
+		t.Fatalf("a refused plan was left half approved: %#v", elements)
+	}
+	result, err := DecideSheetProposals(database, "ws", "sheet", current.Revision, []SheetProposalChoice{{Kind: "addition", ID: "water"}, move, rename}, "approved", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, element := range result.Elements {
+		if element.ID == move.ID && element.ApprovalStatus != "approved" || element.ID == rename.ID && element.RenameStatus != "approved" {
+			t.Fatalf("not approved: %#v", element)
+		}
+	}
+	if len(result.Elements) != 2 || result.Planned[0].ApprovalStatus != "approved" {
+		t.Fatalf("invalid approved plan: %#v", result)
+	}
+	if _, err := DecideSheetProposals(database, "ws", "sheet", result.Sheet.Revision, []SheetProposalChoice{move}, "rejected", ""); err == nil {
+		t.Fatal("a decided move was decided again")
+	}
+}

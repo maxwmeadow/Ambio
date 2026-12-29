@@ -498,9 +498,7 @@ export class DeliveryRunner {
     if (stream) return stream.send(randomUUID(), text)
     const codex = this.codex.get(key)
     if (codex) {
-      await codex.steer(text)
-      fs.appendFileSync(this.eventsFile(key), `${JSON.stringify({ at: Date.now(), kind: 'sent', text })}\n`)
-      return
+      return codex.steer(text, () => fs.appendFileSync(this.eventsFile(key), `${JSON.stringify({ at: Date.now(), kind: 'sent', text })}\n`))
     }
     const client = this.acp.get(key)
     if (!client) throw new Error('This run is not accepting input. Your draft is kept.')

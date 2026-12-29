@@ -4329,6 +4329,21 @@ test('a system an agent names stays where the Floor has it, and a proposed move 
   await page.mouse.click(midpoint.x, midpoint.y)
   await expect(page.getByLabel('Selected relationship')).toContainText('Part of this plan')
   await page.screenshot({ path: 'test-results/sheet-proposed-move.png' })
+  // The whole plan at once: what is new, what moves and what is renamed, in one decision.
+  let reviewed: any
+  await page.route('**/api/sheets/sheet_split/review', async route => {
+    reviewed = route.request().postDataJSON()
+    await route.fulfill({ json: {
+      sheet: { ...agentSheet, revision: 2 }, planned: [{ ...proposal, approvalStatus: 'approved' }], plannedEdges: [{ ...relationship, approvalStatus: 'approved' }],
+      elements: elements.map(element => ({ ...element, ...('renameStatus' in element ? { renameStatus: 'approved' } : { approvalStatus: 'approved' }) })),
+    } })
+  })
+  await page.screenshot({ path: 'test-results/sheet-approve-all.png' })
+  await review.getByRole('button', { name: 'Approve all 3', exact: true }).click()
+  await expect(review).toHaveCount(0)
+  expect(reviewed.decision).toBe('approved')
+  expect(reviewed.choices.map((choice: { kind: string; id: string }) => `${choice.kind}:${choice.id}`).sort()).toEqual(['addition:plan_split', 'move:el_file', 'rename:el_system'])
+  await page.unroute('**/api/sheets/sheet_split/review')
   await page.unroute(/\/api\/sheets\/sheet_split\?/)
   await page.unroute(/\/api\/sheets\?/, listSheets)
 })
@@ -5345,6 +5360,19 @@ test('a message goes as written; /plan asks for a plan first, for that message o
   await box.fill('/plan')
   await box.press('Enter')
   await expect(inbox.getByRole('button', { name: 'Plan first. Remove' })).toBeVisible()
+  await inbox.getByRole('button', { name: 'Plan first. Remove' }).click()
+  // Between words already written, which stay.
+  await box.fill('Split checkout its own system')
+  await box.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(15, 15))
+  await box.pressSequentially('/pla')
+  await expect(inbox.getByRole('listbox', { name: 'Commands' }).getByRole('option').first()).toContainText('/plan')
+  // What was written stays in sight under the menu.
+  const [menu, written] = await Promise.all([inbox.getByRole('listbox', { name: 'Commands' }).boundingBox(), box.boundingBox()])
+  expect(menu!.y + menu!.height).toBeLessThanOrEqual(written!.y)
+  await page.screenshot({ path: 'test-results/command-mid-message.png' })
+  await box.press('Enter')
+  await expect(inbox.getByRole('button', { name: 'Plan first. Remove' })).toBeVisible()
+  await expect(box).toHaveValue('Split checkout its own system')
   await box.fill('Split checkout into its own system')
   await box.press('Enter')
   await expect.poll(() => sent.length).toBe(1)

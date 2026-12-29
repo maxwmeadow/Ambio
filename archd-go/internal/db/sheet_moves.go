@@ -129,6 +129,14 @@ func checkSheetParent(tx *sql.Tx, sheetID, workspaceID, parent string) error {
 // puts the node back under its parent on the Floor, so the sheet no longer
 // proposes moving it.
 func DecideSheetMove(sqlDB *sql.DB, sheetID, elementID, decision string) error {
+	if err := decideSheetMove(sqlDB, sheetID, elementID, decision); err != nil {
+		return err
+	}
+	return TouchSheet(sqlDB, sheetID)
+}
+
+// decideSheetMove is the decision itself, on its own or with the rest of a plan.
+func decideSheetMove(sqlDB readWriter, sheetID, elementID, decision string) error {
 	if decision != "approved" && decision != "rejected" {
 		return fmt.Errorf("decision must be approved or rejected")
 	}
@@ -144,9 +152,6 @@ func DecideSheetMove(sqlDB *sql.DB, sheetID, elementID, decision string) error {
 	}
 	if decision == "approved" {
 		_, err := sqlDB.Exec(`UPDATE sheet_elements SET approval_status='approved' WHERE id=?`, elementID)
-		if err == nil {
-			_ = TouchSheet(sqlDB, sheetID)
-		}
 		return err
 	}
 	nodeID := systemID.String
@@ -173,10 +178,8 @@ func DecideSheetMove(sqlDB *sql.DB, sheetID, elementID, decision string) error {
 	if _, err := sqlDB.Exec(`UPDATE sheet_elements SET parent_system_id=?, approval_status='rejected' WHERE id=?`, parent, elementID); err != nil {
 		return err
 	}
-	if _, err := sqlDB.Exec(`DELETE FROM sheet_layouts WHERE sheet_id=? AND node_id=?`, sheetID, nodeID); err != nil {
-		return err
-	}
-	return TouchSheet(sqlDB, sheetID)
+	_, err = sqlDB.Exec(`DELETE FROM sheet_layouts WHERE sheet_id=? AND node_id=?`, sheetID, nodeID)
+	return err
 }
 
 // ProposeSheetRename records on a sheet that an existing system should be
@@ -230,6 +233,13 @@ func ProposeSheetRename(sqlDB *sql.DB, sheetID string, node SheetElement, name s
 
 // DecideSheetRename records the human's decision on a proposed rename.
 func DecideSheetRename(sqlDB *sql.DB, sheetID, elementID, decision string) error {
+	if err := decideSheetRename(sqlDB, sheetID, elementID, decision); err != nil {
+		return err
+	}
+	return TouchSheet(sqlDB, sheetID)
+}
+
+func decideSheetRename(sqlDB Writer, sheetID, elementID, decision string) error {
 	if decision != "approved" && decision != "rejected" {
 		return fmt.Errorf("decision must be approved or rejected")
 	}
@@ -240,7 +250,7 @@ func DecideSheetRename(sqlDB *sql.DB, sheetID, elementID, decision string) error
 	if n, _ := result.RowsAffected(); n != 1 {
 		return fmt.Errorf("no proposed rename %s on this sheet", elementID)
 	}
-	return TouchSheet(sqlDB, sheetID)
+	return nil
 }
 
 func sheetParentIsInfra(tx *sql.Tx, sheetID, parentID string) (bool, error) {

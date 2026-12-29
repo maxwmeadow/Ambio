@@ -8,9 +8,9 @@
 
 export interface SheetRecord {
   sheet: { name: string; purpose?: string | null; revision: number; resolvedAt?: number | null }
-  elements?: Array<{ systemId?: string | null; fileId?: string | null; infraId?: string | null; label: string; parentSystemId?: string | null; approvalStatus?: string; proposedName?: string; renameStatus?: string }>
+  elements?: Array<{ id?: string; systemId?: string | null; fileId?: string | null; infraId?: string | null; label: string; parentSystemId?: string | null; approvalStatus?: string; proposedName?: string; renameStatus?: string }>
   planned?: Array<{ id: string; kind: string; name: string; declaredPath?: string; members?: unknown; status?: string; approvalStatus?: string; notes?: string; parentSystemId?: string | null }>
-  plannedEdges?: Array<{ kind: string; srcPlanned?: string | null; srcLive?: string | null; dstPlanned?: string | null; dstLive?: string | null; note?: string; approvalStatus?: string }>
+  plannedEdges?: Array<{ id?: string; kind: string; srcPlanned?: string | null; srcLive?: string | null; dstPlanned?: string | null; dstLive?: string | null; note?: string; approvalStatus?: string }>
   removals?: Array<{ nodeId: string; nodeType: string; label: string; done?: boolean }>
   annotations?: Array<{ id: string; body: string; author?: string }>
 }
@@ -96,6 +96,34 @@ export function sheetChanges(record: SheetRecord, nameOf: (id: string) => string
     lines.push(`Code differs from the sheet in ${open.length} place${open.length === 1 ? '' : 's'}${open.length > DIFFERENCES ? ` (first ${DIFFERENCES}; edit_sheet compare has all)` : ''}:`)
     for (const difference of open.slice(0, DIFFERENCES)) lines.push(`  ${difference.name}: ${oneLine(difference.detail, 200)}`)
   }
-  lines.push('Build only what is approved.')
+  const waiting = pendingChanges(record, nameOf).length
+  lines.push(waiting ? `Build only what is approved. ${waiting} still wait${waiting === 1 ? 's' : ''}; if the person already said yes in the conversation, record it with edit_sheet approve.` : 'Build only what is approved.')
   return lines.join('\n')
+}
+
+export interface PendingChange { kind: 'addition' | 'move' | 'rename' | 'relationship'; id: string; name: string }
+
+/**
+ * What still waits on a sheet, as the review endpoint names it. `members`
+ * keeps to those the person named, with the connections between approved ends.
+ */
+export function pendingChanges(record: SheetRecord, nameOf: (id: string) => string, members?: readonly string[]): PendingChange[] {
+  const planned = record.planned ?? [], elements = record.elements ?? []
+  const waits = (status?: string) => status === 'pending'
+  const nodeName = (element: (typeof elements)[number]) => nameOf(element.systemId ?? element.fileId ?? element.infraId ?? '') || element.label
+  const nodes: PendingChange[] = [
+    ...planned.filter(node => waits(node.approvalStatus)).map(node => ({ kind: 'addition' as const, id: node.id, name: node.name })),
+    ...elements.filter(element => element.id && waits(element.approvalStatus)).map(element => ({ kind: 'move' as const, id: element.id!, name: nodeName(element) })),
+    ...elements.filter(element => element.id && waits(element.renameStatus) && element.proposedName).map(element => ({ kind: 'rename' as const, id: element.id!, name: nodeName(element) })),
+  ]
+  const edges = (record.plannedEdges ?? []).filter(edge => edge.id && waits(edge.approvalStatus))
+  const change = (edge: (typeof edges)[number]): PendingChange => ({ kind: 'relationship', id: edge.id!, name: 'connection' })
+  if (!members?.length) return [...nodes, ...edges.map(change)]
+  const wanted = members.map(member => member.trim().replace(/^planned:/, '').toLowerCase())
+  const matches = (item: PendingChange, member: string) => item.id.toLowerCase() === member || item.name.toLowerCase() === member || item.name.toLowerCase().split('/').pop()!.trim() === member
+  const missing = members.filter((_, index) => !nodes.some(item => matches(item, wanted[index])))
+  if (missing.length) throw new Error(`Nothing called ${missing.map(name => `"${name}"`).join(', ')} waits on this sheet. Waiting: ${nodes.map(item => item.name).join(', ') || 'nothing'}`)
+  const chosen = nodes.filter(item => wanted.some(member => matches(item, member)))
+  const settled = new Set([...planned.filter(node => node.approvalStatus === 'approved').map(node => node.id), ...chosen.filter(item => item.kind === 'addition').map(item => item.id)])
+  return [...chosen, ...edges.filter(edge => [edge.srcPlanned, edge.dstPlanned].every(end => !end || settled.has(end))).map(change)]
 }

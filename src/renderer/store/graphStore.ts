@@ -47,7 +47,7 @@ import {
 import type { ObservedFileChange } from '../canvas/agentFileActivity.ts'
 import type { PinnedQuestion } from '../../shared/agentQuestions.ts'
 import { CURSOR_HOLD, actionCursorId, actionWork, applyWaitingToCursors, arriveAt, beginCursor, countChanges, cursorOver, endCursor, nextCursorChangeIn, resolvePendingCursors, settleCursors, stepFinished, stepStarted, thinkingCursor, type AgentCursors, type CountedFile } from '../canvas/agentCursors.ts'
-import { stopFor, type AgentWork, type PlacedWork } from '../canvas/agentStops.ts'
+import { isAbsolute, stopFor, type AgentWork, type PlacedWork } from '../canvas/agentStops.ts'
 import { cursorArrived, cursorInFlight, layerDrawing, onCursorArrival } from '../canvas/cursorArrivals.ts'
 import { useSourcePreviewStore } from './sourcePreviewStore.ts'
 import { useAgentSessionStore } from './agentSessionStore.ts'
@@ -2089,7 +2089,7 @@ function takeAgentStep(step: AgentFileStep, atOnce: boolean): void {
     setCursors(cursors => stepStarted(cursors, id, step.itemId, placed, now, step.at))
   }
   const keys = new Set(step.targets.map(target => pathKey(target.path)))
-  for (const file of work.files) if (/^([a-z]:)?[\\/]/i.test(file.path)) keys.add(pathKey(file.path))
+  for (const file of work.files) if (isAbsolute(file.path)) keys.add(pathKey(file.path))
     else if (step.rootPath && file.operation === 'write') keys.add(pathKey(`${step.rootPath}/${file.path}`))
   take(id, { works: [placed], items: [step.itemId], step, keys, at: now }, atOnce)
 }

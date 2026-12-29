@@ -91,7 +91,7 @@ in the surface for exactly that reason.
 | `get_architecture` | outline, find, system, cross_dependencies, infra, infra_catalog, changes, branches |
 | `edit_systems` | create, update, delete, assign, merge, bulk, settle |
 | `edit_infra` | create, update, delete, connect, contents, require, decide, record |
-| `edit_sheet` | list, get, create, draw, add, move, rename, remove, connect, note, compare, bind, apply_nesting |
+| `edit_sheet` | list, get, create, draw, approve, add, move, rename, remove, connect, note, compare, bind, apply_nesting |
 | `investigation` | run, conclude, note - see INVESTIGATIONS.md |
 | `browser` | open, read, click, type, select, hover, scroll, key, wait, upload, dialog, evaluate, emulate, screenshot, console, network, tabs |
 
@@ -101,6 +101,8 @@ reading tools: `search_symbols`, `get_symbols`, `trace_calls` and
 for older clients. Everything about a plan is `edit_sheet`: `draw` replaced
 `plan_element`, `get` returns the approved build plan that `get_build_plan`
 gave, and one `note` op replaced annotate, notes, edit_note and delete_note.
+`approve` records a yes the person gave in the conversation, with their words
+(`said`), for everything that waits or for the named `members`.
 Restoring removals, resolving, reopening and Markdown export and import are left
 to the person in Ambio.
 

@@ -692,6 +692,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-29 `copied-project-pointer` A path written from the home folder (`~/...`, as Antigravity's steps show them) is a whole path, so files in a copy of the project are found on the map; an edit outside the project names its file. Codex's answer to a steered message is recorded after it (`steer`'s `taken`). (`main`)
+- 2026-12-29 `plan-approval` Approve all on a sheet and `edit_sheet` `approve` for a yes in the conversation, one transaction for additions, connections, moves and renames; blocking questions are cards; `/` commands anywhere in a message; messages between sessions no longer show their wrapping. (`main`)
 - 2026-12-28 `codex-async-questions` Codex's `request_user_input_async` questions are kept and answered as pinned questions are; news from other sessions is a line that opens each one (`TurnNotice`); pointers and question tags are drawn on whole pixels (`pixelSnap.ts`). (`main`)
 - 2026-12-28 `codex-image-twice` An image Codex generated is added to its reply only when no message of the turn shows it or a copy of it (`replyImagePaths`, `sameFile`). (`main`)
 - 2026-12-28 `one-thinking-clock` The pointer, the desktop chat and the phone time thinking from one moment (`thinkingSince`), and the desktop's timers tick together (`ui/useNow.ts`). (`main`)

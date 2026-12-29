@@ -415,14 +415,7 @@ interface SheetState {
   lastCreatedPlannedId: string | null   // node enters inline name-edit on mount
   createPlanned: (workspaceId: string, sheetId: string, n: Partial<PlannedNode>) => Promise<PlannedNode | null>
   updatePlanned: (workspaceId: string, n: PlannedNode) => Promise<void>
-  setPlannedApproval: (workspaceId: string, id: string, decision: 'approved' | 'rejected', reason?: string) => Promise<void>
   reviewSheetProposals: (workspaceId: string, sheetId: string, revision: number, choices: Array<{ kind: string; id: string }>, decision: 'approved' | 'rejected', reason?: string) => Promise<void>
-  /** Confirm or reject an agent's proposed move; rejecting puts it back where the Floor has it. */
-  decideSheetMove: (workspaceId: string, sheetId: string, elementId: string, decision: 'approved' | 'rejected') => Promise<void>
-  /** Confirm or reject a proposed rename; the map keeps the old name until the work is done. */
-  decideSheetRename: (workspaceId: string, sheetId: string, elementId: string, decision: 'approved' | 'rejected') => Promise<void>
-  /** Confirm or reject an agent's proposed relationship. */
-  decideSheetRelationship: (workspaceId: string, sheetId: string, edgeId: string, decision: 'approved' | 'rejected') => Promise<void>
   previewPlannedPosition: (id: string, x: number, y: number) => void
   updatePlannedLayout: (workspaceId: string, id: string, x: number, y: number, parentSystemId: string | null, width?: number, height?: number, scale?: number) => void
   previewLayoutsBatch: (workspaceId: string, sheetId: string, layouts: SheetLayoutMutation[]) => void
@@ -723,75 +716,11 @@ export const useSheetStore = create<SheetState>((set, get) => ({
       if (layer) set(state => state.workspaceId === workspaceId ? commitSheetLayer(state, sheetId, layer) : state)
       throw new Error(error)
     }
-    const result = await res.json() as Pick<SheetLayerData, 'sheet' | 'planned' | 'plannedEdges'>
+    const result = await res.json() as Pick<SheetLayerData, 'sheet' | 'planned' | 'plannedEdges' | 'elements'>
     set(state => {
       const layer = state.layersById[sheetId]
       if (!layer || state.workspaceId !== workspaceId) return state
-      return commitSheetLayer(state, sheetId, { ...layer, sheet: result.sheet, planned: (result.planned ?? []).map(withValidScale), plannedEdges: result.plannedEdges ?? [] })
-    })
-  },
-
-  setPlannedApproval: async (workspaceId, id, decision, reason) => {
-    const planned = Object.values(get().layersById)
-      .flatMap(layer => layer.planned)
-      .find(node => node.id === id)
-    if (!planned) throw new Error('Planned node is not loaded')
-    const res = await fetch(`${archdApi()}/api/planned/${encodeURIComponent(id)}/approval`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      // The reason reaches later agent sessions, so the proposal is not made again.
-      body: JSON.stringify({ workspaceId, decision, ...(reason?.trim() ? { reason: reason.trim() } : {}) }),
-    })
-    if (!res.ok) throw new Error(await res.text())
-    const updated = withValidScale(await res.json() as PlannedNode)
-    set(s => {
-      const layer = s.layersById[updated.sheetId]
-      if (!layer) return s
-      const nodes = layer.planned.map(node => node.id === updated.id ? updated : node)
-      return commitSheetLayer(s, updated.sheetId, { ...layer, planned: nodes })
-    })
-  },
-
-  decideSheetMove: async (workspaceId, sheetId, elementId, decision) => {
-    const res = await fetch(`${archdApi()}/api/sheets/${encodeURIComponent(sheetId)}/elements/${encodeURIComponent(elementId)}/approval`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspaceId, decision }),
-    })
-    if (!res.ok) throw new Error(await res.text())
-    const elements = (await res.json() as SheetElement[]).map(withValidScale)
-    set(s => {
-      const layer = s.layersById[sheetId]
-      return layer ? commitSheetLayer(s, sheetId, { ...layer, elements }) : s
-    })
-  },
-
-  decideSheetRename: async (workspaceId, sheetId, elementId, decision) => {
-    const res = await fetch(`${archdApi()}/api/sheets/${encodeURIComponent(sheetId)}/elements/${encodeURIComponent(elementId)}/rename-approval`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspaceId, decision }),
-    })
-    if (!res.ok) throw new Error(await res.text())
-    const elements = (await res.json() as SheetElement[]).map(withValidScale)
-    set(s => {
-      const layer = s.layersById[sheetId]
-      return layer ? commitSheetLayer(s, sheetId, { ...layer, elements }) : s
-    })
-  },
-
-  decideSheetRelationship: async (workspaceId, sheetId, edgeId, decision) => {
-    const res = await fetch(`${archdApi()}/api/sheets/${encodeURIComponent(sheetId)}/planned-edges/${encodeURIComponent(edgeId)}/approval`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspaceId, decision }),
-    })
-    if (!res.ok) throw new Error(await res.text())
-    const updated = await res.json() as PlannedEdge
-    set(s => {
-      const layer = s.layersById[sheetId]
-      if (!layer) return s
-      return commitSheetLayer(s, sheetId, { ...layer, plannedEdges: layer.plannedEdges.map(edge => edge.id === updated.id ? updated : edge) })
+      return commitSheetLayer(state, sheetId, { ...layer, sheet: result.sheet, planned: (result.planned ?? []).map(withValidScale), plannedEdges: result.plannedEdges ?? [], elements: result.elements?.map(withValidScale) ?? layer.elements })
     })
   },
 

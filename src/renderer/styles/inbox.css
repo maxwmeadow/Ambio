@@ -639,6 +639,7 @@
 .ambio-sheet-rail__review li.ambio-sheet-review-group { display: block; padding: 8px; }
 .ambio-sheet-review-group > .ambio-sheet-rail__review-label { width: 100%; }
 .ambio-sheet-review-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.ambio-sheet-rail .ambio-sheet-review-all { margin: 0; padding: 2px 8px 6px; }
 .ambio-sheet-rail .ambio-sheet-review-actions button { width: auto; padding: 4px 5px; border: 1px solid var(--rail-accent-dark); background: transparent; color: var(--rail-ink); font: 10px/1.3 var(--font-ui); cursor: pointer; }
 .ambio-sheet-rail .ambio-sheet-review-actions button:first-child { background: light-dark(var(--rail-accent-dark), var(--dark-action)); color: #f4f5f2; }
 .ambio-sheet-review-error { margin: 5px 8px; color: light-dark(#8a3d2c, var(--dark-red)); font: 11px/1.4 var(--font-ui); overflow-wrap: anywhere; }
@@ -792,7 +793,7 @@
 /* The / menu: Ambio's own commands, then the chosen agent's. */
 .ambio-inbox__commands [role='option'] > .ambio-inbox__command-name { flex: none; min-width: 92px; color: light-dark(#26332e, var(--dark-ink)); font: 600 11.5px var(--font-mono, monospace); }
 .ambio-inbox__commands [role='option'] small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: 10.5px var(--font-ui, sans-serif); color: light-dark(#4f5f58, var(--dark-ink-muted)); }
-.ambio-inbox__commands { max-height: min(320px, 46vh); overflow-y: auto; }
+.ambio-inbox__commands { left: 0; max-height: min(320px, 46vh); overflow-y: auto; }
 .ambio-inbox__commands .ambio-inbox__picker-label { position: sticky; top: 0; z-index: 1; }
 .ambio-inbox__command-catalog { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 10px; border-top: 1px solid light-dark(#bec8bf, var(--dark-rule)); background: light-dark(#eeede5, var(--dark-surface)); color: light-dark(#4f5f58, var(--dark-ink-muted)); font-size: 11px; }
 .ambio-inbox__commands .ambio-inbox__command-catalog button { margin-left: auto; min-height: 22px; padding: 2px 0; color: light-dark(#254e46, var(--dark-accent)); font: inherit; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }

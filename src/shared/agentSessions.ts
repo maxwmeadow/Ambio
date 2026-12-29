@@ -34,10 +34,10 @@ export const requestTitle = (text: string) => saidRequest(text).text.split(/\r?\
 /** A message as the person reads it, and the session that sent it. */
 export function sessionRequest(text: string): { text: string; from?: SessionSender } {
   if (!text.startsWith(OPEN)) return { text }
-  const end = text.indexOf(CLOSE)
-  const head = text.slice(0, text.indexOf('\n')).match(/^<ambio-session id="([^"]*)" title="([^"]*)">$/)
-  if (end < 0 || !head) return { text }
-  return { text: text.slice(end + CLOSE.length), from: { id: head[1], title: head[2] } }
+  // Some clients record what they were told with its line breaks folded away.
+  const head = text.match(/^<ambio-session id="([^"]*)" title="([^"]*)">\s[\s\S]*?<\/ambio-session>\s+/)
+  if (!head) return { text }
+  return { text: text.slice(head[0].length), from: { id: head[1], title: head[2] } }
 }
 
 export interface SessionNews { id: string; title: string; words: string; body?: string }
