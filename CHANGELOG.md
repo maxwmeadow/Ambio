@@ -11,9 +11,11 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-29
+
 ### New
 
-- **Messages between agents are easier to read.** A message from another conversation or a team's lead shows who sent it, keeps its formatting, folds when it is long, and opens the conversation it came from. On the computer and the phone.
+- **Messages between agents are easier to read.** A message from another conversation or a team's lead shows who sent it, keeps its formatting, folds when it is long, and opens the conversation it came from. The phone gets this with its next update.
 
 ### Fixed
 
