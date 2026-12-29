@@ -2071,21 +2071,22 @@ function takeAgentStep(step: AgentFileStep, atOnce: boolean): void {
   // A step that finishes says nothing new about where the agent is, unless it was never heard to start.
   const known = state.agentCursors[id]?.running.some(item => item.itemId === step.itemId)
   if (step.phase !== 'running' && !step.thinking) {
-    setCursors(cursors => stepFinished(cursors, id, step.itemId, now))
+    setCursors(cursors => stepFinished(cursors, id, step.itemId, now, step.at))
     if (step.phase === 'failed' || known || useGraphStore.getState().agentCursors[id]?.saying.includes(step.itemId)) return
     // The last words of a turn that is over.
     if (endedTurns.has(id)) return
   }
+  if (step.said && endedTurns.has(id)) return
   // Something new after its end is its next turn.
   endedTurns.delete(id)
   begin(id, step.agent, step.rootPath ? { rootPath: step.rootPath } : undefined)
-  if (step.thinking) { setCursors(cursors => thinkingCursor(cursors, id, now)); return }
+  if (step.thinking) { setCursors(cursors => thinkingCursor(cursors, id, now, step)); return }
   const work = workOf(step)
   if (!work) return
   const placed: PlacedWork = { work, rootPath: step.rootPath }
   if (step.phase === 'running') {
     if (known) return
-    setCursors(cursors => stepStarted(cursors, id, step.itemId, placed, now))
+    setCursors(cursors => stepStarted(cursors, id, step.itemId, placed, now, step.at))
   }
   const keys = new Set(step.targets.map(target => pathKey(target.path)))
   for (const file of work.files) if (/^([a-z]:)?[\\/]/i.test(file.path)) keys.add(pathKey(file.path))

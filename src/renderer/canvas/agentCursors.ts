@@ -62,6 +62,8 @@ export interface AgentCursor {
   moveKey: number
   /** When it began what it is doing now. */
   since: number
+  /** When it last finished or said something, which is when its thinking began. Unknown until it is heard from. */
+  heard?: number
   /** The last sign of life. */
   at: number
   /**
@@ -118,7 +120,7 @@ export const CURSOR_HOLD = 900
 /** Between tool calls for this long, an agent is thinking. */
 export const CURSOR_THINKING_AFTER_MS = 1500
 /** A turn that has not done anything yet is starting for this long, then thinking. */
-const CURSOR_STARTING_MS = 4000
+const CURSOR_STARTING_MS = 20000
 /** A finished turn's pointer says so this long before it leaves. */
 export const CURSOR_DONE_LINGER_MS = 3000
 /** An agent Ambio cannot see end its turn leaves after this much quiet. */
@@ -198,16 +200,16 @@ export function beginCursor(cursors: AgentCursors, id: string, turn: { agent?: s
 }
 
 /** A step has started: it is running until it says otherwise, however long that takes. */
-export function stepStarted(cursors: AgentCursors, id: string, itemId: string, placed: PlacedWork, now: number): AgentCursors {
+export function stepStarted(cursors: AgentCursors, id: string, itemId: string, placed: PlacedWork, now: number, heard = now): AgentCursors {
   const cursor = cursors[id]
   if (!cursor || cursorOver(cursor)) return cursors
-  return { ...cursors, [id]: { ...cursor, at: now, running: [...cursor.running.filter(step => step.itemId !== itemId), { itemId, since: now, ...placed }] } }
+  return { ...cursors, [id]: { ...cursor, at: now, heard, running: [...cursor.running.filter(step => step.itemId !== itemId), { itemId, since: now, ...placed }] } }
 }
 
-export function stepFinished(cursors: AgentCursors, id: string, itemId: string, now: number): AgentCursors {
+export function stepFinished(cursors: AgentCursors, id: string, itemId: string, now: number, heard = now): AgentCursors {
   const cursor = cursors[id]
   if (!cursor?.running.some(step => step.itemId === itemId)) return cursors
-  return { ...cursors, [id]: { ...cursor, at: now, running: cursor.running.filter(step => step.itemId !== itemId) } }
+  return { ...cursors, [id]: { ...cursor, at: now, heard, running: cursor.running.filter(step => step.itemId !== itemId) } }
 }
 
 /** What it is doing, in one phrase: "Editing routes.js", "Running tests", "Thinking". */
@@ -277,12 +279,14 @@ export function endCursor(cursors: AgentCursors, id: string, outcome: AgentTurnE
     sole: undefined, files: [], counts: [], running: [], saying: [], pending: undefined, asking: undefined, since: now, at: now } }
 }
 
-export function thinkingCursor(cursors: AgentCursors, id: string, now: number): AgentCursors {
+/** It is thinking, or (`said`) has just said or finished something and thinks from there. */
+export function thinkingCursor(cursors: AgentCursors, id: string, now: number, by: { at?: number; said?: boolean } = {}): AgentCursors {
   const cursor = cursors[id]
   if (!cursor || cursorOver(cursor)) return cursors
   // Thinking between steps waits out the stop it is at (settleCursors); only a turn that had nothing to say says so at once.
-  if (cursor.lead !== 'Starting') return { ...cursors, [id]: { ...cursor, at: cursor.verb === 'thinking' ? now : cursor.at } }
-  return { ...cursors, [id]: { ...cursor, lead: 'Thinking', at: now } }
+  const heard = by.said || cursor.heard === undefined ? by.at ?? now : cursor.heard
+  if (cursor.verb !== 'thinking') return { ...cursors, [id]: { ...cursor, heard } }
+  return { ...cursors, [id]: { ...cursor, lead: 'Thinking', heard, since: heard, at: now } }
 }
 
 /** What a map call does, as work. Nothing for one that is only bookkeeping. */
@@ -319,7 +323,7 @@ export function applyWaitingToCursors(cursors: AgentCursors, waiting: readonly {
   const ids = new Set(waiting.map(item => `thread:${item.threadId}`))
   for (const cursor of Object.values(cursors)) {
     if (!cursor.asking || ids.has(cursor.id)) continue
-    const answered: AgentCursor = { ...cursor, asking: undefined, verb: 'thinking', lead: 'Thinking', rest: '', files: [], since: now, at: now }
+    const answered: AgentCursor = { ...cursor, asking: undefined, verb: 'thinking', lead: 'Thinking', rest: '', files: [], since: now, heard: now, at: now }
     next = { ...next, [cursor.id]: answered }
     if (!working.has(cursor.id)) next = endCursor(next, cursor.id, 'completed', now)
   }
@@ -354,7 +358,7 @@ export function settleCursors(cursors: AgentCursors, now: number, working: Reado
       const items = cursor.running.map(step => step.itemId), stop = stopFor?.(cursor.running)
       next = stop ? arriveAt(next, id, stop, { items }, now) : { ...next, [id]: { ...cursor, saying: items } }
     }
-    else next = { ...next, [id]: { ...cursor, verb: 'thinking', lead: 'Thinking', rest: '', sole: undefined, files: [], counts: [], saying: [], since: cursor.lead === 'Starting' ? cursor.since : cursor.at } }
+    else next = { ...next, [id]: { ...cursor, verb: 'thinking', lead: 'Thinking', rest: '', sole: undefined, files: [], counts: [], saying: [], since: cursor.heard ?? cursor.at } }
   }
   return next
 }

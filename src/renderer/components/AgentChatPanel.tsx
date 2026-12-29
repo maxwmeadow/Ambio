@@ -11,7 +11,7 @@ import { apiBranchMaps } from '../canvas/branchMapApi'
 import { CHAT_CONTEXT_MARK, chatMessageAnswer, chatRequest, type ChatConversation, type ChatMessage, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
 import { characters, CHAT_INPUT_LIMIT } from '../../shared/messageLimits'
 import { AgentTurnCard } from './AgentTurn'
-import { chatWorkItems, type WorkItem } from '../../shared/turnPresentation'
+import { chatPartTimes, chatWorkItems, thinkingSince, type WorkItem } from '../../shared/turnPresentation'
 
 import { agentTurnDetails } from './AgentTurnDetails'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
@@ -235,7 +235,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
         {/* Results going back to a team's lead are its delegations' own; they are not the person's words. */}
         {said && !given && !(said.lead?.tookOver && index > 0) && !isTeamWake(said.text) && !turnNotice(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label"><Sender from={said.from} lead={!!said.lead} />{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
-          startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined}
+          startedAt={turn.user?.createdAt} lastAt={lastAt} thinkingAt={thinkingSince(chatPartTimes(turn.replies.flatMap(reply => reply.parts)))} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined}
           answeredAt={answer ? lastAt : undefined} onFork={onFork && answer ? () => forkAt(index) : undefined} footer={details} />}
         {order && <>
           {!stopped && <div className="ambio-inbox__meta"><span className={`ambio-inbox__status ambio-inbox__status--${order.status}`}>{inboxStatus(order)}</span></div>}

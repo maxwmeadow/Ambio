@@ -76,7 +76,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   }
   if (m.method === 'turn/steer') {
     captured.corrections.push(m.params); capture(); reply({ turnId: turn })
-    if (mode() !== 'hold') complete()
+    if (mode() !== 'hold') return complete()
+    // Nothing left to do but think about it.
+    notify('item/completed', { item: { id: 'text', type: 'agentMessage', text: 'Fixture is reading the project.' } })
+    notify('item/completed', { item: { id: 'shell', type: 'commandExecution', command: 'fixture check', aggregatedOutput: 'check passed', exitCode: 0, status: 'completed' } })
     return
   }
   if (m.method === 'turn/interrupt') { captured.interrupted = true; capture(); reply({}); return complete('interrupted') }

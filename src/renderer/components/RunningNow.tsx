@@ -5,7 +5,7 @@ import { delegationMark, delegationTime, type Delegation } from '../../shared/te
 import { elapsed } from '../../shared/turnPresentation'
 import { TurnLogo } from './AgentTurn'
 import { InboxIcon } from './InboxIcon'
-import { useNow } from './TeamView'
+import { useNow } from './ui/useNow'
 import '../styles/runningNow.css'
 
 const ENDED = { completed: 'Finished', failed: 'Failed', stopped: 'Stopped' } as const

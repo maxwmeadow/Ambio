@@ -55,6 +55,8 @@ export interface AgentFileStep {
   mapping?: boolean
   /** The agent is thinking; carries no targets. */
   thinking?: boolean
+  /** With `thinking`: it has just said or finished something the map has no place for, so its thinking starts over. */
+  said?: boolean
 }
 
 export function completedFileStep(status?: string): boolean {

@@ -158,6 +158,14 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     expect(captured().effort).toBe('high')
     await expect(composer).toHaveValue('')
     expect(orders).toHaveLength(1)
+    // Now it only thinks, and the map and the chat time that alike, second by second.
+    const times = () => page.evaluate(() => ['.ambio-agent-cursor__face > span', '.ambio-turn__starting'].map(where => /^Thinking\W*(\d+s)$/.exec(document.querySelector(where)?.textContent?.trim() ?? '')?.[1]))
+    await expect.poll(async () => (await times())[1], { timeout: 12_000 }).toBeTruthy()
+    for (let i = 0; i < 12; i++) {
+      const [map, chat] = await times()
+      expect(map, `the chat says ${chat}`).toBe(chat)
+      await page.waitForTimeout(230)
+    }
     await page.screenshot({ path: 'test-results/codex-native-streaming.png' })
     await inbox.getByRole('button', { name: 'Stop', exact: true }).click()
     await expect.poll(() => captured().interrupted).toBe(true)

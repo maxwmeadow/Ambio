@@ -6,6 +6,7 @@ import {
   resolvePendingCursors, settleCursors, stepFinished, stepStarted, thinkingCursor,
 } from './agentCursors.ts'
 import { stopFor } from './agentStops.ts'
+import { thinkingSince } from '../../shared/turnPresentation.ts'
 import { closedSystems, edgeLabel, edgeOf, flightEase, labelRect, labelSide, planCursors, pointerSpot } from './agentCursorPlan.ts'
 import { splitFlapFrames } from './nodes/splitFlap.ts'
 
@@ -95,6 +96,21 @@ test('work that is not a place stays where it was', () => {
   assert.deepEqual([cursors[T].targets, cursorActivity(cursors[T]), cursors[T].moveKey], [['d'], 'running tests', moveKey])
   assert.equal(stop({ files: [], does: ['app'], label: 'Unity' }).lead, 'Working in Unity')
   assert.equal(stop({ files: [], does: [] }), undefined)
+})
+
+test('its thinking is timed from the last thing it finished or said, as its conversation times it', () => {
+  const events = [{ kind: 'thinking', at: 8000 }, { kind: 'thinking', at: 12000 }]
+  let cursors = beginCursor({}, T, { agent: 'codex' }, 0)
+  assert.equal(cursors[T].heard, undefined, 'nothing heard yet')
+  for (const { at } of events) cursors = thinkingCursor(cursors, T, at + 40, { at })
+  assert.deepEqual([cursors[T].since, thinkingSince(events)], [8000, 8000], 'from its first sign of life; more thinking goes on')
+  cursors = stepStarted(cursors, T, 'i', { work: read('src/api/routes.ts') }, 20000)
+  cursors = arriveAt(cursors, T, stop(read('src/api/routes.ts')), { items: ['i'] }, 20900)
+  cursors = stepFinished(cursors, T, 'i', 21040, 21000)
+  cursors = settleCursors(cursors, 60000, new Set([T]))
+  assert.deepEqual([cursors[T].since, thinkingSince([...events, { kind: 'tool', at: 21000 }])], [21000, 21000])
+  cursors = thinkingCursor(cursors, T, 70050, { at: 70000, said: true })
+  assert.deepEqual([cursors[T].since, thinkingSince([...events, { kind: 'tool', at: 21000 }, { kind: 'text', at: 70000 }])], [70000, 70000])
 })
 
 test('a conversation keeps one pointer from its start to its end', () => {

@@ -17,7 +17,8 @@ import { activityBlocks } from '../../shared/agentActivity'
 import { questionAnswers } from '../../shared/agentQuestions'
 import { AnswerRecord } from './PinnedQuestion'
 import { turnNotice } from '../../shared/agentSessions'
-import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, tasksReturned, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import { useNow } from './ui/useNow'
+import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, thinkingSince, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
 
@@ -206,7 +207,7 @@ export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientI
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, model, clientId, working, stopped, stopping, completed, startedAt, lastAt, heardAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork, background, saved, compacting }: {
+export function AgentTurnCard({ agent, model, clientId, working, stopped, stopping, completed, startedAt, lastAt, heardAt, thinkingAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks, answeredAt, onFork, background, saved, compacting }: {
   /** The notes the turn saved to its client's memory. */
   saved?: ReactNode
   agent: string
@@ -228,6 +229,8 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
   lastAt?: number
   /** When the agent last reported anything, where its events are dated. */
   heardAt?: number
+  /** When it began the thinking it may be at (turnPresentation.thinkingSince), where its events are dated. */
+  thinkingAt?: number
   items: WorkItem[]
   rootPath?: string
   /** Setup renders turns before there is a canvas to link to. */
@@ -246,12 +249,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
   actions?: ReactNode
 }) {
   // A clock, so a long turn reads as alive or as stuck instead of as nothing.
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    if (!working) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [working])
+  const now = useNow(working)
   const hasAnswer = !!answer
   const [answerMode, setAnswerMode] = useState<'pending' | 'reveal' | 'ready'>(working ? 'pending' : 'ready')
   const focus = useContext(FileStepFocusContext)
@@ -294,6 +292,10 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
   const changed = useRef({ said, at: now })
   if (changed.current.said !== said) changed.current = { said, at: Date.now() }
   const quietFor = Math.max(0, now - (heardAt ?? changed.current.at))
+  const mark = thinkingMark(items)
+  const thought = useRef({ mark, at: now })
+  if (thought.current.mark !== mark) thought.current = { mark, at: Date.now() }
+  const thinkingFor = Math.max(0, now - (thinkingAt ?? thought.current.at))
   const summary = workSummary(work, startedAt, lastAt)
   // The same disclosure stays mounted through the handoff, allowing its
   // live contents to fold closed instead of disappearing on completion.
@@ -303,7 +305,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
   // As a question names it, without how it was started ("Claude Code CLI").
   const heard = clientId ? agentName(clientId) : agent.replace(/ CLI$/, '')
   // Something always says what it is doing, also when no step does.
-  const between = !working || stopping || compacting ? undefined : items.length ? betweenSteps(items, heard, quietFor) : 'Starting…'
+  const between = !working || stopping || compacting ? undefined : items.length ? betweenSteps(items, heard, quietFor, thinkingFor) : 'Starting…'
   const signIn = !working ? items.find(item => item.signIn)?.signIn : undefined
   return <section className={`ambio-inbox__reply ambio-turn${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
     <div className="ambio-inbox__reply-heading">
@@ -372,7 +374,7 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   const retry = onRetry && !outOfUsage && !compactedOnly && <button type="button" className="ambio-inbox__turn-action" disabled={retryDisabled} onClick={onRetry}>Try again</button>
   const steps = background?.flatMap(task => task.step ? [task.step] : [])
   const still = background?.length ? { count: background.length, steps: new Set(steps) } : undefined
-  return <AgentTurnCard background={still} compacting={run?.context?.compacting} agent={label} model={run?.usedModel && modelName(run.usedModel)} clientId={clientId} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} heardAt={lastAt} items={items} rootPath={run?.rootPath}
+  return <AgentTurnCard background={still} compacting={run?.context?.compacting} agent={label} model={run?.usedModel && modelName(run.usedModel)} clientId={clientId} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} heardAt={lastAt} thinkingAt={thinkingSince(events)} items={items} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body } : undefined} answeredAt={reply?.createdAt} onFork={reply ? onFork : undefined} ending={ending} status={usage || undefined} footer={details || undefined}
     saved={!!run?.memory?.length && <SavedNotes run={run} />}
     actions={!working && !reply && !wasStopped ? retry : undefined} />

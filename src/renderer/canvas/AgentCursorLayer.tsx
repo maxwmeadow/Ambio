@@ -11,6 +11,8 @@ import { useAgentSessionStore } from '../store/agentSessionStore'
 import { askActions, askWords, openAsk, useAgentAskStore, type AgentAsk } from '../store/agentAskStore'
 import { useGraphStore } from '../store/graphStore'
 import { ConnectorLogo } from '../components/ConnectorLogo'
+import { useNow } from '../components/ui/useNow'
+import { thinkingTime } from '../../shared/turnPresentation'
 import '../styles/agentCursors.css'
 
 /**
@@ -282,7 +284,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
                     {cursor.rest && <em data-sole={cursor.sole || undefined}> {cursor.rest}</em>}
                     {counts && <em> {counts}</em>}
                   </>}
-                  {!over && <Elapsed since={cursor.since} />}
+                  {!over && !(cursor.lead === 'Starting' || cursor.verb === 'thinking' && cursor.id.startsWith('thread:') && cursor.heard === undefined) && <Elapsed since={cursor.since} thinking={!waiting && cursor.verb === 'thinking'} />}
                 </span>
                 <svg className="ambio-agent-cursor__arrow" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6h8M6.5 2.5 10 6 6.5 9.5" /></svg>
               </button>
@@ -296,12 +298,11 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
   )
 }
 
-/** How long it has been at this, once that is worth knowing. */
-function Elapsed({ since }: { since: number }) {
-  const [now, setNow] = React.useState(Date.now)
-  React.useEffect(() => { setNow(Date.now()); const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer) }, [since])
-  const seconds = Math.floor((now - since) / 1000)
-  return seconds < 10 ? null : <i className="ambio-agent-cursor__time"> {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</i>
+/** How long it has been at this, once that is worth knowing. Thinking is timed as its conversation times it. */
+function Elapsed({ since, thinking }: { since: number; thinking: boolean }) {
+  const ms = Math.max(0, useNow(true) - since), seconds = Math.floor(ms / 1000)
+  const time = thinking ? thinkingTime(ms) : seconds < 10 ? '' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  return time ? <i className="ambio-agent-cursor__time"> {time}</i> : null
 }
 
 /** Whose it is, the files it is on, and what it did just before: shown while the label is pointed at. */

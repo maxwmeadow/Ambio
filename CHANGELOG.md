@@ -11,6 +11,10 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An agent's thinking time is the same on the map and in its chat.** Both count from the last thing it did or said.
+
 ## [0.2.9] - 2026-12-28
 
 ### New

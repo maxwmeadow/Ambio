@@ -3,7 +3,7 @@ import { Animated, Easing, Image, Pressable, StyleSheet, Text, useColorScheme, V
 import Motion, { FadeIn, LinearTransition, useReducedMotion } from 'react-native-reanimated'
 import { activityBlocks } from '@shared/agentActivity.ts'
 import { normalizeThinkingText } from '@shared/agentChat.ts'
-import { betweenSteps, errorLine, stepGroup, stepLabel, stepView, tasksReturned, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
+import { betweenSteps, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, workSummary, type WorkItem } from '@shared/turnPresentation.ts'
 import { turnNotice } from '@shared/agentSessions.ts'
 import { activityTime } from '@shared/remote/activity.ts'
 import { AgentMark, agentName } from './Artwork'
@@ -81,11 +81,14 @@ function UnderWay({ items, agent, style }: { items: WorkItem[]; agent: string; s
   const said = `${items.length}:${last?.key}:${last?.status}:${last?.text.length}`
   const [heard, setHeard] = useState({ said, at: now })
   if (heard.said !== said) setHeard({ said, at: Date.now() })
+  const mark = thinkingMark(items)
+  const [thought, setThought] = useState({ mark, at: now })
+  if (thought.mark !== mark) setThought({ mark, at: Date.now() })
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
-  return <LiveText live style={style}>{betweenSteps(items, agent, Math.max(0, now - heard.at)) ?? 'Working…'}</LiveText>
+  return <LiveText live style={style}>{betweenSteps(items, agent, Math.max(0, now - heard.at), Math.max(0, now - thought.at)) ?? 'Working…'}</LiveText>
 }
 
 /** What every part of one turn's work is drawn with. */

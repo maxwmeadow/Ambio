@@ -75,6 +75,8 @@ export interface ChatPart {
   todos?: import('./agentTodos').AgentTodoList
   /** The harness is still streaming this reasoning part. */
   live?: boolean
+  /** When it was finished, or began. */
+  at?: number
 }
 /** plan: a user message sent with /plan, as the harness recorded it. */
 export interface ChatMessage { id: string; role: 'user' | 'assistant'; parts: ChatPart[]; plan?: boolean; createdAt?: number; completedAt?: number; stopped?: boolean }

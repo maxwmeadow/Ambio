@@ -228,12 +228,34 @@ const LONG_QUIET_MS = 5 * 60_000
  * reply, or thinking, with how long it has been at it. An agent is quiet for
  * minutes on a hard problem, and that must never look like it stopped.
  */
-export function betweenSteps(items: readonly WorkItem[], agent: string, quietMs: number): string | undefined {
+export function betweenSteps(items: readonly WorkItem[], agent: string, quietMs: number, thinkingMs = quietMs): string | undefined {
   if (items.some(item => isLiveStep(item) && (item.kind === 'tool' || !!item.text.trim()))) return undefined
   const last = items.at(-1)
   if (last?.kind === 'text' && last.live) return 'Writing…'
   if (quietMs >= LONG_QUIET_MS) return `Nothing from ${agent} for ${elapsed(quietMs)}. It may still be thinking.`
-  return quietMs >= 3000 ? `Thinking… ${elapsed(quietMs)}` : 'Thinking…'
+  const time = thinkingTime(thinkingMs)
+  return time ? `Thinking… ${time}` : 'Thinking…'
+}
+
+/** How long it has been thinking, once that is worth saying: the same words in a chat and on the map. */
+export const thinkingTime = (ms: number): string => ms >= 3000 ? elapsed(ms) : ''
+
+/**
+ * When the thinking under way began: with the last thing the agent finished or
+ * said, else with its first sign of life. More thinking does not start it over.
+ */
+export function thinkingSince(events: ReadonlyArray<{ kind: string; at: number }>): number | undefined {
+  const others = events.filter(event => event.kind !== 'thinking')
+  return others.length ? Math.max(...others.map(event => event.at)) : events[0]?.at
+}
+
+/** Ambio chat's parts as `thinkingSince` reads them. */
+export const chatPartTimes = (parts: readonly ChatPart[]) => parts.flatMap(part => part.at ? [{ kind: part.kind === 'reasoning' ? 'thinking' : part.kind, at: part.at }] : [])
+
+/** The same moment for work that carries no times: it is whenever this last changed. */
+export function thinkingMark(items: readonly WorkItem[]): string {
+  const others = items.filter(item => item.kind !== 'thinking'), last = others.at(-1)
+  return `${items.length > 0}:${others.length}:${others.filter(isLiveStep).length}:${last?.key}:${last?.status}:${last?.text.length}`
 }
 
 // ─── One step ────────────────────────────────────────────────────────────────

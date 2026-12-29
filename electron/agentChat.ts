@@ -189,6 +189,13 @@ function chatFileTargets(part: Json, root: string) {
   return scopedFileTargets(root, patches.length ? patches : nativeFileTargets(String(part.tool ?? ''), part.state?.input))
 }
 
+/** When a part was finished, or began; reasoning is timed from its start. */
+function partAt(part: Json): { at?: number } {
+  const time = part.type === 'tool' ? part.state?.time : part.time
+  const at = part.type === 'reasoning' ? time?.start : time?.end ?? time?.start
+  return typeof at === 'number' ? { at } : {}
+}
+
 export function normalizeChatMessages(messages: Json[], root?: string): ChatMessage[] {
   return messages.filter(item => ['user', 'assistant'].includes(item.info?.role)).map(item => ({
     id: item.info.id, role: item.info.role,
@@ -199,18 +206,18 @@ export function normalizeChatMessages(messages: Json[], root?: string): ChatMess
       if (part.type === 'text' && !part.ignored && !part.synthetic) {
         // The conversation's title is the agent's note to Ambio, never part of its reply.
         const text = item.info.role === 'assistant' ? hideTitle(String(part.text ?? '')).text : String(part.text ?? '')
-        return item.info.role === 'assistant' && !text.trim() ? [] : [{ id: part.id, kind: 'text', text }]
+        return item.info.role === 'assistant' && !text.trim() ? [] : [{ id: part.id, kind: 'text', text, ...partAt(part) }]
       }
       if (part.type === 'reasoning') {
         const text = normalizeThinkingText(hideTitle(String(part.text ?? '')).text)
         const live = typeof part.time?.start === 'number' && part.time.end == null
-        return text.trim() ? [{ id: part.id, kind: 'reasoning', text, ...(live ? { live } : {}) }] : []
+        return text.trim() ? [{ id: part.id, kind: 'reasoning', text, ...partAt(part), ...(live ? { live } : {}) }] : []
       }
       if (part.type === 'tool') {
         const files = root ? chatFileTargets(part, root) : []
         const input = part.state?.input
         const target = chatToolTarget(part)
-        return [{ id: part.id, kind: 'tool', tool: part.tool, state: part.state?.status, text: String(part.state?.output ?? part.state?.error ?? '').slice(0, 60000),
+        return [{ id: part.id, kind: 'tool', ...partAt(part), tool: part.tool, state: part.state?.status, text: String(part.state?.output ?? part.state?.error ?? '').slice(0, 60000),
           ...(target ? { toolTarget: target.slice(0, 2000) } : {}), ...(input && Object.keys(input).length ? { input: JSON.stringify(input, null, 2).slice(0, 8000) } : {}),
           ...(part.tool === 'todowrite' && part.state?.status === 'completed' ? { todos: todoList(input?.todos) } : {}),
           ...(files.length ? { fileTargets: files } : {}) }]
@@ -497,6 +504,14 @@ export class AgentChat {
     }, MONITOR_INTERVAL)
     return runtime
   }
+  /** Tells the map it is thinking, or has said something and thinks on from there: once for each part. */
+  private thinkingStep(runtime: Runtime, part: Json, said: boolean) {
+    const conversation = this.conversations.find(item => item.id === part.sessionID && item.workspaceId === runtime.workspaceId)
+    if (!conversation || typeof part.id !== 'string' || runtime.fileSteps.has(part.id)) return
+    runtime.fileSteps.set(part.id, 'said')
+    this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: partAt(part).at ?? Date.now(), targets: [], thinking: true, ...(said ? { said } : {}),
+      agent: 'ambio-chat', rootPath: conversation.rootPath, ...(conversation.mappingAttemptId ? { mapping: true } : {}) })
+  }
   private async connectEvents(runtime: Runtime) {
     const response = await fetch(`${runtime.url}/event`, { headers: { Authorization: runtime.authorization, Connection: 'close' }, signal: runtime.events.signal })
     if (!response.ok || !response.body) throw new Error('Could not connect to agent progress.')
@@ -515,6 +530,9 @@ export class AgentChat {
             if (event.type === 'message.part.updated' && properties?.part?.type === 'text' && !properties.part.synthetic && !properties.part.ignored) {
               const part = properties.part
               runtime.liveText.set(part.id, { sessionID: part.sessionID, messageID: part.messageID, text: part.text ?? '' })
+              if (part.time?.end && part.text?.trim()) this.thinkingStep(runtime, part, true)
+            } else if (event.type === 'message.part.updated' && properties?.part?.type === 'reasoning') {
+              if (properties.part.text?.trim()) this.thinkingStep(runtime, properties.part, false)
             } else if (event.type === 'message.part.updated' && properties?.part?.type === 'tool') {
               const part = properties.part
               const conversation = this.conversations.find(item => item.id === part.sessionID && item.workspaceId === runtime.workspaceId)
@@ -528,7 +546,7 @@ export class AgentChat {
               if (!previous && (phase === 'failed' || !work)) continue
               runtime.fileSteps.set(part.id, signature)
               if (runtime.fileSteps.size > 2000) runtime.fileSteps.delete(runtime.fileSteps.keys().next().value!)
-              this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: Date.now(), targets, ...(work ? { work } : {}), agent: 'ambio-chat',
+              this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: partAt(part).at ?? Date.now(), targets, ...(work ? { work } : {}), agent: 'ambio-chat',
                 rootPath: conversation.rootPath, ...(conversation.mappingAttemptId ? { mapping: true } : {}), ...(phase === 'completed' ? {} : { phase }) })
             } else if (event.type === 'message.part.delta' && properties?.field === 'text') {
               const part = runtime.liveText.get(properties.partID) ?? { sessionID: properties.sessionID, messageID: properties.messageID, text: '' }

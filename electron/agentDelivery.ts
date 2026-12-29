@@ -1001,6 +1001,7 @@ export class DeliveryRunner {
         this.changed(run.workspaceId, key)
         if (event.kind === 'thinking' && !thought) step({ itemId: `thinking:${at}`, at, thinking: true })
         thought = event.kind === 'thinking'
+        let shown = thought || !!event.live
         if (itemId && phase) {
           const previous = reportedFileSteps.get(itemId)
           const signature = JSON.stringify([phase, targets])
@@ -1010,8 +1011,10 @@ export class DeliveryRunner {
           if (signature !== previous?.signature && (previous || (phase !== 'failed' && work))) {
             reportedFileSteps.set(itemId, { signature, work })
             step({ itemId, at, targets, ...(work ? { work } : {}), ...(phase === 'completed' ? {} : { phase }) })
+            shown = true
           }
         }
+        if (!shown) step({ itemId: `said:${at}`, at, thinking: true, said: true })
         eventBytes += Buffer.byteLength(line)
         // Deltas replace activity items; do not retain an ever-growing series of full snapshots.
         if (eventBytes > compactAt) {

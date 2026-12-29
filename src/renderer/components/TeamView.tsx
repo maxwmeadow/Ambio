@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { AGENT_ACCESS } from '../../shared/agentDelivery'
 import type { TeamSession, TeamTask } from '../../shared/agentTeams'
 import { delegationMark, delegationSentence, delegationWords, type Delegation } from '../../shared/teamTasks'
 import { TurnLogo } from './AgentTurn'
 import { InboxIcon } from './InboxIcon'
 import { Chevron } from './ui/Chevron'
+import { useNow } from './ui/useNow'
 import '../styles/teamView.css'
 
 /**
@@ -12,18 +13,6 @@ import '../styles/teamView.css'
  * delegation is a conversation of its own: the chat that handed it out says
  * so in one line, where it was handed out, and the line opens it.
  */
-
-/** The time now, kept current while `ticking`. */
-export function useNow(ticking: boolean, every = 1000) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!ticking) return
-    setNow(Date.now())
-    const timer = setInterval(() => setNow(Date.now()), every)
-    return () => clearInterval(timer)
-  }, [ticking, every])
-  return now
-}
 
 /** A still dot while it works, gold while it waits on the person, a tick once done. */
 export function DelegationDot({ task }: { task: Delegation }) {

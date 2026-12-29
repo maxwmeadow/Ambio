@@ -38,7 +38,7 @@ test('a conversation has its pointer from the moment it works, before it touches
   start()
   working('t')
   assert.deepEqual(words(), ['Starting @'])
-  pass(5000)
+  pass(21000)
   assert.deepEqual(words(), ['Thinking @'])
   pass(600000)
   assert.equal(cursors().length, 1, 'however long it thinks')

@@ -1610,6 +1610,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Pointing at a label shows its conversation's title, the files and what it did
   just before, with Open conversation and Stop. Clicking it opens the step in
   the conversation. After ten seconds at one thing the label says how long.
+  Thinking is timed as its conversation times it, from the last thing the
+  agent finished or said, and both show the same number.
 - An agent that needs an answer asks from its pointer (Max, December 26, 2026):
   "Needs you" with the question, the command if there is one, and the buttons.
   A question of several parts opens the conversation. The same question is a
