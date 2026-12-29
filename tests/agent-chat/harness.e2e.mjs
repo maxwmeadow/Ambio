@@ -31,7 +31,8 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   fs.writeFileSync(path.join(root, 'opencode-rule.md'), 'Project config rule: fixture-opencode-config-marker')
   fs.writeFileSync(path.join(root, 'opencode.json'), JSON.stringify({ instructions: ['opencode-rule.md'] }))
   const requests = []
-  const fileSteps = []
+  // What it did, and apart from that when it said something: both go to its pointer on the map.
+  const fileSteps = [], saidSteps = []
   const model = createServer(async (req, res) => {
     if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'fixture-model' }] })); return }
     const chunks = []; for await (const chunk of req) chunks.push(chunk)
@@ -61,7 +62,7 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   const makeManager = () => new AgentChat({ directory: path.join(directory, 'chat'), binary, providers, proxy: new ChatProviderProxy(providers), project: id => ({ id, rootPath: root, name: 'Fixture' }), mcp: () => ({ command: process.execPath, args: [path.join(ROOT, 'tests', 'agent-chat', 'mcp-fixture.mjs')] }), assertExternalIdle: () => {},
     // Each turn goes to the chat as written, and its end is reported (DECISIONS 2026-11-23).
     turnEnded: (conversation, outcome, answer) => { ended.push({ conversationId: conversation.id, outcome, answer }) },
-    onFileStep: step => fileSteps.push(step) })
+    onFileStep: step => (step.thinking ? saidSteps : fileSteps).push(step) })
   const ended = []
   manager = makeManager()
   t.after(async () => { await manager.close(); model.closeAllConnections(); model.close(); await sleep(100); fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) })
@@ -113,7 +114,7 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   assert.match(JSON.stringify(architectureResult.messages), /UI depends on Storage/)
   const read = await manager.create('fixture', profile.id)
   await manager.send({ conversationId: read.id, text: 'file-read-turn' })
-  const readResult = await until(manager, read.id, value => value.conversation.state === 'idle' && fileSteps.some(step => step.threadId === read.id))
+  const readResult = await until(manager, read.id, value => value.conversation.state === 'idle' && fileSteps.some(step => step.threadId === read.id) && saidSteps.some(step => step.threadId === read.id))
   const readPart = readResult.messages.flatMap(message => message.parts).find(part => part.tool === 'read')
   const readTargets = [{ path: path.join(root, 'hello.txt'), operation: 'read' }]
   assert.deepEqual(readPart.fileTargets, readTargets)
@@ -121,6 +122,8 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
     { itemId: readPart.id, targets: readTargets, phase: 'running' },
     { itemId: readPart.id, targets: readTargets, phase: undefined },
   ])
+  const reply = readResult.messages.at(-1).parts.find(part => part.kind === 'text')
+  assert.deepEqual(saidSteps.filter(step => step.threadId === read.id).map(({ itemId, targets, said }) => ({ itemId, targets, said })), [{ itemId: reply.id, targets: [], said: true }], 'its reply is told once')
   const question = await manager.create('fixture', profile.id)
   await manager.send({ conversationId: question.id, text: 'question-turn' })
   const questionRequest = await until(manager, question.id, value => value.questions.length)
