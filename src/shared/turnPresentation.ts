@@ -96,14 +96,23 @@ export interface TurnEnding {
   says?: string
 }
 
+/**
+ * Whether a turn's work folds away when it ends: above its answer, or when it
+ * ran out of usage, which one line says in full and which continues as a turn
+ * of its own. Any other turn without an answer stays open, to be read.
+ */
+export const turnFolds = (answered: boolean, ending: TurnEnding | undefined) => answered || ending?.tone === 'usage'
+
 /** What a turn that ran out of usage says, and what will happen next. */
-export function usageLimitWords(agent: string, failure: AgentFailure, entry: ResumeEntry | undefined): string {
+export function usageLimitWords(agent: string, failure: AgentFailure, entry: ResumeEntry | undefined, now = Date.now()): string {
   const when = resetWords(entry?.resetAt ?? failure.resetAt)
   if (entry?.state === 'scheduled') {
     return when ? `${agent} is out of usage. It resets at ${when}; Ambio will continue then.`
       : `${agent} is out of usage. Ambio will continue once it resets.`
   }
   if (entry?.state === 'gave-up') return `${agent} is out of usage, and it has not reset in a day.`
+  // Read back later, it is no longer out of usage.
+  if (Date.parse(entry?.resetAt ?? failure.resetAt ?? '') <= now) return `${agent} ran out of usage.`
   return when ? `${agent} is out of usage. It resets at ${when}.` : `${agent} is out of usage.`
 }
 
@@ -129,7 +138,11 @@ export function turnEnding({ agent, outcome, answered, failure, items, detail, r
   // A turn that only compacted (/compact) has that in its work to say so.
   if (outcome === 'completed' && items.some(item => item.kind === 'compacted')) return undefined
   if (outcome === 'completed') return { tone: 'quiet', text: `${agent} finished without replying.` }
-  if (failure?.class === 'usage_limit') return { tone: 'usage', text: usageLimitWords(agent, failure, resume) }
+  if (failure?.class === 'usage_limit') {
+    // The client's own words for it, printed last, would say it twice.
+    const last = items.at(-1)
+    return { tone: 'usage', text: usageLimitWords(agent, failure, resume), ...(last?.kind === 'error' && last.text.trim() ? { says: last.text.trim() } : {}) }
+  }
   const lastError = items.findLast(item => item.kind === 'error' && !!item.text.trim())?.text.trim()
   const inferred = outcome === 'unknown' || outcome === 'interrupted' ? detail?.trim() : undefined
   const reason = failure?.message.trim() || lastError || inferred

@@ -13,7 +13,7 @@ import type { TurnSavedNotes } from '@shared/memory.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { questionAnswers } from '@shared/agentQuestions.ts'
 import { AnswerRecord } from './InboxQuestion'
-import { answeredInTurn, remoteWorkItems, turnEnding, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
+import { answeredInTurn, remoteWorkItems, turnEnding, turnFolds, turnWork, type TurnEnding } from '@shared/turnPresentation.ts'
 import { AgentMark, agentName } from './Artwork'
 import type { Receipt } from '../remote/inbox'
 import { Icon } from './Icon'
@@ -190,7 +190,7 @@ export const TurnView = memo(function TurnView({ turn, index = 0, marker, waitin
           </View>
         </View>
       ))}
-      <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} answered={!!answer} rootPath={turn.rootPath} images={images}
+      <TurnActivity client={turn.route.client} start={turn.at} end={turn.ended?.at} folds={turnFolds(!!answer, ending)} rootPath={turn.rootPath} images={images}
         work={work} waiting={waiting} compacting={compacting} onMenu={response ? () => actions.menu({ message: response }) : undefined} background={background} marks={marks} old={old} />
       {/* What the person answered mid-turn, and what the agent said on hearing it. */}
       {answeredInTurn(items, answer).map(({ answer: entry, said }) => <View key={entry.id} style={{ gap: 8 }}>

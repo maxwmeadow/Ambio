@@ -1,7 +1,7 @@
 import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType } from '../../../shared/types'
 import { FRAME_ITEM_GAP, FRAME_ROOT_GAP, frameContentInsets, normalizeGeometry, type FrameGeometry } from '../frameGeometry.ts'
 import { packFrame, placeIncoming, placeNearest } from '../packing.ts'
-import { clearFrameChrome, compressFrameToContainChildren, fitFrameAmongSiblings, growFrameToContainChildren, moveFrameClear, orderFramePlacementCandidates, placeInfraBand } from '../incrementalFrameLayout.ts'
+import { clearFrameChrome, compressFrameToContainChildren, fitFrameAmongSiblings, growFrameToContainChildren, moveFrameClear, orderFramePlacementCandidates, overlaps, placeInfraBand, separateOverlappingSteps } from '../incrementalFrameLayout.ts'
 import { arrangeSheetRoots, type SheetHome } from '../sheetArrangement.ts'
 import { INFRA_CARD_SIZE, PLATFORM_FRAME_SIZE } from '../infraRoles.ts'
 import type { FloorSceneDescriptor } from '../floorSceneProjection'
@@ -21,24 +21,26 @@ export interface FloorGeometryInput {
   sheetHomes?: Map<string, SheetHome>
   /** What a person or an agent placed on the sheet, or the sheet shows just as the Floor does. */
   sheetPlaced?: Set<string>
+  /** The Floor: no two things in one frame may overlap, saved or not. */
+  separateOverlaps?: boolean
 }
 export function numericGeometryInput(...args: Parameters<typeof numericGeometryInputSteps>): FloorGeometryInput {
   const steps = numericGeometryInputSteps(...args)
   for (;;) { const result = steps.next(); if (result.done) return result.value }
 }
-export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[], infraNodes: DbInfraNode[], dependencies: DbDependency[], layouts: FloorLayout[], placements: Map<string, GeneratedPlacement>, notes: GeometryFile[] = [], repairRepositoryOverlaps = false, sizeUnplacedSystems = false): Generator<void, FloorGeometryInput> {
+export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[], infraNodes: DbInfraNode[], dependencies: DbDependency[], layouts: FloorLayout[], placements: Map<string, GeneratedPlacement>, notes: GeometryFile[] = [], separateOverlaps = false, sizeUnplacedSystems = false): Generator<void, FloorGeometryInput> {
   const authored = new Set<string>()
   let work = 0
   for (const row of layouts) {
     if (Number.isFinite(row.width) && row.width > 0 && Number.isFinite(row.height) && row.height > 0) authored.add(row.nodeId)
     if ((++work & 255) === 0) yield
   }
-  const input: FloorGeometryInput = { systems: [], files: [], infraNodes: [], dependencies: [], layouts, placements: new Map() }
+  const input: FloorGeometryInput = { systems: [], files: [], infraNodes: [], dependencies: [], layouts, placements: new Map(), separateOverlaps }
   for (const { id, parentId, positionX, positionY, width, height, kind, source } of systems) {
     input.systems.push({
       id, parentId, positionX: authored.has(id) ? 0 : positionX, positionY: authored.has(id) ? 0 : positionY,
       width: authored.has(id) ? null : width, height: authored.has(id) ? null : height,
-      inferredRepository: repairRepositoryOverlaps && kind === 'repository' && source === 'repository',
+      inferredRepository: kind === 'repository' && source === 'repository',
       autoSize: sizeUnplacedSystems && !authored.has(id) && width == null && height == null,
     })
     if ((++work & 255) === 0) yield
@@ -768,6 +770,7 @@ export function* prepareFloorGeometrySteps(
   incomingParents: ReadonlyMap<string, string> = new Map(),
   sheetHomes: ReadonlyMap<string, SheetHome> = new Map(),
   sheetPlaced: ReadonlySet<string> = new Set(),
+  separateOverlaps = false,
 ): Generator<void, PreparedFloorGeometry, void> {
   let work = 0
   files = [...files, ...notes]
@@ -972,6 +975,13 @@ export function* prepareFloorGeometrySteps(
 
   const generatedLayoutNodeIds = new Set<string>()
   const repacked = new Set([...freshPackSizes.keys()].filter(id => incomingFrames.has(id)))
+  // Decide this ONCE. Re-deriving it on every projection made a node's
+  // position depend on the current geometry of everything around it, so a
+  // single drop scattered every unpersisted node in the frame.
+  const rememberedSpot = (id: string, parentId: string | null) => {
+    const remembered = generatedPlacements.get(id)
+    return remembered && remembered.parentId === parentId && (!repacked.has(id) || remembered.arranged) ? remembered : undefined
+  }
   const placementCandidates = [...parentById].map(([id, parentId]) => {
     const saved = layoutsById.get(id)
     const layout = reparented.has(id) || repacked.has(id) ? undefined : saved
@@ -999,7 +1009,7 @@ export function* prepareFloorGeometrySteps(
       size,
       x,
       y,
-      placementPriority: layout ? 0 as const : (fresh || x !== 0 || y !== 0) ? 1 as const : 2 as const,
+      placementPriority: layout ? 0 as const : (fresh || x !== 0 || y !== 0) ? 1 as const : rememberedSpot(id, parentId) ? 2 as const : 3 as const,
       arranged: !layout && !!initialPosition && !freshPlacement,
     }
   })
@@ -1023,14 +1033,24 @@ export function* prepareFloorGeometrySteps(
     }
     let { x, y } = candidate
     const occupied = occupiedByParent.get(parentId) ?? []
-    if (candidate.placementPriority === 2) {
-      // Decide this ONCE. Re-deriving it on every projection made a node's
-      // position depend on the current geometry of everything around it, so a
-      // single drop scattered every unpersisted node in the frame.
-      const remembered = generatedPlacements.get(id)
-      if (remembered && remembered.parentId === parentId && (!repacked.has(id) || remembered.arranged)) {
+    if (candidate.placementPriority >= 2) {
+      const remembered = rememberedSpot(id, parentId)
+      if (remembered) {
         x = remembered.x
         y = remembered.y
+        // It grew since: what an agent put in it no longer fits that spot.
+        const grown = { id, x, y, width: size.width * (saved?.scale ?? 1), height: size.height * (saved?.scale ?? 1) }
+        if (!remembered.arranged && occupied.some(other => overlaps(grown, other))) {
+          const spot = placeNearest(grown, occupied, {
+            baseGap: parentId ? FRAME_ITEM_GAP : FRAME_ROOT_GAP, preferred: { x, y },
+            bounds: parentId ? { x: insetsOf(parentId).left, y: insetsOf(parentId).top, width: Infinity, height: Infinity } : null,
+          })
+          if (spot) {
+            x = spot.x
+            y = spot.y
+            generatedPlacements.set(id, { parentId, x, y })
+          }
+        }
       } else {
         // A node indexed after the initial layout was persisted clusters in
         // beside its siblings instead of landing on a blind grid.
@@ -1118,7 +1138,40 @@ export function* prepareFloorGeometrySteps(
     const sibling = siblingId === id ? undefined : geometryById.get(siblingId)
     return sibling ? [{ x: sibling.x, y: sibling.y, width: sibling.width * sibling.scale, height: sibling.height * sibling.scale }] : []
   })
+  // No two members of a frame overlap (Max, 2026-12-27), however they came to:
+  // a saved map in that state is put right when it is drawn, and saved. It runs
+  // innermost first, before a frame is fitted, so each frame is measured around
+  // where its members ended up.
+  const rankOf = (id: string, bounds?: { left: number; top: number }) => {
+    if (systemsById.get(id)?.inferredRepository) return 3
+    const { x, y } = geometryById.get(id)!
+    // One drawn under its frame's title is not where anyone meant to put it.
+    const outside = bounds && (x < bounds.left - 0.5 || y < bounds.top - 0.5)
+    return outside ? 2 : layoutsById.get(id)?.placedBy === 'hand' ? 0 : 1
+  }
+  function* separateMembers(parentId: string | null) {
+    if (!separateOverlaps) return
+    const bounds = parentId ? insetsOf(parentId) : undefined
+    const members = (siblingsByParent.get(parentId) ?? []).flatMap(id => {
+      const geometry = geometryById.get(id)
+      // A note may lie on what it is about.
+      if (!geometry || nodeTypes.get(id) === 'note') return []
+      const width = geometry.width * geometry.scale, height = geometry.height * geometry.scale
+      const rank = rankOf(id, bounds)
+      // Between two you placed, what you did last stays. Otherwise the larger
+      // stays, which disturbs the map least.
+      return [{ id, x: geometry.x, y: geometry.y, width, height, rank, weight: rank === 0 ? layoutsById.get(id)?.updatedAt ?? 0 : width * height }]
+    })
+    const moved = yield* separateOverlappingSteps(members, parentId ? FRAME_ITEM_GAP : FRAME_ROOT_GAP, bounds)
+    for (const [id, spot] of moved) {
+      geometryById.set(id, { ...geometryById.get(id)!, ...spot })
+      const remembered = generatedPlacements.get(id)
+      if (remembered) generatedPlacements.set(id, { ...remembered, ...spot })
+      resizedContainerIds.add(id)
+    }
+  }
   for (const { id: containerId } of containers) {
+    yield* separateMembers(containerId)
     const children = siblingsByParent.get(containerId) ?? []
     if ((++work & 255) === 0) yield
     const isContainer = systemsById.has(containerId) || infraById.get(containerId)?.category === 'platform'
@@ -1180,7 +1233,7 @@ export function* prepareFloorGeometrySteps(
     // rather than growing over them - an agent assigning a batch of files to
     // a system used to push that system on top of the next one.
     const containerParent = parentById.get(containerId) ?? null
-    const siblingRects = layoutsById.has(containerId) ? siblingRectsOf(containerId) : []
+    const siblingRects = siblingRectsOf(containerId)
     let fitted = fitFrameAmongSiblings(
       container, childFrames, insetsOf(containerId).right, siblingRects,
       containerParent ? FRAME_ITEM_GAP : FRAME_ROOT_GAP,
@@ -1272,42 +1325,8 @@ export function* prepareFloorGeometrySteps(
     }
   }
 
-  // After review, inferred repository frames may still hold unmapped files.
-  // Place those frames around the reviewed geometry using their fitted sizes.
-  const rootIds = siblingsByParent.get(null) ?? []
-  const repositoryIds = rootIds.filter(id => systemsById.get(id)?.inferredRepository)
-  if (repositoryIds.length > 0) {
-    const repositorySet = new Set(repositoryIds)
-    const boundsOf = (id: string) => {
-      const { x, y, width, height, scale } = geometryById.get(id)!
-      return { x, y, width: width * scale, height: height * scale }
-    }
-    const overlaps = (a: ReturnType<typeof boundsOf>, b: ReturnType<typeof boundsOf>) =>
-      a.x < b.x + b.width && a.x + a.width > b.x &&
-      a.y < b.y + b.height && a.y + a.height > b.y
-    const occupied = rootIds.filter(id => !repositorySet.has(id)).map(boundsOf)
-    const repositories = repositoryIds.map(id => ({ id, ...boundsOf(id) }))
-    const unobstructed = new Set(repositories.filter(rect =>
-      !occupied.some(other => overlaps(rect, other)) &&
-      !repositories.some(other => other !== rect && overlaps(rect, other))
-    ))
-    occupied.push(...unobstructed)
-    for (const rect of repositories) {
-      if ((++work & 255) === 0) yield
-      if (unobstructed.has(rect)) continue
-      if (!occupied.some(other => overlaps(rect, other))) {
-        occupied.push(rect)
-        continue
-      }
-      const options = { baseGap: FRAME_ROOT_GAP }
-      const position = placeNearest(rect, occupied, { ...options, preferred: rect })
-        ?? placeIncoming(rect, occupied, options)
-      geometryById.set(rect.id, { ...geometryById.get(rect.id)!, ...position })
-      if (generatedPlacements.has(rect.id)) generatedPlacements.set(rect.id, { parentId: null, ...position })
-      resizedContainerIds.add(rect.id)
-      occupied.push({ ...rect, ...position })
-    }
-  }
+  // The top level last, once every frame has its final size.
+  yield* separateMembers(null)
 
   const depthById = new Map<string, number>()
   const worldScaleById = new Map<string, number>()

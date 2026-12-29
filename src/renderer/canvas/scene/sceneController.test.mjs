@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 const input = (count = 1) => ({ systems: [], infraNodes: [], dependencies: [], placements: new Map(),
   files: Array.from({ length: count }, (_, i) => ({ id: String(i), systemId: null, positionX: 1 + i * 300, positionY: 20, width: 220, height: 110 })),
   layouts: Array.from({ length: count }, (_, i) => ({ nodeId: String(i), parentNodeId: null, positionX: 1 + i * 300, positionY: 20, width: 220, height: 110, scale: 1, interiorScale: 1 })) })
-const prepare = data => prepareFloorGeometry(data.systems, data.files, data.infraNodes, data.dependencies, data.layouts, data.placements)
+const prepare = data => prepareFloorGeometry(data.systems, data.files, data.infraNodes, data.dependencies, data.layouts, data.placements, [], undefined, undefined, undefined, data.separateOverlaps)
 
 test('Floor nesting fits unplaced systems around their contents and keeps that geometry on refresh', () => {
   const system = (id, parentId = null) => ({ id, parentId, positionX: 0, positionY: 0 })
@@ -96,6 +96,78 @@ test('Floor clears overlap between reviewed systems and inferred repository fram
     return { ...row, positionX: x, positionY: y }
   })
   assert.equal(prepare(inputFor(saved, true)).resizedContainerIds.size, 0)
+})
+
+const overlapping = prepared => {
+  const pairs = []
+  for (const siblings of prepared.siblingsByParent.values()) for (const [index, a] of siblings.entries()) for (const b of siblings.slice(index + 1)) {
+    const [A, B] = [a, b].map(id => prepared.geometryById.get(id))
+    if (A.x + A.width * A.scale - B.x > 0.5 && B.x + B.width * B.scale - A.x > 0.5 &&
+      A.y + A.height * A.scale - B.y > 0.5 && B.y + B.height * B.scale - A.y > 0.5) pairs.push(`${a} ${b}`)
+  }
+  return pairs
+}
+const row = (nodeId, positionX, positionY, width, height, parentNodeId = null, placedBy = 'auto', updatedAt = 1) =>
+  ({ nodeId, nodeType: 'system', parentNodeId, positionX, positionY, width, height, scale: 1, interiorScale: 1, placedBy, updatedAt })
+const system = (id, parentId = null) => ({ id, parentId, positionX: 0, positionY: 0, width: null, height: null, source: 'agent' })
+const floor = (systems, files, rows, placements = new Map()) => numericGeometryInput(systems, files, [], [], rows, placements, [], true, true)
+const file = (id, systemId) => ({ id, systemId, positionX: 0, positionY: 0, width: null, height: null })
+
+test('systems an agent adds one after another each get their own place, whatever order their ids sort in', () => {
+  const rows = [row('b-saved', 0, 0, 1200, 900)]
+  const placements = new Map()
+  // The spot given to `z` is taken when `m` and then `a`, which sort before it, look for theirs.
+  for (const ids of [['z'], ['z', 'm'], ['z', 'm', 'a']]) {
+    const data = floor([system('b-saved'), ...ids.map(id => system(id))], [], rows, placements)
+    // Without the final separation: the places themselves must differ.
+    const prepared = prepare({ ...data, separateOverlaps: false, placements })
+    assert.deepEqual(overlapping(prepared), [])
+  }
+})
+
+test('a system Ambio has not saved yet does not grow over its neighbours as files arrive', () => {
+  const rows = [row('home', 0, 0, 1200, 900), row('below', 1296, 500, 1200, 900)]
+  const placements = new Map([['new', { parentId: null, x: 1296, y: 0 }]])
+  const files = Array.from({ length: 20 }, (_, index) => file('f' + index, 'new'))
+  const prepared = prepare({ ...floor([system('home'), system('below'), system('new')], files, rows, placements), separateOverlaps: false, placements })
+  assert.deepEqual(overlapping(prepared), [])
+})
+
+test('a saved map with overlapping systems is separated at every level, once, moving as little as it can', () => {
+  const systems = [system('colonist'), system('saving'), system('shelter'), system('farming'), system('far'), system('format', 'saving'), system('contents', 'saving')]
+  const rows = [
+    row('colonist', -103, 2381, 1988, 1262), row('saving', 1688, 1400, 1096, 1414), row('shelter', 1688, 1400, 476, 523),
+    row('farming', 1688, 1400, 832, 682), row('far', 6000, 0, 800, 600),
+    row('format', 476, 60, 476, 513, 'saving'), row('contents', 144, 548, 940, 800, 'saving'),
+  ]
+  const prepared = prepare(floor(systems, [], rows))
+  assert.deepEqual(overlapping(prepared), [])
+  assert.equal(prepared.geometryById.get('colonist').x, -103, 'the largest keeps its place')
+  assert.ok(!prepared.resizedContainerIds.has('far') && !prepared.resizedContainerIds.has('colonist'))
+  const saved = rows.map(before => {
+    const { x, y, width, height, interiorScale } = prepared.geometryById.get(before.nodeId)
+    return { ...before, positionX: x, positionY: y, width, height, interiorScale }
+  })
+  const again = prepare(floor(systems, [], saved))
+  assert.equal(again.resizedContainerIds.size, 0, 'nothing moves the next time')
+})
+
+test('a map with no saved layout puts nothing on top of a large system', () => {
+  const systems = [system('commerce'), ...['orders', 'carts', 'prices', 'stock'].map(id => system(id, 'commerce')), system('storage'), system('web')]
+  const files = systems.flatMap(({ id }) => id === 'commerce' ? [] : Array.from({ length: 6 }, (_, index) => file(id + index, id)))
+  assert.deepEqual(overlapping(prepare(floor(systems, files, []))), [])
+})
+
+test('what you placed keeps its place, unless it lies under the title of its system', () => {
+  const systems = [system('a'), system('b')]
+  const files = [file('title', 'b'), file('first', 'b')]
+  const rows = [row('a', 0, 0, 3000, 2000), row('b', 2900, 0, 500, 400, null, 'hand'),
+    { ...row('title', 0, 0, 220, 110, 'b', 'hand'), nodeType: 'file' }, { ...row('first', 12, 60, 220, 110, 'b'), nodeType: 'file' }]
+  const prepared = prepare(floor(systems, files, rows))
+  assert.deepEqual(overlapping(prepared), [])
+  assert.equal(prepared.geometryById.get('b').x, 2900)
+  assert.equal(prepared.geometryById.get('first').x, 12)
+  assert.ok(prepared.geometryById.get('title').y >= 12)
 })
 
 test('numeric extraction matches frozen output from the pre-refactor layout', () => {

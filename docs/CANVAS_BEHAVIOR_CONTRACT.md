@@ -624,8 +624,16 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Source Control can locate an existing repository frame on the Floor.
   Opening a repository row shows Source Control for that checkout while the
   shared Floor continues to show the project.
-  The Floor repairs overlaps by moving automatic top-level repository frames
-  into free space, preserving reviewed frame positions and file ownership.
+- No two members of one frame overlap on the Floor, at any level (Max,
+  2026-12-26: "I should never see systems overlapping"). A place already given
+  to a node that is not saved yet counts as taken, and one that outgrew its
+  place finds another. Whatever overlaps all the same, such as a map saved that
+  way, is separated when it is next drawn, and saved: members that overlap
+  nothing never move; of those that do, what you placed stays first (the latest
+  of two), then the larger, then a card lying under its frame's title, then
+  automatic repository frames, and the others go to the nearest free place.
+  It runs innermost first, so a frame is fitted around where its members ended
+  up. Notes may lie on what they are about. (`separateOverlappingSteps`.)
 - Drop preview translation affects the visual shell, not the logical React
   Flow frame or interaction chrome.
 - Systems support custom colors (`systems.color`, editable in Properties, the

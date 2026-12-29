@@ -1,7 +1,7 @@
 // A stand-in Claude Code for background-tasks.spec.ts. Its first message starts
 // two commands in the background; the file "finish" ends one of them, which
 // makes it speak by itself. It also keeps a to-do list, which only its first
-// reply touches.
+// reply touches. Asked to work until its usage runs out, it stops mid-turn.
 const fs = require('node:fs')
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('2.1.322 (Claude Code)'); process.exit(0) }
@@ -36,6 +36,19 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     return
   }
   if (message.type !== 'user') return
+  const asked = JSON.stringify(message.message.content)
+  if (asked.includes('Continue where you left off')) return say('Back to it, and done.')
+  if (asked.includes('until your usage runs out')) {
+    out({ type: 'assistant', session_id: session, parent_tool_use_id: null, message: { content: [{ type: 'thinking', thinking: 'Working out which rooms count as indoors.' }] } })
+    call('look', 'Bash', { command: 'npm run rooms' }, {})
+    out({ type: 'assistant', session_id: session, parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'The rooms are sealed. Writing the shelter finder next.' }] } })
+    return setTimeout(() => {
+      const said = "You've hit your 5-hour limit, resets 7:50am (America/New_York)"
+      out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Math.floor(Date.now() / 1000) + 3600, rateLimitType: 'five_hour' } })
+      out({ type: 'assistant', session_id: session, parent_tool_use_id: null, message: { content: [{ type: 'text', text: said }] } })
+      out({ type: 'result', subtype: 'success', is_error: true, result: said, session_id: session })
+    }, 3000)
+  }
   if (tasks.size) return say('Heard you while they run.')
   const steps = [['Read how sessions are saved', 'Reading how sessions are saved'], ['Move every caller over to the new session store', 'Moving every caller over to the new session store'], ['Run the checks', 'Running the checks']]
   steps.forEach(([subject, activeForm], index) => call(`new-${index}`, 'TaskCreate', { subject, description: subject, activeForm }, { task: { id: String(index + 1), subject } }))

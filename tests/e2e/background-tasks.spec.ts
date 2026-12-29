@@ -184,6 +184,23 @@ test('background tasks outlive the reply, let the conversation go on, and report
     await expect(inbox.getByText('A background task was stopped: npm run dev')).toBeVisible()
     await expect(inbox.locator('.ambio-turn__working-summary[data-live="true"]')).toHaveCount(0)
     await page.screenshot({ path: 'test-results/background-tasks-done.png' })
+
+    // Out of usage mid-turn: what it did folds away, and one line says so.
+    await send('Keep going until your usage runs out.')
+    const cut = inbox.locator('.ambio-turn').last()
+    await expect(cut.getByText('Working out which rooms count as indoors.')).toBeVisible({ timeout: 30_000 })
+    await expect(cut.getByText(/is out of usage\. It resets at/)).toBeVisible({ timeout: 30_000 })
+    await expect(cut.locator('summary').first()).toHaveText(/^Worked for .+, 1 step$/)
+    await expect(cut.getByText('Writing the shelter finder next.')).toBeHidden()
+    await expect(inbox.getByText(/hit your 5-hour limit/)).toHaveCount(0)
+    await page.screenshot({ path: 'test-results/usage-limit-folded.png' })
+    // It continues as a turn of its own, under a line that says why: nobody wrote that message.
+    await cut.getByRole('button', { name: 'Continue now' }).click()
+    await expect(inbox.getByText('Back to it, and done.').first()).toBeVisible({ timeout: 30_000 })
+    await expect(inbox.getByText('Continued where it left off after running out of usage.')).toBeVisible()
+    await expect(inbox.locator('.ambio-inbox__user')).toHaveCount(3)
+    await expect(inbox.getByText(/finished without replying/)).toHaveCount(0)
+    await page.screenshot({ path: 'test-results/usage-limit-continued.png' })
   } finally {
     await app.close()
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })

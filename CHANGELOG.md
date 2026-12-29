@@ -11,6 +11,11 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Systems no longer overlap.** Systems an agent adds one after another, or that grow as files arrive, each keep a place of their own. A map that already has overlapping systems or files is put right when you open it.
+- **Running out of usage closes the turn.** What the agent did folds into its Worked for line, with one line saying when usage resets. When it continues, that is a new turn. The phone gets this with its next update.
+
 ## [0.2.11] - 2026-12-29
 
 ### New

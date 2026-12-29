@@ -19,7 +19,7 @@ import { AnswerRecord } from './PinnedQuestion'
 import { saidRequest, turnNotice } from '../../shared/agentSessions'
 import { AgentLetter, TurnNotice } from './SessionLinks'
 import { useNow } from './ui/useNow'
-import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, thinkingSince, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
+import { answeredInTurn, betweenSteps, deliveryWorkItems, elapsed, errorLine, stepGroup, stepLabel, stepView, tasksReturned, thinkingMark, thinkingSince, turnEnding, turnFolds, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import type { BackgroundTask } from '../../shared/backgroundTasks'
 import '../styles/agentTurn.css'
 
@@ -258,6 +258,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
   // A clock, so a long turn reads as alive or as stuck instead of as nothing.
   const now = useNow(working)
   const hasAnswer = !!answer
+  const folds = turnFolds(hasAnswer, ending)
   const [answerMode, setAnswerMode] = useState<'pending' | 'reveal' | 'ready'>(working ? 'pending' : 'ready')
   const focus = useContext(FileStepFocusContext)
   const fold = useRef<HTMLDetailsElement>(null)
@@ -265,7 +266,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
   // The saved reply can arrive before the final activity snapshot. Keep
   // unclassified trailing prose out of the disclosure until it closes.
   const finished = useContext(FinishedTasksContext)
-  const work = turnWork(items, { answer: answer?.text, ending, teamTasks: new Set(finished.keys()), settling: working || answerMode === 'pending' && (completed || hasAnswer) })
+  const work = turnWork(items, { answer: answer?.text, ending, teamTasks: new Set(finished.keys()), settling: working || answerMode === 'pending' && (completed || folds) })
   const containsFocus = work.some(item => isFocusedStep(item, focus))
   useLayoutEffect(() => {
     if (!working) return
@@ -274,7 +275,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
   }, [working])
   useEffect(() => { if (containsFocus && fold.current) fold.current.open = true }, [focus, containsFocus])
   useLayoutEffect(() => {
-    if (working || !hasAnswer || answerMode !== 'pending') return
+    if (working || !folds || answerMode !== 'pending') return
     const disclosure = fold.current
     const body = foldBody.current
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -291,7 +292,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
       { duration: 220, easing: 'ease-out', fill: 'forwards' })
     void collapse.finished.then(finish, () => {})
     return () => { collapse.cancel(); body.style.removeProperty('overflow') }
-  }, [working, hasAnswer, answerMode])
+  }, [working, folds, answerMode])
   const took = startedAt ? elapsed((working ? now : lastAt ?? startedAt) - startedAt) : ''
   // Since when it has said nothing new: the last event's time, or when its items last changed here.
   const newest = items.at(-1)
@@ -308,7 +309,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
   // live contents to fold closed instead of disappearing on completion.
   const hasWork = work.length > 0 || !!footer
   const still = !working && !!background?.count
-  const showDisclosure = working || still || (hasWork || hasAnswer && answerMode === 'pending') && (hasAnswer || answerMode === 'pending')
+  const showDisclosure = working || still || (hasWork || hasAnswer && answerMode === 'pending') && (folds || answerMode === 'pending')
   // As a question names it, without how it was started ("Claude Code CLI").
   const heard = clientId ? agentName(clientId) : agent.replace(/ CLI$/, '')
   // Something always says what it is doing, also when no step does.
@@ -331,7 +332,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
         {between && <p className="ambio-turn__starting" data-live="true">{between}</p>}
         {footer && <div className="ambio-turn__footer">{footer}</div>}
       </div>
-    </details> : !hasAnswer && <AgentWork items={work} agent={heard} rootPath={rootPath} mapLinks={mapLinks} />}
+    </details> : !folds && <AgentWork items={work} agent={heard} rootPath={rootPath} mapLinks={mapLinks} />}
     {/* What the person answered mid-turn stays in sight when the work folds away. */}
     {!working && answerMode !== 'pending' && answeredInTurn(items, answer?.text).map(({ answer: given, said }) => <div key={given.id} className="ambio-turn__answered">
       <AnswerRecord answer={given} agent={heard} />{said && <AgentMessageContent text={said} mapLinks={mapLinks} />}

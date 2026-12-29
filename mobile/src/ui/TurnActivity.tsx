@@ -195,8 +195,8 @@ interface Props {
   client: string
   start?: number
   end?: number
-  /** Its answer follows, so its work folds away above it. */
-  answered?: boolean
+  /** What it did folds away: its answer follows, or it ran out of usage (turnFolds). */
+  folds?: boolean
   images?: ReplyImages
   rootPath?: string
   work?: WorkItem[]
@@ -214,14 +214,14 @@ interface Props {
 /**
  * The agent's name, then its work as on the desktop (AgentTurn.tsx): open
  * while it works, with what it thinks and says in the clear and its tool
- * calls grouped between, then folded above the answer.
+ * calls grouped between, then folded above the answer or the usage line.
  */
-export function TurnActivity({ client, start, end, answered, rootPath, images, work = [], waiting, compacting, onMenu, background, marks, old = false }: Props) {
+export function TurnActivity({ client, start, end, folds, rootPath, images, work = [], waiting, compacting, onMenu, background, marks, old = false }: Props) {
   const palette = usePalette()
   const working = end === undefined
-  // What the person chose holds until the turn ends; then it folds, or stays open when there is no answer to read.
+  // What the person chose holds until the turn ends; then it folds, or stays open when how it ended needs reading.
   const [chosen, setChosen] = useState<{ working: boolean; open: boolean }>()
-  const open = chosen?.working === working ? chosen.open : !answered
+  const open = chosen?.working === working ? chosen.open : !folds
   const wanted = marks?.current?.part === 'step' ? marks.current.row : undefined
   useEffect(() => { if (wanted) setChosen({ working, open: true }) }, [wanted, working])
   const still = working ? 0 : background?.count ?? 0

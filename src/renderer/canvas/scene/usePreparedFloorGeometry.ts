@@ -20,7 +20,7 @@ export interface FloorModel {
   incomingParents?: Map<string, string>
   sheetHomes?: Map<string, SheetHome>
   sheetPlaced?: Set<string>
-  repairRepositoryOverlaps?: boolean
+  separateOverlaps?: boolean
   sizeUnplacedSystems?: boolean
   /** Defined for sheets, even when empty: incoming authored proposals can
    * compress live context that also needs its final body clearance restored. */
@@ -50,7 +50,7 @@ export function usePreparedFloorGeometry(controller: SceneController, channel: s
     void (async () => {
       const finishNumeric = beginPerfStage('scene.numeric-input')
       let numeric: FloorGeometryInput
-      try { numeric = await runSceneSteps(numericGeometryInputSteps(input.systems, input.files, input.infraNodes, input.dependencies, input.layouts, placements, input.notes, input.repairRepositoryOverlaps, input.sizeUnplacedSystems), abort.signal) }
+      try { numeric = await runSceneSteps(numericGeometryInputSteps(input.systems, input.files, input.infraNodes, input.dependencies, input.layouts, placements, input.notes, input.separateOverlaps, input.sizeUnplacedSystems), abort.signal) }
       finally { finishNumeric() }
       if (input.incomingParents?.size) numeric.incomingParents = input.incomingParents
       if (input.sheetHomes?.size) { numeric.sheetHomes = input.sheetHomes; numeric.sheetPlaced = input.sheetPlaced }

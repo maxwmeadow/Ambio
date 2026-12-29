@@ -794,6 +794,24 @@ test('a host holding nothing stays in the sidebar until it is shown on the map',
   await openDrawer(page, 'Drawings')
 })
 
+test('systems a map saved on top of each other are moved apart and saved that way', async () => {
+  const before = await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const rows = store.getState().floorLayouts
+    const canvas = rows.find((row: any) => row.nodeId === 'sys_canvas')
+    store.setState({ floorLayouts: rows.map((row: any) => row.nodeId === 'sys_daemon' ? { ...row, positionX: canvas.positionX + 40, positionY: canvas.positionY + 40, placedBy: 'auto' } : row) })
+    return rows
+  })
+  const overlapping = () => page.evaluate(() => {
+    const roots = (window as any).__ambioGraphStore.getState().floorLayouts.filter((row: any) => !row.parentNodeId && row.nodeType === 'system')
+    return roots.flatMap((a: any, index: number) => roots.slice(index + 1).filter((b: any) =>
+      a.positionX + a.width * a.scale > b.positionX + 0.5 && b.positionX + b.width * b.scale > a.positionX + 0.5 &&
+      a.positionY + a.height * a.scale > b.positionY + 0.5 && b.positionY + b.height * b.scale > a.positionY + 0.5).map((b: any) => `${a.nodeId} ${b.nodeId}`))
+  })
+  await expect.poll(overlapping).toEqual([])
+  await page.evaluate(floorLayouts => (window as any).__ambioGraphStore.setState({ floorLayouts }), before)
+})
+
 test('a drop on a closed system lands in it, not in a system folded away inside it', async () => {
   const parentOf = (id: string) => page.evaluate(nodeId => {
     const store = (window as any).__ambioGraphStore.getState()

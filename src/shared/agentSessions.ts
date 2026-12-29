@@ -5,6 +5,7 @@
  */
 import { answersLine, questionAnswers } from './agentQuestions.ts'
 import { isTaskWake } from './backgroundTasks.ts'
+import { isResumeMessage } from './agentResume.ts'
 import { forkedRequest } from './conversationFork.ts'
 import { readLeadMessage } from './teamTasks.ts'
 
@@ -79,8 +80,9 @@ export function sessionNewsLine(text: string): string {
   return sessionNewsItems(text).map(item => `Update from ${item.title}: ${sessionNewsWords(item)}.`).join(' ') || 'Update from another session.'
 }
 
-/** A turn nobody wrote, as the one line that says what began it: a finished background task, or news from other sessions. */
-export const turnNotice = (text: string): string | undefined => isTaskWake(text) ? text : isSessionNews(text) ? sessionNewsLine(text) : undefined
+/** A turn nobody wrote, as the one line that says what began it: a finished background task, a usage reset, or news from other sessions. */
+export const turnNotice = (text: string): string | undefined => isTaskWake(text) ? text
+  : isResumeMessage(text) ? 'Continued where it left off after running out of usage.' : isSessionNews(text) ? sessionNewsLine(text) : undefined
 
 /** What was said in a message, without what Ambio put around it. `lead`: a team's lead wrote it, to the agent doing its task. */
 export function saidRequest(text: string): { text: string; forked: boolean; from?: SessionSender; lead?: { tookOver?: string } } {

@@ -10,6 +10,7 @@ import { clashBranch, clashBrief } from '../../shared/mapClash'
 import { apiBranchMaps } from '../canvas/branchMapApi'
 import { CHAT_CONTEXT_MARK, chatMessageAnswer, chatRequest, type ChatConversation, type ChatMessage, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
 import { characters, CHAT_INPUT_LIMIT } from '../../shared/messageLimits'
+import { isResumeMessage } from '../../shared/agentResume'
 import { AgentTurnCard } from './AgentTurn'
 import { chatPartTimes, chatWorkItems, thinkingSince, type WorkItem } from '../../shared/turnPresentation'
 
@@ -224,7 +225,10 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       const working = chat.running && (state === 'working' || state === 'waiting') && current
       const stopped = !!turn.user?.stopped || (current && state === 'interrupted' && !snapshot.conversation.error)
       const lastReply = turn.replies.at(-1)
-      const answer = !stopped && (!current || state === 'idle') ? chatMessageAnswer(lastReply) : ''
+      // Out of usage is not an error: it says when it resets, and Ambio continues then, as a turn of its own.
+      const limit = current && state === 'failed' && snapshot.conversation.failure?.class === 'usage_limit' ? snapshot.conversation.failure : undefined
+      const ranOut = !!limit || isResumeMessage(textOf(turns[index + 1]?.user))
+      const answer = !stopped && !ranOut && (!current || state === 'idle') ? chatMessageAnswer(lastReply) : ''
       const lastAt = lastReply?.completedAt ?? lastReply?.createdAt
       const items = chatWorkItems(turn.replies.flatMap(reply => reply.parts))
       const details = order?.reply && agentTurnDetails({ message: order, workspaceId, currentSheet: useSheetStore.getState().sheets.find(item => item.id === order.sheetId) })
@@ -236,9 +240,10 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
         {said && !given && !(said.lead?.tookOver && index > 0) && !isTeamWake(said.text) && !turnNotice(said.text) && (said.from || said.lead
           ? <AgentLetter text={said.text} from={said.from} tools={<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} />} />
           : <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}{said.forked && <span className="ambio-inbox__turn-plan">Forked</span>}<MessageTools text={said.text} what="message" onFork={onFork ? () => forkAt(index, true) : undefined} /></span><p>{said.text}</p></div>)}
-        {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
+        {(working || stopped || limit || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} thinkingAt={thinkingSince(chatPartTimes(turn.replies.flatMap(reply => reply.parts)))} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined}
-          answeredAt={answer ? lastAt : undefined} onFork={onFork && answer ? () => forkAt(index) : undefined} footer={details} />}
+          answeredAt={answer ? lastAt : undefined} onFork={onFork && answer ? () => forkAt(index) : undefined} footer={details}
+          ending={ranOut ? { tone: 'usage', text: `${agentLabel} ran out of usage.` } : undefined} status={limit ? <ChatUsageLimit failure={limit} workspaceId={snapshot.conversation.workspaceId} conversationId={snapshot.conversation.id} /> : undefined} />}
         {order && <>
           {!stopped && <div className="ambio-inbox__meta"><span className={`ambio-inbox__status ambio-inbox__status--${order.status}`}>{inboxStatus(order)}</span></div>}
           {order.codeChecks && order.codeChecks.length > 0 && <WorkOrderCodeChecks checks={order.codeChecks} />}
@@ -256,8 +261,6 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       </div>
     </section>)}
     {snapshot.questions.map(item => <QuestionCard key={item.id} item={item} conversationId={snapshot.conversation.id} fail={chat.fail} done={chat.answered} />)}
-    {/* Out of usage is not an error: it says when it resets, and Ambio continues then. */}
-    {state === 'failed' && snapshot.conversation.failure?.class === 'usage_limit' && <ChatUsageLimit failure={snapshot.conversation.failure} workspaceId={snapshot.conversation.workspaceId} conversationId={snapshot.conversation.id} />}
     {/* Working shows on the turn itself; this is for a turn waiting on the person or one that did not finish. */}
     {(state === 'waiting' || state === 'failed' && snapshot.conversation.failure?.class !== 'usage_limit' || state === 'interrupted' && snapshot.conversation.error) && <div className="ambio-chat__status" role="status">
       <span className={chat.running ? 'ambio-chat__pulse' : ''} />

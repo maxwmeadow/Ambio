@@ -1037,7 +1037,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const geometryDependencies = useMemo(() => unplacedFloor ? floorDependencies : NO_GEOMETRY_DEPENDENCIES, [unplacedFloor, floorDependencies])
   const floorPlacementsRef = useRef(new Map<string, GeneratedPlacement>())
   const floorModel = useMemo<FloorModel | null>(() => deferCanvasMaterialization || systems.length + structuralFiles.length + infraNodes.length + canvasNotes.floorGeometryNotes.length === 0 ? null : {
-    repairRepositoryOverlaps: !isolatedScene,
+    separateOverlaps: !isolatedScene,
     sizeUnplacedSystems: !isolatedScene,
     systems, files: structuralFiles, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies: geometryDependencies, layouts: floorLayouts, incomingParents: hostingParents, scope: `${sceneProjectId}:floor`,
   }, [systems, structuralFiles, infraNodes, canvasNotes.floorGeometryNotes, geometryDependencies, floorLayouts, hostingParents, sceneProjectId, deferCanvasMaterialization, isolatedScene])

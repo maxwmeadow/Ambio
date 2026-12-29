@@ -31,3 +31,5 @@ export interface ResumeState {
 
 /** The message that continues a conversation after its usage reset. */
 export const RESUME_MESSAGE = 'Continue where you left off. Your previous turn stopped because you ran out of usage; it has reset now.'
+
+export const isResumeMessage = (text: string | undefined) => text === RESUME_MESSAGE

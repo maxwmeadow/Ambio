@@ -3,7 +3,7 @@ import type { FloorGeometryInput } from './sceneGeometry'
 const systemFields = ['id', 'parentId', 'positionX', 'positionY', 'width', 'height', 'inferredRepository', 'autoSize'] as const
 const fileFields = ['id', 'systemId', 'positionX', 'positionY', 'width', 'height'] as const
 const infraFields = ['id', 'category', 'positionX', 'positionY'] as const
-const layoutFields = ['nodeId', 'parentNodeId', 'positionX', 'positionY', 'width', 'height', 'scale', 'interiorScale'] as const
+const layoutFields = ['nodeId', 'parentNodeId', 'positionX', 'positionY', 'width', 'height', 'scale', 'interiorScale', 'placedBy'] as const
 export function sameGeometryInput(a: FloorGeometryInput, b: FloorGeometryInput): boolean {
   const steps = sameGeometryInputSteps(a, b)
   for (;;) { const result = steps.next(); if (result.done) return result.value }
@@ -20,7 +20,7 @@ export function* sameGeometryInputSteps(a: FloorGeometryInput, b: FloorGeometryI
       if ((++work & 255) === 0) yield
     }
   }
-  if (a.layouts.length !== b.layouts.length || a.placements.size !== b.placements.size) return false
+  if (!!a.separateOverlaps !== !!b.separateOverlaps || a.layouts.length !== b.layouts.length || a.placements.size !== b.placements.size) return false
   if ((a.incomingParents?.size ?? 0) !== (b.incomingParents?.size ?? 0)) return false
   for (const [id, parent] of a.incomingParents ?? []) {
     if (b.incomingParents?.get(id) !== parent) return false

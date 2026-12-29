@@ -64,7 +64,7 @@ self.onmessage = (event: MessageEvent<SceneMessage | QueryMessage | PrepareMessa
   if (message.op === 'prepare') {
     preparations.set(message.channel, message.token)
     const { input, channel, token, trace } = message
-    const steps = prepareFloorGeometrySteps(input.systems, input.files, input.infraNodes, input.dependencies, input.layouts, input.placements, input.notes, input.incomingParents, input.sheetHomes, input.sheetPlaced)
+    const steps = prepareFloorGeometrySteps(input.systems, input.files, input.infraNodes, input.dependencies, input.layouts, input.placements, input.notes, input.incomingParents, input.sheetHomes, input.sheetPlaced, input.separateOverlaps)
     let computeMs = 0
     const tick = () => {
       if (preparations.get(channel) !== token) return

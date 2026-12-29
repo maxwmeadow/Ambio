@@ -548,9 +548,8 @@ New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
 - ⬜ `agent-discovery-packaged-validation` **Validate client discovery in packaged Windows/macOS/Linux launches.** Check clean/installed machines, sparse PATH, custom and inaccessible locations, native/npm installs, extension/desktop-only installs, and persistence across upgrades. [Implementation and Windows fixture evidence](docs/testing/AGENT_DISCOVERY_WINDOWS.md); CLI authentication and actual model/MCP turns remain part of provider smoke validation. (2026-10-23, discovery correction)
 
 
-- ⬜ `floor-default-layout-overlap` **A map with no saved Floor layout places a large system over its neighbours (2026-11-16, found building the tutorial project).** Harbor without a layout drew Storage over Commerce: Commerce is sized for its four children but the next top-level system is placed as if Commerce were the usual size. Tidy Layout did not separate them. Normal projects save a layout in the mapping review, so this shows for maps an agent made without one; the tutorial generator saves its own layout to avoid it. Start: the Floor default placement in `src/renderer/canvas`.
-
 - ⬜ `canvas-e2e-six-failing` **Six canvas e2e tests fail on main (2026-11-16, found by the tutorial-tour session on Windows).** Proposal hierarchy review, source symbols in the code preview, nested proposal context, Delete on a sheet, setup mapping with an agent Ambio runs, and the editor/definitions test (canvas.spec.ts). Same six fail with and without the tour change.
+- ⬜ `file-saved-at-corner` **A file can be saved at (0, 0) of its system as placed by hand, under the title (2026-12-29, found in Max's map).** ShorelineHabitat.cs in Foliage Placement; the overlap repair moves it only when it covers something. Find the drop or undo that writes it. Start: `planCanvasDrop` in `src/renderer/canvas/dropPersistence.ts`.
 
 ---
 
@@ -692,6 +691,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-29 `no-overlap` Nothing overlaps on the Floor at any level: unsaved places count as taken, unsaved frames that grow look for room, and one separation pass (`separateOverlappingSteps`) repairs maps saved overlapping, replacing the repository-only repair. Checked on a copy of Max's map: 15 overlaps to none. Closes `floor-default-layout-overlap`. (`main`)
+- 2026-12-29 `usage-turn-folds` A turn that ran out of usage folds its work (`turnFolds`) above one usage line on desktop, phone and Ambio chat; the message that continues it is a notice. (`main`)
 - 2026-12-29 `held-session-open` A held Claude session stays open until Claude says it is idle (`session_state_changed`), so a reply to a finished task that starts another leaves a session the next message reaches; one that is closed with work left refuses a message instead of holding it at Starting, and a waiting message can be stopped. Messages between agents are drawn by `AgentLetter` on desktop and phone. (`main`)
 - 2026-12-29 `copied-project-pointer` A path written from the home folder (`~/...`, as Antigravity's steps show them) is a whole path, so files in a copy of the project are found on the map; an edit outside the project names its file. Codex's answer to a steered message is recorded after it (`steer`'s `taken`). (`main`)
 - 2026-12-29 `plan-approval` Approve all on a sheet and `edit_sheet` `approve` for a yes in the conversation, one transaction for additions, connections, moves and renames; blocking questions are cards; `/` commands anywhere in a message; messages between sessions no longer show their wrapping. (`main`)

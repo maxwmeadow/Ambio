@@ -7,9 +7,11 @@ export interface FramePlacementCandidate {
   /**
    * Persisted geometry must be registered before other authored positions,
    * and every authored position must be registered before an incoming node is
-   * packed into the remaining space.
+   * packed into the remaining space. A spot already given to a node that is
+   * not saved yet (2) is taken too, so it comes before the nodes that still
+   * need one (3): otherwise two that arrive one after the other share a spot.
    */
-  placementPriority: 0 | 1 | 2
+  placementPriority: 0 | 1 | 2 | 3
 }
 
 export function canPersistGeneratedFrame(
@@ -211,6 +213,65 @@ export function moveFrameClear(frame: FrameGeometry, siblings: readonly SiblingR
     },
   )
   return spot ? { ...frame, x: spot.x, y: spot.y } : frame
+}
+
+export interface SeparableRect extends SiblingRect {
+  id: string
+  /** Lower keeps its place first: what a person placed, then what Ambio did. */
+  rank: number
+  /** Within a rank, higher keeps its place. */
+  weight: number
+}
+
+/** Saved positions carry rounding; touching borders are not an overlap. */
+const OVERLAP_TOLERANCE = 0.5
+
+export function overlaps(a: SiblingRect, b: SiblingRect): boolean {
+  return a.x + a.width - b.x > OVERLAP_TOLERANCE && b.x + b.width - a.x > OVERLAP_TOLERANCE &&
+    a.y + a.height - b.y > OVERLAP_TOLERANCE && b.y + b.height - a.y > OVERLAP_TOLERANCE
+}
+
+/**
+ * The new places that leave no two members of one frame overlapping. Members
+ * that overlap nothing never move. Of those that do, the first by rank and
+ * weight keeps its place and the others go to the nearest place clear of
+ * everything. Placing with a gap and testing without one makes the result
+ * settled: running this on it again moves nothing.
+ */
+export function* separateOverlappingSteps(
+  members: readonly SeparableRect[],
+  gap: number,
+  within?: { left: number; top: number },
+): Generator<void, Map<string, { x: number; y: number }>, void> {
+  const moved = new Map<string, { x: number; y: number }>()
+  let work = 0
+  // Sweep left to right, so a large frame does not compare every pair.
+  const byLeft = [...members].sort((a, b) => a.x - b.x || a.id.localeCompare(b.id))
+  const contested = new Set<SeparableRect>()
+  for (let index = 0; index < byLeft.length; index++) {
+    const left = byLeft[index]
+    for (let next = index + 1; next < byLeft.length; next++) {
+      if ((++work & 255) === 0) yield
+      const right = byLeft[next]
+      if (right.x >= left.x + left.width) break
+      if (overlaps(left, right)) { contested.add(left); contested.add(right) }
+    }
+  }
+  if (contested.size === 0) return moved
+  const settled: SiblingRect[] = members.filter(member => !contested.has(member))
+  const order = [...contested].sort((a, b) => a.rank - b.rank || b.weight - a.weight || a.id.localeCompare(b.id))
+  for (const member of order) {
+    if ((++work & 15) === 0) yield
+    if (!settled.some(other => overlaps(member, other))) { settled.push(member); continue }
+    const spot = placeNearest(member, settled, {
+      baseGap: gap, preferred: { x: member.x, y: member.y },
+      bounds: within ? { x: within.left, y: within.top, width: Infinity, height: Infinity } : null,
+    })
+    if (!spot) { settled.push(member); continue }
+    settled.push({ ...spot, width: member.width, height: member.height })
+    moved.set(member.id, spot)
+  }
+  return moved
 }
 
 /**

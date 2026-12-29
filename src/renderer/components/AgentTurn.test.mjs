@@ -180,3 +180,11 @@ test('AgentRunTurn offers Try again on failed and sign-in turns, disables while 
   }))
   assert.doesNotMatch(usageHtml, />Try again</)
 })
+
+test('a turn that ran out of usage folds its work away; one that failed leaves it open to read', () => {
+  const items = [{ key: '1', kind: 'thinking', text: 'Weighing the rooms' }, { key: '2', kind: 'tool', text: 'Bash · npm test', status: 'completed' }]
+  const card = ending => renderToStaticMarkup(React.createElement(AgentTurnCard, { agent: 'Claude Code CLI', working: false, startedAt: 0, lastAt: 180_000, items, ending }))
+  const usage = card({ tone: 'usage', text: 'Claude Code CLI is out of usage.' })
+  assert.match(usage, /<details class="ambio-turn__fold">.*Worked for 3 min, 1 step.*Weighing the rooms.*<\/details>.*is out of usage\./s)
+  assert.doesNotMatch(card({ tone: 'failed', text: 'Claude Code CLI stopped.' }), /ambio-turn__fold"/)
+})
