@@ -17,6 +17,11 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **New systems get a colour.** Every system added to the map gets one, whoever adds it, instead of only those from mapping. Systems already on your map without one get theirs when you update.
+- **A team's agents start under their lead.** A task an agent hands out no longer appears as a nameless session first, and its pointer waits until the agent is running.
+- **Only running tools shimmer.** Thinking and Working… stand still, on the computer and, with its next update, the phone.
+- **A smaller project menu.** One line for each project, without its folder path.
+- **Colours come along when a branch's map is merged.** A colour changed on a branch used to block the merge.
 - **Your own approvals read as yours.** Allowing an agent to message or start a session now shows as "You allowed", and opens that session. It used to look like an update from another session.
 - **Notifications show wherever you are.** They no longer depend on the map: with it narrow, closed, or a setup screen in front, they keep their full width on top of the window. An agent's question moves there too when its pointer has no room to ask.
 - **Systems no longer overlap.** Systems an agent adds one after another, or that grow as files arrive, each keep a place of their own. A map that already has overlapping systems or files is put right when you open it.

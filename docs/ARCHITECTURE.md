@@ -629,9 +629,13 @@ two minutes for it. A top-level draft or proposed system may name a `host`, a
 platform infra node by id or name, stored as `host_ref_id` (nested systems
 drop it). A host holds what it deploys: what it builds, runs or serves.
 Each top-level system also gets a `color` at commit (`architecture_proposal_systems.color`):
-the agent's #rrggbb, or else the next `db.RootSystemColors` swatch no other
-root in the draft uses. Approval copies it to `systems.color`; nested systems
-store none and inherit shades on the Floor.
+the agent's #rrggbb, or else the least used `db.RootSystemColors` swatch.
+Approval copies it to `systems.color`; nested systems store none and inherit
+shades on the Floor. `system_colors.go` holds the one rule every path follows
+(`needsOwnColor`): creating or moving a system in a meaning batch gives it a
+color when nothing above it has one, journaled as `givenColors` so undo takes it
+back. A branch merge sets the merged map's colors exactly (`meaningColor`), and
+schema 27 colored existing maps once, the same on every branch.
 A status read of an open draft lists `unhosted`: each top-level system without
 a host whose files mostly sit in a host's `hosts` folders (the Floor's 60% rule,
 innermost host first), and a resend of a chunk under its chunkId may change
@@ -919,7 +923,10 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   `Team.tsx`, `RunningNow.tsx` and `ConversationRow.tsx`. Every one opens the
   task's own conversation. The host sends a task's summary with `delegation`
   (its lead, role, state and times), apart from `parentId`; `homeSections`
-  lists those under the lead. A `moved` delegation went on in another
+  lists those under the lead. A new task owns its conversation as soon as it has
+  an id (`TurnStart.created`), before its agent launches, so no list shows it as
+  a session of its own; it says Starting, and has no pointer on the map, until
+  the agent runs. A `moved` delegation went on in another
   conversation, which is the one listed. Settings → Teams is `AgentTeams.tsx`. Every
   Settings page starts with `SettingsHead` (`components/SettingsPage.tsx`) and
   takes its cards and group headings from `styles/settingsPages.css`.
@@ -2630,8 +2637,9 @@ derives all of it from the turn without extra relay events.
 On desktop, work items stream into the reply card while the agent works, then fold into a "Worked for …"
 disclosure (with usage and the run's output) above the answer. The same timeline
 opens automatically under Working while the agent runs. Thinking appears inline,
-adjacent tools share a disclosure, and single calls appear directly. The active
-thought or running tool shimmers. Ambio keeps unclassified trailing text until a
+adjacent tools share a disclosure, and single calls appear directly. Only a tool
+call or background command that still runs shimmers: thinking, Working… and the
+lines between steps stand still. Ambio keeps unclassified trailing text until a
 later step establishes it as an update or turn completion confirms it as the
 reply. The work disclosure keeps trailing prose out throughout its closing
 animation, including when saved replies arrive ahead of activity snapshots.

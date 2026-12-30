@@ -284,3 +284,55 @@ test('a conversation with one agent is handed to a team, and stays the same conv
     await expect(destination.group('Teams').filter({ hasText: 'Opus leads' })).not.toContainText('Starts a new conversation')
   })
 })
+
+/**
+ * A delegation is its lead's from the first moment: while its agent launches,
+ * it is a task under the lead that says so, never a session of its own, and no
+ * pointer stands on the map for an agent that is not there yet.
+ */
+test('a task whose agent is still launching sits under its lead and has no pointer', async () => {
+  test.setTimeout(90_000)
+  await withTeamApp(async ({ app, page }) => {
+    // The delegated turn's launch waits; the person's own turns do not.
+    await app.evaluate(() => {
+      const runtime = globalThis as any, answer = runtime.fetch
+      runtime.launch = new Promise<void>(resolve => { runtime.releaseLaunch = resolve })
+      runtime.fetch = async (input: string, init?: RequestInit) => {
+        const url = new URL(String(input))
+        const order = url.pathname === '/api/canvas/message' ? runtime.deliveryOrders[url.searchParams.get('messageId') ?? ''] : undefined
+        if (order?.note.startsWith('<ambio-task')) await runtime.launch
+        return answer(input, init)
+      }
+    })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+    await agentMenu(inbox).choose('team:team-e2e')
+    await agentMenu(inbox).close()
+    await page.getByRole('button', { name: /^Sessions/ }).first().click()
+    const sessions = page.getByRole('navigation', { name: 'Sessions in this project' })
+    // Every session the list ever shows at its top level.
+    await sessions.evaluate(list => {
+      const seen = (window as any).topRows = new Set<string>()
+      const look = () => list.querySelectorAll(':scope > ul > li > [data-session]').forEach(row => seen.add(row.getAttribute('data-session')!))
+      new MutationObserver(look).observe(list, { childList: true, subtree: true }); look()
+    })
+    const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+    await box.fill('Build the widget.')
+    await box.press('Enter')
+
+    const count = sessions.getByRole('button', { name: /^1 team task working, handed out by / })
+    await expect(count).toBeVisible({ timeout: 30_000 })
+    await count.click()
+    const row = sessions.getByRole('button', { name: /^Build the widget\. Executor\. Starting$/ })
+    await expect(row).toBeEnabled()
+    await page.waitForTimeout(2500) // the lists have read the new conversation by now
+    await expect(row).toBeVisible()
+    const cursors = () => page.evaluate(() => Object.keys((window as any).__ambioGraphStore.getState().agentCursors).length)
+    expect(await cursors()).toBeLessThanOrEqual(1)
+    await page.screenshot({ path: 'test-results/team-task-starting.png' })
+    await app.evaluate(() => (globalThis as any).releaseLaunch())
+    await expect(sessions.getByRole('button', { name: /^Build the widget\. Executor\. (Working|Done)/ })).toBeVisible({ timeout: 30_000 })
+    expect(await page.evaluate(() => (window as any).topRows.size)).toBe(1)
+  })
+})

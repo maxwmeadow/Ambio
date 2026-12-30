@@ -23,6 +23,8 @@ export interface Session {
   agentName: string
   color: string
   state: SessionState
+  /** Its message waits for its agent to launch. */
+  starting?: boolean
   /** Things waiting for the person: approvals and questions. */
   needs: number
   /** Questions it pinned and carries on without. */
@@ -52,6 +54,8 @@ export interface SessionInput {
   startedAt: number
   lastAt: number
   working: boolean
+  /** Its message waits for its agent to launch. */
+  starting?: boolean
   failed: boolean
   unread: boolean
   needs: number
@@ -90,7 +94,7 @@ export function buildSessions(
     const identity = agentIdentity(input.agent)
     return {
       id: input.id, title: input.title, agent: identity.id, agentName: identity.name, color: identity.color,
-      state: sessionState(input), needs: input.needs, questions: input.questions ?? 0, startedAt: input.startedAt, lastAt: input.lastAt,
+      state: sessionState(input), starting: input.starting, needs: input.needs, questions: input.questions ?? 0, startedAt: input.startedAt, lastAt: input.lastAt,
       parentId: input.parentId, asking: input.asking, team: input.team,
       pinned: choiceOf(input.id)?.rail === 'pinned',
       ...(checkout ? { rootId: checkout.rootId, branch: checkout.branch || undefined } : {}),
@@ -152,7 +156,7 @@ export function sessionSentence(session: Session, activity?: string): string {
 function stateSentence(session: Session, activity?: string): string {
   switch (session.state) {
     case 'needs-you': return session.asking ? `Waiting for you: ${session.asking}` : session.needs === 1 ? 'Needs you: 1 request waiting' : `Needs you: ${session.needs} requests waiting`
-    case 'working': return activity ? activity[0].toUpperCase() + activity.slice(1) : 'Working'
+    case 'working': return session.starting ? 'Starting' : activity ? activity[0].toUpperCase() + activity.slice(1) : 'Working'
     case 'failed': return 'Stopped with an error'
     case 'unread': return 'Reply ready'
     default: return 'Idle'

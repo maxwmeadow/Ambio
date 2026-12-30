@@ -691,6 +691,9 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-29 `system-colors` One rule colors every new top-level system (`system_colors.go`), schema 27 colors existing maps on all branches, and merges carry colors. (`main`)
+- 2026-12-29 `delegation-first-moment` A team's task owns its conversation before its agent launches (`TurnStart.created`), says Starting, and has no pointer until it runs; stopping one mid-launch holds. (`main`)
+- 2026-12-29 `quiet-thinking` Only running tools shimmer, on desktop and phone; the project menu is one line per project. (`main`)
 - 2026-12-29 `project-news` The desktop hears of finished turns and requests in projects that are not open, from the same source as the phone's alerts (`ConversationNews`): a notice, a system notification and marks in the project switcher. (`main`)
 - 2026-12-29 `card-answers` The person's late answer to a session card is shown as theirs and opens the session it is about, on desktop and phone. (`main`)
 - 2026-12-29 `chat-tidy` Team lists page by ten, nested sessions are ordered by activity, usage stops are one line with no repeated error and no continuation message, and queued and steered messages use the person's own card. Desktop and phone. (`main`)

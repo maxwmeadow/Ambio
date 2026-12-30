@@ -35,6 +35,8 @@ export interface TurnStart {
   where?: 'here' | 'worktree'
   access?: string
   team: { sessionId: string; taskId?: string }
+  /** A new conversation has its id, before anything is written in it. */
+  created?(threadId: string): void
 }
 
 export interface TeamHost {
@@ -445,7 +447,7 @@ export class TeamEngine {
     task.result = task.result ?? { outcome: 'stopped', summary: 'Stopped before it finished.', filesChanged: [] }
     if (attempt && attempt.state === 'working') {
       attempt.state = 'stopped'; attempt.endedAt = this.now()
-      await this.host.stop(session.workspaceId, attempt.threadId).catch(() => {})
+      if (attempt.threadId) await this.host.stop(session.workspaceId, attempt.threadId).catch(() => {})
     }
     this.persist(session.workspaceId)
   }
@@ -495,7 +497,8 @@ export class TeamEngine {
     const member = role.candidates[choice.index]
     const previous = task.attempts.at(-1)
     // A CLI backup continues the same conversation (and so its checkout); Ambio chat has its own.
-    const sameThread = previous && (previous.member.client === AMBIO_CHAT_CLIENT) === (member.client === AMBIO_CHAT_CLIENT) ? previous.threadId : undefined
+    const ran = task.attempts.findLast(attempt => !attempt.unstarted)
+    const sameThread = ran && (ran.member.client === AMBIO_CHAT_CLIENT) === (member.client === AMBIO_CHAT_CLIENT) ? ran.threadId : undefined
     const purpose = role.purpose.trim()
     const roleMessage = purpose ? `Role message:\n${purpose}` : ''
     const text = previous ? this.continuationBrief(task, previous, roleMessage) : leadMessage([
@@ -505,7 +508,7 @@ export class TeamEngine {
     ].filter(Boolean).join('\n\n'), task.brief)
     const attempt: TeamAttempt = { candidate: choice.index, member: structuredClone(member), threadId: sameThread ?? '', state: 'working', startedAt: this.now() }
     task.attempts.push(attempt)
-    task.state = 'working'; delete task.waitingUntil; task.updatedAt = this.now()
+    task.state = 'starting'; delete task.waitingUntil; task.updatedAt = this.now()
     this.persist(session.workspaceId)
     try {
       const started = await this.host.startTurn({
@@ -513,12 +516,20 @@ export class TeamEngine {
         where: task.isolation === 'worktree' ? 'worktree' : 'here',
         ...(this.accessFor(session, member) ? { access: this.accessFor(session, member) } : {}),
         team: { sessionId: session.id, taskId: task.id },
+        // The conversation is the task's before its agent launches, so it is never listed as a session of its own.
+        created: threadId => { attempt.threadId = threadId; this.persist(session.workspaceId) },
       })
       attempt.threadId = started.threadId
       if (started.runKey) attempt.runKey = started.runKey
       if (started.access) attempt.access = started.access
+      if ((task.state as TeamTask['state']) === 'starting') task.state = 'working'
+      // Stopped while it launched: there was no turn to stop until now.
+      else if ((task.state as TeamTask['state']) === 'stopped') await this.host.stop(session.workspaceId, attempt.threadId).catch(() => {})
     } catch (error) {
-      attempt.state = 'failed'; attempt.endedAt = this.now()
+      if (!sameThread) attempt.unstarted = true
+      attempt.endedAt = this.now()
+      if ((task.state as TeamTask['state']) === 'stopped') { this.persist(session.workspaceId); return }
+      attempt.state = 'failed'
       attempt.failure = { class: 'other', message: error instanceof Error ? error.message : String(error), retryable: false }
       // A member that could not start is skipped; the next one tries.
       this.persist(session.workspaceId)

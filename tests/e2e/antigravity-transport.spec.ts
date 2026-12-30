@@ -158,11 +158,11 @@ test('Antigravity uses its reported models, asks permission and finishes steered
     await expect(work).toHaveJSProperty('open', true)
     const thinking = work.locator('.ambio-turn__thinking').first()
     await expect(thinking).toContainText('The fixture needs one approved line')
-    await expect(thinking.locator('[data-live]')).toHaveCSS('animation-name', 'ambio-turn-shimmer')
+    // Thinking is shown, not run: it never shimmers, also as the newest item.
+    await expect(thinking.locator('.ambio-turn__thinking-body')).toHaveCSS('animation-name', 'none')
     fs.writeFileSync(`${activityGate}-think`, '')
     const command = activeTurn.locator('.ambio-turn__tool-name').filter({ hasText: 'fixture check' })
     await expect(command).toBeVisible()
-    await expect(thinking.locator('[data-live]')).toHaveCount(0)
     await expect(command).toHaveCSS('animation-name', 'ambio-turn-shimmer')
     await page.clock.setFixedTime(new Date(Date.now() + 120000))
     await expect(activeTurn.getByRole('status')).toHaveText(/Working for 2 min/)

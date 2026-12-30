@@ -30,12 +30,12 @@ new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
 )
 const { AgentTurnCard, AgentRunTurn } = module.exports
 
-test('working turns mark Working…, Starting…, active groups, and pending or running tools as live', () => {
+test('only active groups and pending or running tools are marked live', () => {
   const startingHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
     agent: 'Claude Code CLI', working: true, items: [],
   }))
-  assert.match(startingHtml, /class="ambio-turn__working-summary" data-live="true">Working…<\/span>/)
-  assert.match(startingHtml, /class="ambio-turn__starting" data-live="true">Starting…<\/p>/)
+  assert.match(startingHtml, /class="ambio-turn__working-summary">Working…<\/span>/)
+  assert.match(startingHtml, /class="ambio-turn__starting">Starting…<\/p>/)
 
   const pendingGroupHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
     agent: 'Claude Code CLI',
@@ -133,7 +133,7 @@ test('renders thinking and update entries without Thinking or Update label prefi
     ],
   }))
   assert.match(html, /class="ambio-turn__thinking"/)
-  assert.match(html, /class="ambio-turn__thinking-body" data-live="true">Checking layout first\.<\/div>/)
+  assert.match(html, /class="ambio-turn__thinking-body">Checking layout first\.<\/div>/)
   assert.match(html, /class="ambio-turn__update">Reading the frontend files\.<\/div>/)
   assert.doesNotMatch(html, />Thinking</)
   assert.doesNotMatch(html, />Update</)

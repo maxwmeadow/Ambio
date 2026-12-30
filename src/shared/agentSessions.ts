@@ -14,6 +14,8 @@ export interface SessionLink {
   id: string
   parentId: string
   startedAt: number
+  /** The agent it was started with. Absent from links an older Ambio kept. */
+  client?: string
 }
 
 const OPEN = '<ambio-session '

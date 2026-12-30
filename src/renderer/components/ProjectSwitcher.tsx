@@ -86,6 +86,9 @@ export function ProjectSwitcher({ workspaceId, projectName }: { workspaceId: str
   const news = markWords(elsewhere)
   const available = Array.isArray(projects) ? projects : []
   const others = available.filter(project => project.id !== workspaceId)
+  // A name says which project, unless two share it: then the folder it is in does.
+  const shared = (name: string) => available.filter(project => project.name === name).length > 1
+  const folderOf = (path: string) => path.split(/[\\/]+/).filter(Boolean).at(-2) ?? path
   return <>
     <button ref={trigger} type="button" className="ambio-project-button"
       title={news ? `${projectName}. In other projects: ${news}` : projectName} aria-label={`Switch project, ${projectName}${news ? `. In other projects: ${news}` : ''}`} aria-haspopup="dialog"
@@ -93,15 +96,14 @@ export function ProjectSwitcher({ workspaceId, projectName }: { workspaceId: str
       <span>Project{news && <Dot mark={elsewhere} />}</span>
       <strong>{projectName}</strong>
     </button>
-    <div ref={panel} id={panelId} className="ambio-project-switcher" role="dialog" aria-labelledby={`${panelId}-title`} tabIndex={-1}>
-      <h2 id={`${panelId}-title`}>Switch project</h2>
+    <div ref={panel} id={panelId} className="ambio-project-switcher" role="dialog" aria-label="Switch project" tabIndex={-1}>
       <div className="ambio-project-switcher__list">
         {others.map(project => {
           const mark = marks.get(project.id)
           return <button type="button" key={project.id} title={project.rootPath} onClick={() => {
           close()
           requestOpenRecent(project.id)
-        }}><span><strong>{project.name}</strong><small>{project.rootPath}</small></span>{mark && <em><Dot mark={mark} />{markWords(mark)}</em>}</button>
+        }}><strong>{project.name}</strong>{shared(project.name) && <small>{folderOf(project.rootPath)}</small>}{mark && <em><Dot mark={mark} />{markWords(mark)}</em>}</button>
         })}
         {projects === 'loading' && <p role="status">Loading projects…</p>}
         {projects === 'error' && <p role="status">Could not load projects.</p>}

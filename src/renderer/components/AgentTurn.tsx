@@ -70,7 +70,7 @@ function TimelineEntry({ item, agent, rootPath, working, mapLinks }: { item: Wor
   switch (item.kind) {
     case 'tool': return <ToolLine item={item} rootPath={rootPath} revealed working={working} />
     case 'thinking': return <div className="ambio-turn__thinking">
-      <div className="ambio-turn__thinking-body" data-live={working && item.live ? 'true' : undefined}>
+      <div className="ambio-turn__thinking-body">
         <AgentMessageContent text={normalizeThinkingText(item.text)} mapLinks={false} />
       </div>
     </div>
@@ -323,14 +323,14 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
       {!working && !stopped && !!answeredAt && <time className="ambio-turn__time" title={new Date(answeredAt).toLocaleString()} dateTime={new Date(answeredAt).toISOString()}>{new Date(answeredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
     </div>
     {showDisclosure ? <details ref={fold} className="ambio-turn__fold">
-      <DisclosureSummary>{working ? <span className="ambio-turn__working-summary" data-live="true">Working…</span>
+      <DisclosureSummary>{working ? <span className="ambio-turn__working-summary">Working…</span>
         : still ? <span className="ambio-turn__working-summary" data-live="true">{background!.count === 1 ? '1 background task running' : `${background!.count} background tasks running`}</span>
           : summary}</DisclosureSummary>
       <div ref={foldBody} className="ambio-turn__fold-body">
         <BackgroundStepsContext.Provider value={still ? background!.steps : NO_STEPS}>
           <AgentWork items={work} agent={heard} rootPath={rootPath} working={working} mapLinks={mapLinks} />
         </BackgroundStepsContext.Provider>
-        {between && <p className="ambio-turn__starting" data-live="true">{between}</p>}
+        {between && <p className="ambio-turn__starting">{between}</p>}
         {footer && <div className="ambio-turn__footer">{footer}</div>}
       </div>
     </details> : !folds && <AgentWork items={work} agent={heard} rootPath={rootPath} mapLinks={mapLinks} />}
@@ -338,7 +338,7 @@ export function AgentTurnCard({ agent, model, clientId, working, stopped, stoppi
     {!working && answerMode !== 'pending' && answeredInTurn(items, answer?.text).map(({ answer: given, said }) => <div key={given.id} className="ambio-turn__answered">
       <AnswerRecord answer={given} agent={heard} />{said && <AgentMessageContent text={said} mapLinks={mapLinks} />}
     </div>)}
-    {working && compacting && <p className="ambio-turn__starting" role="status" data-live="true">Compacting the conversation…</p>}
+    {working && compacting && <p className="ambio-turn__starting" role="status">Compacting the conversation…</p>}
     {(status || ending?.text) && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended" data-tone={ending?.tone}>{status ?? ending?.text}</p>}
     {(actions || footer && !showDisclosure) && <div className="ambio-turn__footer">{actions}{!showDisclosure && footer}</div>}
     {signIn && <AgentSignIn hostId={signIn} surface="turn" />}

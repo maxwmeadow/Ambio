@@ -50,12 +50,14 @@ const MARK_WORDS: Partial<Record<DelegationMark, string>> = { 'needs-you': 'Need
 
 /** The end of its line: words for what the person should know, else its time. */
 export function delegationWords(task: Delegation, now: number, short = false): string {
-  return MARK_WORDS[delegationMark(task)] ?? delegationTime(task, now, short)
+  const mark = delegationMark(task)
+  return MARK_WORDS[mark] ?? (task.state === 'starting' ? 'Starting' : delegationTime(task, now, short))
 }
 
 /** The whole state in words, for someone who cannot see the mark. */
 export function delegationSentence(task: Delegation, now: number): string {
   const mark = delegationMark(task), time = delegationTime(task, now)
+  if (task.state === 'starting' && mark === 'working') return 'Starting'
   if (mark === 'working') return time ? `Working for ${time}` : 'Working'
   if (mark === 'done') return time ? `Done in ${time}` : 'Done'
   return MARK_WORDS[mark]!

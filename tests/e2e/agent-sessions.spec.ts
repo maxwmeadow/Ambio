@@ -247,6 +247,8 @@ test('an agent in another project that needs you or finishes says so, and opens 
     await page.screenshot({ path: 'test-results/project-news-finished.png' })
     await switcher.click()
     await expect(page.getByRole('dialog', { name: 'Switch project' }).getByRole('button', { name: /Shop/ })).toContainText('1 finished')
+    // One line for a project, and nothing around it.
+    expect((await page.getByRole('dialog', { name: 'Switch project' }).boundingBox())!.height).toBeLessThan(36)
     await page.waitForTimeout(400)
     await page.screenshot({ path: 'test-results/project-news-switcher.png' })
     await page.keyboard.press('Escape')

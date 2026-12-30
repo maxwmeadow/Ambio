@@ -401,7 +401,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         id: entry.id, title: entry.title, agent: 'ambio-chat', startedAt: conversation?.createdAt ?? entry.lastAt, lastAt: entry.lastAt,
         settling: chat.settling.has(entry.id), working: conversation?.state === 'working', failed: conversation?.state === 'failed', unread: !!entry.unread,
         needs: (conversation?.state === 'waiting' ? 1 : 0) + cards.length, questions: asksOf(chatThreadId(entry.id)), rootPath: conversation?.rootPath,
-        asking: cards[0]?.title, parentId: startedBy.get(entry.id),
+        asking: cards[0]?.title, parentId: startedBy.get(entry.id)?.parentId,
       }
     }
     const thread = threads.find(item => item.id === entry.id), item = listed.find(item => item.id === entry.id)
@@ -409,14 +409,15 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     const run = delivery.runs.filter(item => (item.threadId ?? item.messageId) === entry.id || turnIds.has(item.messageId)).sort((a, b) => b.startedAt - a.startedAt)[0]
     const lastTurn = thread?.turns.at(-1)
     const cards = permissions.filter(request => request.conversationId ? request.conversationId === entry.id : request.messageId && turnIds.has(request.messageId))
+    const agent = run?.hostId || lastTurn?.reply?.agent || lastTurn?.agent || lastTurn?.sessions?.at(-1)?.agent || item?.agent
     return {
       id: entry.id, title: entry.title,
-      agent: run?.hostId || lastTurn?.reply?.agent || lastTurn?.agent || lastTurn?.sessions?.at(-1)?.agent || item?.agent || 'agent',
+      agent: agent || startedBy.get(entry.id)?.client || 'agent', starting: entry.active && !agent,
       startedAt: item?.startedAt ?? entry.lastAt, lastAt: Math.max(entry.lastAt, entry.replyAt),
       working: run ? runWorking(run) : entry.active, failed: !!run && !runWorking(run) && entry.active && (run.state === 'failed' || run.state === 'launch-failed'),
       unread: !!entry.unread, needs: cards.length, questions: asksOf(entry.id),
       rootPath: run?.rootPath, settling: carriesClash(lastTurn?.selection),
-      asking: cards[0]?.title, parentId: startedBy.get(entry.id),
+      asking: cards[0]?.title, parentId: startedBy.get(entry.id)?.parentId,
     }
   })
   // What a delegation's agent waits on the person for.
@@ -520,7 +521,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const leadThread = chatCurrent ? chatThreadId(chatCurrent.id) : currentThreadId
   const taskHere = delegationIn(teamSessions, leadThread)
   // The way back: the session that started this one, or the lead that handed it out.
-  const parentId = taskHere ? rowId(taskHere.session.lead.threadId) : currentThreadId ? startedBy.get(currentThreadId) : undefined
+  const parentId = taskHere ? rowId(taskHere.session.lead.threadId) : currentThreadId ? startedBy.get(currentThreadId)?.parentId : undefined
   const parentEntry = parentId ? entries.find(entry => entry.id === parentId) : undefined
   const ownQuestions = pinnedQuestions.filter(question => question.threadId === leadThread)
   // Answers the conversation already shows, in a turn or as the start of one.

@@ -54,7 +54,7 @@ const Lookout = memo(function Lookout() {
   )
 })
 
-/** Words for something still going. They breathe, as the desktop's shimmer does. */
+/** Words for a tool call or a command that still runs. They breathe, as the desktop's shimmer does; nothing else moves. */
 function LiveText({ live, style, children }: { live: boolean; style?: StyleProp<TextStyle>; children: ReactNode }) {
   return live ? <Breathing style={style}>{children}</Breathing> : <Text numberOfLines={1} style={style}>{children}</Text>
 }
@@ -89,7 +89,7 @@ function UnderWay({ items, agent, style }: { items: WorkItem[]; agent: string; s
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
-  return <LiveText live style={style}>{betweenSteps(items, agent, Math.max(0, now - heard.at), Math.max(0, now - thought.at)) ?? 'Working…'}</LiveText>
+  return <Text numberOfLines={1} style={style}>{betweenSteps(items, agent, Math.max(0, now - heard.at), Math.max(0, now - thought.at)) ?? 'Working…'}</Text>
 }
 
 /** What every part of one turn's work is drawn with. */
@@ -246,7 +246,7 @@ export function TurnActivity({ client, start, end, folds, rootPath, images, work
       onPress={() => { tick(); setChosen({ working, open: !open }) }} style={({ pressed }) => [styles.fold, pressed && styles.pressed]}>
       {!!work.length && <Icon name={open ? 'down' : 'next'} size={12} color={palette.muted} />}
       {summary === 'Working…' && !compacting ? <UnderWay items={work} agent={agentName(client)} style={[styles.summary, { color: palette.muted }]} />
-        : <LiveText live={live} style={[styles.summary, { color: palette.muted }]}>{summary}</LiveText>}
+        : <LiveText live={live && still > 0} style={[styles.summary, { color: palette.muted }]}>{summary}</LiveText>}
     </Pressable>}
     {!!blocks.length && <View style={[styles.work, { borderColor: palette.line }]}>
       {blocks.map(block => {

@@ -433,3 +433,52 @@ test('a conversation moves to another team, or back to one agent once its tasks 
   assert.equal(f.engine.bindLead('ws', 'lead', one.id), session)
   assert.equal(f.engine.ofThread('ws', 'lead').session.team.name, 'Opus lead')
 })
+
+test('a new task owns its conversation before its agent launches', async t => {
+  let launch
+  const seen = []
+  const f = fixture(t, {
+    startTurn: async input => { input.created?.('thread-new'); await new Promise(resolve => { launch = resolve }); return { threadId: 'thread-new' } },
+    changed: (_ws, sessions) => seen.push(sessions[0]?.tasks[0]),
+  })
+  const team = f.engine.save(teamInput())
+  const session = f.engine.bindLead('ws', 'lead', team.id)
+  const handed = f.engine.delegate(session.id, { role: 'executor', task: 'Fix it.' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(f.engine.ofThread('ws', 'thread-new')?.task, 'no list can take it for a session of its own')
+  assert.equal(seen.at(-1).state, 'starting')
+  assert.equal(seen.at(-1).attempts[0].threadId, 'thread-new')
+  launch()
+  await handed
+  assert.equal(f.engine.snapshot('ws')[0].tasks[0].state, 'working')
+})
+
+test('a task stopped while its agent launches stays stopped, and the late turn is stopped too', async t => {
+  let launch
+  const f = fixture(t, { startTurn: async input => { input.created?.('thread-new'); await new Promise(resolve => { launch = resolve }); return { threadId: 'thread-new' } } })
+  const team = f.engine.save(teamInput())
+  const session = f.engine.bindLead('ws', 'lead', team.id)
+  const handed = f.engine.delegate(session.id, { role: 'executor', task: 'Fix it.' })
+  await new Promise(resolve => setImmediate(resolve))
+  await f.engine.cancel(session.id, f.engine.snapshot('ws')[0].tasks[0].id)
+  f.stopped.length = 0
+  launch()
+  await handed
+  assert.deepEqual(f.stopped, ['thread-new'])
+  assert.equal(f.engine.snapshot('ws')[0].tasks[0].state, 'stopped')
+})
+
+test('a backup does not go on in a conversation whose agent never launched', async t => {
+  const starts = []
+  const f = fixture(t, { startTurn: async input => {
+    starts.push(input.threadId)
+    input.created?.(`thread-${starts.length}`)
+    if (starts.length === 1) throw new Error('refused')
+    return { threadId: `thread-${starts.length}` }
+  } })
+  const team = f.engine.save(teamInput())
+  const session = f.engine.bindLead('ws', 'lead', team.id)
+  await f.engine.delegate(session.id, { role: 'executor', task: 'Fix it.' })
+  assert.deepEqual(starts, [undefined, undefined])
+  assert.ok(f.engine.ofThread('ws', 'thread-1')?.task, 'the withdrawn conversation is still the team\u2019s')
+})

@@ -360,7 +360,7 @@ export class AgentSessions {
         if (started) return
         started = threadId
         const saved = this.of(me.workspaceId)
-        saved.links.push({ id: threadId, parentId: me.threadId, startedAt: this.host.now?.() ?? Date.now() })
+        saved.links.push({ id: threadId, parentId: me.threadId, startedAt: this.host.now?.() ?? Date.now(), client: client.id })
         this.expect(me, threadId, title)
         this.persist(me.workspaceId)
         this.host.changed?.(me.workspaceId, this.links(me.workspaceId))

@@ -54,11 +54,11 @@ import { useAgentSessionStore } from './agentSessionStore.ts'
 import { delegationMark } from '../../shared/teamTasks.ts'
 import type { AgentFileStep } from '../../shared/agentFileActivity.ts'
 
-/** The cursors of conversations whose turn is running, their teams' included. */
+/** The cursors of conversations whose turn is running, their teams' included. One whose agent is still launching has none yet. */
 function workingCursors(): ReadonlySet<string> {
   return new Set(useAgentSessionStore.getState().sessions.flatMap(session => [
-    ...(session.working ? [session.id] : []),
-    ...(session.team ?? []).flatMap(task => task.rowId && ['working', 'needs-you'].includes(delegationMark(task)) ? [task.rowId] : []),
+    ...(session.working && !session.starting ? [session.id] : []),
+    ...(session.team ?? []).flatMap(task => task.rowId && task.state !== 'starting' && ['working', 'needs-you'].includes(delegationMark(task)) ? [task.rowId] : []),
   ]).map(id => `thread:${id}`))
 }
 /** The cursors of listed conversations with no turn running: nothing they show is happening now. */

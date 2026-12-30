@@ -33,7 +33,7 @@ interface AgentSessionState {
 const same = (a: SessionInput[], b: SessionInput[]) => a.length === b.length && a.every((session, index) => {
   const other = b[index]
   return other && session.id === other.id && session.title === other.title && session.agent === other.agent &&
-    session.working === other.working && session.failed === other.failed && session.unread === other.unread &&
+    session.working === other.working && session.starting === other.starting && session.failed === other.failed && session.unread === other.unread &&
     session.needs === other.needs && session.questions === other.questions && session.asking === other.asking && session.settling === other.settling && session.rootPath === other.rootPath &&
     session.startedAt === other.startedAt && session.lastAt === other.lastAt && session.parentId === other.parentId &&
     (session.team === other.team || JSON.stringify(session.team) === JSON.stringify(other.team))

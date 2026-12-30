@@ -12,7 +12,7 @@ import '../styles/sessionNews.css'
 export const rowId = (hostId: string) => hostId.startsWith('chat:') ? hostId.slice('chat:'.length) : hostId
 
 /** Which session started each one in this project, by the ids the list uses. */
-export function useSessionLinks(workspaceId: string | undefined): ReadonlyMap<string, string> {
+export function useSessionLinks(workspaceId: string | undefined): ReadonlyMap<string, { parentId: string; client?: string }> {
   const [links, setLinks] = useState<SessionLink[]>([])
   useEffect(() => {
     setLinks([])
@@ -23,7 +23,7 @@ export function useSessionLinks(workspaceId: string | undefined): ReadonlyMap<st
     void window.ambio.sessionLinks(workspaceId).then(items => { if (live && !told) setLinks(items) }, () => {})
     return () => { live = false; unsubscribe() }
   }, [workspaceId])
-  return useMemo(() => new Map(links.map(link => [rowId(link.id), rowId(link.parentId)])), [links])
+  return useMemo(() => new Map(links.map(link => [rowId(link.id), { parentId: rowId(link.parentId), client: link.client }])), [links])
 }
 
 /** Opens another conversation of this project by its host's id, where the list has it. */

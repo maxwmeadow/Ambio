@@ -148,6 +148,8 @@ export interface TeamAttempt {
   /** The access it runs at, when its route does not offer its agent's chosen level. */
   access?: string
   state: 'working' | 'done' | 'failed' | 'stopped' | 'out-of-usage'
+  /** Its agent never launched, so its conversation holds nothing to open or go on from. */
+  unstarted?: boolean
   failure?: import('./agentFailure').AgentFailure
   startedAt: number
   endedAt?: number
@@ -310,7 +312,7 @@ export const TEAM_WORKING = 'This team is still working. Wait for its tasks to f
 export function delegationOf(task: TeamTask, waiting = 0): Delegation & { conversationId?: string } {
   const last = task.attempts.at(-1)
   // The latest attempt that got a conversation: one refused before it ran has none.
-  const conversationId = task.attempts.findLast(attempt => attempt.threadId)?.threadId
+  const conversationId = task.attempts.findLast(attempt => attempt.threadId && !attempt.unstarted)?.threadId
   return {
     id: task.id, title: task.title, role: task.roleName, state: task.state, createdAt: task.createdAt,
     ...(last ? { client: last.member.client } : {}),
