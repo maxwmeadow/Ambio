@@ -102,6 +102,7 @@ const SHEET_OPS: Record<string, string> = {
   compare: 'compare_sheet',
   bind: 'bind_sheet',
   apply_nesting: 'apply_sheet_nesting',
+  resolve: 'resolve_sheet',
 }
 
 /** One note op: a body adds a note, noteId with a body edits it, noteId alone deletes it. */

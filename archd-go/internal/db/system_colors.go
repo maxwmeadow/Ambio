@@ -15,8 +15,9 @@ import (
 // clear.
 
 // RootSystemColors is the curated swatch order (systemColors.ts
-// CURATED_SYSTEM_COLORS).
-var RootSystemColors = []string{"#3b6ea5", "#3c7d76", "#5a7d4f", "#a06a34", "#b0513c", "#8a5a67", "#5b58b0", "#58656b"}
+// CURATED_SYSTEM_COLORS) without Slate, which on a dark map looks like a
+// system that has no color. A person can still pick it.
+var RootSystemColors = []string{"#3b6ea5", "#3c7d76", "#5a7d4f", "#a06a34", "#b0513c", "#8a5a67", "#5b58b0"}
 
 // NormalizeSystemColor returns a lowercase #rrggbb for #rgb or #rrggbb.
 func NormalizeSystemColor(raw string) (string, bool) {

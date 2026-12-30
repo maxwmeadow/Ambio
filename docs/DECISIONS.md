@@ -16,6 +16,7 @@ Legend: ✅ done · 🚧 in progress · ⬜ not started · ❓ needs a decision
 
 | Date | Decision |
 |---|---|
+| 2026-12-29 | **Agents finish the sheets they built (Max: "while they do actually get built, they never get resolved by the agent").** `edit_sheet` `resolve` is back in the agents' tool and part of building a sheet: it works only when everything on the sheet is built and approved, and the person can restore the sheet. Reverses leaving it to the person (2026-11-19). |
 | 2026-12-29 | **Notifications belong to the window, never to the map (Max: "you can have a session open and completely close the map now… having notifications fully based on the map is a horrible idea").** One lane, over every panel and every screen; it sits over the map only while the map has room for it. An agent's question goes from its pointer to the lane when the map is too narrow or closed. |
 | 2026-12-29 | **A plan can be approved all at once, or by saying yes in the conversation (Max: "there's no approve all button"; "I also can't just tell it in the chat that I've approved it").** Approve all decides everything that waits on a sheet, together or not at all. An agent records a yes with `edit_sheet` `approve`, which needs the person's words and journals them. Replaces approval only through the sheet, never through an agent tool. |
 | 2026-12-29 | **An agent's question to the person is always a card.** One that blocks it is asked with `screen` `ask` too, and its turn ends; the answer starts the next. Replaces asking blocking questions only in the reply, where Max missed them. |

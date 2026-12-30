@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { isAway, type ProjectNews, type ProjectNewsItem } from '../../shared/projectNews'
+import { isAway, newsTag, systemNotice, type ProjectNews, type ProjectNewsItem } from '../../shared/projectNews'
 import { requestOpenRecent } from '../app/commands'
 import { useConversationPreferences } from '../store/conversationPreferences'
 import { resolveInterruption, useInterruptionStore } from '../store/interruptionStore'
 import { useProjectNewsStore } from '../store/projectNewsStore'
 
-const NOTICE = (item: ProjectNewsItem) => `project-news:${item.workspaceId}:${item.threadId}`
+const NOTICE = (item: ProjectNewsItem) => newsTag(item.workspaceId, item.threadId)
 /** How long news of a finished turn is seen before it goes. Its project stays marked in the switcher. */
 const SEEN_MS = 10_000
 
@@ -27,8 +27,9 @@ function raise(item: ProjectNewsItem, setAside?: () => void) {
 
 /**
  * Agents work on in the projects that are not open. One that finishes or
- * needs the person says so here, in whichever project is, and as a system
- * notification while Ambio is in the background. Renders nothing.
+ * needs the person says so here, in whichever project is. The open project says
+ * its own news in place. Either way it is a system notification while Ambio is
+ * out of sight, which main decides. Renders nothing.
  */
 export function useProjectNews(open: string | null) {
   const waiting = useProjectNewsStore(state => state.waiting)
@@ -41,10 +42,7 @@ export function useProjectNews(open: string | null) {
     const { heard } = useProjectNewsStore.getState()
     let live = true, told = false
     const known = new Set<string>()
-    const system = (item: ProjectNewsItem) => {
-      if (document.hasFocus()) return
-      void window.ambio.notify({ title: item.title, body: `${item.project}: ${item.reply ?? item.text}`, tag: NOTICE(item), workspaceId: item.workspaceId, threadId: item.threadId })
-    }
+    const system = (item: ProjectNewsItem) => { void window.ambio.notify(systemNotice(item, current.current)) }
     const unsubscribe = window.ambio.onProjectNews((news: ProjectNews) => {
       told = true
       heard(news, current.current)
@@ -53,7 +51,10 @@ export function useProjectNews(open: string | null) {
         if (!known.has(item.id)) system(item)
         known.add(item.id)
       }
-      for (const item of news.ended.filter(item => isAway(item, current.current))) { raise(item); system(item) }
+      for (const item of news.ended) {
+        if (isAway(item, current.current)) raise(item)
+        system(item)
+      }
     })
     // What waited before this window opened is listed, not announced.
     void window.ambio.projectNews().then(items => {

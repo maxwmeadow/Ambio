@@ -59,7 +59,7 @@ const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'roo
 // The curated swatches (systemColors.ts CURATED_SYSTEM_COLORS, archd
 // RootSystemColors). archd fills in the next unused one for a top-level system
 // the agent leaves uncolored.
-const ROOT_COLOR_HINT = '#3b6ea5 slate blue, #3c7d76 teal, #5a7d4f sage, #a06a34 amber, #b0513c terracotta, #8a5a67 rose, #5b58b0 indigo and #58656b slate'
+const ROOT_COLOR_HINT = '#3b6ea5 slate blue, #3c7d76 teal, #5a7d4f sage, #a06a34 amber, #b0513c terracotta, #8a5a67 rose and #5b58b0 indigo'
 const DRAFT_SYSTEM_SHAPE =`Each system takes ${DRAFT_SYSTEM_KEYS.join(', ')} (files are repository-relative paths).`
 
 // The systems of propose and add_chunk. An unknown key is refused by name, not
@@ -420,10 +420,16 @@ async function liveNodeId(workspaceId: string, ref: unknown): Promise<string | u
  * difference with the nodeId bind and apply_nesting take. Parents are named,
  * not given as IDs; the full structure and mappings stay in Ambio.
  */
-async function compactComparison(workspaceId: string, comparison: { revision: number; token: string; equivalent: boolean; differences?: Array<Record<string, string>>; nodes?: Array<{ id: string; name: string }> }) {
+async function compactComparison(workspaceId: string, comparison: { revision: number; token: string; equivalent: boolean; differences?: Array<Record<string, string>>; nodes?: Array<{ id: string; type?: string; name: string }> }) {
   const { index } = await loadMap(workspaceId)
   const files = new Map(index.files.map(file => [file.id, file.path]))
   const planned = new Map((comparison.nodes ?? []).filter(node => node.id.startsWith('planned:')).map(node => [node.id, `planned ${node.name}`]))
+  // A system built from the plan usually has its name: say where it is, so binding it takes no search.
+  const builtAs = (nodeId: string) => {
+    const node = (comparison.nodes ?? []).find(item => item.id === nodeId && item.type === 'system')
+    const found = node ? [...index.systems.keys()].filter(id => index.pathOf(id).split(' > ').pop()!.toLowerCase() === node.name.toLowerCase()) : []
+    return found.length === 1 ? index.pathOf(found[0]) : undefined
+  }
   const label = (value?: string) => !value ? undefined : index.systems.has(value) ? index.pathOf(value) : files.get(value) ?? planned.get(value) ?? value
   return {
     revision: comparison.revision,
@@ -434,8 +440,18 @@ async function compactComparison(workspaceId: string, comparison: { revision: nu
       ...(difference.expected ? { expected: label(difference.expected) } : {}),
       ...(difference.actual ? { actual: label(difference.actual) } : {}),
       detail: difference.detail,
+      ...(difference.kind === 'create' && builtAs(difference.nodeId) ? { liveId: builtAs(difference.nodeId) } : {}),
     })),
+    ...(comparison.equivalent ? { next: 'Everything on this sheet is built. Once your checks pass, finish it with edit_sheet resolve.' }
+      : comparison.differences?.some(difference => difference.kind === 'approval') ? { next: 'If the person already said yes in the conversation, record it with edit_sheet approve. Take back what you drew twice or gave up on with remove.' } : {}),
   }
+}
+
+/** What an agent drew on a sheet and may still take back or redraw: its own, not yet approved. */
+async function sheetPlans(workspaceId: string, sheetId: string): Promise<Array<Record<string, any>>> {
+  const response = await fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}?workspace=${encodeURIComponent(workspaceId)}`)
+  if (!response.ok) throw new Error(`read sheet failed: ${await response.text()}`)
+  return (await response.json() as { planned?: Array<Record<string, any>> }).planned ?? []
 }
 
 // Helper: send a trace this server assembled to the canvas, so the map animates
@@ -854,11 +870,11 @@ const CORE_TOOLS = [
   },
   {
     name: 'edit_sheet',
-    description: "Plans on sheets. draw adds a planned system/file/infra/class inside parent (owns moves existing files/systems in); it waits for the person's approval. approve records the yes they gave you in the conversation. get returns what the sheet changes and its approval: build only what is approved. After building, compare, then bind each planned item to its code and apply_nesting as compare says. note: a Markdown note.",
+    description: "Plans on sheets. draw adds a planned system/file/infra/class inside parent (owns moves existing files/systems in); it waits for the person's approval. approve records the yes they gave you in the conversation. get returns what the sheet changes and its approval: build only what is approved. After building, compare, bind each planned item to its code, apply_nesting as compare says, then resolve once your checks pass. note: a Markdown note.",
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', enum: ['list','get','create','draw','approve','add','move','rename','remove','connect','note','compare','bind','apply_nesting'] },
+        op: { type: 'string', enum: ['list','get','create','draw','approve','add','move','rename','remove','connect','note','compare','bind','apply_nesting','resolve'] },
         sheet: { type: 'string', description: 'Sheet name or ID; floor for a note on the map' },
         name: { type: 'string', description: 'create, draw, rename' },
         purpose: { type: 'string', description: 'create' },
@@ -868,15 +884,14 @@ const CORE_TOOLS = [
         declaredPath: { type: 'string', description: 'draw: where its code will live' },
         notes: { type: 'string', description: 'draw: what it is for' },
         classMembers: { type: 'array', items: { type: 'object' }, description: 'draw a class: [{signature, intent}]' },
-        members: { type: 'array', items: { type: 'string' }, description: 'File paths or system paths (create, add, move, rename, remove)' },
+        members: { type: 'array', items: { type: 'string' }, description: 'File paths or system paths (create, add, move, rename, remove); remove also takes back what you drew, by name' },
         target: { type: 'string', description: 'move: the system they move into' },
         from: { type: 'string', description: 'connect: planned item name, system path or file path' },
         to: { type: 'string' },
         body: { type: 'string', description: 'note: Markdown; fence code blocks' },
         said: { type: 'string', description: 'approve: their words, quoted. members: only what they approved; all by default' },
         noteId: { type: 'string' },
-        revision: { type: 'integer', description: 'From get (notes) or compare (bind, apply_nesting)' },
-        token: { type: 'string', description: 'apply_nesting: from compare' },
+        revision: { type: 'integer', description: 'note: from get' },
         plannedId: { type: 'string', description: 'bind' },
         liveId: { type: 'string', description: 'bind: the file or system path that implements it' },
         nodeId: { type: 'string', description: 'apply_nesting: node from compare' },
@@ -2921,14 +2936,31 @@ Steps to execute:
       case 'reopen_sheet': {
         const sheetId = await resolveSheetId(project.workspaceId, args.sheet as string)
         const op = ({compare_sheet:'compare',bind_sheet:'bind',apply_sheet_nesting:'apply_nesting',resolve_sheet:'resolve',reopen_sheet:'reopen'} as const)[call as 'compare_sheet']
-        if (op !== 'compare' && !Number.isInteger(args.revision)) throw new Error('Read edit_sheet(compare) first and pass its revision')
-        const response = await fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/${op}?workspace=${encodeURIComponent(project.workspaceId)}`, op === 'compare' ? {} : {
+        const at = (path: string) => `${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/${path}?workspace=${encodeURIComponent(project.workspaceId)}`
+        const compareNow = async () => {
+          const response = await fetch(at('compare'))
+          if (!response.ok) throw new Error(`Sheet compare failed: ${await response.text()}`)
+          return await response.json() as any
+        }
+        if (op === 'compare') { result = await compactComparison(project.workspaceId, await compareNow()); break }
+        // The sheet as it is now, unless the caller holds to one it read.
+        const current = Number.isInteger(args.revision) ? { revision: args.revision, token: args.token } : await compareNow()
+        if (op === 'resolve' && current.equivalent === false) {
+          const { differences, next } = await compactComparison(project.workspaceId, current)
+          throw new Error(`Not finished: ${JSON.stringify(differences)}${next ? ` ${next}` : ''} If part of it is not built yet, leave the sheet open.`)
+        }
+        const response = await fetch(at(op), {
           method: 'POST', headers: { 'Content-Type':'application/json' },
-          body: JSON.stringify({workspaceId:project.workspaceId,revision:args.revision,token:args.token,plannedId:args.plannedId,liveId:await liveNodeId(project.workspaceId, args.liveId),nodeId:args.nodeId}),
+          body: JSON.stringify({workspaceId:project.workspaceId,revision:current.revision,token:current.token,plannedId:args.plannedId,liveId:await liveNodeId(project.workspaceId, args.liveId),nodeId:args.nodeId}),
         })
         if (!response.ok) throw new Error(`Sheet ${op} failed: ${await response.text()}`)
-        result = await response.json()
-        if (op === 'compare') result = await compactComparison(project.workspaceId, result as any)
+        const saved = await response.json() as any
+        // What is left, so the last step says that it was the last.
+        if (op === 'bind' || op === 'apply_nesting') result = await compactComparison(project.workspaceId, await compareNow())
+        else {
+          result = { sheet: saved.name, revision: saved.revision, ...(saved.resolvedAt ? { resolvedAt: saved.resolvedAt, note: 'Finished. It left the map and the open sheets; the person can restore it from Resolved sheets.' } : {}) }
+          if (op === 'resolve') await postAgentActivity(project.workspaceId, `Sheet "${saved.name}" finished`, 'success')
+        }
         break
       }
 
@@ -3002,8 +3034,21 @@ Steps to execute:
         // A removal is a proposal on the sheet: nothing is deleted here. It
         // is done once the code is gone (db/sheet_removals.go).
         const sheetId = await resolveSheetId(project.workspaceId, args.sheet as string)
-        const changed: string[] = []
+        const changed: string[] = [], withdrawn: string[] = []
+        const plans = call === 'propose_sheet_removal' ? await sheetPlans(project.workspaceId, sheetId) : []
         for (const ref of (args.members as string[]) ?? []) {
+          // Something drawn here is taken back, not proposed for removal.
+          const bare = ref.trim().replace(/^planned:/, '')
+          const named = plans.filter(plan => plan.id === bare || String(plan.name).toLowerCase() === bare.toLowerCase())
+          const waiting = named.filter(plan => plan.createdBy === 'agent' && plan.approvalStatus !== 'approved')
+          if (waiting.length > 1) throw new Error(`"${ref}" is drawn ${waiting.length} times; pass one's ID: ${waiting.map(plan => plan.id).join(', ')}`)
+          if (waiting.length) {
+            const response = await fetch(`${API_BASE}/api/planned/${encodeURIComponent(waiting[0].id)}?workspace=${encodeURIComponent(project.workspaceId)}`, { method: 'DELETE' })
+            if (!response.ok) throw new Error(`remove ${ref} failed: ${await response.text()}`)
+            withdrawn.push(waiting[0].name)
+            continue
+          }
+          if (named.length) throw new Error(`"${ref}" is ${named[0].createdBy === 'agent' ? 'approved' : "the person's own"}, so only they can take it off the sheet.`)
           const resolved = await resolveModelRef(project.workspaceId, ref)
           const nodeId = resolved.fileId ?? resolved.systemId ?? resolved.infraId
           if (!nodeId) throw new Error(`${ref} is not a live file, system or infrastructure node`)
@@ -3019,7 +3064,7 @@ Steps to execute:
           changed.push(ref)
         }
         result = call === 'propose_sheet_removal'
-          ? { status: 'success', proposedForRemoval: changed, note: 'Proposed on the sheet only; tell the user, and remove the code only when asked.' }
+          ? { status: 'success', ...(withdrawn.length ? { takenOffSheet: withdrawn } : {}), ...(changed.length ? { proposedForRemoval: changed, note: 'Proposed on the sheet only; tell the user, and remove the code only when asked.' } : {}) }
           : { status: 'success', restored: changed }
         break
       }
@@ -3131,18 +3176,26 @@ Steps to execute:
       case 'plan_element': {
         const sheetId = await resolveSheetId(project.workspaceId, args.sheet as string)
         const parentSystemId = args.parent ? await resolveSheetParent(project.workspaceId, sheetId, args.parent as string) : null
+        // Drawing a waiting item again changes it; a second copy would wait forever.
+        const kind = args.kind ?? 'class'
+        const same = (await sheetPlans(project.workspaceId, sheetId)).filter(plan => plan.kind === kind && String(plan.name).toLowerCase() === String(args.name).trim().toLowerCase()
+          && (plan.parentSystemId || null) === parentSystemId)
+        const approved = same.find(plan => plan.approvalStatus === 'approved')
+        if (approved) throw new Error(`"${approved.name}" is already on this sheet and approved (planned:${approved.id}). Build it as drawn; draw anything different under its own name.`)
+        const redrawn = same.find(plan => plan.createdBy === 'agent' && plan.approvalStatus === 'pending')
         const res = await fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/planned`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            ...redrawn,
             workspaceId: project.workspaceId,
             name: args.name,
-            kind: args.kind ?? 'class',
-            declaredPath: args.declaredPath ?? '',
-            members: (args.members as any[] ?? []).map(m => ({ ...m, realized: false })),
-            notes: args.notes ?? '',
-            shape: args.shape ?? '',
-            color: args.color ?? '',
+            kind,
+            declaredPath: args.declaredPath ?? redrawn?.declaredPath ?? '',
+            members: args.members ? (args.members as any[]).map(m => ({ ...m, realized: false })) : redrawn?.members ?? [],
+            notes: args.notes ?? redrawn?.notes ?? '',
+            shape: args.shape ?? redrawn?.shape ?? '',
+            color: args.color ?? redrawn?.color ?? '',
             parentSystemId,
             createdBy: 'agent',
           }),

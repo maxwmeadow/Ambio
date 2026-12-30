@@ -2294,9 +2294,9 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
     .filter({ hasText: 'Semantic Zoom' }).click({ position: { x: 10, y: 10 } })
   await expect(proposalPanel.locator('.ambio-proposal__item').filter({ hasText: 'Semantic Zoom' }))
     .toHaveAttribute('data-active', 'true')
-  // Search's framing leaves Semantic Zoom closed: its one file stays unmounted.
-  await expect(page.locator('.ambio-review__canvas .react-flow__node')).toHaveCount(3)
-  await expect(page.locator('.ambio-review__canvas .react-flow__node[data-id="proposal-file:proposal-e2e:member-b"]')).toHaveCount(0)
+  // The review map is small, so framed like this Semantic Zoom fills enough of it to be open.
+  await expect(page.locator('.ambio-review__canvas .react-flow__node')).toHaveCount(4)
+  await expect(page.locator('.ambio-review__canvas .react-flow__node[data-id="proposal-file:proposal-e2e:member-b"]')).toBeVisible()
 
   // Review uses AmbioCanvas itself. Persisting a node drag must update only the
   // proposal geometry; it must not refit the camera or relayout its siblings.

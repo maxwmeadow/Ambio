@@ -250,7 +250,8 @@ func CompareSheetStructure(r Reader, workspace, id string) (*SheetComparison, er
 	// Canonical layout opinions also include nodes inherited from the Floor that
 	// are not duplicated in sheet_elements. They are still authored requirements.
 	for _, l := range layouts {
-		if removed[l.NodeID] {
+		// A note explains the sheet; there is nothing in the code for it to match.
+		if removed[l.NodeID] || l.NodeType == "note" {
 			continue
 		}
 		n, ok := desired[l.NodeID]
@@ -389,7 +390,7 @@ func BindSheetNode(d *sql.DB, workspace, sheetID, plannedID, liveID string, revi
 	case "rejected":
 		return fmt.Errorf("%w: the person sent back %q, so it cannot be bound", ErrSheetBinding, name)
 	default:
-		return fmt.Errorf("%w: %q still waits for the person's approval. Only they can approve it, with Approve on the sheet; an answer in chat does not. Ask them to, then bind it again", ErrSheetBinding, name)
+		return fmt.Errorf("%w: %q still waits for the person's approval. If they said yes in the conversation, record it with edit_sheet approve; otherwise ask them, then bind it again", ErrSheetBinding, name)
 	}
 	if plannedType(kind) == "file" {
 		var realized sql.NullString

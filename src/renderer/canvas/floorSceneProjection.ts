@@ -25,6 +25,8 @@ export interface FloorSceneDescriptor {
 
 interface FloorSceneProjectionInput {
   systems: DbSystem[]
+  /** Every system, when only some are drawn: one shown without its parent still takes its shade. */
+  colorSystems?: DbSystem[]
   files: DbFile[]
   infraNodes: DbInfraNode[]
   descriptors: FloorSceneDescriptor[]
@@ -61,6 +63,7 @@ function projectFloorNodesImpl(input: FloorSceneProjectionInput): Node[] {
 }
 export function* projectFloorNodeSteps({
   systems,
+  colorSystems,
   files,
   infraNodes,
   descriptors,
@@ -73,6 +76,8 @@ export function* projectFloorNodeSteps({
   let work = 0
   const systemsById = new Map<string, DbSystem>(), filesById = new Map<string, DbFile>(), infraById = new Map<string, DbInfraNode>()
   for (const row of systems) { systemsById.set(row.id, row); if ((++work & 255) === 0) yield }
+  const lineage = colorSystems ? new Map<string, DbSystem>() : systemsById
+  for (const row of colorSystems ?? []) { lineage.set(row.id, row); if ((++work & 255) === 0) yield }
   for (const row of files) { filesById.set(row.id, row); if ((++work & 255) === 0) yield }
   for (const row of infraNodes) { infraById.set(row.id, row); if ((++work & 255) === 0) yield }
   const directChildCounts = new Map<string, number>()
@@ -146,7 +151,7 @@ export function* projectFloorNodeSteps({
 
     if (descriptor.nodeType === 'system') {
       const system = systemsById.get(id)!
-      const resolvedColor = resolveSystemColor(id, systemsById, depth)
+      const resolvedColor = resolveSystemColor(id, lineage, depth)
       const resizeMinimum = resizeMinimumFor(id, geometry, worldScale, depth)
       const presentationBase = defaultSize(id)
       return {

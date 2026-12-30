@@ -26,6 +26,7 @@ import { isAgentSignInHost, type AgentSignInHost } from '../src/shared/agentSign
 import { ChatGPTAuth } from './chatgptAuth'
 import { CHATGPT_USAGE_URL } from '../src/shared/chatgpt'
 import { brandImage } from './branding'
+import { inSight, presenceSources } from './windowPresence'
 import { Terminals } from './terminals'
 import { BrowserTabs } from './browserTabs'
 import { BrowserData } from './browserData'
@@ -3636,18 +3637,20 @@ function setupIPC(): void {
 
   // Settings. Changes apply immediately where they can; reduce-motion needs a
   // restart because Chromium reads it at launch.
-  // Work-order notifications (renderer workOrderNotice.ts decides what is news).
-  // Shown only while the window is not focused; one per work order at a time.
+  // System notifications of what agents did (useProjectNews decides what is news).
+  // Shown only while Ambio is out of sight; one per conversation at a time.
+  const presence = presenceSources(archdBinaryPath)
   const shownNotices = new Map<string, Notification>()
-  ipcMain.handle('app:notify', (_event, notice: { title?: unknown; body?: unknown; tag?: unknown; workspaceId?: unknown; threadId?: unknown }) => {
+  ipcMain.handle('app:notify', async (_event, notice: { title?: unknown; body?: unknown; tag?: unknown; workspaceId?: unknown; threadId?: unknown }) => {
     if (!readAppSettings().workOrderNotifications || !Notification.isSupported()) return false
-    if (mainWindow?.isFocused()) return false
+    if (await inSight(mainWindow, presence)) return false
     const text = (value: unknown, limit: number) => (typeof value === 'string' ? value.slice(0, limit) : '')
     const title = text(notice?.title, 120)
     if (!title) return false
     const tag = text(notice?.tag, 120)
     shownNotices.get(tag)?.close()
-    const notification = new Notification({ title, body: text(notice?.body, 240), icon: brandImage('icon.png') })
+    // Windows shows Ambio's icon above the words already; a second, larger one only pushes them aside.
+    const notification = new Notification({ title, body: text(notice?.body, 240), ...(process.platform === 'linux' ? { icon: brandImage('icon.png') } : {}) })
     notification.on('click', () => {
       if (!mainWindow) return
       if (mainWindow.isMinimized()) mainWindow.restore()

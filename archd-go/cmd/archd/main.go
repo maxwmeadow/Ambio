@@ -42,6 +42,10 @@ func main() {
 		runMCP(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == windowShownCommand {
+		runWindowShown(os.Args[2:])
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "agent-catalog" {
 		runAgentCatalog(os.Args[2:])
 		return

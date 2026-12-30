@@ -84,18 +84,20 @@ Installation details and live-host validation:
 3. Implement the requested code using the harness; use existing Ambio architecture
    tools to curate the real map. Indexing provides file/contract realization evidence.
 4. Bind a new live system or infrastructure node to its planned identity with
-   `edit_sheet({op:"bind",sheet:sheetId,plannedId,liveId,revision})`. The node must be
+   `edit_sheet({op:"bind",sheet:sheetId,plannedId,liveId})`. The node must be
    approved, the type must match, and both must belong to the workspace. File bindings
    cannot override independently indexed realization evidence. A binding bumps revision.
 5. Apply an authored nesting requirement with
-   `edit_sheet({op:"apply_nesting",sheet:sheetId,nodeId,revision,token})`.
+   `edit_sheet({op:"apply_nesting",sheet:sheetId,nodeId})`.
    This preserves existing live coordinates/dimensions and changes the canonical
    parent relationship. It does not create code, fabricate dependencies, move files
    on disk, or silently change semantic file ownership. Those are explicit implementation
    or architecture-curation steps. Invalid hosts and cycles are refused.
 6. Recompare after changes. When structurally equivalent and the requested tests and
    implementation work are complete, call
-   `edit_sheet({op:"resolve",sheet:sheetId,revision,token})`, then reply to the inbox.
+   `edit_sheet({op:"resolve",sheet:sheetId})`, then reply to the inbox. `bind`,
+   `apply_nesting` and `compare` say when nothing is left; a sheet with something left
+   refuses and lists it.
    Replying alone never resolves a sheet. A discussion-only request does not authorize
    implementation or archival.
 
@@ -121,6 +123,7 @@ includes its saved resolution context/comparison as well as the current comparis
   other relationship kinds match live dependency types case-insensitively.
   Unsupported/unproven requirements stay outstanding.
 - Rejected proposals and their edges are excluded. Pending proposals block resolution.
+  Notes explain a sheet and are never a requirement.
   Empty sheets and deleted/symbol-only references cannot claim structural completion.
 - Removals are explicit: a live file, system or infrastructure node the sheet proposes
   taking out of the code (`sheet_removals`; `edit_sheet` `remove`/`restore`, or Delete on

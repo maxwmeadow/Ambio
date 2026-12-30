@@ -17,6 +17,10 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **System notifications only when Ambio is out of sight.** They no longer appear while you can see Ambio on another monitor, for a team's own tasks, or when an agent merely starts. They now say which agent finished or needs you, in which conversation, in plain words.
+- **Agents finish their sheets.** Once everything on a sheet is built, the agent resolves it and it leaves your open sheets. A sticky note no longer keeps a sheet open forever, and agents can take back or change what they drew instead of leaving a second copy.
+- **Auto opens systems sooner on a small map.** With a panel beside it, a system opens at the same share of the map as it does full screen.
+- **Sheets keep their colours.** A system shown on a sheet without its parent is no longer grey.
 - **New systems get a colour.** Every system added to the map gets one, whoever adds it, instead of only those from mapping. Systems already on your map without one get theirs when you update.
 - **A team's agents start under their lead.** A task an agent hands out no longer appears as a nameless session first, and its pointer waits until the agent is running.
 - **Only running tools shimmer.** Thinking and Working… stand still, on the computer and, with its next update, the phone.

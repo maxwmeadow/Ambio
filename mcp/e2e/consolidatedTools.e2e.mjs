@@ -295,8 +295,12 @@ test('an agent finds a sheet, implements nesting, resolves it and restores it', 
   const {revision,token} = comparison.payload
   const refused = await client.callTool('resolve_sheet',{sheet:sheetId,revision,token})
   assert.equal(refused.isError,true,'must not archive unfinished structure')
-  const applied = await client.callTool('edit_sheet',{op:'apply_nesting',sheet:sheetId,nodeId:'sheet-child',revision,token})
+  const early = await client.callTool('edit_sheet',{op:'resolve',sheet:sheetId})
+  assert.equal(early.isError,true)
+  assert.match(early.text,/Not finished/)
+  const applied = await client.callTool('edit_sheet',{op:'apply_nesting',sheet:sheetId,nodeId:'sheet-child'})
   assert.equal(applied.isError,false,applied.text)
+  assert.match(applied.payload.next,/edit_sheet resolve/)
   const matched = await client.callTool('edit_sheet',{op:'compare',sheet:sheetId})
   assert.equal(matched.payload.equivalent,true,matched.text)
   const resolution = {sheet:sheetId,revision:matched.payload.revision,token:matched.payload.token}

@@ -691,6 +691,9 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-29 `notices-out-of-sight` One path for system notifications (`systemNotice`), shown only while Ambio is out of sight (`electron/windowPresence.ts`, `archd window-shown`); none for team tasks or pickups. (`main`)
+- 2026-12-29 `sheets-finish` Notes no longer count as sheet requirements, `edit_sheet` has `resolve` again, `bind`/`apply_nesting` need no revision and say what is left, `remove` takes back and `draw` changes what the agent drew. (`main`)
+- 2026-12-29 `reveal-share` Auto opens a system at a share of the map's size (`revealContainerPx`), and sheets color lifted systems from their full lineage. (`main`)
 - 2026-12-29 `system-colors` One rule colors every new top-level system (`system_colors.go`), schema 27 colors existing maps on all branches, and merges carry colors. (`main`)
 - 2026-12-29 `delegation-first-moment` A team's task owns its conversation before its agent launches (`TurnStart.created`), says Starting, and has no pointer until it runs; stopping one mid-launch holds. (`main`)
 - 2026-12-29 `quiet-thinking` Only running tools shimmer, on desktop and phone; the project menu is one line per project. (`main`)
@@ -1466,3 +1469,5 @@ Newest first. One line each: date, slug, what changed, branch/commit.
 - 2026-09-30 `merge-infra-work-orders` Merged the infrastructure sidebar, hosting frames and work orders; canvas commands joined the shared command model. (d253dbc)
 - 2026-09-30 `map-safety` Recently Deleted, daily backups, export/import. (1a04756)
 - Earlier launch plumbing (license, security, OS integration, updates, logs, menus, settings, large projects): see [docs/DECISIONS.md §6](docs/DECISIONS.md) and [CHANGELOG.md](CHANGELOG.md).
+- 2026-12-29 (Max's 48 processes) `antigravity-double-tools` Every Antigravity agent Ambio runs starts Ambio's tool servers twice: once from `~/.gemini/config/mcp_config.json` (`--ambio-host=antigravity`) and once from the servers `main.ts` passes over ACP (`--ambio-host=antigravity-cli`). Four extra processes an agent, and maybe every tool listed twice. The installed entries must keep working outside Ambio.
+- 2026-12-29 `sheet-notes-readable` Agents' notes on a sheet are always 260 x 180 at one spot, so they are tiny beside large systems and two land on top of each other. Three mockups shown to Max; waiting for a pick.

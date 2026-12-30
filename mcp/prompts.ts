@@ -59,7 +59,8 @@ export function loopPromptText(name: string, args: Record<string, string | undef
         `1. Read it: edit_sheet op "get" with sheet ${sheet || '<name>'}; its build plan says what to build, where it lives and what must be removed. Only confirmed elements are part of the order; proposals still awaiting the user are not.`,
         '2. Build it. Put new code where the sheet says (declaredPath, the system it is drawn in). Remove what the sheet removes, including what only it used.',
         '3. Check: edit_sheet op "compare". Bind each new live node to its planned element (op "bind"), apply nesting the sheet asks for (op "apply_nesting"), and compare again until nothing is open.',
-        '4. Tell the user what you did and the checks you ran. Do not resolve the sheet yourself unless they ask.',
+        '4. When your checks pass, finish the sheet with edit_sheet op "resolve". Leave it open if part of it is not built.',
+        '5. Tell the user what you did, the checks you ran and what is still open.',
         '',
         'If the sheet is wrong or impossible, say so and why instead of building something else.',
       ].join('\n')

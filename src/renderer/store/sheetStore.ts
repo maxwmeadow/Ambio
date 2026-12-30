@@ -6,6 +6,7 @@ import { create } from 'zustand'
 import { plannedFilename } from '../canvas/plannedFileIdentity.ts'
 import type { SheetMember, SheetMemberLayout } from '../canvas/sheetFromSelection'
 import { conversationKey, useConversationPreferences } from './conversationPreferences.ts'
+import { newsTag } from '../../shared/projectNews.ts'
 import { workOrderNotice } from './workOrderNotice.ts'
 import { conversationTitle, type ConversationRecord } from '../components/inboxModel.ts'
 import type { CodeCheckResult, DeltaWorkSession, FloorLayout } from '../../shared/types'
@@ -1307,11 +1308,11 @@ export function handleSheetPatch(patch: { type: string; payload: unknown }): voi
     case 'canvas:message': {
       const m = patch.payload as CanvasMessage
       if (m.workspaceId === s.workspaceId) {
-        // Told outside the window only while you are elsewhere (workOrderNotice.ts).
+        // Replies of agents Ambio did not start; its own are project news (ProjectNewsNotices.tsx).
         const threadId = m.threadId?.startsWith('chat:') ? m.threadId.slice(5) : (m.threadId || m.id)
         const title = useConversationPreferences.getState().items[conversationKey(m.workspaceId, threadId)]?.title
         const notice = workOrderNotice(s.messages.find(message => message.id === m.id), m, title)
-        if (notice && typeof document !== 'undefined' && !document.hasFocus()) void window.ambio?.notify?.({ ...notice, workspaceId: m.workspaceId, threadId })
+        if (notice && typeof window !== 'undefined') void window.ambio?.notify?.({ ...notice, tag: newsTag(m.workspaceId, threadId), workspaceId: m.workspaceId, threadId })
         void readAgain(m.workspaceId)
       }
       break

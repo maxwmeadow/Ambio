@@ -5,6 +5,7 @@ import {
   REVEAL_CONTAINER_PX,
   REVEAL_MOTION,
   applyZoomVisibility,
+  revealContainerPx,
   revealCrossfade,
   revealEntranceElapsed,
   makeFullyVisible,
@@ -325,4 +326,21 @@ test('revealing a connection endpoint moves visible ancestor titles into their t
   assert.equal(revealed[2].hidden, false)
   assert.equal(revealed[3], projected[3], 'hidden siblings stay untouched')
   assert.equal(revealNodePath(revealed, 'target'), revealed, 'a repeated reveal is stable')
+})
+
+test('a system opens at the same share of a smaller map', () => {
+  assert.equal(revealContainerPx(1500, 900), REVEAL_CONTAINER_PX - 4)
+  assert.equal(revealContainerPx(2400, 1300), REVEAL_CONTAINER_PX, 'never later than on a full window')
+  assert.equal(revealContainerPx(680, 950), 330)
+  assert.equal(revealContainerPx(200, 300), 240, 'never too small to read')
+  assert.equal(revealContainerPx(0, 0), REVEAL_CONTAINER_PX)
+
+  const nodes = [node('root', 400, 400), node('child', 20, 20, { depth: 1, parentId: 'root' })]
+  const full = applyZoomVisibility(nodes, 1)
+  assert.equal(full[1].hidden, true)
+  // The map narrowing opens it without the camera moving, and widening closes it again.
+  const narrow = applyZoomVisibility(full, 1, undefined, undefined, 330)
+  assert.equal(narrow[1].hidden, false)
+  assert.equal(narrow[1].data.detailRevealed, full[1].data.detailRevealed, 'file detail still follows zoom')
+  assert.equal(applyZoomVisibility(narrow, 1)[1].hidden, true)
 })

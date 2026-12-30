@@ -111,7 +111,7 @@ import {
 import { planCanvasDrop } from './dropPersistence'
 import { planStencilPlacement, stencilStartInFrame, stencilTargetAt } from './stencilPlacement'
 import { raiseFailure, raiseInfo, raiseNotice, resolveInterruption } from '../store/interruptionStore'
-import { applyZoomVisibility, makeFullyVisible, revealNodePath } from './semanticZoom'
+import { applyZoomVisibility, makeFullyVisible, revealContainerPx, revealNodePath } from './semanticZoom'
 import { useFlyToNode } from './useShowOnMap'
 import { compactSheetSystems } from './compactSheetSystems'
 import { useSheetView } from './sheetView'
@@ -705,6 +705,11 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const { getViewport, setViewport, getNodes, getInternalNode: getFlowInternalNode, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow()
   const fitView = useCanvasFitView()
   const reactFlowStore = useStoreApi()
+  // How big a system must be on screen to open, which follows the map's own size.
+  const revealSize = useCallback(() => {
+    const { width, height } = reactFlowStore.getState()
+    return revealContainerPx(width, height)
+  }, [reactFlowStore])
   const [preparationRetry, setPreparationRetry] = useState(0)
   const getInternalNode = useCallback((id: string) => {
     const node = getFlowInternalNode(id)
@@ -870,6 +875,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   }, [sceneProjectId])
   // Panning alone never changes semantic visibility.
   const lastVisibilityZoomRef = useRef(0.5)
+  const lastRevealPxRef = useRef(0)
   const lastVisibilityDepthRef = useRef<number>()
   // Live reframing: gently fit the growing graph into view, but yield to the
   // user while they are actively navigating.
@@ -1046,6 +1052,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     () => ({
       zoom: layoutBuiltRef.current !== sceneProjectId && systems.length + files.length + infraNodes.length > LARGE_SCENE_NODE_COUNT ? MIN_CANVAS_ZOOM : currentZoomRef.current,
       depth: nestingDepthRef.current,
+      revealPx: revealSize(),
     }), canonicalNodeIds)
   const [adoptedFloorModel, setAdoptedFloorModel] = useState<FloorModel | null>(null)
   const floorPending = Boolean(floorModel && adoptedFloorModel !== floorModel && !floorPreparation.error)
@@ -1384,7 +1391,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       ...visiblePlanned.filter(node => node.kind === 'system' && isUnplaced(node)).map(node => `planned:${node.id}`),
     ].filter(id => !authored.has(id)))
     const compact = compactSheetSystems(scoped.systems, scoped.files, scoped.layouts, automatic, canvasNotes.sheetGeometryNotes)
-    return { ...scoped, ...compact, notes: canvasNotes.sheetGeometryNotes,
+    return { ...scoped, ...compact, notes: canvasNotes.sheetGeometryNotes, colorSystems: virtualSystems,
       automaticSheetSystems: automatic, scope: `${sceneProjectId}:sheets:${sheetComposition}` }
   }, [overlaySheetId, visibleLayers, systems, files, liveInfraNodes, floorLayouts, floorPreparation.value, workspaceIdForOverlay,
     canvasNotes.sheetGeometryNotes, dependencies, effectiveElements, overlayPlanned, overlayPlannedEdges, layeredLayouts, sheetMoves, sheetRemovedIds, sceneProjectId, sheetComposition])
@@ -1592,8 +1599,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   sheetBaseNodesRef.current = sheetBaseNodes
   const visibleSheetNodes = useMemo(() => sheetBaseNodes
     ? sheetVisibility?.source === sheetBaseNodes ? sheetVisibility.nodes
-      : applyZoomVisibility(sheetBaseNodes, currentZoomRef.current, undefined, nestingDepthRef.current)
-    : null, [sheetBaseNodes, sheetVisibility])
+      : applyZoomVisibility(sheetBaseNodes, currentZoomRef.current, undefined, nestingDepthRef.current, revealSize())
+    : null, [sheetBaseNodes, sheetVisibility, revealSize])
   const sheetPresentation = useRef(createSheetPresentation())
   // React Flow clears handleBounds when a controlled node drops `measured`.
   // Its culler then force-mounts every such node, including off-screen cards.
@@ -2947,7 +2954,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           resizeInteractionNodeIdsRef.current,
         )
       : layoutWithCallbacks
-    const withZoom = applyZoomVisibility(gestureSafeLayout, visibilityZoom, undefined, nestingDepthRef.current)
+    const withZoom = applyZoomVisibility(gestureSafeLayout, visibilityZoom, undefined, nestingDepthRef.current, revealSize())
     const fixed = stampSelection(withZoom, selectedIdsRef.current)
     sceneSourceRef.current = isFirstLayout ? 'layout-build' : 'layout-rebuild'
     setRfNodes(fixed)
@@ -3022,16 +3029,17 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         const settledZoom = getViewport().zoom
         currentZoomRef.current = settledZoom
         lastVisibilityZoomRef.current = settledZoom
+        const revealPx = lastRevealPxRef.current = revealSize()
         const depth = nestingDepthRef.current
         lastVisibilityDepthRef.current = depth
         sceneSourceRef.current = 'initial-fit-visibility'
-        setRfNodes(current => applyZoomVisibility(current, settledZoom, undefined, depth))
+        setRfNodes(current => applyZoomVisibility(current, settledZoom, undefined, depth, revealPx))
       })
     }
 
     frame = requestAnimationFrame(sampleMeasuredScene)
     return () => cancelAnimationFrame(frame)
-  }, [fitView, getInternalNode, getViewport, nodesInitialized, rfNodes, sceneProjectId, overlaySheetId])
+  }, [fitView, getInternalNode, getViewport, nodesInitialized, rfNodes, sceneProjectId, overlaySheetId, revealSize])
 
   // Flow finishes a queued fit only once every node is measured. A scene with
   // nothing on it never gets there - a new sheet opened while the Floor's
@@ -3418,8 +3426,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       const depth = nestingDepthRef.current
       const draggingId = draggingNodeIdRef.current
       const depthChanged = depth !== lastVisibilityDepthRef.current
-      if (!draggingId && !depthChanged && Math.abs(zoom - lastVisibilityZoomRef.current) < 1e-4) return
+      const revealPx = revealSize()
+      if (!draggingId && !depthChanged && revealPx === lastRevealPxRef.current && Math.abs(zoom - lastVisibilityZoomRef.current) < 1e-4) return
       lastVisibilityZoomRef.current = zoom
+      lastRevealPxRef.current = revealPx
       lastVisibilityDepthRef.current = depth
       recordZoomVisibilityPass()
       sceneSourceRef.current = depthChanged ? 'nesting-visibility' : 'zoom-visibility'
@@ -3427,16 +3437,21 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       if (sheetBase) {
         setSheetVisibility(current => {
           const nodes = current?.source === sheetBase ? current.nodes : sheetBase
-          const updated = applyZoomVisibility(nodes, zoom, undefined, depth)
+          const updated = applyZoomVisibility(nodes, zoom, undefined, depth, revealPx)
           return current?.source === sheetBase && current.nodes === updated ? current : { source: sheetBase, nodes: updated }
         })
       }
       setRfNodes(current => {
-        const updated = applyZoomVisibility(current, zoom, undefined, depth)
+        const updated = applyZoomVisibility(current, zoom, undefined, depth, revealPx)
         return draggingId ? updated.map(node => node.id === draggingId ? makeFullyVisible(node) : node) : updated
       })
     })
-  }, [])
+  }, [revealSize])
+
+  // A panel opening or closing changes what a system must measure to open.
+  useEffect(() => reactFlowStore.subscribe((state, previous) => {
+    if (state.width !== previous.width || state.height !== previous.height) scheduleVisibility()
+  }), [reactFlowStore, scheduleVisibility])
 
   const changeNestingDepth = useCallback((depth: number | undefined) => {
     nestingDepthRef.current = depth

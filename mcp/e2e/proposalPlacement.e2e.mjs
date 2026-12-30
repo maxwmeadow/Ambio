@@ -44,6 +44,11 @@ test('a proposal is drawn inside its parent, owns the files it takes over, and r
     assert.equal(nested.payload.parentSystemId, `planned:${tasks.payload.id}`)
     const fileParent = await client.callTool('edit_sheet', { op: 'draw', sheet: sheetId, name: 'Nowhere', kind: 'system', parent: 'storage/record.py' })
     assert.equal(fileParent.isError, true)
+    // Drawn again, a waiting item changes instead of standing there twice, and the agent can take it back.
+    const again = await client.callTool('edit_sheet', { op: 'draw', sheet: sheetId, name: 'task index', kind: 'system', parent: 'Task Records', notes: 'Finds a task by name' })
+    assert.equal(again.payload.id, nested.payload.id, again.text)
+    const takenBack = await client.callTool('edit_sheet', { op: 'remove', sheet: sheetId, members: ['Task Index'] })
+    assert.deepEqual(takenBack.payload.takenOffSheet, ['task index'], takenBack.text)
     // An existing node changes boundary; moving a system inside itself is refused.
     const moved = await client.callTool('edit_sheet', { op: 'move', sheet: sheetId, members: ['storage/index.py'], target: 'Task Records' })
     assert.equal(moved.isError, false, moved.text)
@@ -62,7 +67,8 @@ test('a proposal is drawn inside its parent, owns the files it takes over, and r
     // compare reads the intended parent from the sheet.
     const compared = await client.callTool('edit_sheet', { op: 'compare', sheet: sheetId })
     // An agent gets the differences by name, with the nodeId bind and apply_nesting take.
-    assert.deepEqual(Object.keys(compared.payload).sort(), ['differences', 'equivalent', 'revision', 'token'])
+    assert.deepEqual(Object.keys(compared.payload).sort(), ['differences', 'equivalent', 'next', 'revision', 'token'])
+    assert.match(compared.payload.next, /edit_sheet approve/)
     const taskStore = compared.payload.differences.find(difference => difference.nodeId === file('storage/task_store.py').id && difference.kind === 'parent')
     assert.equal(taskStore?.name, 'storage/task_store.py', compared.text)
     assert.equal(taskStore.expected, 'planned Task Records')

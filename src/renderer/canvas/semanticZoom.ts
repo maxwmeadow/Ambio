@@ -6,6 +6,18 @@ import { sortSceneSteps } from './scene/sceneSteps.ts'
 // of the world-space scale chosen by a layout.
 export const REVEAL_CONTAINER_PX = 480
 
+// On a smaller map a system fills the view long before it is 480 px, so it
+// opens at the same share of the map instead: what 480 px is of a map with the
+// whole window. Below the minimum its contents would be too small to read.
+const REVEAL_MAP_SHARE = 0.41
+const REVEAL_MIN_PX = 240
+
+/** The on-screen size at which a system opens on a map `width` by `height` px. */
+export function revealContainerPx(width: number, height: number): number {
+  if (!(width > 0 && height > 0)) return REVEAL_CONTAINER_PX
+  return Math.round(Math.min(REVEAL_CONTAINER_PX, Math.max(REVEAL_MIN_PX, Math.sqrt(width * height) * REVEAL_MAP_SHARE)))
+}
+
 /** Marks a node that semantic zoom has hidden; see global.css. */
 export const HIDDEN_NODE_CLASS = 'ambio-node-hidden'
 
@@ -63,9 +75,10 @@ export const DETAIL_REVEAL_EFFECTIVE_ZOOM = (0.95 + 1.2) / 2
 
 interface VisibilityIndex {
   order: number[]
+  /** Zooms at which containers open, for `REVEAL_CONTAINER_PX`. */
   thresholds: number[]
   detailThresholds: number[]
-  appliedTier?: number
+  appliedTier?: string
   appliedDepth?: number
 }
 // A visibility pass changes presentation only. Carry the geometry index onto
@@ -115,11 +128,11 @@ function sameVisibility(node: Node, next: {
     data.detailRevealed === next.detailRevealed
 }
 
-export function applyZoomVisibility(nodes: Node[], zoom: number, now = performance.now(), depth?: number): Node[] {
-  const steps = zoomVisibilitySteps(nodes, zoom, now, depth)
+export function applyZoomVisibility(nodes: Node[], zoom: number, now = performance.now(), depth?: number, revealPx = REVEAL_CONTAINER_PX): Node[] {
+  const steps = zoomVisibilitySteps(nodes, zoom, now, depth, revealPx)
   for (;;) { const result = steps.next(); if (result.done) return result.value }
 }
-export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performance.now(), depth?: number): Generator<void, Node[]> {
+export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performance.now(), depth?: number, revealPx = REVEAL_CONTAINER_PX): Generator<void, Node[]> {
   let work = 0
   let index = visibilityIndices.get(nodes)
   if (!index) {
@@ -137,9 +150,7 @@ export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performa
       if (w > 0 && h > 0) thresholds.add(REVEAL_CONTAINER_PX / Math.sqrt(w * h))
       const scale = Number(node.data.worldScale ?? 1)
       if (scale > 0) {
-        const threshold = DETAIL_REVEAL_EFFECTIVE_ZOOM / scale
-        detailThresholds.add(threshold)
-        thresholds.add(threshold)
+        detailThresholds.add(DETAIL_REVEAL_EFFECTIVE_ZOOM / scale)
       }
     }
     index = {
@@ -149,7 +160,8 @@ export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performa
     }
     visibilityIndices.set(nodes, index)
   }
-  const tier = visibilityTier(depth === undefined ? index.thresholds : index.detailThresholds, zoom)
+  const openZoom = zoom * REVEAL_CONTAINER_PX / revealPx
+  const tier = `${depth === undefined ? visibilityTier(index.thresholds, openZoom) : ''}/${visibilityTier(index.detailThresholds, zoom)}`
   if (index.appliedTier === tier && index.appliedDepth === depth) return nodes
 
   const childrenVisibleByNode = new Map<string, number>()
@@ -167,7 +179,7 @@ export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performa
       const worldWidth = Number(node.style?.width ?? node.measured?.width ?? 0)
       const worldHeight = Number(node.style?.height ?? node.measured?.height ?? 0)
       const measurable = worldWidth > 0 && worldHeight > 0
-      open = !measurable || Math.sqrt(worldWidth * worldHeight) * zoom >= REVEAL_CONTAINER_PX
+      open = !measurable || openZoom >= REVEAL_CONTAINER_PX / Math.sqrt(worldWidth * worldHeight)
     } else {
       open = node.data.directChildCount !== 0 && Number(node.data.depth ?? 0) < depth
     }

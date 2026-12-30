@@ -45,11 +45,14 @@ export function endedAlert(outcome: TurnOutcome): AlertKind | undefined {
   return outcome === 'failed' || outcome === 'launch-failed' ? 'failed' : undefined
 }
 
-/** APNs carries 4 KB: every line is kept well inside it, sealed and encoded. */
-const cut = (text: string, most: number) => {
+/** One line of at most `most` letters, ending at a word. APNs carries 4 KB: every line is kept well inside it, sealed and encoded. */
+export const cut = (text: string, most: number) => {
   const line = text.replace(/\s+/g, ' ').trim()
   const letters = [...line]
-  return letters.length > most ? letters.slice(0, most - 1).join('').trimEnd() + '…' : line
+  if (letters.length <= most) return line
+  const kept = letters.slice(0, most - 1).join('')
+  const word = letters[most - 1] === ' ' ? kept : kept.replace(/\s+\S{0,24}$/, '')
+  return word.trimEnd() + '…'
 }
 
 /** The first thing a reply says, without its Markdown. */

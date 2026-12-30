@@ -4,8 +4,9 @@
  * open, because agents work on in the others (src/renderer/store/projectNewsStore.ts).
  */
 import { agentName } from './agentDelivery.ts'
-import { alertWords, type AlertEvent, type AlertKind } from './remote/alerts.ts'
+import { alertWords, cut, firstWords, type AlertEvent, type AlertKind } from './remote/alerts.ts'
 import { deskConversationId } from './remote/changes.ts'
+import { singleQuestion } from './remote/liveInbox.ts'
 
 export interface ProjectNewsItem {
   /** The request's or the turn's id. */
@@ -21,6 +22,8 @@ export interface ProjectNewsItem {
   text: string
   /** The first words of the reply, for a turn that finished. */
   reply?: string
+  /** What it asks for, when it waits. */
+  asks?: string
   at: number
 }
 
@@ -35,10 +38,30 @@ export function newsItem(event: AlertEvent & { id: string; at: number }, project
   const { summary, kind } = event
   const said = alertWords(event)
   const finished = `${agentName(summary.client)} finished.`
+  const asks = event.request && (event.request.kind === 'permission' ? event.request.title : singleQuestion(event.request)?.question)
   return {
     id: event.id, kind, workspaceId: summary.workspaceId, project, threadId: deskConversationId(summary.id),
     title: summary.title || 'Conversation', agent: summary.client, at: event.at,
     text: kind === 'finished' ? finished : said, ...(kind === 'finished' && said !== finished ? { reply: said.slice(0, 240) } : {}),
+    ...(kind === 'waiting' && asks ? { asks } : {}),
+  }
+}
+
+/** One system notification: the agent and what happened, then which conversation, then its own words. */
+export interface SystemNotice { title: string; body: string; tag: string; workspaceId: string; threadId: string }
+
+export const newsTag = (workspaceId: string, threadId: string) => `project-news:${workspaceId}:${threadId}`
+
+export function systemNotice(item: ProjectNewsItem, open: string | null): SystemNotice {
+  const agent = agentName(item.agent)
+  const title = item.kind === 'finished' ? `${agent} finished`
+    : item.kind === 'failed' ? item.text.replace(/\.$/, '')
+    : item.text.startsWith(`${agent} needs your approval`) ? `${agent} needs your approval` : `${agent} has a question`
+  const name = cut(item.title, 60)
+  const said = item.reply ?? item.asks
+  return {
+    title, tag: newsTag(item.workspaceId, item.threadId), workspaceId: item.workspaceId, threadId: item.threadId,
+    body: [isAway(item, open) ? `${item.project}: ${name}` : name, ...(said ? [cut(firstWords(said), 140)] : [])].join('\n'),
   }
 }
 

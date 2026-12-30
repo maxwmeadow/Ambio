@@ -19,7 +19,6 @@ import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { useSheetStore, type CanvasMessage } from '../store/sheetStore'
 import { forkTranscript, inboxStatus, turnLabel, turnRequest } from './inboxModel'
 import { MessageTools } from './MessageTools'
-import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { isAmbioToolsPermission } from '../../shared/toolServers'
 import type { ChatTurnDraft } from './agentMessageQueue'
 import '../styles/agentChat.css'
@@ -50,7 +49,6 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
   const lock = useRef(false)
   const selectedId = useRef(activeId)
   selectedId.current = activeId
-  const lastStates = useRef(new Map<string, string>())
   const fail = (failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure))
   const reload = useCallback(async () => {
     if (!enabled || !workspaceId || !window.ambio?.chatProviders) return
@@ -58,11 +56,6 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
     try {
       const [services, threads] = await Promise.all([window.ambio.chatProviders(), window.ambio.chatConversations(workspaceId)])
       if (generation.current !== request) return
-      for (const thread of threads) {
-        const previous = lastStates.current.get(thread.id)
-        if (previous && ['working', 'waiting'].includes(previous) && thread.state === 'idle' && !document.hasFocus()) void window.ambio.notify({ title: `New reply: ${useConversationPreferences.getState().items[conversationKey(workspaceId, thread.id)]?.title || thread.title}`, body: 'Open the conversation to read it.', tag: `chat:${thread.id}`, workspaceId, threadId: thread.id })
-        lastStates.current.set(thread.id, thread.state)
-      }
       setProviders(services); setConversations(threads)
     } catch (failure) { fail(failure) }
   }, [enabled, workspaceId])

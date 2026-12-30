@@ -130,7 +130,8 @@ test('infra and sheet ops route the same way', () => {
   assert.equal(routeTool('edit_sheet', { op: 'note', noteId: 'n1', revision: 2 }).tool, 'delete_note')
   const drawn = routeTool('edit_sheet', { op: 'draw', sheet: 's', name: 'Queue', kind: 'class', classMembers: [{ signature: 'push()' }] })
   assert.deepEqual(drawn, { tool: 'plan_element', args: { sheet: 's', name: 'Queue', kind: 'class', members: [{ signature: 'push()' }] } })
-  for (const op of ['annotate', 'resolve', 'export', 'restore']) assert.throws(() => routeTool('edit_sheet', { op }), /unknown op/, op)
+  assert.equal(routeTool('edit_sheet', { op: 'resolve', sheet: 's' }).tool, 'resolve_sheet')
+  for (const op of ['annotate', 'export', 'restore']) assert.throws(() => routeTool('edit_sheet', { op }), /unknown op/, op)
   assert.throws(() => routeTool('edit_infra', { op: 'explode' }), /unknown op/)
 })
 

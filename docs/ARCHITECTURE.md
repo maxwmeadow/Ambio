@@ -3456,16 +3456,22 @@ matches with the CSS Custom Highlight API and leaves React's nodes alone. A
 conversation opened at a match is read to its first message
 (`/api/canvas/history?thread=`).
 
-Work-order updates arrive as `canvas:message` patches; while the window is
-not focused, a pickup or a reply becomes a system notification
-(`store/workOrderNotice.ts` decides, `app:notify` in `electron/main.ts`
-shows it, gated by the `workOrderNotifications` setting).
+System notifications go through `app:notify` in `electron/main.ts`, gated by
+the `workOrderNotifications` setting, one per conversation. Main shows one only
+while Ambio is out of sight (`electron/windowPresence.ts`): minimized, on
+another virtual desktop, behind a locked screen, or less than half of it
+showing. Windows does not tell an app that another window covers it, so
+`archd window-shown <handle>` samples a grid of points over the window; macOS
+goes by the page's visibility, and Linux, which says neither, by the keyboard.
+`systemNotice` (`src/shared/projectNews.ts`) words them from the host's news
+below, so a team's task never raises one. `store/workOrderNotice.ts` adds only
+the replies of agents Ambio did not start.
 
 What happens in every project's conversations comes from the host, not from the open project's stores.
 `ConversationNews` (`host/remote/conversationNews.ts`) decides what is news, once, for both the phones'
 notifications (`host/remote/alerts.ts`) and the desktop. `HostRuntime` sends the desktop `ProjectNews`
 (`src/shared/projectNews.ts`): every request open now, so an answered one disappears, and the turns that just
-ended. `useProjectNews` raises notices for the projects that are not open, marked `everywhere` so that
+ended. `useProjectNews` sends system notifications for every project and raises notices for the projects that are not open, marked `everywhere` so that
 `clear` keeps them when the project changes, and `projectNewsStore` holds the project switcher's marks.
 
 ## Renderer development server

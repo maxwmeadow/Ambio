@@ -91,7 +91,7 @@ in the surface for exactly that reason.
 | `get_architecture` | outline, find, system, cross_dependencies, infra, infra_catalog, changes, branches |
 | `edit_systems` | create, update, delete, assign, merge, bulk, settle |
 | `edit_infra` | create, update, delete, connect, contents, require, decide, record |
-| `edit_sheet` | list, get, create, draw, approve, add, move, rename, remove, connect, note, compare, bind, apply_nesting |
+| `edit_sheet` | list, get, create, draw, approve, add, move, rename, remove, connect, note, compare, bind, apply_nesting, resolve |
 | `investigation` | run, conclude, note - see INVESTIGATIONS.md |
 | `browser` | open, read, click, type, select, hover, scroll, key, wait, upload, dialog, evaluate, emulate, screenshot, console, network, tabs |
 
@@ -103,8 +103,13 @@ for older clients. Everything about a plan is `edit_sheet`: `draw` replaced
 gave, and one `note` op replaced annotate, notes, edit_note and delete_note.
 `approve` records a yes the person gave in the conversation, with their words
 (`said`), for everything that waits or for the named `members`.
-Restoring removals, resolving, reopening and Markdown export and import are left
-to the person in Ambio.
+`resolve` finishes a sheet once everything on it is built, and otherwise says
+what is left; `bind` and `apply_nesting` answer with what is left too. None of
+the three needs the revision or token, though they still accept them.
+`remove` also takes back something the agent drew that is not approved, and
+drawing it again changes it instead of adding a second copy. Restoring
+removals, reopening and Markdown export and import are left to the person in
+Ambio.
 
 Also on 2026-11-19, each remaining tool advertises only what an agent at work
 uses, and reads came back small. The map is read by path ("Platform API >

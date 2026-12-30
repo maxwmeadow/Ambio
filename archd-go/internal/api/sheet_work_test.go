@@ -372,6 +372,10 @@ func TestSheetComparisonPlannedBindingsApprovalRelationshipsAndScope(t *testing.
 	if r := inboxHTTP(t, mux, "POST", "/api/sheets/design/bind", bind); r.Code != 200 {
 		t.Fatal(r.Code, r.Body.String())
 	}
+	// A note explains the sheet and never keeps it from being finished.
+	if r := inboxHTTP(t, mux, "POST", "/api/annotations", map[string]any{"workspaceId": "ws", "sheetId": sheet.ID, "targetType": "sheet", "targetId": sheet.ID, "kind": "note", "body": "Why this exists", "author": "agent"}); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
 	c = sheetComparison(t, mux, sheet.ID)
 	if !c.Equivalent || c.Mappings["planned:new"] != "real" {
 		t.Fatalf("%+v", c)

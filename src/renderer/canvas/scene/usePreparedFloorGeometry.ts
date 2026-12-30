@@ -20,13 +20,15 @@ export interface FloorModel {
   incomingParents?: Map<string, string>
   sheetHomes?: Map<string, SheetHome>
   sheetPlaced?: Set<string>
+  /** Every system, when `systems` holds only some (`FloorSceneProjectionInput`). */
+  colorSystems?: DbSystem[]
   separateOverlaps?: boolean
   sizeUnplacedSystems?: boolean
   /** Defined for sheets, even when empty: incoming authored proposals can
    * compress live context that also needs its final body clearance restored. */
   automaticSheetSystems?: ReadonlySet<string>
 }
-export function usePreparedFloorGeometry(controller: SceneController, channel: string, input: FloorModel | null, placements: Map<string, GeneratedPlacement>, retry: number, currentZoom: () => number = () => 0.5, visibility?: () => { zoom: number; depth?: number }, canonicalNodeIds?: ReadonlySet<string>) {
+export function usePreparedFloorGeometry(controller: SceneController, channel: string, input: FloorModel | null, placements: Map<string, GeneratedPlacement>, retry: number, currentZoom: () => number = () => 0.5, visibility?: () => { zoom: number; depth?: number; revealPx: number }, canonicalNodeIds?: ReadonlySet<string>) {
   const [state, setState] = useState<{ input: FloorModel; geometry: PreparedFloorGeometry; nodes: Node[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const cached = useRef<{ controller: SceneController; scope: string; input: FloorGeometryInput; promise: Promise<PreparedFloorGeometry> }>()
@@ -69,8 +71,8 @@ export function usePreparedFloorGeometry(controller: SceneController, channel: s
       try { nodes = await runSceneSteps(projectFloorNodeSteps({ ...input, ...geometry, currentZoom: currentZoom() }), abort.signal) }
       finally { finishProjection() }
       if (visibility) {
-        const { zoom, depth } = visibility()
-        nodes = await runSceneSteps(zoomVisibilitySteps(nodes, zoom, undefined, depth), abort.signal)
+        const { zoom, depth, revealPx } = visibility()
+        nodes = await runSceneSteps(zoomVisibilitySteps(nodes, zoom, undefined, depth, revealPx), abort.signal)
         const finishCanonical = beginPerfStage('scene.canonical-preparation', nodes.length)
         let scene: CanonicalScene
         try { scene = await runSceneSteps(prepareCanonicalSceneSteps(nodes, prepared.current?.scene), abort.signal) }

@@ -360,7 +360,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   batches. Already admitted cards and navigation targets stay responsive while
   a dense view fills in.
 - A measurable container reveals its children when
-  `sqrt(worldWidth * worldHeight) * zoom >= 480` screen pixels.
+  `sqrt(worldWidth * worldHeight) * zoom` reaches the reveal size:
+  `sqrt(mapWidth * mapHeight) * 0.41` screen pixels, between 240 and 480
+  (`revealContainerPx`; Max, 2026-12-29). A system so opens at the same share of
+  the map whether the map has the window or half of it. Resizing the map
+  applies it at once. File detail does not follow it.
 - A child cannot reveal before all of its ancestors reveal.
 - Hidden descendants fade to opacity `0`, become non-interactive at opacity
   `<= 0.1`, scale toward `0.92`, and blur toward `3px`.
@@ -646,7 +650,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - A new system gets a color of its own when nothing above it has one: the least
   used curated swatch, whoever adds it and however (a person, an agent, a built
   sheet, a move out of the system it took its shade from). Undoing that move
-  takes the color back. Repository frames stay neutral, and what is directly in
+  takes the color back. Slate is never given, since it reads as no color, but a
+  person can pick it. A system a sheet shows without its parent keeps the shade
+  it has on the Floor. Repository frames stay neutral, and what is directly in
   one counts as top level. Clearing a color leaves it cleared. (Max, 2026-12-29.)
 - Mapping colors the map: every top-level system in a mapping proposal carries
   a color, the agent's own choice or else the curated swatch least used by the map and
