@@ -17,6 +17,7 @@ import { WorkbenchTitleBar } from './components/ui/WorkbenchTitleBar'
 import { STANDALONE_EDITOR, type EditorOpenRequest } from '../shared/editorFiles'
 import { ModelExplorer } from './components/ModelExplorer'
 import { AgentAskNotices } from './components/AgentAskNotices'
+import { useProjectNews } from './components/ProjectNewsNotices'
 import { PaperTextureDefs } from './canvas/nodes/PaperTexture'
 import { ReviewChangesPanel } from './components/ReviewChangesPanel'
 import { MemoryPanel } from './components/MemoryPanel'
@@ -968,6 +969,8 @@ export default function App() {
       window.removeEventListener('drop', onDrop)
     }
   }, [])
+
+  useProjectNews(currentProject?.id ?? null)
 
   // The toolbar switcher and both File menus share the project open flow.
   useOpenRecent(projectId => {

@@ -209,6 +209,11 @@ export class HostStore {
     return rows.map(row => JSON.parse(row.attention as string) as Attention)
   }
 
+  /** The conversations, in any project, with something open for a person. */
+  withAttention(): string[] {
+    return (this.db.prepare('SELECT DISTINCT conversation_id AS id FROM attention').all() as Row[]).map(row => row.id as string)
+  }
+
   turn(conversationId: string, turnId: string): Omit<TurnState, 'items'> | undefined {
     const row = this.db.prepare('SELECT turn FROM turns WHERE conversation_id = ? AND turn_id = ?').get(conversationId, turnId) as Row | undefined
     return parse(row?.turn as string)

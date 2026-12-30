@@ -299,6 +299,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
     ...(mayEdit && online ? { undo: (turn, note) => { tap(); void run('memory.undo', { workspaceId, run: turn.run, noteId: note.id }).then(done => { if (done) reloadSaved() }) } } : {}),
   }), [busy, mayEdit, online, run, reloadSaved, workspaceId, paired?.host.id])
   const openConversation = (id: string) => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId: workspaceId!, conversationId: id } })
+  const conversations = { open: openConversation, here: conversationId }
   const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: conversationId! } })
   const switchAgent = (next: TurnChoice) => {
     const target = agents.find(item => item.client === next.client)
@@ -469,7 +470,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
             {!!refused && <Text accessibilityRole="alert" style={[type.small, { color: palette.muted }]}>{refused.message}</Text>}
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
-            {state && <AttachImage.Provider value={canAttach ? attachments.addImage : undefined}><RevealMatch.Provider value={transcript.reveal}><OpenConversation.Provider value={openConversation}><FinishedTasks.Provider value={finishedTasks}>
+            {state && <AttachImage.Provider value={canAttach ? attachments.addImage : undefined}><RevealMatch.Provider value={transcript.reveal}><OpenConversation.Provider value={conversations}><FinishedTasks.Provider value={finishedTasks}>
               {turns.map((turn, index) => <Fragment key={turn.id}><TurnView turn={turn} index={index} old={!turn.ended && (updating || (behind && phase === 'idle'))} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => !item.pinned && (item.kind === 'permission' || item.kind === 'question'))}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}

@@ -30,7 +30,7 @@ interface InterruptionState {
    * have to pretend the user acted.
    */
   resolve: (id: string) => void
-  /** Drop everything. Used when switching projects: a new workspace inherits nothing. */
+  /** Drop everything about the open project. Used when switching projects: a new workspace inherits nothing of it. */
   clear: () => void
 }
 
@@ -95,8 +95,9 @@ export const useInterruptionStore = create<InterruptionState>((set, get) => ({
   },
 
   clear: () => {
-    for (const id of [...expiryTimers.keys()]) cancelExpiry(id)
-    set(state => (state.items.length === 0 ? state : { items: [] }))
+    const { items } = get()
+    for (const item of items) if (!item.everywhere) cancelExpiry(item.id)
+    if (items.some(item => !item.everywhere)) set({ items: items.filter(item => item.everywhere) })
   },
 }))
 

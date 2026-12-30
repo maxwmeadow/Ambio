@@ -691,6 +691,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-29 `project-news` The desktop hears of finished turns and requests in projects that are not open, from the same source as the phone's alerts (`ConversationNews`): a notice, a system notification and marks in the project switcher. (`main`)
+- 2026-12-29 `card-answers` The person's late answer to a session card is shown as theirs and opens the session it is about, on desktop and phone. (`main`)
 - 2026-12-29 `chat-tidy` Team lists page by ten, nested sessions are ordered by activity, usage stops are one line with no repeated error and no continuation message, and queued and steered messages use the person's own card. Desktop and phone. (`main`)
 - 2026-12-29 `deep-map-settles` Saving a map is the exact inverse of drawing it (`savedFrame`): separating overlaps had made a map nested past a scale of 0.0001 rearrange itself forever. (`main`)
 - 2026-12-29 `window-notices` Notices have their full width with the map narrow, closed or covered (`mapRoomStore.ts`, `data-map-narrow`); the merged-map and slow-map notices joined the lane; a question another conversation asks is no longer drawn in the open one. (`main`)

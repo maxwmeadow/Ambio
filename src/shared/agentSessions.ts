@@ -57,7 +57,7 @@ export const isSessionNews = (text: string | undefined) => !!text && text.starts
 /** How a session came to its news, as `sessionNews` writes it. */
 const HEAD = /^### (.+)\n(.+) \(session ([^\s()]+)\)$/gm
 /** One line of news as some clients record it, its line breaks folded away. */
-const FOLDED_HEAD = /### ((?:(?!### ).){1,300}?) ((?:It |Its turn )[^#]{1,120}?\.) \(session ([^\s()]+)\)/g
+const FOLDED_HEAD = /### ((?:(?!### ).){1,300}?) ((?:It |Its turn |The person )[^#]{1,120}?\.) \(session ([^\s()]+)\)/g
 
 /** The sessions a turn of news is about, and how each came to it. */
 export function sessionNewsItems(text: string): SessionNews[] {
@@ -70,14 +70,25 @@ export const sessionNewsHeads = (text: string): string =>
   [NEWS_OPENER, ...sessionNewsItems(text).map(item => `### ${item.title}\n${item.words} (session ${item.id})`)].join('\n\n')
 
 /** How it came to its news, after its name: "its turn ended". A turn that ended may have finished nothing. */
-export function sessionNewsWords({ words }: Pick<SessionNews, 'words'>): string {
+function sessionNewsWords({ words }: Pick<SessionNews, 'words'>): string {
   const said = words === 'It finished.' ? 'Its turn ended.' : words
   return `${said[0].toLowerCase()}${said.slice(1)}`.replace(/\.$/, '')
 }
 
+/** The person's answer to a card their agent waited on, which comes back to it the same way. It is no other session's news. */
+export const CARD_ANSWERS = { allowed: 'The person allowed it.', denied: 'The person said no.', failed: 'The person allowed it, but it failed.' } as const
+
+/** One line of news in its parts: the words before the name, the name, and those after it. */
+export function sessionNewsParts({ title, words }: Pick<SessionNews, 'title' | 'words'>): { before: string; title: string; after: string } {
+  if (words === CARD_ANSWERS.allowed) return { before: 'You allowed:', title, after: '' }
+  if (words === CARD_ANSWERS.denied) return { before: 'You declined:', title, after: '' }
+  if (words === CARD_ANSWERS.failed) return { before: 'You allowed:', title, after: ', but it failed' }
+  return { before: 'Update from', title, after: `: ${sessionNewsWords({ words })}` }
+}
+
 /** The same turn in one line, for the person: each session and what became of it. */
 export function sessionNewsLine(text: string): string {
-  return sessionNewsItems(text).map(item => `Update from ${item.title}: ${sessionNewsWords(item)}.`).join(' ') || 'Update from another session.'
+  return sessionNewsItems(text).map(sessionNewsParts).map(({ before, title, after }) => `${before} ${title}${after}.`).join(' ') || 'Update from another session.'
 }
 
 /** A turn nobody wrote, as the one line that says what began it: a finished background task, a usage reset, or news from other sessions. */

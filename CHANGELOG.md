@@ -11,8 +11,13 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
+### Added
+
+- **News from your other projects.** When an agent in a project you don't have open finishes or needs you, Ambio tells you and takes you there. A dot by the project name shows which projects have something for you.
+
 ### Fixed
 
+- **Your own approvals read as yours.** Allowing an agent to message or start a session now shows as "You allowed", and opens that session. It used to look like an update from another session.
 - **Notifications show wherever you are.** They no longer depend on the map: with it narrow, closed, or a setup screen in front, they keep their full width on top of the window. An agent's question moves there too when its pointer has no room to ask.
 - **Systems no longer overlap.** Systems an agent adds one after another, or that grow as files arrive, each keep a place of their own. A map that already has overlapping systems or files is put right when you open it.
 - **Running out of usage closes the turn.** What the agent did folds into its Worked for line, with one quiet line saying when usage resets. The agent's own error is not repeated, and when it continues you see only the new turn. The phone gets this with its next update.

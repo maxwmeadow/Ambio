@@ -1,24 +1,33 @@
 import { createContext, useContext, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { sessionNewsItems, sessionNewsWords, turnNotice, type SessionSender } from '@shared/agentSessions.ts'
+import { sessionNewsItems, sessionNewsParts, turnNotice, type SessionSender } from '@shared/agentSessions.ts'
 import { Icon } from './Icon'
 import { tap } from './feedback'
 import { usePalette } from './theme'
 
-/** Opens another conversation of this project. */
-export const OpenConversation = createContext<((id: string) => void) | undefined>(undefined)
+/** Opens another conversation of this project than the one `here`. */
+export const OpenConversation = createContext<{ open: (id: string) => void; here?: string } | undefined>(undefined)
+
+function useOpen(): (id: string | undefined) => (() => void) | undefined {
+  const conversations = useContext(OpenConversation)
+  return id => conversations && id && id !== conversations.here ? () => { tap(); conversations.open(id) } : undefined
+}
 
 /** A turn or message nobody wrote: a finished background task, or what became of other sessions, each opening its conversation. */
 export function TurnNotice({ text }: { text: string }) {
   const palette = usePalette()
-  const open = useContext(OpenConversation)
+  const openTo = useOpen()
   const news = sessionNewsItems(text)
   if (!news.length) return <Text style={[styles.words, { color: palette.muted }]}>{turnNotice(text)}</Text>
-  return <View>{news.map(item => <Pressable key={item.id} accessibilityRole={open ? 'button' : 'text'} accessibilityLabel={`Update from ${item.title}: ${sessionNewsWords(item)}`}
-    disabled={!open} onPress={() => { tap(); open?.(item.id) }} style={({ pressed }) => [styles.line, { opacity: pressed ? 0.6 : 1 }]}>
-    <Text style={[styles.words, { flexShrink: 1, color: palette.muted }]}>Update from <Text style={{ color: palette.ink, fontWeight: '500' }}>{item.title}</Text>: {sessionNewsWords(item)}</Text>
-    {!!open && <Icon name="next" color={palette.faint} size={14} />}
-  </Pressable>)}</View>
+  return <View>{news.map(item => {
+    const open = openTo(item.id)
+    const { before, title, after } = sessionNewsParts(item)
+    return <Pressable key={item.id} accessibilityRole={open ? 'button' : 'text'} accessibilityLabel={`${before} ${title}${after}`}
+      disabled={!open} onPress={open} style={({ pressed }) => [styles.line, { opacity: pressed ? 0.6 : 1 }]}>
+      <Text style={[styles.words, { flexShrink: 1, color: palette.muted }]}>{before} <Text style={{ color: palette.ink, fontWeight: '500' }}>{title}</Text>{after}</Text>
+      {!!open && <Icon name="next" color={palette.faint} size={14} />}
+    </Pressable>
+  })}</View>
 }
 
 /** Lines of another agent's message shown before it is opened. */
@@ -27,16 +36,16 @@ const LETTER_HEIGHT = 154
 /** What another agent, a session or a team's lead, wrote to this one: its name, which opens its conversation, and its words beside a rule. */
 export function AgentLetter({ from, menu, children }: { from?: SessionSender; menu?: () => void; children: ReactNode }) {
   const palette = usePalette()
-  const open = useContext(OpenConversation)
+  const open = useOpen()(from?.id)
   const [height, setHeight] = useState(0)
   const [whole, setWhole] = useState(false)
   const long = height > LETTER_HEIGHT + 24
   return <View style={[styles.letter, { borderColor: palette.line }]}>
-    <Pressable accessibilityRole={from && open ? 'button' : 'text'} accessibilityLabel={from ? `Message from ${from.title}` : 'Message from the lead'} hitSlop={8}
+    <Pressable accessibilityRole={open ? 'button' : 'text'} accessibilityLabel={from ? `Message from ${from.title}` : 'Message from the lead'} hitSlop={8}
       accessibilityActions={menu ? [{ name: 'actions', label: 'Message actions' }] : undefined} onAccessibilityAction={menu}
-      disabled={!from || !open} onPress={() => { tap(); open?.(from!.id) }} style={({ pressed }) => [styles.from, { opacity: pressed ? 0.6 : 1 }]}>
+      disabled={!open} onPress={open} style={({ pressed }) => [styles.from, { opacity: pressed ? 0.6 : 1 }]}>
       <Text numberOfLines={1} style={[styles.words, { flexShrink: 1, color: palette.muted }]}>{from ? <>From <Text style={{ color: palette.ink, fontWeight: '600' }}>{from.title}</Text></> : 'From the lead'}</Text>
-      {!!from && !!open && <Icon name="next" color={palette.faint} size={14} />}
+      {!!open && <Icon name="next" color={palette.faint} size={14} />}
     </Pressable>
     <View style={long && !whole ? { maxHeight: LETTER_HEIGHT, overflow: 'hidden' } : undefined}>
       <View style={styles.body} onLayout={event => setHeight(event.nativeEvent.layout.height)}>{children}</View>

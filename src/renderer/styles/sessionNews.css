@@ -3,6 +3,7 @@
 .ambio-session-news > :is(p, button) > span { flex: none; }
 .ambio-session-news > * > .ambio-session-news__name { display: flex; flex: 0 1 auto; min-width: 0; }
 .ambio-session-news strong { min-width: 0; overflow: hidden; color: light-dark(#33433d, var(--dark-ink)); font-weight: 500; text-overflow: ellipsis; }
+.ambio-session-news__name > span { flex: none; white-space: pre; }
 .ambio-session-news > button { cursor: pointer; }
 .ambio-session-news > button:hover strong { color: light-dark(#1f5c50, var(--dark-accent)); }
 .ambio-session-news > button:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: 1px; }

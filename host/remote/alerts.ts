@@ -6,26 +6,17 @@
  */
 import { createHash } from 'node:crypto'
 import type { AlertFrame } from '../../relay/src/relay.ts'
-import { alertText, endedAlert, readAlertChoices, type AlertChoices, type AlertKind } from '../../src/shared/remote/alerts.ts'
+import { alertText, readAlertChoices, type AlertChoices } from '../../src/shared/remote/alerts.ts'
 import { principalKey, type CommittedChange } from '../../src/shared/remote/changes.ts'
 import type { HostStore } from '../store/hostStore.ts'
 import type { RemoteResult } from './commands.ts'
+import { ConversationNews, type NewsEvent } from './conversationNews.ts'
 import type { DeviceRecord, DeviceRegistry } from './devices.ts'
 import type { RelayLink } from './relayLink.ts'
 import { isPushToken, isSealKey, seal } from './seal.ts'
 
 /** Where a phone's notifications go. Kept with its pairing, and gone with it. */
 export interface PushTarget { token: string; key: string; bundle: string; choices: AlertChoices }
-
-/** Only what just happened: a replay, or a run read back later, never buzzes a phone. */
-const FRESH_MS = 2 * 60_000
-/** How long an alert waits for the relay to come back. A request waits as long as it is open. */
-const KEEP_MS = 10 * 60_000
-/** Long enough for several at once to become one, and for an answer at the computer to come first. */
-const SETTLE_MS = 1500
-const PENDING_MAX = 200
-
-interface Pending { kind: AlertKind; conversation: string; id: string; at: number; answer?: string }
 
 export interface AlertSources {
   link: () => Pick<RelayLink, 'state' | 'activityBundle' | 'alerts' | 'send'> | undefined
@@ -41,12 +32,12 @@ export interface AlertSources {
 export class PhoneAlerts {
   private readonly sources: AlertSources
   private readonly now: () => number
-  private pending: Pending[] = []
-  private timer?: ReturnType<typeof setTimeout>
+  private readonly news: ConversationNews
 
   constructor(sources: AlertSources) {
     this.sources = sources
     this.now = sources.now ?? Date.now
+    this.news = new ConversationNews({ store: sources.store, delegated: sources.delegated, now: this.now, settled: () => this.flush() })
   }
 
   /**
@@ -79,48 +70,17 @@ export class PhoneAlerts {
     for (const device of this.sources.devices.list()) if (device.push?.token === token) this.sources.devices.setPush(device.id, undefined)
   }
 
-  clear() {
-    clearTimeout(this.timer)
-    this.timer = undefined
-    this.pending = []
-  }
+  clear() { this.news.clear() }
 
-  changed(conversation: string, changes: CommittedChange[]) {
-    const now = this.now()
-    for (const { change } of changes) {
-      if (change.kind === 'attention.opened') {
-        const { attention } = change
-        if ((attention.kind === 'permission' || attention.kind === 'question') && now - attention.askedAt < FRESH_MS)
-          this.pending.push({ kind: 'waiting', conversation, id: attention.id, at: attention.askedAt })
-      } else if (change.kind === 'turn.ended') {
-        const kind = endedAlert(change.outcome)
-        if (kind && now - change.at < FRESH_MS) this.pending.push({ kind, conversation, id: change.turnId, at: change.at, ...(change.answer ? { answer: change.answer } : {}) })
-      }
-    }
-    if (this.pending.length > PENDING_MAX) this.pending = this.pending.slice(-PENDING_MAX)
-    if (this.pending.length && !this.timer) this.timer = setTimeout(() => { this.timer = undefined; this.flush() }, SETTLE_MS).unref()
-  }
+  changed(conversation: string, changes: CommittedChange[]) { this.news.changed(conversation, changes) }
 
   flush() {
-    if (!this.pending.length || this.timer) return
+    if (!this.news.waiting || this.news.settling) return
     const link = this.sources.link()
     const now = this.now()
-    // What was answered, or carried on into another turn, is no longer news.
-    const current = this.pending.flatMap(item => {
-      const summary = this.sources.store.summary(item.conversation)
-      if (!summary) return []
-      if (item.kind === 'waiting') {
-        const request = this.sources.store.openAttention(item.conversation).find(entry => entry.id === item.id)
-        return request ? [{ ...item, summary, request }] : []
-      }
-      return summary.status === 'idle' && now - item.at < KEEP_MS && !this.sources.delegated(summary.workspaceId, summary.id) ? [{ ...item, summary }] : []
-    })
-    if (link && link.state.kind !== 'online') {
-      const kept = new Set(current.map(item => item.id))
-      this.pending = this.pending.filter(item => kept.has(item.id))
-      return
-    }
-    this.pending = []
+    const current = this.news.current()
+    if (link && link.state.kind !== 'online') return
+    this.news.told()
     if (!link?.alerts) return
     for (const { id } of this.sources.devices.list()) {
       const device = this.sources.devices.active(id)
@@ -128,7 +88,7 @@ export class PhoneAlerts {
     }
   }
 
-  private alert(link: NonNullable<ReturnType<AlertSources['link']>>, device: DeviceRecord, target: PushTarget, current: (Pending & Parameters<typeof alertText>[0][number])[], now: number) {
+  private alert(link: NonNullable<ReturnType<AlertSources['link']>>, device: DeviceRecord, target: PushTarget, current: NewsEvent[], now: number) {
     if (!device.grants.read) return
     const seen = this.sources.store.seen(principalKey({ kind: 'device', deviceId: device.id, name: device.name }))
     const mine = current.filter(item => target.choices[item.kind] && device.grants.projects.includes(item.summary.workspaceId) &&

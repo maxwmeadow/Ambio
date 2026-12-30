@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { AGENT_ACCESS, CHAT_DELIVERY, accessAtMost, type AgentAccess, type ModelOption } from '../src/shared/agentDelivery.ts'
-import { requestTitle, saidRequest, sessionMessage, sessionNews, type SessionLink, type SessionNews } from '../src/shared/agentSessions.ts'
+import { CARD_ANSWERS, requestTitle, saidRequest, sessionMessage, sessionNews, type SessionLink, type SessionNews } from '../src/shared/agentSessions.ts'
 import type { ConversationHit } from '../src/shared/conversationSearch.ts'
 import type { ConversationSummary, EffectiveCapability } from '../src/shared/remote/changes.ts'
 import { effectiveCapability, within } from '../src/shared/remote/routes.ts'
@@ -131,6 +131,12 @@ interface Awaited { session: string; by: string; title: string; news?: SessionNe
 interface Held { to: string; from: string; text: string; access?: AgentAccess }
 /** What the person answered a question a session pinned (electron/agentQuestions.ts). */
 interface Answered { to: string; id: string; text: string }
+/** The session a card's action started or wrote to. */
+const startedSession = (result: unknown): string | undefined => {
+  const session = (result as { session?: unknown } | undefined)?.session
+  return typeof session === 'string' ? session : undefined
+}
+
 interface Saved { links: SessionLink[]; awaited: Awaited[]; held: Held[]; notes: Array<{ to: string; news: SessionNews }>; answers: Answered[] }
 
 /** The host's own name for Ambio chat is not one an agent can start. */
@@ -429,7 +435,7 @@ export class AgentSessions {
     }
     if (!more && (!asksPerson(me.caller) || mine)) return deliver()
     const answer = await this.approve(me, `send ${target.id} ${message}`, {
-      title: `Message the session ${title}`,
+      title: `Message the session ${title}`, about: target.id,
       detail: cut([...(more ? [`That session has more access than this one: ${team.length ? `its team can work at ${levelName(most)}` : client.levels ? levelName(theirs) : `${client.label} runs with full access`}.`, ''] : []), message].join('\n'), 7000),
       // Into a running turn, or at its own level when it has none low enough.
       runs: [{ client: client.id, ...(client.levels ? { access: working || !access ? theirs : access } : {}) }, ...team],
@@ -494,7 +500,7 @@ export class AgentSessions {
    * the call. A later one arrives as a message, since clients give a tool about
    * a minute; the card stays when the turn ends.
    */
-  private async approve<T>(me: Me, what: string, card: { title: string; detail: string; runs?: SessionSeat[]; reads?: string }, run: () => Promise<T>, allowed?: string): Promise<{ done: true; result: T } | { done: false; waiting: unknown }> {
+  private async approve<T>(me: Me, what: string, card: { title: string; detail: string; runs?: SessionSeat[]; reads?: string; about?: string }, run: () => Promise<T>, allowed?: string): Promise<{ done: true; result: T } | { done: false; waiting: unknown }> {
     const waiting = { waiting: 'The person has a card to allow this and has not answered yet. Do not ask again: you get a message when they do. Carry on with something else, or end your turn.' }
     const key = `${me.threadId}\0${what}`
     if (this.asking.has(key)) return { done: false, waiting }
@@ -509,16 +515,17 @@ export class AgentSessions {
     if (quick) throw new Error(quick === 'deny' ? 'The person said no. Do not try it another way; ask them what they would like instead.' : 'The card closed before the person answered. Nothing was done.')
     void answered.then(async answer => {
       if (answer === 'gone') return
-      const tell = (words: string, body?: string) => {
-        this.of(me.workspaceId).notes.push({ to: me.threadId, news: { id: me.threadId, title: card.title, words, ...(body ? { body } : {}) } })
+      // Named after the session it is about, so the line can open it; without one, after this one.
+      const tell = (words: string, body?: string, about = card.about ?? me.threadId) => {
+        this.of(me.workspaceId).notes.push({ to: me.threadId, news: { id: about, title: card.title, words, ...(body ? { body } : {}) } })
         this.persist(me.workspaceId)
         this.schedule(me.workspaceId, me.threadId)
       }
-      if (answer === 'deny') return tell('The person said no.')
+      if (answer === 'deny') return tell(CARD_ANSWERS.denied)
       try {
         const result = await run()
-        tell('The person allowed it.', allowed ?? (result === undefined ? undefined : JSON.stringify(result)))
-      } catch (error) { tell('The person allowed it, but it failed.', error instanceof Error ? error.message : String(error)) }
+        tell(CARD_ANSWERS.allowed, allowed ?? (result === undefined ? undefined : JSON.stringify(result)), startedSession(result))
+      } catch (error) { tell(CARD_ANSWERS.failed, error instanceof Error ? error.message : String(error)) }
     })
     return { done: false, waiting }
   }

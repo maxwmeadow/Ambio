@@ -4,6 +4,7 @@
  * sealed with a key only that phone and that computer hold, so the relay and
  * Apple see the kind of alert and nothing else.
  */
+import type { AgentFailure } from '../agentFailure.ts'
 import { agentName } from '../agentDelivery.ts'
 import type { Attention, ConversationSummary, TurnOutcome } from './changes.ts'
 import { singleQuestion } from './liveInbox.ts'
@@ -34,6 +35,8 @@ export interface AlertEvent {
   summary: ConversationSummary
   request?: Attention
   answer?: string
+  /** Why a turn failed. */
+  failure?: AgentFailure
 }
 
 /** The kind a turn's end is, if it is worth an alert: a person who stopped a turn knows. */
@@ -57,14 +60,15 @@ export function firstWords(markdown: string): string {
   return paragraph ?? ''
 }
 
-function words({ kind, summary, request, answer }: AlertEvent): string {
+/** What the alert says happened, in one sentence, naming the agent unless its reply speaks for it. */
+export function alertWords({ kind, summary, request, answer, failure }: AlertEvent): string {
   const agent = agentName(summary.client)
   if (kind === 'waiting') {
     if (request?.kind === 'permission') return `${agent} needs your approval: ${request.title}`
     const question = request && singleQuestion(request)?.question
     return question ? `${agent} asks: ${question}` : `${agent} has questions for you.`
   }
-  if (kind === 'failed') return `${agent} couldn’t finish.`
+  if (kind === 'failed') return failure?.class === 'usage_limit' ? `${agent} ran out of usage.` : `${agent} couldn’t finish.`
   return (answer && firstWords(answer)) || `${agent} finished.`
 }
 
@@ -83,7 +87,7 @@ export function alertText(events: AlertEvent[], host: string, project: (workspac
   if (list.length === 1) {
     const name = project(first.summary.workspaceId)
     return { kind: first.kind, text: {
-      title: cut(first.summary.title || 'Conversation', 80), ...(name ? { subtitle: cut(name, 60) } : {}), body: cut(words(first), 240),
+      title: cut(first.summary.title || 'Conversation', 80), ...(name ? { subtitle: cut(name, 60) } : {}), body: cut(alertWords(first), 240),
       host, workspace: first.summary.workspaceId, conversation: first.summary.id,
     } }
   }

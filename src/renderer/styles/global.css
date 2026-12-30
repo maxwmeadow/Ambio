@@ -2354,6 +2354,13 @@ a { color: var(--accent); text-decoration: none; }
 .ambio-project-switcher__list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-project-switcher__list strong { font-size: 12px; }
 .ambio-project-switcher__list small { color: light-dark(#46534f, var(--dark-ink-muted)); font-family: var(--font-mono); font-size: 10px; }
+.ambio-project-switcher__list em { display: inline-flex; flex: none; align-items: center; gap: 5px; color: light-dark(#46534f, var(--dark-ink-muted)); font-size: 11px; font-style: normal; }
+.ambio-project-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: light-dark(#2f7d5b, var(--dark-green, #7ec699)); }
+.ambio-project-dot[data-kind='needs-you'] { background: light-dark(#a8781f, var(--dark-gold)); }
+.ambio-project-button > span:has(.ambio-project-dot) { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ambio-project-button .ambio-project-dot { flex: none; }
+/* A short name beside version control would otherwise shrink past the dot. */
+.ambio-project-button:has(.ambio-project-dot) { min-width: 68px; }
 .ambio-project-switcher__list p { margin: 0; padding: 7px; color: light-dark(#46534f, var(--dark-ink-muted)); font-size: 11px; }
 
 .ambio-command-group--search .ambio-chrome-button {

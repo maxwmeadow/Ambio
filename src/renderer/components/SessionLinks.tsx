@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { sessionNewsItems, sessionNewsWords, turnNotice, type SessionLink, type SessionSender } from '../../shared/agentSessions'
+import { sessionNewsItems, sessionNewsParts, turnNotice, type SessionLink, type SessionSender } from '../../shared/agentSessions'
 import { isResumeMessage } from '../../shared/agentResume'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { useConversationPreferences } from '../store/conversationPreferences'
@@ -30,9 +30,10 @@ export function useSessionLinks(workspaceId: string | undefined): ReadonlyMap<st
 function useOpenSession(): (hostId: string) => (() => void) | undefined {
   const sessions = useAgentSessionStore(s => s.sessions)
   const workspaceId = useGraphStore(s => s.currentProject?.id)
+  const here = useAgentSessionStore(s => s.currentId)
   return hostId => {
     const id = rowId(hostId)
-    return workspaceId && sessions.some(session => session.id === id || session.team?.some(task => task.rowId === id))
+    return workspaceId && id !== here && sessions.some(session => session.id === id || session.team?.some(task => task.rowId === id))
       ? () => useConversationPreferences.setState({ requested: { workspaceId, threadId: id } }) : undefined
   }
 }
@@ -74,7 +75,8 @@ export function TurnNotice({ text }: { text: string }) {
   if (!news.length) return <p className="ambio-inbox__notice">{turnNotice(text)}</p>
   return <div className="ambio-session-news">{news.map(item => {
     const open = openSession(item.id)
-    const words = <><span>Update from</span><span className="ambio-session-news__name"><strong>{item.title}</strong>:</span><span>{sessionNewsWords(item)}</span></>
+    const { before, title, after } = sessionNewsParts(item)
+    const words = <><span>{before}</span><span className="ambio-session-news__name"><strong>{title}</strong><span>{after}</span></span></>
     return open
       ? <button key={item.id} type="button" title={`Open ${item.title}`} onClick={open}>{words}<Chevron size={10} /></button>
       : <p key={item.id}>{words}</p>

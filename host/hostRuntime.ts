@@ -15,11 +15,14 @@ import { ChatEngine, chatConversationId, type ChatEngineOptions, type ChatSource
 import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
 import type { EffectHandler } from './effects/effectWorker.ts'
 import type { EffectKind } from './store/hostStore.ts'
+import { requestTitle } from '../src/shared/agentSessions.ts'
+import { newsItem, type ProjectNews, type ProjectNewsItem } from '../src/shared/projectNews.ts'
 import { deskConversationId, isChatConversation, type ConversationSummary } from '../src/shared/remote/changes.ts'
 import { AuditLog } from './remote/audit.ts'
 import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
 import { DeviceRegistry } from './remote/devices.ts'
 import { AttachmentUploads } from './remote/uploads.ts'
+import { asksPerson, ConversationNews } from './remote/conversationNews.ts'
 import { RemoteGateway } from './remote/gateway.ts'
 import type { RelayState } from './remote/relayLink.ts'
 import { HostIdentity, type KeyVault } from './remote/identity.ts'
@@ -49,6 +52,8 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
   /** Where the gateway listens; default: this computer's Tailscale addresses. */
   addresses?: () => string[]
   port?: number
+  /** What happened in the conversations of every project, whichever the desktop has open. */
+  news?: (news: ProjectNews) => void
   /** Something about remote access changed (a device paired, the gateway started). */
   onChange?: () => void
   /** Opens a page in the browser: signing in to the Ambio account. */
@@ -120,6 +125,43 @@ export class HostRuntime {
       search: (workspaceIds, query, limit) => this.indexer.search(workspaceIds, query, limit, true), recall: conversationId => this.recall(conversationId) }, this.preferences)
   }
 
+  private newsOf(event: Parameters<typeof newsItem>[0]): ProjectNewsItem[] {
+    const { id, workspaceId } = event.summary
+    const project = this.options.projectName(workspaceId)
+    if (!project || this.indexer.isForgotten(id) || this.indexer.isForgotten(deskConversationId(id))) return []
+    const title = this.options.title?.(workspaceId, deskConversationId(id)) ?? event.summary.title ?? requestTitle(this.store.snapshot(id)?.turns[0]?.request.text ?? '')
+    return [newsItem({ ...event, summary: { ...event.summary, ...(title ? { title } : {}) } }, project)]
+  }
+
+  /** Every request that waits on the person now, in every project. */
+  waiting(): ProjectNewsItem[] {
+    return this.store.withAttention().flatMap(id => {
+      const summary = this.store.summary(id)
+      return summary ? this.store.openAttention(id).filter(asksPerson).flatMap(request => this.newsOf({ kind: 'waiting', id: request.id, at: request.askedAt, summary, request })) : []
+    })
+  }
+
+  /** Tells the desktop what ended and what waits, once it has settled. */
+  private startNews(tell: (news: ProjectNews) => void) {
+    const news = new ConversationNews({
+      store: this.store, delegated: (workspaceId, id) => this.commands.delegated(workspaceId, id), ...(this.options.now ? { now: this.options.now } : {}),
+      settled: () => {
+        const ended = news.current().filter(event => event.kind !== 'waiting').flatMap(event => this.newsOf(event))
+        news.told()
+        tell({ waiting: this.waiting(), ended })
+      },
+    })
+    const stop = this.service.subscribe(changes => {
+      for (const change of changes) {
+        news.changed(change.conversationId, [change])
+        if (change.change.kind.startsWith('attention.')) news.settle()
+      }
+    })
+    this.stopNews = () => { stop(); news.clear() }
+  }
+
+  private stopNews?: () => void
+
   /**
    * The person renamed a conversation (desktop id: a chat's own id): every
    * client hears its new name, or the agent's again when the name was cleared.
@@ -185,6 +227,7 @@ export class HostRuntime {
     runtime.engine.start()
     runtime.chat?.start()
     runtime.indexer.start()
+    if (options.news) runtime.startNews(options.news)
     void runtime.worker.drain().catch(error => console.error('[host] effects failed', error))
     try { runtime.audit.prune() } catch { /* pruned next start */ }
     // Offline is fine: the account is fetched again before each relay connection.
@@ -337,6 +380,7 @@ export class HostRuntime {
   }
 
   async close() {
+    this.stopNews?.()
     this.account.close()
     this.engine.close()
     this.chat?.close()

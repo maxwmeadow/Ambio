@@ -3453,6 +3453,13 @@ not focused, a pickup or a reply becomes a system notification
 (`store/workOrderNotice.ts` decides, `app:notify` in `electron/main.ts`
 shows it, gated by the `workOrderNotifications` setting).
 
+What happens in every project's conversations comes from the host, not from the open project's stores.
+`ConversationNews` (`host/remote/conversationNews.ts`) decides what is news, once, for both the phones'
+notifications (`host/remote/alerts.ts`) and the desktop. `HostRuntime` sends the desktop `ProjectNews`
+(`src/shared/projectNews.ts`): every request open now, so an answered one disappears, and the turns that just
+ended. `useProjectNews` raises notices for the projects that are not open, marked `everywhere` so that
+`clear` keeps them when the project changes, and `projectNewsStore` holds the project switcher's marks.
+
 ## Renderer development server
 
 `electron.vite.config.ts` keeps Vite's detected workspace root in the renderer

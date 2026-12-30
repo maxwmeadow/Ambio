@@ -3,7 +3,7 @@ import { createHmac, createPublicKey, generateKeyPairSync, randomUUID, sign, ver
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { sessionMessage } from '../../src/shared/agentSessions'
+import { CARD_ANSWERS, sessionMessage, sessionNews } from '../../src/shared/agentSessions'
 import type { ConversationSummary } from '../../src/shared/remote/changes'
 import { pairWithHost, RemoteClient } from '../../src/shared/remote/client/remoteClient'
 import type { ConversationState } from '../../src/shared/remote/projection'
@@ -17,8 +17,9 @@ async function launchShop(extra: Record<string, string> = {}) {
   const root = path.join(home, 'shop'), site = path.join(home, 'site'), bin = path.join(home, 'bin')
   for (const dir of [root, site, bin, path.join(home, '.ambio')]) fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(root, 'index.ts'), 'export const shop = 1\n')
+  fs.writeFileSync(path.join(site, 'page.ts'), 'export const page = 1\n')
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([
-    { id: 'shop', name: 'Shop', rootPath: root, ignoredPaths: [], createdAt: 2 }, { id: 'site', name: 'Site', rootPath: site, ignoredPaths: [], createdAt: 1 },
+    { id: 'shop', name: 'Shop', rootPath: root, ignoredPaths: [], createdAt: 2 }, { id: 'site', name: 'Site', rootPath: site, ignoredPaths: [], createdAt: 1, sourceBoundariesReviewedAt: 1, agentSetupCompletedAt: 1, workbenchOpenedAt: 1 },
   ]))
   const agent = fs.readFileSync(path.join(__dirname, 'fixtures', 'claude-sessions-agent.cjs'), 'utf8')
   const script = path.join(bin, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js')
@@ -98,6 +99,9 @@ test('an agent starts a session the person allows, which nests under it and answ
     const run = (await page.evaluate(() => window.ambio.listDeliveryRuns('shop'))).find(item => !item.sessionId || item.threadId !== childId)!
     const sent = sessionMessage({ id: childId, title: 'Write the tests' }, 'Max asked me to cover the **checkout** next. Please leave these files alone:\n\n- `shop/checkout.ts`\n- `shop/cart.ts`\n- `shop/orders.ts`\n- `shop/payments.ts`\n\nI will write again when the tests pass.\n\nNo edits are needed from you.', true)
     fs.appendFileSync(path.join(home, '.ambio', 'delivery', `${run.key}.events.jsonl`), `${JSON.stringify({ at: Date.now(), kind: 'sent', text: sent })}\n`)
+    // The person's own late answer to a card is theirs, and opens the session it is about.
+    const allowed = sessionNews([{ id: childId, title: 'Message the session Write the tests', words: CARD_ANSWERS.allowed }])
+    fs.appendFileSync(path.join(home, '.ambio', 'delivery', `${run.key}.events.jsonl`), `${JSON.stringify({ at: Date.now(), kind: 'sent', text: allowed })}\n`)
     await update.click()
     await expect(parent).toBeVisible()
     await page.reload()
@@ -108,7 +112,13 @@ test('an agent starts a session the person allows, which nests under it and answ
     if (!(await midTurn.isVisible())) await inbox.locator('.ambio-turn__fold > summary').first().click()
     await expect(midTurn).toContainText('Max asked me to cover the checkout next.')
     await expect(midTurn).not.toContainText('ambio-session')
+    const allowedLine = inbox.locator('.ambio-session-news').getByRole('button', { name: /^You allowed:\s*Message the session Write the tests$/ })
+    await expect(allowedLine).toBeVisible()
     await page.screenshot({ path: 'test-results/session-letter.png' })
+    await allowedLine.click()
+    await expect(parent).toBeVisible()
+    await parent.click()
+    if (!(await midTurn.isVisible())) await inbox.locator('.ambio-turn__fold > summary').first().click()
     await midTurn.getByRole('button', { name: 'Show all' }).click()
     await expect(midTurn.getByRole('button', { name: 'Show less' })).toBeVisible()
     await page.emulateMedia({ colorScheme: 'dark' })
@@ -188,6 +198,64 @@ test('a phone answers a session card after the turn ended, and follows the sessi
     await expect(decide(true)).rejects.toThrow(/may not use/)
   } finally {
     phone?.close()
+    await app.close()
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 })
+  }
+})
+
+/**
+ * Agents work on in a project that is not open. One that needs the person or
+ * finishes says so in the project that is, marks its project in the switcher,
+ * and opens there.
+ */
+test('an agent in another project that needs you or finishes says so, and opens there', async () => {
+  test.setTimeout(150_000)
+  const { app, home } = await launchShop()
+  try {
+    const page = await appWindow(app)
+    await page.evaluate(() => window.ambio.waitForArchdPorts())
+    await skipAgentGuides(page)
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+    await page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: 'Map' }).click()
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+    await agentMenu(inbox).choose('claude-code')
+    await setAgentAccess(inbox, 'Claude Code CLI', 'Ask me')
+    await agentMenu(inbox).close()
+    await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Restyle the cart.\nASK {"question":"Which colour should the cart be?","options":["Red","Blue"],"stay":18000}')
+    await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
+    await expect(inbox.getByText(/pinned a question/).first()).toBeVisible({ timeout: 40_000 })
+
+    // Off to the other project while it works.
+    const switcher = page.getByRole('button', { name: /^Switch project/ })
+    const goTo = async (name: string) => {
+      await switcher.click()
+      await page.getByRole('dialog', { name: 'Switch project' }).getByRole('button', { name: new RegExp(name) }).click()
+    }
+    await goTo('Site')
+    await expect(switcher).toHaveAccessibleName(/^Switch project, Site/, { timeout: 30_000 })
+    await expect(page.getByText('Claude Code asks: Which colour should the cart be?')).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: 'test-results/project-news-needs-you.png' })
+    await page.getByRole('button', { name: 'Later', exact: true }).click()
+    await expect(page.getByText('Claude Code asks: Which colour should the cart be?')).toHaveCount(0)
+
+    await expect(page.getByText('Claude Code finished.')).toBeVisible({ timeout: 40_000 })
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: 'test-results/project-news-finished.png' })
+    await switcher.click()
+    await expect(page.getByRole('dialog', { name: 'Switch project' }).getByRole('button', { name: /Shop/ })).toContainText('1 finished')
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: 'test-results/project-news-switcher.png' })
+    await page.keyboard.press('Escape')
+
+    // Opening it goes to that project, at that conversation, and there is nothing left to tell.
+    await page.getByRole('button', { name: 'Open', exact: true }).click()
+    await expect(switcher).toHaveAccessibleName('Switch project, Shop', { timeout: 30_000 })
+    await expect(inbox.getByText('All built.').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('Claude Code finished.')).toHaveCount(0)
+  } finally {
     await app.close()
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 })
   }

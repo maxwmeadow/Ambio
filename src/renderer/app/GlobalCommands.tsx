@@ -518,8 +518,8 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                 onChange={value => update({ reopenLastProject: value })}
               />
               <Toggle
-                label="Notify me about work orders"
-                detail="A system notification when an agent picks up or replies to a work order while Ambio is in the background."
+                label="Notify me about agents"
+                detail="A system notification when an agent in any project replies or needs you while Ambio is in the background."
                 checked={settings.workOrderNotifications}
                 onChange={value => update({ workOrderNotifications: value })}
               />

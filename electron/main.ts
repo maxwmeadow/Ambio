@@ -3460,6 +3460,7 @@ function setupIPC(): void {
     knownProject: id => loadRecentProjects().some(project => project.id === id),
     projects: () => loadRecentProjects().map(project => project.id),
     window: () => mainWindow ?? undefined,
+    news: news => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('project-news:changed', news) },
     // Tests pair over loopback with an unsealed key: CI has no Tailscale, and Linux CI no keychain.
     ...(IS_E2E && process.env.AMBIO_E2E_REMOTE_LOOPBACK === '1' ? {
       addresses: () => ['127.0.0.1'], port: 0,
@@ -3475,6 +3476,7 @@ function setupIPC(): void {
     broadcast(runtime.preferences.get())
   }, error => console.error('[host] could not start', error))
   // Until the host opens, windows keep their own copy and send nothing.
+  ipcMain.handle('project-news:waiting', () => hostRuntime?.waiting() ?? [])
   ipcMain.handle('agent:preferences', () => hostRuntime?.preferences.get() ?? null)
   ipcMain.handle('agent:set-preferences', (_event, patch: unknown) => {
     if (!hostRuntime) return null

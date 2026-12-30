@@ -340,6 +340,13 @@ contextBridge.exposeInMainWorld('ambio', {
     ipcRenderer.on('session-links:changed', listener)
     return () => { ipcRenderer.removeListener('session-links:changed', listener) }
   },
+  /** What waits on the person in any project (src/shared/projectNews.ts), and news of it and of turns that ended. */
+  projectNews: (): Promise<import('../src/shared/projectNews').ProjectNewsItem[]> => ipcRenderer.invoke('project-news:waiting'),
+  onProjectNews: (callback: (news: import('../src/shared/projectNews').ProjectNews) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, news: import('../src/shared/projectNews').ProjectNews) => callback(news)
+    ipcRenderer.on('project-news:changed', listener)
+    return () => { ipcRenderer.removeListener('project-news:changed', listener) }
+  },
   /** Questions agents pinned and carry on from (src/shared/agentQuestions.ts). A blank answer leaves it to the agent. */
   agentQuestions: (workspaceId: string): Promise<PinnedQuestion[]> => ipcRenderer.invoke('agent-questions:list', workspaceId),
   answerAgentQuestion: (workspaceId: string, id: string, answer: string): Promise<void> => ipcRenderer.invoke('agent-questions:answer', workspaceId, id, answer),
@@ -780,6 +787,8 @@ declare global {
       onTeamsChanged: (callback: (teams: AgentTeam[]) => void) => () => void
       teamSessions: (workspaceId: string) => Promise<TeamSession[]>
       onTeamSessionsChanged: (callback: (change: { workspaceId: string; sessions: TeamSession[] }) => void) => () => void
+      projectNews: () => Promise<import('../src/shared/projectNews').ProjectNewsItem[]>
+      onProjectNews: (callback: (news: import('../src/shared/projectNews').ProjectNews) => void) => () => void
       sessionLinks: (workspaceId: string) => Promise<SessionLink[]>
       agentQuestions: (workspaceId: string) => Promise<PinnedQuestion[]>
       answerAgentQuestion: (workspaceId: string, id: string, answer: string) => Promise<void>

@@ -1679,6 +1679,15 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - While the Sessions list is not showing, its button carries one small dot:
   gold when a session is waiting for you or has a question, green when one has
   a new reply. The button's tooltip says how many. It is the only unread mark.
+- Agents work on in the projects that are not open. When a session there
+  needs the person or its turn ends, the open project shows a notice naming the
+  conversation and its project; Open goes there. A request's notice stays until
+  it is answered or set aside with Later, and survives switching projects. The
+  project button carries a dot meanwhile, gold for a request and green for a
+  finished turn, and the switcher counts both for each project; opening a
+  project clears its finished ones. With Ambio in the background a system
+  notification says the same, for the open project's requests too. A session
+  another agent started, and a team's task, tell only when they need the person.
 - Reduced motion: the pointer jumps, and the working dots do not animate.
 
 ### The log

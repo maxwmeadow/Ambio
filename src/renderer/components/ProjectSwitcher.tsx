@@ -1,6 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { markWords, projectMarks, type ProjectMark } from '../../shared/projectNews'
 import type { ProjectConfig } from '../../shared/types'
 import { requestOpenRecent } from '../app/commands'
+import { useProjectNewsStore } from '../store/projectNewsStore'
+
+/** The Sessions button's own dot: gold when something waits for the person, green when there is something new. */
+const Dot = ({ mark }: { mark: ProjectMark }) => <i className="ambio-project-dot" data-kind={mark.waiting ? 'needs-you' : 'new'} aria-hidden="true" />
 
 export function ProjectSwitcher({ workspaceId, projectName }: { workspaceId: string; projectName: string }) {
   const panelId = useId()
@@ -75,22 +80,29 @@ export function ProjectSwitcher({ workspaceId, projectName }: { workspaceId: str
     popup.focus()
   }
 
+  const waiting = useProjectNewsStore(state => state.waiting), ended = useProjectNewsStore(state => state.ended)
+  const marks = useMemo(() => projectMarks(waiting, ended, workspaceId), [waiting, ended, workspaceId])
+  const elsewhere = useMemo(() => [...marks.values()].reduce((sum, mark) => ({ waiting: sum.waiting + mark.waiting, ended: sum.ended + mark.ended }), { waiting: 0, ended: 0 }), [marks])
+  const news = markWords(elsewhere)
   const available = Array.isArray(projects) ? projects : []
   const others = available.filter(project => project.id !== workspaceId)
   return <>
     <button ref={trigger} type="button" className="ambio-project-button"
-      title={projectName} aria-label={`Switch project, ${projectName}`} aria-haspopup="dialog"
+      title={news ? `${projectName}. In other projects: ${news}` : projectName} aria-label={`Switch project, ${projectName}${news ? `. In other projects: ${news}` : ''}`} aria-haspopup="dialog"
       aria-expanded={open} aria-controls={panelId} onClick={toggle}>
-      <span>Project</span>
+      <span>Project{news && <Dot mark={elsewhere} />}</span>
       <strong>{projectName}</strong>
     </button>
     <div ref={panel} id={panelId} className="ambio-project-switcher" role="dialog" aria-labelledby={`${panelId}-title`} tabIndex={-1}>
       <h2 id={`${panelId}-title`}>Switch project</h2>
       <div className="ambio-project-switcher__list">
-        {others.map(project => <button type="button" key={project.id} title={project.rootPath} onClick={() => {
+        {others.map(project => {
+          const mark = marks.get(project.id)
+          return <button type="button" key={project.id} title={project.rootPath} onClick={() => {
           close()
           requestOpenRecent(project.id)
-        }}><span><strong>{project.name}</strong><small>{project.rootPath}</small></span></button>)}
+        }}><span><strong>{project.name}</strong><small>{project.rootPath}</small></span>{mark && <em><Dot mark={mark} />{markWords(mark)}</em>}</button>
+        })}
         {projects === 'loading' && <p role="status">Loading projects…</p>}
         {projects === 'error' && <p role="status">Could not load projects.</p>}
         {Array.isArray(projects) && others.length === 0 && <p>No other available projects.</p>}

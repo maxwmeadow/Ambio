@@ -56,6 +56,8 @@ test('a message says who sent it to the agent, and shows only its words to the p
   const news = sessionNews([{ id: 'b', title: 'Tests', words: 'It finished.', body: '### Not a session\nDone' }, { id: 'c', title: 'Docs', words: 'It failed.' }])
   assert.ok(isSessionNews(news))
   assert.equal(sessionNewsLine(news), 'Update from Tests: its turn ended. Update from Docs: it failed.')
+  const answers = sessionNews([{ id: 'me', title: 'Message the session Docs', words: 'The person said no.' }, { id: 'me', title: 'Start a session: Tests', words: 'The person allowed it, but it failed.' }])
+  for (const kept of [answers, answers.replace(/\s+/g, ' ')]) assert.equal(sessionNewsLine(kept), 'You declined: Message the session Docs. You allowed: Start a session: Tests, but it failed.')
   // Kept without what they said, and read from a record that folded its lines.
   for (const kept of [sessionNewsHeads(news), news.replace(/\s+/g, ' ')]) assert.deepEqual(sessionNewsItems(kept).map(item => [item.id, item.title]), [['b', 'Tests'], ['c', 'Docs']])
 })
@@ -254,6 +256,9 @@ test('a late answer comes back as a message, and the card outlives the turn', as
   assert.equal(w.turns[0].title, 'Write tests')
   assert.equal(w.turns[1].id, 'me')
   assert.match(w.turns[1].text, /The person allowed it/)
+  // The person's own answer, named after the session it is about; not that session's news.
+  assert.equal(sessionNewsLine(w.turns[1].text), 'You allowed: Start a session: Write tests.')
+  assert.equal(sessionNewsItems(w.turns[1].text)[0].id, w.turns[0].id)
 })
 
 test('stopping a session takes its cards away', async t => {

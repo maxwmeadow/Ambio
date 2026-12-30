@@ -61,6 +61,8 @@ export interface Interruption {
   progress?: { value: number; max: number }
   createdAt: number
   actions?: InterruptionAction[]
+  /** Not about the project that is open, so switching projects leaves it (InterruptionStore.clear). */
+  everywhere?: boolean
   /**
    * Wall-clock expiry. Notices set this so a confirmation cannot linger; a
    * decision or failure must never set it, because time passing is not an

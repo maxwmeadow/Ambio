@@ -91,3 +91,12 @@ test('a failed action goes once it has been seen; one that still holds or offers
   assert.equal(find('holds').seenForMs, undefined)
   assert.equal(find('way-out').seenForMs, undefined)
 })
+
+test('switching projects leaves what is not about the project that closed', () => {
+  const store = useInterruptionStore.getState()
+  store.raise({ id: 'own', kind: 'notice', title: 'Saved', createdAt: 1 })
+  store.raise({ id: 'other', kind: 'decision', title: 'Codex asks', createdAt: 2, everywhere: true })
+  store.clear()
+  assert.deepEqual(useInterruptionStore.getState().items.map(item => item.id), ['other'])
+  store.resolve('other')
+})
