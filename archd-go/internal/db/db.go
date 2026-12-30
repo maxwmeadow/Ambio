@@ -28,7 +28,7 @@ const (
 // stamped into every database (PRAGMA user_version) once migration succeeds.
 // Bump it whenever migrate gains a table, column, index or data rewrite, so an
 // older Ambio can recognise a database written by a newer one.
-const SchemaVersion = 26 // 26: local checkout bindings; 25: independent nested branch maps; 24: branch creation identity; 23: a turn records /plan as a flag, not a mode; 22: proposed systems carry a color; 21: Retire indexed system guesses; 20: a map per branch (branch_maps); 19: Floor layouts record who placed them; 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
+const SchemaVersion = 27 // 27: top-level systems without a color get one; 26: local checkout bindings; 25: independent nested branch maps; 24: branch creation identity; 23: a turn records /plan as a flag, not a mode; 22: proposed systems carry a color; 21: Retire indexed system guesses; 20: a map per branch (branch_maps); 19: Floor layouts record who placed them; 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
 
 // ErrNewerSchema reports a database written by a newer Ambio. Opening it
 // with this build could silently drop what the newer schema added, so it is
@@ -1084,7 +1084,10 @@ func migrate(db *sql.DB) error {
 			ON systems(workspace_id, COALESCE(parent_id, ''), name)`); err != nil {
 		return err
 	}
-	return retireInferredSystems(db)
+	if err := retireInferredSystems(db); err != nil {
+		return err
+	}
+	return colorUncoloredSystems(db)
 }
 
 // migrateProposalMembershipDeletes lets a file that a proposal assigned be

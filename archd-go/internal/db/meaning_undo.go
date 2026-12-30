@@ -44,6 +44,9 @@ type undoDetail struct {
 	ParentID       *string                   `json:"parentId"`
 	MovedFileIDs   []string                  `json:"movedFileIds"`
 	MovedSystemIDs []string                  `json:"movedSystemIds"`
+	// GivenColors are the colors the edit gave systems that lost the one they
+	// inherited, by system.
+	GivenColors map[string]string `json:"givenColors"`
 	// LayoutsBefore are the Floor rows the edit's departures changed, as they
 	// were (meaningBatch.closeGaps). Undo writes them back.
 	LayoutsBefore []FloorLayout `json:"layoutsBefore"`
@@ -189,6 +192,7 @@ func (b *meaningBatch) undo(ev undoEvent) error {
 		if err := b.requireSystem(d.FromParentID); err != nil {
 			return err
 		}
+		b.takeColorsBack(d.GivenColors)
 		_, err := b.nest(ev.SubjectID, d.FromParentID)
 		return err
 
@@ -282,6 +286,7 @@ func (b *meaningBatch) restore(ev undoEvent) error {
 	}
 	b.systems[system.ID] = system
 	b.upserted[system.ID] = true
+	b.takeColorsBack(d.GivenColors)
 	restoredTo := system.ID
 	for _, fileID := range d.MovedFileIDs {
 		var exists int
@@ -297,7 +302,7 @@ func (b *meaningBatch) restore(ev undoEvent) error {
 	}
 	for _, systemID := range d.MovedSystemIDs {
 		if child, ok := b.systems[systemID]; ok {
-			if err := b.reparent(child, &restoredTo); err != nil {
+			if _, err := b.reparent(child, &restoredTo); err != nil {
 				return err
 			}
 		}

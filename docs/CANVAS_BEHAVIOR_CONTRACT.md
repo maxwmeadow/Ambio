@@ -643,9 +643,14 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   deeper (`+7%` per level, capped at `26%`), while systems with no custom color
   in their lineage keep neutral `--panel-*` fills and depth-palette accents.
   Color changes on the Floor are presentation-only and undoable via Edit → Undo.
+- A new system gets a color of its own when nothing above it has one: the least
+  used curated swatch, whoever adds it and however (a person, an agent, a built
+  sheet, a move out of the system it took its shade from). Undoing that move
+  takes the color back. Repository frames stay neutral, and what is directly in
+  one counts as top level. Clearing a color leaves it cleared. (Max, 2026-12-29.)
 - Mapping colors the map: every top-level system in a mapping proposal carries
-  a color, the agent's own choice or else the next curated swatch no other root
-  in that proposal uses. Mapping Review draws those colors (sub-systems in
+  a color, the agent's own choice or else the curated swatch least used by the map and
+  the proposal's other roots. Mapping Review draws those colors (sub-systems in
   their root's inherited shades), and approving a system keeps its color.
 
 ### Infrastructure

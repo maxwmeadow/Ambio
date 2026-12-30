@@ -862,6 +862,7 @@ func (s *Server) handleSystems(w http.ResponseWriter, r *http.Request) {
 		result, ok := s.applyMeaning(w, body.WorkspaceID, body.Actor, []db.MeaningEdit{{
 			Op: db.MeaningCreate, SystemID: body.ID, Name: body.Name,
 			ParentID: body.ParentID, Description: body.Description, FileIDs: body.FileIDs,
+			Color: normalizedColor,
 		}})
 		if !ok {
 			return
@@ -871,19 +872,6 @@ func (s *Server) handleSystems(w http.ResponseWriter, r *http.Request) {
 			if system.ID == result.Changes[0].SystemID {
 				created = system
 			}
-		}
-		if normalizedColor != nil {
-			sqlDB, err := s.dbFor(body.WorkspaceID)
-			if err != nil {
-				jsonError(w, err.Error(), 404)
-				return
-			}
-			created.Color = normalizedColor
-			if err := db.UpsertSystem(sqlDB, created); err != nil {
-				jsonError(w, err.Error(), 500)
-				return
-			}
-			s.broadcastPatch("system:upserted", created)
 		}
 		jsonOK(w, created)
 	default:

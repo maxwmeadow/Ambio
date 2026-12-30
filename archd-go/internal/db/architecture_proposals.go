@@ -639,6 +639,15 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 	var color *string
 	if normalized, ok := NormalizeSystemColor(proposedColor); ok {
 		color = &normalized
+	} else {
+		live, err := GetSystems(tx, workspaceID)
+		if err != nil {
+			return false, err
+		}
+		if needsOwnColor(parentID, systemsByID(live)) {
+			next := nextRootColor(countSystemColors(live))
+			color = &next
+		}
 	}
 	if _, err := tx.Exec(`INSERT INTO systems(id,workspace_id,name,parent_id,source,description,color,depth,created_at,updated_at) VALUES(?,?,?,?,'agent',?,?,?,?,?)`, materializedID, workspaceID, system.Name, parentID, system.Description, color, system.Depth, now, now); err != nil {
 		return false, err

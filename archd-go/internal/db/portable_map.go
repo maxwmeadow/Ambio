@@ -202,7 +202,7 @@ func (b *meaningBatch) planMapImport(local map[string]localMembership, systems [
 		edit := MeaningEdit{Op: MeaningAssign, SystemID: s.ID}
 		if old := b.systems[s.ID]; old != nil {
 			if old.Kind == "repository" || old.Name != s.Name || stringOf(old.ParentID) != s.ParentID ||
-				!sameText(old.Description, s.Description) || !sameText(old.Color, s.Color) || !sameText(old.AgentNotes, s.AgentNotes) {
+				!sameText(old.Description, s.Description) || s.Color != nil && !sameText(old.Color, s.Color) || !sameText(old.AgentNotes, s.AgentNotes) {
 				plan.Conflicts = append(plan.Conflicts, fmt.Sprintf("system %q (%s) differs locally", s.Name, s.ID))
 			}
 		} else if names[siblingKey{s.ParentID, s.Name}] {
@@ -210,7 +210,7 @@ func (b *meaningBatch) planMapImport(local map[string]localMembership, systems [
 		} else {
 			plan.Create = append(plan.Create, s.Name)
 			edit.Op, edit.Name, edit.ParentID = MeaningCreate, s.Name, optionalID(&s.ParentID)
-			edit.Description, edit.color, edit.agentNotes = s.Description, s.Color, s.AgentNotes
+			edit.Description, edit.Color, edit.agentNotes = s.Description, s.Color, s.AgentNotes
 		}
 		for _, path := range s.Files {
 			f, ok := local[path]

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -57,9 +58,14 @@ type MeaningEdit struct {
 	ParentID     *string  `json:"parentId,omitempty"`
 	FileIDs      []string `json:"fileIds,omitempty"`
 	IntoSystemID string   `json:"intoSystemId,omitempty"`
-	// Initial metadata for a portable map's new systems. Never taken from
-	// the ordinary edits endpoint.
-	color, agentNotes *string
+	// Color is a new system's own color. Without one, a system nothing colors
+	// gets the next swatch (system_colors.go). Never read from the edits
+	// endpoint, which carries meaning only.
+	Color *string `json:"-"`
+	// agentNotes is initial metadata for a portable map's new systems.
+	agentNotes *string
+	// fromBranch marks an edit written by a merge of branch maps.
+	fromBranch bool
 }
 
 // MeaningChange reports what one edit did. Changed is false for an edit that
@@ -326,6 +332,12 @@ func (b *meaningBatch) apply(edit MeaningEdit) (MeaningChange, error) {
 		change.EventIDs, err = b.merge(edit.SystemID, edit.IntoSystemID)
 	case MeaningUngroup:
 		change.EventIDs, err = b.ungroup(edit.SystemID)
+	case meaningColor:
+		if !edit.fromBranch {
+			return change, meaningErr("unknown op %q", edit.Op)
+		}
+		change.Changed, err = b.recolor(edit.SystemID, edit.Color)
+		return change, err
 	default:
 		err = meaningErr("unknown op %q", edit.Op)
 	}
@@ -369,9 +381,10 @@ func (b *meaningBatch) create(edit MeaningEdit) (string, []int64, error) {
 	system := &System{
 		ID: id, WorkspaceID: b.workspaceID, Name: name, ParentID: parentID,
 		Source: b.actor.source(), Description: edit.Description, Depth: depth,
-		Color: edit.color, AgentNotes: edit.agentNotes,
+		Color: edit.Color, AgentNotes: edit.agentNotes,
 		CreatedAt: now, UpdatedAt: now,
 	}
+	b.giveColor(system)
 	if _, err := b.tx.Exec(`
 		INSERT INTO systems (id, workspace_id, name, parent_id, source, description,
 		                     color, agent_notes, depth, position_x, position_y, created_at, updated_at)
@@ -454,8 +467,13 @@ func (b *meaningBatch) nest(systemID string, parentID *string) ([]int64, error) 
 		}
 	}
 	from := system.ParentID
-	if err := b.reparent(system, parentID); err != nil {
+	given, err := b.reparent(system, parentID)
+	if err != nil {
 		return nil, err
+	}
+	colors := map[string]string{}
+	if given != "" {
+		colors[systemID] = given
 	}
 	eventID, err := b.journal(StructuralEvent{
 		Kind: EventSystemNested, SubjectID: systemID, SubjectLabel: system.Name,
@@ -463,6 +481,7 @@ func (b *meaningBatch) nest(systemID string, parentID *string) ([]int64, error) 
 	}, map[string]any{
 		"fromParentId": from, "fromParentName": b.nameOf(from),
 		"toParentId": parentID, "toParentName": b.nameOf(parentID),
+		"givenColors": colors,
 	})
 	if err != nil {
 		return nil, err
@@ -536,7 +555,7 @@ func (b *meaningBatch) merge(sourceID, intoID string) ([]int64, error) {
 		return nil, meaningErr("cannot merge a system into one of its own systems")
 	}
 	snapshot := b.describeForUndo(source)
-	movedFiles, movedSystems, err := b.emptyInto(source, &intoID)
+	movedFiles, movedSystems, givenColors, err := b.emptyInto(source, &intoID)
 	if err != nil {
 		return nil, err
 	}
@@ -545,6 +564,7 @@ func (b *meaningBatch) merge(sourceID, intoID string) ([]int64, error) {
 	}
 	snapshot["movedFileIds"] = movedFiles
 	snapshot["movedSystemIds"] = movedSystems
+	snapshot["givenColors"] = givenColors
 	eventID, err := b.journal(StructuralEvent{
 		Kind: EventSystemMerged, SubjectID: sourceID, SubjectLabel: source.Name,
 		ObjectID: intoID, ObjectLabel: b.nameOf(&intoID),
@@ -562,7 +582,7 @@ func (b *meaningBatch) ungroup(systemID string) ([]int64, error) {
 	}
 	parentID := system.ParentID
 	snapshot := b.describeForUndo(system)
-	movedFiles, movedSystems, err := b.emptyInto(system, parentID)
+	movedFiles, movedSystems, givenColors, err := b.emptyInto(system, parentID)
 	if err != nil {
 		return nil, err
 	}
@@ -571,6 +591,7 @@ func (b *meaningBatch) ungroup(systemID string) ([]int64, error) {
 	}
 	snapshot["movedFileIds"] = movedFiles
 	snapshot["movedSystemIds"] = movedSystems
+	snapshot["givenColors"] = givenColors
 	eventID, err := b.journal(StructuralEvent{
 		Kind: EventSystemUngrouped, SubjectID: systemID, SubjectLabel: system.Name,
 		ObjectID: stringOf(parentID), ObjectLabel: b.nameOf(parentID),
@@ -675,9 +696,9 @@ func (b *meaningBatch) isWithin(candidate, ancestor string) bool {
 func (b *meaningBatch) writeSystem(system *System) error {
 	system.UpdatedAt = b.base.TS
 	if _, err := b.tx.Exec(`
-		UPDATE systems SET name=?, parent_id=?, source=?, description=?, depth=?, updated_at=?
+		UPDATE systems SET name=?, parent_id=?, source=?, color=?, description=?, depth=?, updated_at=?
 		WHERE id=? AND workspace_id=?`,
-		system.Name, system.ParentID, system.Source, system.Description, system.Depth,
+		system.Name, system.ParentID, system.Source, system.Color, system.Description, system.Depth,
 		system.UpdatedAt, system.ID, b.workspaceID); err != nil {
 		return err
 	}
@@ -687,16 +708,19 @@ func (b *meaningBatch) writeSystem(system *System) error {
 
 // reparent moves a system under a new parent and keeps the depth of its whole
 // subtree consistent. Its Floor geometry was measured against the old parent,
-// so it is dropped and the renderer places it afresh.
-func (b *meaningBatch) reparent(system *System, parentID *string) error {
+// so it is dropped and the renderer places it afresh. A system that leaves
+// the one it took its shade from is given a color of its own, returned so the
+// journal can take it back on undo.
+func (b *meaningBatch) reparent(system *System, parentID *string) (string, error) {
 	system.ParentID = parentID
+	given := b.giveColor(system)
 	if err := b.setDepth(system, b.depthUnder(parentID)); err != nil {
-		return err
+		return "", err
 	}
 	_, err := b.tx.Exec(`
 		DELETE FROM floor_layouts WHERE workspace_id=? AND node_type='system' AND node_id=?`,
 		b.workspaceID, system.ID)
-	return err
+	return given, err
 }
 
 func (b *meaningBatch) depthUnder(parentID *string) int {
@@ -765,14 +789,14 @@ func (b *meaningBatch) systemFileIDs(systemID string) ([]string, error) {
 
 // emptyInto moves a system's files and child systems to target (nil = out of
 // every system / top level) and reports what moved, for undo.
-func (b *meaningBatch) emptyInto(system *System, target *string) ([]string, []string, error) {
+func (b *meaningBatch) emptyInto(system *System, target *string) ([]string, []string, map[string]string, error) {
 	files, err := b.systemFileIDs(system.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, fileID := range files {
 		if err := b.moveFile(fileID, target); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	children := []string{}
@@ -781,12 +805,18 @@ func (b *meaningBatch) emptyInto(system *System, target *string) ([]string, []st
 			children = append(children, child.ID)
 		}
 	}
+	sort.Strings(children)
+	colors := map[string]string{}
 	for _, childID := range children {
-		if err := b.reparent(b.systems[childID], target); err != nil {
-			return nil, nil, err
+		given, err := b.reparent(b.systems[childID], target)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if given != "" {
+			colors[childID] = given
 		}
 	}
-	return files, children, nil
+	return files, children, colors, nil
 }
 
 func (b *meaningBatch) deleteSystem(systemID string) error {

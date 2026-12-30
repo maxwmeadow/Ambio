@@ -528,7 +528,7 @@ func MapChangesToEdits(changes MapLayer, before, after MapModel, fileIDs map[str
 		edits = append(edits, MeaningEdit{
 			Op: MeaningCreate, SystemID: id, Name: after.Name(id), ParentID: optional(parent),
 			Description: optional(after[mapSystemKey(id, "description")]),
-			color:       optional(after[mapSystemKey(id, "color")]),
+			Color:       optional(after[mapSystemKey(id, "color")]),
 			agentNotes:  optional(after[mapSystemKey(id, "notes")]),
 		})
 	}
@@ -572,6 +572,14 @@ func MapChangesToEdits(changes MapLayer, before, after MapModel, fileIDs map[str
 	})
 	for _, id := range deleted {
 		edits = append(edits, MeaningEdit{Op: MeaningUngroup, SystemID: id})
+	}
+	// The merged map's colors stand, also where an edit above gave one.
+	for _, id := range after.SystemIDs() {
+		if isNew[id] || touched[id]["color"] || touched[id]["parent"] {
+			edits = append(edits, MeaningEdit{
+				Op: meaningColor, SystemID: id, Color: optional(after[mapSystemKey(id, "color")]), fromBranch: true,
+			})
+		}
 	}
 	return edits, pending
 }

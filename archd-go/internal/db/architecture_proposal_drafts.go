@@ -25,7 +25,7 @@ type DraftSystem struct {
 	// system runs on, by id or name.
 	Host string `json:"host,omitempty"`
 	// Color is a top-level system's #rrggbb. A root left without one gets
-	// the next unused curated color when the draft is committed.
+	// the least used curated color when the draft is committed.
 	Color string `json:"color,omitempty"`
 }
 
@@ -493,7 +493,11 @@ func CommitArchitectureProposalDraft(database *sql.DB, id, workspaceID string) (
 		return depth, nil
 	}
 	round := ArchitectureProposalRound{Rationale: draft.Rationale, Coverage: "no_change", Systems: []ArchitectureProposalSystem{}, Memberships: []ArchitectureProposalMembership{}}
-	rootColors := draftRootColors(draft.Systems)
+	live, err := GetSystems(database, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	rootColors := draftRootColors(draft.Systems, countSystemColors(live))
 	for _, system := range draft.Systems {
 		depth, err := depthOf(system.SystemKey)
 		if err != nil {

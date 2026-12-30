@@ -54,6 +54,8 @@ test('an agent pins a question on the map, carries on, and hears the answer in t
     }, { http, url, body })
     const actor = { kind: 'human' }, workspaceId = 'shop'
     const checkout = await post('/api/systems', { workspaceId, name: 'Checkout', actor }), email = await post('/api/systems', { workspaceId, name: 'Email', actor })
+    // A system anyone adds has a color of its own at once.
+    expect([checkout.color, email.color]).toEqual(['#3b6ea5', '#3c7d76'])
     await post('/api/sheets', { workspaceId, name: 'Refund plan', actor })
     await window.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: 'Map' }).click()
     // The map places new systems itself first; that must not land on top of this.

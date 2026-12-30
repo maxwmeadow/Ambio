@@ -16,6 +16,8 @@ func TestPortableMapRoundTrip(t *testing.T) {
 	parent := "orders"
 	must(t, UpsertSystem(source, System{ID: "refunds", WorkspaceID: "ws", ParentID: &parent, Name: "Refunds",
 		Source: "agent", Depth: 1, AgentNotes: &notes, Description: &description, Color: &color}))
+	_, err := source.Exec(`UPDATE systems SET color='#3b6ea5' WHERE color IS NULL`)
+	must(t, err)
 	must(t, UpsertFile(source, File{ID: "local-id", RootID: "root", Path: filepath.Join(t.TempDir(), "private", "pay.ts"),
 		RelPath: filepath.Join("src", "pay.ts"), SystemID: &parent, ContentHash: "private-hash", Language: "typescript"}))
 	doc, err := ExportPortableMap(source, root)
