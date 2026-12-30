@@ -216,7 +216,7 @@ test('an agent in another project that needs you or finishes says so, and opens 
     await page.evaluate(() => window.ambio.waitForArchdPorts())
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1280, height: 900 })
-    await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+    await page.emulateMedia({ colorScheme: 'dark' })
     await page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: 'Map' }).click()
     await page.getByRole('button', { name: /^Message agent/ }).click()
     const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
@@ -242,6 +242,7 @@ test('an agent in another project that needs you or finishes says so, and opens 
     await expect(page.getByText('Claude Code asks: Which colour should the cart be?')).toHaveCount(0)
 
     await expect(page.getByText('Claude Code finished.')).toBeVisible({ timeout: 40_000 })
+    await expect(page.getByText('Shop: Restyle the cart.')).toBeVisible()
     await page.waitForTimeout(400)
     await page.screenshot({ path: 'test-results/project-news-finished.png' })
     await switcher.click()

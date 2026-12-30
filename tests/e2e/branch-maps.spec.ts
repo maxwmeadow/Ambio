@@ -760,6 +760,9 @@ test('a long team list shows ten tasks at a time, and started sessions list the 
   const tasks = list.locator('.ambio-session-team__tasks .ambio-session-row')
   await expect(tasks).toHaveCount(10)
   await expect(tasks.first()).toContainText('Task 1')
+  // Its rows slide open.
+  await expect.poll(() => tasks.last().evaluate(row => row.getAnimations({ subtree: true }).length + (row.closest('.ambio-session-team')?.getAnimations({ subtree: true }).length ?? 0))).toBe(0)
+  await page.waitForTimeout(400)
   await page.screenshot({ path: 'test-results/team-list-paged.png' })
   await list.getByRole('button', { name: 'Show 10 more of 29' }).click()
   await expect(tasks).toHaveCount(20)

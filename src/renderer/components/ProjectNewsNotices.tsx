@@ -19,7 +19,7 @@ function raise(item: ProjectNewsItem, setAside?: () => void) {
   const open = () => { resolveInterruption(NOTICE(item)); openNews(item) }
   useInterruptionStore.getState().raise({
     id: NOTICE(item), kind: item.kind === 'waiting' ? 'decision' : item.kind === 'failed' ? 'failure' : 'notice', agent: item.agent, everywhere: true,
-    title: item.text, body: `${item.title}, in ${item.project}`, createdAt: item.at,
+    title: item.text, body: `${item.project}: ${item.title}`, createdAt: item.at,
     actions: [{ label: 'Open', primary: true, run: open }, ...(setAside ? [{ label: 'Later', run: setAside }] : [])],
     ...(setAside ? {} : { seenForMs: SEEN_MS }),
   })
