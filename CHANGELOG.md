@@ -11,7 +11,9 @@ leave out details they would never look for.
 
 ## [Unreleased]
 
-### Added
+## [0.2.12] - 2026-12-31
+
+### New
 
 - **News from your other projects.** When an agent in a project you don't have open finishes or needs you, Ambio tells you and takes you there. A dot by the project name shows which projects have something for you.
 
