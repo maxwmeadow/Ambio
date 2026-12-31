@@ -21,10 +21,10 @@
  *   connection fails with `unavailable` and its request id; sending it again
  *   with the same id is safe (the host keeps a receipt per id).
  */
-import { applyChange, type ConversationState } from '../projection.ts'
-import type { CommittedChange, ConversationSummary } from '../changes.ts'
+import { applyChange, continueFrom, withEarlier, withItem, type ConversationPage, type ConversationState } from '../projection.ts'
+import type { CommittedChange, ConversationSummary, TurnItem } from '../changes.ts'
 import {
-  PROTOCOL_VERSION, authTranscript, challengeTranscript, isRelayRoute, pairingTranscript,
+  PAGES, PROTOCOL_VERSION, authTranscript, challengeTranscript, isRelayRoute, pairingTranscript,
   type ClientFrame, type DeviceGrantsView, type ErrorCode, type FeedChange, type FeedState, type HostFrame, type HostInfo, type PairingLink, type StreamRef,
 } from '../protocol.ts'
 import type { KeyPair, NoiseCrypto } from '../noise.ts'
@@ -61,6 +61,8 @@ export interface WebSocketLike {
   onmessage: ((event: { data: unknown }) => void) | null
   /** Part of a large frame arrived: the connection works, though there is nothing to read yet. */
   onactivity?: (() => void) | null
+  /** A frame larger than a client takes was skipped; the connection goes on. */
+  ontoolarge?: (() => void) | null
 }
 
 /** A host this device is paired with: what it pinned and how to reach it. */
@@ -103,6 +105,8 @@ export const catchingUp = (view: ConversationView) => !view.refused && (view.sta
 export interface FeedView { conversations: ConversationSummary[]; stale: boolean }
 
 interface Follower<T> {
+  /** Older turns on their way. */
+  paging?: Promise<void>
   repairing?: boolean
   stream: StreamRef
   view: T
@@ -254,6 +258,9 @@ export class RemoteClient {
   }
 
   get connection(): ConnectionStatus { return this.status }
+
+  /** Which computer this is. */
+  get hostId(): string { return this.paired.host.id }
 
   onStatus(listener: (status: ConnectionStatus) => void): () => void {
     this.statusListeners.add(listener)
@@ -426,6 +433,63 @@ export class RemoteClient {
     }
   }
 
+  /**
+   * Reads the turns before the first one a followed conversation has: one page,
+   * or as many as it takes for `until` to hold. Calls share a page on its way.
+   */
+  async loadEarlier(conversationId: string, until: (state: ConversationState) => boolean = () => true): Promise<void> {
+    for (;;) {
+      const follower = this.conversations.get(conversationId)
+      if (!follower?.view.state?.earlier) return
+      follower.paging ??= this.readEarlier(follower, conversationId).finally(() => { follower.paging = undefined })
+      await follower.paging
+      if (!follower.view.state || until(follower.view.state)) return
+    }
+  }
+
+  private async readEarlier(follower: Follower<ConversationView>, conversationId: string) {
+    const before = follower.view.state?.turns[0]?.id
+    if (!before) return
+    for (let attempt = 0; ; attempt++) {
+      let page: ConversationPage
+      try {
+        page = await this.request<ConversationPage>('conversation.earlier', { conversationId, before })
+      } catch (error) {
+        // Reading a long conversation to its start asks faster than the computer lets one device.
+        if (!(error instanceof RemoteError) || error.code !== 'rate-limited' || attempt >= 6) throw error
+        await new Promise<void>(resolve => { this.setTimer(resolve, 400 * (attempt + 1)) })
+        continue
+      }
+      const { state } = follower.view
+      // The conversation was sent anew meanwhile: this page may no longer meet it.
+      if (state?.turns[0]?.id !== before) return
+      // Changes to these turns that came before the page would be lost with it.
+      if (state.rev > page.rev && attempt < 6) continue
+      follower.view = { ...follower.view, state: withEarlier(state, page) }
+      return this.publish(follower)
+    }
+  }
+
+  /** Reads what a step was asked and answered, which a page left out. */
+  async loadItem(conversationId: string, turnId: string, itemId: string): Promise<void> {
+    const item = await this.request<TurnItem>('conversation.item', { conversationId, turnId, itemId })
+    const follower = this.conversations.get(conversationId)
+    if (!follower?.view.state) return
+    follower.view = { ...follower.view, state: withItem(follower.view.state, turnId, item) }
+    this.publish(follower)
+  }
+
+  /** The computer sent more than this device takes, which only one without pages does: whatever was still awaited is refused. */
+  private tooLarge() {
+    this.note('too-large')
+    for (const follower of this.conversations.values()) {
+      if (follower.timer === undefined || !follower.view.stale) continue
+      this.settle(follower)
+      follower.view = { ...follower.view, refused: { code: 'unavailable', message: 'This conversation is too long to open here. Update Ambio on your computer.' } }
+      this.publish(follower)
+    }
+  }
+
   /** Replace the feed subscription in place. Keep the current rows until the
    * host sends its new, permission-filtered snapshot. */
   refreshFeed(): Promise<void> {
@@ -513,6 +577,11 @@ export class RemoteClient {
     socket.onerror = () => { /* the close event follows */ }
     socket.onclose = event => this.outOfRace(race, socket, event.code, event.reason)
     socket.onactivity = () => { if (this.socket === socket) this.lastReceived = this.lastData = this.now() }
+    socket.ontoolarge = () => {
+      if (this.socket !== socket) return
+      this.lastReceived = this.lastData = this.now()
+      this.tooLarge()
+    }
     socket.onmessage = event => {
       if (this.closed || (this.socket !== socket && !(this.race === race && race.trying.has(socket)))) return
       void this.receive(socket, route, event.data).catch(() => {
@@ -540,7 +609,7 @@ export class RemoteClient {
       try { socket.close(4000, 'No answer') } catch { /* gone */ }
       this.lost()
     }, CONNECT_TIMEOUT_MS)
-    this.sendFrame({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] })
+    this.sendFrame({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [PAGES] })
   }
 
   /** A route failed; the next need not wait for its turn. */
@@ -703,7 +772,9 @@ export class RemoteClient {
     }
     if (frame.t === 'snapshot') {
       follower.repairing = false
-      return this.current(follower, frame.state as ConversationState)
+      const kept = follower.view.state
+      const latest = frame.state as ConversationState
+      return this.current(follower, kept && frame.changed ? continueFrom(kept, latest, frame.changed) : latest)
     }
     if (follower.repairing) return
     let state: ConversationState | undefined

@@ -68,6 +68,8 @@ export interface TurnItem {
   kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent' | 'compacted'
   text: string
   tool?: { name: string; target?: string; input?: string; output?: string; diff?: string; exitCode?: number | null; status?: string }
+  /** Its tool's input, output and diff were left out of a page: `conversation.item` reads them. */
+  cut?: true
   fileTargets?: AgentFileTarget[]
   failure?: AgentFailure
   /** The agent is signed out; the desktop offers its sign-in there, which only the computer can do. */

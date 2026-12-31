@@ -7,11 +7,10 @@
 import type { KeyPair, NoiseCrypto, NoisePattern, NoiseTransport } from '../noise.ts'
 import { NoiseError } from '../noise.ts'
 import { Unsealer, fromBase64url, isSecureFrame, sealFrame, startHandshake, toBase64url, type SecureFrame } from '../secure.ts'
+import { MAX_HOST_FRAME_BYTES } from '../protocol.ts'
 import type { WebSocketLike } from './remoteClient.ts'
 
 const OPEN = 1
-/** The largest protocol frame accepted, matching the gateway's own limit. */
-const MAX_FRAME_BYTES = 8 * 1024 * 1024
 
 export interface SecureSocketOptions {
   crypto: NoiseCrypto
@@ -31,6 +30,7 @@ export class SecureSocket implements WebSocketLike {
   onerror: ((event: unknown) => void) | null = null
   onmessage: ((event: { data: unknown }) => void) | null = null
   onactivity: (() => void) | null = null
+  ontoolarge: (() => void) | null = null
   private readonly inner: WebSocketLike
   private readonly options: SecureSocketOptions
   private transport: NoiseTransport | undefined
@@ -97,16 +97,22 @@ export class SecureSocket implements WebSocketLike {
     const expected = this.options.remoteKey
     if (expected && !sameBytes(expected, transport.remoteStatic)) return this.fail('This is not the computer this device paired with')
     this.transport = transport
-    this.unsealer = new Unsealer(transport, MAX_FRAME_BYTES)
+    this.unsealer = new Unsealer(transport, MAX_HOST_FRAME_BYTES, () => this.ontoolarge?.())
     this.handshake = undefined
     this.onopen?.({})
   }
 
+  /**
+   * Before the session is up, whoever answered may not be the paired computer
+   * (4003: pair again). After it, the computer proved itself, so a broken
+   * session is only a lost connection, and is made again.
+   */
   private fail(reason: string) {
+    const code = this.transport ? 4000 : 4003
     const onclose = this.onclose
     this.onclose = null
-    try { this.inner.close(4003, reason) } catch { /* closed */ }
-    onclose?.({ code: 4003, reason })
+    try { this.inner.close(code, reason) } catch { /* closed */ }
+    onclose?.({ code, reason })
   }
 }
 

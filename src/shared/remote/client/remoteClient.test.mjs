@@ -68,7 +68,7 @@ test('quiet half-open connection recovers once, without retrying a pending send'
   assert.equal(views.at(-1).stale, true)
   const second = sockets[1]
   second.welcome()
-  assert.deepEqual(second.sent, [{ t: 'hello', v: second.sent[0].v, app: 'ambio-mobile', capabilities: [] }, { t: 'sub', stream, afterRev: 7 }])
+  assert.deepEqual(second.sent, [{ t: 'hello', v: second.sent[0].v, app: 'ambio-mobile', capabilities: ['pages'] }, { t: 'sub', stream, afterRev: 7 }])
   second.receive({ t: 'current', stream, rev: 7 })
   assert.equal(views.at(-1).stale, false)
   client.probe()
@@ -330,4 +330,99 @@ test('a slow catch-up is reported once, counted from when the person came back',
   assert.deepEqual(reports[0].args.trail.at(-1), [4000, 'current'])
   assert.ok(!JSON.stringify(reports[0].args).includes('ws'))
   client.close()
+})
+
+const turn = (id, text = id) => ({ id, at: 1, items: [{ id: `i-${id}`, kind: 'text', text }] })
+const paged = (rev, ids, earlier, extra) => ({ ...snapshot(rev), ...extra, state: { ...snapshot(rev).state, turns: ids.map(id => turn(id)), ...(earlier ? { earlier } : {}) } })
+const idsOf = view => view.state.turns.map(item => item.id)
+
+test('older turns are read a page at a time, once however often they are asked for, and changes go on meanwhile', async () => {
+  const { client, first } = fixture()
+  first.welcome()
+  let view
+  client.followConversation('ws', 'c', next => { view = next })
+  first.receive(paged(5, ['t4', 't5'], 3))
+  const both = [client.loadEarlier('c'), client.loadEarlier('c')]
+  const asked = first.sent.filter(frame => frame.op === 'conversation.earlier')
+  assert.equal(asked.length, 1)
+  assert.deepEqual(asked[0].args, { conversationId: 'c', before: 't4' })
+  first.receive({ t: 'res', id: asked[0].id, ok: true, result: { rev: 5, turns: [turn('t2'), turn('t3')], earlier: 1 } })
+  await Promise.all(both)
+  assert.deepEqual(idsOf(view), ['t2', 't3', 't4', 't5'])
+  assert.equal(view.state.earlier, 1)
+  first.receive(update(6))
+  assert.equal(view.state.rev, 6)
+  assert.equal(view.state.earlier, 1)
+
+  // To the start: page after page, and then there is nothing to ask for.
+  const all = client.loadEarlier('c', state => !state.earlier)
+  const last = first.sent.at(-1)
+  assert.equal(last.args.before, 't2')
+  first.receive({ t: 'res', id: last.id, ok: true, result: { rev: 6, turns: [turn('t1')], earlier: 0 } })
+  await all
+  assert.deepEqual(idsOf(view), ['t1', 't2', 't3', 't4', 't5'])
+  assert.equal('earlier' in view.state, false)
+  const count = first.sent.length
+  await client.loadEarlier('c')
+  assert.equal(first.sent.length, count)
+})
+
+test('a page read before a change that already arrived is read again', async () => {
+  const { client, first } = fixture()
+  first.welcome()
+  let view
+  client.followConversation('ws', 'c', next => { view = next })
+  first.receive(paged(5, ['t2'], 1))
+  const loading = client.loadEarlier('c')
+  const ask = first.sent.at(-1)
+  first.receive(update(6))
+  first.receive({ t: 'res', id: ask.id, ok: true, result: { rev: 5, turns: [turn('t1', 'old')], earlier: 0 } })
+  await new Promise(resolve => setImmediate(resolve))
+  const again = first.sent.at(-1)
+  assert.notEqual(again.id, ask.id)
+  first.receive({ t: 'res', id: again.id, ok: true, result: { rev: 6, turns: [turn('t1', 'new')], earlier: 0 } })
+  await loading
+  assert.equal(view.state.turns[0].items[0].text, 'new')
+})
+
+test('after a long absence the turns already here are kept, except those that changed', () => {
+  for (const [changed, ids, earlier] of [[['t4', 't5'], ['t1', 't2', 't3', 't4', 't5'], undefined], [['t2'], ['t3', 't4', 't5'], 2], [undefined, ['t4', 't5'], 3]]) {
+    const { client, first } = fixture()
+    first.welcome()
+    let view
+    client.followConversation('ws', 'c', next => { view = next }, paged(5, ['t1', 't2', 't3', 't4']).state)
+    first.receive({ t: 'reset', stream, reason: 'cursor-expired' })
+    first.receive(paged(9000, ['t4', 't5'], 3, changed && { changed }))
+    assert.deepEqual(idsOf(view), ids)
+    assert.equal(view.state.earlier, earlier)
+    assert.equal(view.state.rev, 9000)
+    assert.equal(view.stale, false)
+  }
+})
+
+test('a step whose output was left out is filled in when it is opened', async () => {
+  const { client, first } = fixture()
+  first.welcome()
+  let view
+  client.followConversation('ws', 'c', next => { view = next })
+  const cut = { id: 's1', kind: 'tool', text: 'Bash', tool: { name: 'Bash' }, cut: true }
+  first.receive({ ...snapshot(3), state: { ...snapshot(3).state, turns: [{ id: 't1', at: 1, items: [cut] }] } })
+  const loading = client.loadItem('c', 't1', 's1')
+  first.receive({ t: 'res', id: first.sent.at(-1).id, ok: true, result: { id: 's1', kind: 'tool', text: 'Bash', tool: { name: 'Bash', output: 'done' } } })
+  await loading
+  assert.equal(view.state.turns[0].items[0].tool.output, 'done')
+  assert.equal(view.state.turns[0].items[0].cut, undefined)
+})
+
+test('a frame too large for the phone refuses that conversation and keeps the connection', () => {
+  const { client, first } = fixture()
+  first.welcome()
+  let feed, view
+  client.followFeed(next => { feed = next })
+  first.receive({ t: 'snapshot', stream: { kind: 'feed' }, rev: 0, state: { conversations: [{ id: 'c', workspaceId: 'ws' }] } })
+  client.followConversation('ws', 'c', next => { view = next })
+  first.ontoolarge()
+  assert.equal(view.refused.code, 'unavailable')
+  assert.equal(client.connection.kind, 'online')
+  assert.equal(feed.stale, false)
 })

@@ -484,3 +484,121 @@ test('a relay link that stops answering is replaced', async t => {
   link.start()
   await waitFor(() => links === 2, 'a second link', 5000)
 })
+
+/** A finished conversation of `turns` turns, each with `steps` steps whose output is `size` characters. */
+async function longConversation(host, turns, steps, size) {
+  const conversationId = 'conv_long'
+  const by = { kind: 'desktop' }
+  const commit = changes => host.store.transaction(() => host.store.appendChanges(conversationId, changes, 1))
+  const summary = { id: conversationId, workspaceId: 'ws1', title: 'Long', client: 'claude-code', status: 'idle', updatedAt: 1, createdAt: 1 }
+  commit([{ kind: 'conversation.created', summary }])
+  for (let t = 1; t <= turns; t++) commit([
+    { kind: 'turn.started', turnId: `t${t}`, at: t, by, commandId: `c${t}`, request: { text: `Question ${t}` }, route: { client: 'claude-code' }, effective: 'edits' },
+    ...Array.from({ length: steps }, (_, s) => ({ kind: 'item.settled', turnId: `t${t}`, item: { id: `t${t}-s${s}`, kind: 'tool', text: 'Bash', tool: { name: 'Bash', output: `${t}.${s} `.padEnd(size, 'é') } } })),
+    { kind: 'turn.ended', turnId: `t${t}`, at: t, outcome: 'completed', answer: `Answer ${t}` },
+  ])
+  return conversationId
+}
+
+test('a conversation far larger than a frame opens with its latest turns, loads the rest page by page, and only changes are sent again', async t => {
+  const host = await startHost(t)
+  const conversationId = await longConversation(host, 240, 10, 3500)
+  const whole = host.store.snapshot(conversationId)
+  assert.ok(Buffer.byteLength(JSON.stringify(whole)) > 13_000_000)
+  const wire = []
+  const { client, paired, platform } = await pairedClient(t, host, ['ws1'], undefined, { ...securePlatform(), WebSocket: tappedWebSocket(wire) })
+  const sent = () => wire.reduce((sum, frame) => sum + frame.length, 0)
+  let view, feed
+  client.followFeed(next => { feed = next })
+  await waitFor(() => feed && !feed.stale, 'the list')
+  let before = sent()
+  const off = client.followConversation('ws1', conversationId, next => { view = next })
+  await waitFor(() => !view.stale, 'the latest turns')
+  assert.ok(sent() - before < 700_000, `${sent() - before} bytes to open`)
+  assert.equal(view.state.turns.at(-1).id, 't240')
+  assert.equal(view.state.turns.length + view.state.earlier, 240)
+
+  await client.loadEarlier(conversationId, state => !state.earlier)
+  assert.deepEqual(view.state, whole)
+  off()
+
+  // Later: the phone has it all, and hears only what is new.
+  const kept = view.state
+  host.store.appendChanges(conversationId, [{ kind: 'conversation.updated', patch: { title: 'Longer' } }], 2)
+  client.close()
+  const later = new RemoteClient(platform, paired)
+  t.after(() => later.close())
+  later.connect()
+  await waitFor(() => later.connection.kind === 'online', 'online again')
+  before = sent()
+  later.followConversation('ws1', conversationId, next => { view = next }, kept)
+  await waitFor(() => !view.stale, 'caught up')
+  assert.ok(sent() - before < 3000, `${sent() - before} bytes to catch up`)
+  assert.deepEqual(view.state, host.store.snapshot(conversationId))
+})
+
+test('one huge turn comes without what its older steps read and wrote; a step is read whole when opened', async t => {
+  const host = await startHost(t)
+  const conversationId = await longConversation(host, 1, 1200, 4000)
+  const { client } = await pairedClient(t, host)
+  let view
+  client.followConversation('ws1', conversationId, next => { view = next })
+  await waitFor(() => !view.stale, 'the turn')
+  const [turn] = view.state.turns
+  assert.equal(turn.items.length, 1200)
+  assert.ok(Buffer.byteLength(JSON.stringify(view.state)) < 500_000)
+  assert.equal(turn.items[0].cut, true)
+  assert.equal(turn.items.at(-1).cut, undefined)
+  await client.loadItem(conversationId, 't1', 't1-s0')
+  assert.deepEqual(view.state.turns[0].items[0], host.store.item(conversationId, 't1', 't1-s0'))
+})
+
+test('a phone from before pages gets as much of a long conversation as fits, and one without the project gets none', async t => {
+  const host = await startHost(t)
+  const conversationId = await longConversation(host, 60, 40, 3500)
+  const platform = devicePlatform()
+  // An older app says nothing of pages.
+  class Older extends WebSocketImpl { send(data) { super.send(data.replace('"capabilities":["pages"]', '"capabilities":[]')) } }
+  const { client } = await pairedClient(t, host, ['ws1'], undefined, { ...platform, WebSocket: Older })
+  let view
+  client.followConversation('ws1', conversationId, next => { view = next })
+  await waitFor(() => !view.stale, 'what fits')
+  const size = Buffer.byteLength(JSON.stringify(view.state))
+  assert.ok(size > 3_000_000 && size < 8 * 1024 * 1024, String(size))
+  const other = await pairedClient(t, host, ['ws2'])
+  for (const [op, args] of [['conversation.earlier', { before: 't9' }], ['conversation.item', { turnId: 't1', itemId: 't1-s0' }]]) {
+    await assert.rejects(other.client.request(op, { conversationId, ...args }), { code: 'forbidden' })
+  }
+})
+
+test('after megabytes of changes the phone gets the latest turns and keeps the older ones it has', async t => {
+  const host = await startHost(t)
+  const conversationId = await longConversation(host, 12, 20, 3500)
+  const kept = host.store.snapshot(conversationId)
+  // The last turn is worked on again at length, over and over.
+  for (let round = 0; round < 60; round++) {
+    host.store.appendChanges(conversationId, Array.from({ length: 10 }, (_, s) => ({ kind: 'item.settled', turnId: 't12', item: { id: `more-${s}`, kind: 'text', text: `${round} `.padEnd(6000, 'x') } })), 2)
+  }
+  const { client } = await pairedClient(t, host)
+  const frames = []
+  let view
+  client.followConversation('ws1', conversationId, next => { view = next; frames.push(next) }, kept)
+  await waitFor(() => !view.stale, 'caught up')
+  assert.deepEqual(view.state, host.store.snapshot(conversationId))
+  assert.equal(view.state.turns[0], kept.turns[0], 'the older turn is the phone’s own copy')
+})
+
+test('a frame the phone cannot take is skipped and the session goes on; a broken one is made again, never unpaired', async t => {
+  const host = await startHost(t)
+  const { client } = await pairedClient(t, host, ['ws1'], undefined, securePlatform())
+  const kinds = []
+  client.onStatus(status => kinds.push(status.kind))
+  const [connection] = host.gateway.connections
+  host.gateway.write(connection, JSON.stringify({ t: 'pong', at: 'x'.repeat(9 * 1024 * 1024) }))
+  assert.deepEqual(await client.request('conversations.list', { workspaceId: 'ws1' }), [])
+  assert.deepEqual(kinds, ['online'])
+
+  connection.socket.send(JSON.stringify({ t: 'sealed', m: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }))
+  await waitFor(() => kinds.length > 1 && client.connection.kind === 'online', 'connected again')
+  assert.ok(!kinds.includes('unpaired'))
+})

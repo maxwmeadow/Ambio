@@ -13,13 +13,14 @@ import type { IncomingMessage } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { CommittedChange, ConversationSummary, Principal } from '../../src/shared/remote/changes.ts'
 import {
+  MAX_HOST_FRAME_BYTES, PAGES,
   PROTOCOL_VERSION, authTranscript, challengeTranscript, pairingTranscript, pairingUrl,
   type ClientFrame, type DeviceGrantsView, type ErrorCode, type HostFrame, type HostInfo, type PairingLink, type StreamRef,
 } from '../../src/shared/remote/protocol.ts'
 import { DEFAULT_GRANTS, type DeviceGrants } from '../policy/authorization.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { OpenResult } from '../store/hostStore.ts'
-import type { RemoteCommands, RemoteResult } from './commands.ts'
+import { PHONE_PAGE, type RemoteCommands, type RemoteResult } from './commands.ts'
 import type { DeviceRecord, DeviceRegistry } from './devices.ts'
 import { base64url, ed25519PublicKey, keyId, verifyEd25519, type HostIdentity } from './identity.ts'
 import { wsRoute } from './tailscale.ts'
@@ -78,6 +79,8 @@ interface Subscription { stream: StreamRef; feedRev: number }
  * them and answer their requests. Nothing new starts, and nothing else is read.
  */
 const FINISHING_OPS = new Set(['stop', 'decide', 'answer', 'conversation.read'])
+/** Reads and uploads in many parts: attachments, images and a long conversation's older turns. */
+const BULK_OPS = new Set(['attachment.put', 'attachment.read', 'image.read', 'conversation.earlier'])
 /** The relay link closed after the last running turn ended: nothing more crosses the relay until the reset. The computer is still online. */
 const RELAY_PAUSED = { code: 4416, reason: 'The relay is paused until next month. Home Wi-Fi and Tailscale still work.' }
 
@@ -94,11 +97,13 @@ interface Connection {
   subscriptions: Map<string, Subscription>
   /** Token bucket for requests. */
   tokens: number
-  /** Attachment chunks draw on their own budget: a photo is dozens of them. */
+  /** What comes in many parts draws on its own budget (BULK_OPS): a photo is dozens of them. */
   uploadTokens: number
   uploadRefilledAt: number
   refilledAt: number
   alive: boolean
+  /** It takes a conversation's latest turns first and asks for older ones. */
+  pages?: boolean
   /** An end-to-end session (secure.ts): its handshake while it runs, then its transport. */
   handshake?: Handshake
   secure?: { transport: NoiseTransport; unsealer: Unsealer; remoteStatic: string }
@@ -346,6 +351,7 @@ export class RemoteGateway {
     if (!connection.nonce) {
       if (frame.t !== 'hello') return this.fail(connection, 'unauthenticated', 'Say hello first')
       if (frame.v !== PROTOCOL_VERSION) return this.fail(connection, 'version', `This computer speaks protocol ${PROTOCOL_VERSION}. Update Ambio on the older side.`)
+      connection.pages = Array.isArray(frame.capabilities) && frame.capabilities.includes(PAGES)
       connection.nonce = base64url(randomBytes(32))
       return this.send(connection, { t: 'challenge', v: PROTOCOL_VERSION, host: this.host, nonce: connection.nonce, signature: this.options.identity.sign(challengeTranscript(connection.nonce, this.host.id, PROTOCOL_VERSION)) })
     }
@@ -470,7 +476,7 @@ export class RemoteGateway {
 
   private request(connection: Connection, frame: Extract<ClientFrame, { t: 'req' }>) {
     if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 128 || typeof frame.op !== 'string') return this.fail(connection, 'invalid', 'A request needs an id and an op')
-    if (!(frame.op === 'attachment.put' || frame.op === 'attachment.read' || frame.op === 'image.read' ? this.takeUpload(connection) : this.take(connection))) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
+    if (!(BULK_OPS.has(frame.op) ? this.takeUpload(connection) : this.take(connection))) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
     if (connection.socket.limited && !FINISHING_OPS.has(frame.op)) {
       return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'allowance-used', message: 'This month’s relay is used up, so this phone can only follow the turn under way. At home or over Tailscale, everything works.' } })
     }
@@ -518,13 +524,13 @@ export class RemoteGateway {
   }
 
   private openStream(connection: Connection, stream: Extract<StreamRef, { kind: 'conversation' }>, afterRev?: number) {
-    const opened = this.options.commands.open(connection.principal!, String(stream.conversationId), afterRev)
+    const opened = this.options.commands.open(connection.principal!, String(stream.conversationId), afterRev, connection.pages ? PHONE_PAGE : undefined)
     if (!opened.ok) return this.send(connection, { t: 'error', stream, error: opened.error })
     const result = opened.result as OpenResult
     connection.subscriptions.set(streamKey(stream), { stream, feedRev: 0 })
     if (result.kind === 'snapshot') {
       if (afterRev !== undefined) this.send(connection, { t: 'reset', stream, reason: 'cursor-expired' })
-      return this.send(connection, { t: 'snapshot', stream, rev: result.rev, state: result.state })
+      return this.send(connection, { t: 'snapshot', stream, rev: result.rev, state: result.state, ...(result.changed ? { changed: result.changed } : {}) })
     }
     for (const change of result.changes) this.send(connection, { t: 'change', stream, rev: change.rev, change })
     this.send(connection, { t: 'current', stream, rev: result.rev })
@@ -608,7 +614,16 @@ export class RemoteGateway {
       connection.subscriptions.clear()
       return
     }
-    this.write(connection, JSON.stringify(frame))
+    const text = JSON.stringify(frame)
+    // A device drops what is larger, so it hears why instead of waiting for it.
+    if (text.length > MAX_HOST_FRAME_BYTES || text.length * 3 > MAX_HOST_FRAME_BYTES && Buffer.byteLength(text) > MAX_HOST_FRAME_BYTES) {
+      console.error(`[remote] a ${frame.t} frame of ${Buffer.byteLength(text)} bytes is too large to send`)
+      const error = { code: 'unavailable' as const, message: 'This is too large to show here. Open it on your computer.' }
+      if (frame.t === 'res') return this.write(connection, JSON.stringify({ t: 'res', id: frame.id, ok: false, error } satisfies HostFrame))
+      if ('stream' in frame && frame.stream) this.write(connection, JSON.stringify({ t: 'error', stream: frame.stream, error } satisfies HostFrame))
+      return
+    }
+    this.write(connection, text)
   }
 
   /** Sends a frame's text, sealed when the session is end to end. */

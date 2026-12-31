@@ -16,6 +16,15 @@ import type { ConversationState } from './projection.ts'
 
 export const PROTOCOL_VERSION = 1
 
+/**
+ * A client's `hello` capability: it takes a conversation's latest turns first
+ * and asks for older ones (`conversation.earlier`) as they are wanted.
+ */
+export const PAGES = 'pages'
+
+/** The largest frame a client accepts from a host. A host never sends a larger one. */
+export const MAX_HOST_FRAME_BYTES = 8 * 1024 * 1024
+
 /** What a client follows: the attention feed or one conversation. */
 export type StreamRef =
   | { kind: 'feed' }
@@ -90,7 +99,8 @@ export type HostFrame =
   | { t: 'grants'; grants: DeviceGrantsView }
   | { t: 'res'; id: string; ok: true; result: unknown }
   | { t: 'res'; id: string; ok: false; error: { code: ErrorCode; message: string } }
-  | { t: 'snapshot'; stream: StreamRef; rev: number; state: ConversationState | FeedState }
+  /** `changed`: the turns that changed since the reader's `afterRev`, so it can keep the older ones it holds (projection.ts continueFrom). */
+  | { t: 'snapshot'; stream: StreamRef; rev: number; state: ConversationState | FeedState; changed?: string[] }
   | { t: 'change'; stream: StreamRef; rev: number; change: CommittedChange | FeedChange }
   /** Ephemeral live text, never committed (plan §7.4). */
   | { t: 'append'; stream: StreamRef; itemId: string; text: string }

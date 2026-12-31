@@ -17,6 +17,7 @@ leave out details they would never look for.
 
 ### Fixed
 
+- **Long conversations open on the phone.** A very long one used to cut the phone off from the computer. Now the latest messages come first, which is much faster and uses far less relay data. With its next update, the phone loads older messages as you scroll up, keeps conversations and their images so only what is new is sent, and clears out what you have not opened for 30 days.
 - **System notifications only when Ambio is out of sight.** They no longer appear while you can see Ambio on another monitor, for a team's own tasks, or when an agent merely starts. They now say which agent finished or needs you, in which conversation, in plain words.
 - **Agents finish their sheets.** Once everything on a sheet is built, the agent resolves it and it leaves your open sheets. A sticky note no longer keeps a sheet open forever, and agents can take back or change what they drew instead of leaving a second copy.
 - **Auto opens systems sooner on a small map.** With a panel beside it, a system opens at the same share of the map as it does full screen.

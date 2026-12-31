@@ -31,6 +31,8 @@ export interface WorkItem {
   signIn?: AgentSignInHost
   failure?: AgentFailure
   runId?: string
+  /** What it was asked and answered is not here yet; the phone reads it when the step is opened. */
+  cut?: true
   /** Text or reasoning still being streamed. */
   live?: boolean
 }
@@ -76,6 +78,7 @@ export const remoteWorkItems = (items: TurnItem[]): WorkItem[] => items.map(item
   ...(item.tool ? { status: item.tool.status, exitCode: item.tool.exitCode, input: item.tool.input, output: item.tool.output, diff: item.tool.diff } : {}),
   ...(item.fileTargets ? { fileTargets: item.fileTargets } : {}),
   ...(item.failure ? { failure: item.failure } : {}),
+  ...(item.cut ? { cut: true } : {}),
 }))
 
 /** A duration as a person says it: "40s", "3 min", "1 h 5 min". */

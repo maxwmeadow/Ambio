@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated, Keyboard, PanResponder, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native'
 import { agentName } from './Artwork'
 import { copyText, tap, tick } from './feedback'
@@ -108,18 +108,23 @@ export function MessageMenu({ selection, canWrite, onClose, choose }: {
   }} />
 }
 
-export function ConversationSearch({ turns, onClose, jump }: {
+export function ConversationSearch({ turns, earlier, readAll, onClose, jump }: {
+  /** How many older turns are not here yet, and what reads them: a search covers the whole conversation. */
+  earlier: number; readAll: () => Promise<boolean>
   turns: TurnState[]; onClose: () => void; jump: (message: Message) => void
 }) {
   const palette = usePalette()
   const [query, setQuery] = useState('')
   const messages = useMemo(() => turns.flatMap(turn => messagesOf(turn, agentName(turn.route.client))).reverse(), [turns])
   const results = useMemo(() => findMessages(messages, query), [messages, query])
+  const [partial, setPartial] = useState(false)
+  const read = () => { setPartial(false); void readAll().then(done => setPartial(!done)) }
+  useEffect(() => { if (earlier) read() }, [])
   return (
     <Sheet title="Find in conversation" open fixedHeight={560} onClose={onClose}
       controls={<SheetSearch label="Search messages" autoFocus value={query} onChange={setQuery} />}>
       {!query.trim() ? <Text style={[type.small, styles.preview, { color: palette.muted }]}>Search your prompts and agent replies.</Text>
-        : !results.length ? <Text style={[type.body, styles.preview, { color: palette.muted }]}>No matching messages</Text>
+        : !results.length ? <Text style={[type.body, styles.preview, { color: palette.muted }]}>{earlier && !partial ? 'Searching older messages…' : 'No matching messages'}</Text>
         : results.map(({ message, before, match, after }) => (
           <SheetRow line key={messageKey(message)} accessibilityRole="button"
             onPress={() => { Keyboard.dismiss(); onClose(); jump(message) }}
@@ -128,6 +133,9 @@ export function ConversationSearch({ turns, onClose, jump }: {
             <Text style={[type.body, { color: palette.ink }]}>{before}<Text style={{ color: palette.onAccent, backgroundColor: palette.accent }}>{match}</Text>{after}</Text>
           </SheetRow>
         ))}
+      {!!query.trim() && !!earlier && (partial
+        ? <SheetRow accessibilityRole="button" onPress={read} style={styles.result}><Text style={[type.small, { color: palette.accent }]}>Older messages could not be searched. Try again.</Text></SheetRow>
+        : results.length > 0 && <Text style={[type.small, styles.preview, { color: palette.muted }]}>Searching older messages…</Text>)}
     </Sheet>
   )
 }

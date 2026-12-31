@@ -79,6 +79,13 @@ export function replyImagePaths(text: string, projectRoot?: string): string[] {
 /** Reads one chunk of a reply's image from the computer. */
 export type ReadImageChunk = (request: ReplyImageRequest) => Promise<ReplyImageChunk>
 
+/** Images read before, kept on the device with their conversation. */
+export interface KeptReplyImages {
+  find(request: Omit<ReplyImageRequest, 'index'>): Promise<string | undefined>
+  /** Keeps an image just read; its new address, or undefined when it could not be kept. */
+  keep(request: Omit<ReplyImageRequest, 'index'>, type: string, data: string): Promise<string | undefined>
+}
+
 export type LoadedReplyImage =
   | { state: 'ready'; uri: string; name: string }
   | { state: 'missing'; name: string; message: string }
@@ -91,11 +98,13 @@ export type LoadedReplyImage =
  */
 export class ReplyImageCache {
   private readonly read: ReadImageChunk
+  private readonly kept?: KeptReplyImages
   private readonly loaded = new Map<string, Promise<LoadedReplyImage>>()
   private readonly settled = new Map<string, LoadedReplyImage>()
 
-  constructor(read: ReadImageChunk) {
+  constructor(read: ReadImageChunk, kept?: KeptReplyImages) {
     this.read = read
+    this.kept = kept
   }
 
   /** The image at `path` (messageImageSource's), asked for as `src` in a turn of a conversation. */
@@ -124,6 +133,8 @@ export class ReplyImageCache {
   }
 
   private async fetch(request: Omit<ReplyImageRequest, 'index'>): Promise<string> {
+    const before = await this.kept?.find(request).catch(() => undefined)
+    if (before) return before
     const first = await this.read({ ...request, index: 0 })
     const parts = [first.data]
     for (let index = 1; index < first.count; index++) {
@@ -131,6 +142,8 @@ export class ReplyImageCache {
       if (chunk.size !== first.size || chunk.count !== first.count) throw new Error(`${first.name} changed while it was read; try again.`)
       parts.push(chunk.data)
     }
-    return `data:${first.type};base64,${parts.join('')}`
+    // Whole chunks are a multiple of three bytes, so their base64 joins into the file's.
+    const data = parts.join('')
+    return await this.kept?.keep(request, first.type, data).catch(() => undefined) ?? `data:${first.type};base64,${data}`
   }
 }

@@ -550,6 +550,9 @@ New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
 
 - ⬜ `canvas-e2e-six-failing` **Six canvas e2e tests fail on main (2026-11-16, found by the tutorial-tour session on Windows).** Proposal hierarchy review, source symbols in the code preview, nested proposal context, Delete on a sheet, setup mapping with an agent Ambio runs, and the editor/definitions test (canvas.spec.ts). Same six fail with and without the tour change.
 - ⬜ `file-saved-at-corner` **A file can be saved at (0, 0) of its system as placed by hand, under the title (2026-12-29, found in Max's map).** ShorelineHabitat.cs in Foliage Placement; the overlap repair moves it only when it covers something. Find the drop or undo that writes it. Start: `planCanvasDrop` in `src/renderer/canvas/dropPersistence.ts`.
+- 👤 `phone-pages-device-check` On a real iPhone with the next build: scroll up through a long conversation (what is being read must not jump as older turns arrive), Find in conversation and a search result in an old turn, fork from an old message, open an old step in a very long turn, and reopen a conversation offline with its images. (2026-12-31, phone-conversation-pages)
+- ⬜ `phone-new-marker-far-back` The phone's New divider is missing when the last read turn is older than the turns it has or draws; it should read back to it. (2026-12-31, phone-conversation-pages)
+- 👤 `accounts-admin-access` `https://accounts.useambio.com/admin` answers 404: `accounts/wrangler.jsonc` sets no `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD`, so the page does not exist until its Cloudflare Access application is made. (2026-12-31)
 
 ---
 
@@ -691,6 +694,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-31 `phone-conversation-pages` A conversation over 8 MB made the phone drop the computer as unpaired. Phones now get the latest turns and read older ones as they scroll, keep conversations and their images within limits, and a frame too large or broken costs neither the connection nor the pairing. The real 14 MB conversation opens with 0.2 MB. Check on a real iPhone is `phone-pages-device-check`. (`main`)
 - 2026-12-29 `notices-out-of-sight` One path for system notifications (`systemNotice`), shown only while Ambio is out of sight (`electron/windowPresence.ts`, `archd window-shown`); none for team tasks or pickups. (`main`)
 - 2026-12-29 `sheets-finish` Notes no longer count as sheet requirements, `edit_sheet` has `resolve` again, `bind`/`apply_nesting` need no revision and say what is left, `remove` takes back and `draw` changes what the agent drew. (`main`)
 - 2026-12-29 `reveal-share` Auto opens a system at a share of the map's size (`revealContainerPx`), and sheets color lifted systems from their full lineage. (`main`)

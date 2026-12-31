@@ -29,8 +29,45 @@ export interface ConversationState {
   /** The last change folded in. */
   rev: number
   turns: TurnState[]
+  /** How many turns come before the first one here, when this is not the whole conversation. */
+  earlier?: number
   /** Attention still waiting for an answer. */
   attention: Attention[]
+}
+
+/** Consecutive turns as they stood at `rev`, with how many come before them. */
+export interface ConversationPage {
+  rev: number
+  turns: TurnState[]
+  earlier: number
+}
+
+const withTurns = (state: ConversationState, turns: TurnState[], earlier: number): ConversationState => {
+  const { earlier: _, ...rest } = state
+  return { ...rest, turns, ...(earlier > 0 ? { earlier } : {}) }
+}
+
+/** A conversation with the page that comes just before its first turn. */
+export const withEarlier = (state: ConversationState, page: ConversationPage): ConversationState =>
+  withTurns(state, [...page.turns, ...state.turns], page.earlier)
+
+/**
+ * The latest turns as the computer just sent them, after the older ones a
+ * reader already holds, so those are not sent again. `changed` names the turns
+ * that changed since the reader's copy: it keeps only what comes after them.
+ */
+export function continueFrom(kept: ConversationState, latest: ConversationState, changed: readonly string[]): ConversationState {
+  const meets = kept.turns.findIndex(turn => turn.id === latest.turns[0]?.id)
+  if (meets <= 0) return latest
+  const from = kept.turns.slice(0, meets).findLastIndex(turn => changed.includes(turn.id)) + 1
+  const older = kept.turns.slice(from, meets)
+  return withTurns(latest, [...older, ...latest.turns], (latest.earlier ?? 0) - older.length)
+}
+
+/** One item replaced by the whole of it, unless it changed meanwhile. */
+export function withItem(state: ConversationState, turnId: string, item: TurnItem): ConversationState {
+  return { ...state, turns: state.turns.map(turn => turn.id !== turnId || !turn.items.some(old => old.id === item.id && old.cut) ? turn
+    : { ...turn, items: turn.items.map(old => old.id === item.id && old.cut ? item : old) }) }
 }
 
 /** Folds one committed change. Changes must arrive in rev order; a repeated rev is ignored. */

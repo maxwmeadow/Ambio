@@ -7,6 +7,9 @@ import { messageKey, nearEnd, type Message } from '@shared/remote/messages.ts'
 /** How far below the header the conversation fades in; what is opened or jumped to rests clear of it. */
 export const FADE = 28
 
+/** Older turns are added when the top is within this many screens. */
+const AHEAD = 1.5
+
 /** Only the reader can detach from the tail. Content growth, keyboard and
  * layout events must never be mistaken for an intentional upward scroll. */
 export function useTranscript() {
@@ -21,6 +24,8 @@ export function useTranscript() {
   const [away, setAway] = useState(false)
   const [target, setTarget] = useState<string>()
   const positions = useRef(new Map<string, number>())
+  /** Called while the top is near, or the content is too short to scroll there: older turns are wanted. */
+  const nearTop = useRef<() => void>(undefined)
   const follow = (value: boolean) => {
     following.current = value
     setAway(!value)
@@ -33,12 +38,15 @@ export function useTranscript() {
   }
   const resize = () => {
     if (following.current && !dragging.current) scroll.current?.scrollToEnd({ animated: false })
+    const { content, viewport } = dimensions.current
+    if (content && viewport && content < viewport * AHEAD) nearTop.current?.()
   }
   const read = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
     const bottom = nearEnd(e.contentSize.height, e.layoutMeasurement.height, e.contentOffset.y)
     // A mouse wheel on web has no begin/end drag events.
     if (dragging.current || (Platform.OS === 'web' && (e.contentOffset.y < lastY.current || bottom))) follow(bottom)
     lastY.current = e.contentOffset.y
+    if (!following.current && e.contentOffset.y < e.layoutMeasurement.height * AHEAD) nearTop.current?.()
   }
   const jump = (message: Message) => {
     const id = messageKey(message)
@@ -66,9 +74,11 @@ export function useTranscript() {
   }, [reduced])
   const record = useCallback((id: string, y: number) => { positions.current.set(id, y) }, [])
   return {
-    away, latest, jump, reveal, origin, target, record,
+    away, latest, jump, reveal, origin, target, record, nearTop,
     props: {
       ref: scroll, scrollEventThrottle: 32,
+      // What is being read stays where it is when older turns are added above it. The first child is the header.
+      maintainVisibleContentPosition: { minIndexForVisible: 1 },
       onScrollBeginDrag: () => { dragging.current = true; setTarget(undefined) },
       onMomentumScrollBegin: () => { dragging.current = true },
       onScrollEndDrag: (event: NativeSyntheticEvent<NativeScrollEvent>) => { read(event); dragging.current = false },

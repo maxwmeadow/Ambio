@@ -8,13 +8,13 @@
 import { deskConversationId, type CommittedChange, type ConversationDelegation, type ConversationSummary, type Principal } from '../../src/shared/remote/changes.ts'
 import type { InstructionFileText, InstructionSaveResult, MemoryNoteText, MemorySaveResult, MemoryView, TurnSavedNotes } from '../../src/shared/memory.ts'
 import type { Delegation } from '../../src/shared/teamTasks.ts'
-import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
+import { MAX_HOST_FRAME_BYTES, type ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
 import { authorize, mayAddProjects, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
 import { CAPABILITY_ORDER, effectiveCapability, route, ROUTES, startsRemotely, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
 import { AGENT_ACCESS, CHAT_DELIVERY, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
-import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
+import type { CommandReceipt, OpenResult, PageLimits } from '../store/hostStore.ts'
 import type { AuditLog } from './audit.ts'
 import type { ArchdCall } from '../engines/deliveryEngine.ts'
 import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
@@ -46,6 +46,11 @@ import type { ResumeEntry } from '../../src/shared/agentResume.ts'
 import type { AddedProject, FolderPage } from '../../src/shared/remote/projects.ts'
 import { SEARCH_QUERY_MAX, type ConversationHit } from '../../src/shared/conversationSearch.ts'
 import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
+
+/** What a phone gets of a conversation at once: about a second over a slow connection. */
+export const PHONE_PAGE: PageLimits = { bytes: 384 * 1024, turnBytes: 384 * 1024, tailBytes: 2 * 1024 * 1024 }
+/** For a reader that cannot ask for older turns: as much as is sure to fit in one frame. */
+export const WHOLE_ANSWER: PageLimits = { bytes: MAX_HOST_FRAME_BYTES / 2, turnBytes: MAX_HOST_FRAME_BYTES / 2, tailBytes: Infinity }
 
 export type RemoteResult =
   | { ok: true; result: unknown }
@@ -264,6 +269,18 @@ export class RemoteCommands {
           if (!allowed.ok) return refused(allowed.code, allowed.message)
           if (!this.computer.search) return refused('unavailable', 'This computer cannot search conversations')
           return this.computer.search(grants?.projects ?? [], query, 40).then(hits => ({ ok: true as const, result: { hits } }))
+        }
+        case 'conversation.earlier':
+        case 'conversation.item': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const result = operation === 'conversation.earlier'
+            ? this.service.store.page(conversationId, PHONE_PAGE, text(input.before, 'before'))
+            : this.service.store.item(conversationId, text(input.turnId, 'turnId'), text(input.itemId, 'itemId'))
+          return result ? { ok: true, result } : refused('not-found', 'This is no longer in the conversation')
         }
         case 'conversation.open':
           return this.open(principal, text(input.conversationId, 'conversationId'), input.afterRev === undefined ? undefined : Number(input.afterRev))
@@ -782,10 +799,10 @@ export class RemoteCommands {
   }
 
   /** A conversation's snapshot, or its changes after a cursor: read from the store, so it answers at once. */
-  open(principal: Principal, conversationId: string, afterRev?: number): RemoteResult {
+  open(principal: Principal, conversationId: string, afterRev?: number, limits: PageLimits = WHOLE_ANSWER): RemoteResult {
     const summary = this.service.store.summary(conversationId)
     if (!summary) return refused('not-found', 'No such conversation')
-    return this.read(principal, 'conversation.open', summary.workspaceId, () => this.service.open(conversationId, afterRev !== undefined && Number.isFinite(afterRev) ? afterRev : undefined) as OpenResult)
+    return this.read(principal, 'conversation.open', summary.workspaceId, () => this.service.open(conversationId, afterRev !== undefined && Number.isFinite(afterRev) ? afterRev : undefined, limits) as OpenResult)
   }
 
   /** The agents a principal may start, with what the composer offers for each: only levels within its limit. */

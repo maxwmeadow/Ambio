@@ -11,7 +11,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { principalKey, type CommittedChange, type Principal } from '../../src/shared/remote/changes.ts'
-import type { CommandReceipt, HostStore, OpenResult, OutboxEffect } from '../store/hostStore.ts'
+import type { CommandReceipt, HostStore, OpenResult, OutboxEffect, PageLimits } from '../store/hostStore.ts'
 import { decideCommand, decideEffect, decideReport, type Decision, type DecisionState, type EffectOutcome, type EngineReport, type HostCommand } from './decide.ts'
 
 export interface ServiceOptions {
@@ -136,8 +136,8 @@ export class ConversationService {
     })
   }
 
-  open(conversationId: string, afterRev?: number): OpenResult | undefined {
-    return this.store.open(conversationId, afterRev)
+  open(conversationId: string, afterRev?: number, limits?: PageLimits): OpenResult | undefined {
+    return this.store.open(conversationId, afterRev, limits)
   }
 
   private apply(conversationId: string, decide: (now: number) => Decision): CommittedChange[] {

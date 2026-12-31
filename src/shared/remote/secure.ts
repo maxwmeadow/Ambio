@@ -57,18 +57,29 @@ export function sealFrame(transport: NoiseTransport, text: string): string[] {
 export class Unsealer {
   private readonly transport: NoiseTransport
   private readonly maxBytes: number
+  private readonly onTooLarge?: () => void
   private parts: Uint8Array[] = []
   private size = 0
-  constructor(transport: NoiseTransport, maxBytes: number) {
+  /** `onTooLarge`: skip a frame that is too large and say so, instead of throwing. */
+  constructor(transport: NoiseTransport, maxBytes: number, onTooLarge?: () => void) {
     this.transport = transport
     this.maxBytes = maxBytes
+    this.onTooLarge = onTooLarge
   }
-  /** Throws on a part that fails to open or a frame that is too large. */
+  /** Throws on a part that fails to open, and on a frame that is too large unless those are skipped. */
   open(frame: Extract<SecureFrame, { t: 'sealed' }>): string | undefined {
     if (typeof frame.m !== 'string') throw new Error('A sealed frame is malformed')
     const part = openMessage(this.transport, fromBase64url(frame.m))
     this.size += part.length
-    if (this.size > this.maxBytes) throw new Error('A frame is too large')
+    if (this.size > this.maxBytes) {
+      if (!this.onTooLarge) throw new Error('A frame is too large')
+      // Every part is still opened, which keeps the session in step for the frames after it.
+      this.parts = []
+      if (frame.more) return undefined
+      this.size = 0
+      this.onTooLarge()
+      return undefined
+    }
     this.parts.push(part)
     if (frame.more) return undefined
     const whole = new Uint8Array(this.size)

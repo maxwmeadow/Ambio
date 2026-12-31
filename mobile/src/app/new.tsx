@@ -1,7 +1,8 @@
 import { useLocalSearchParams } from 'expo-router'
+import { useEffect, useState } from 'react'
 import { Text, View } from 'react-native'
 import { ChatScreen } from '../ui/ChatScreen'
-import { ComputerScope, useConversation } from '../remote/connection'
+import { ComputerScope, useConnection, useConversation } from '../remote/connection'
 import { forkAt, messageKey, messagesOf } from '@shared/remote/messages.ts'
 import { NavigationBar } from '../ui/NavigationBar'
 import { ChatSkeleton } from '../ui/ChatSkeleton'
@@ -12,14 +13,23 @@ import { usePalette } from '../ui/theme'
 function ForkDraft({ workspace, source, point }: { workspace: string; source: string; point: string }) {
   const palette = usePalette()
   const { state, stale } = useConversation(workspace, source)
+  const { client, status } = useConnection()
+  // A fork carries the conversation from its start.
+  const partial = !!state?.earlier
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!partial || !client || status.kind !== 'online') return
+    setFailed(false)
+    client.loadEarlier(source, whole => !whole.earlier).catch(() => setFailed(true))
+  }, [partial, client, status.kind, source])
   const turns = state?.turns ?? []
   const turn = turns.find(item => point === 'prompt:' + item.id || point === 'answer:' + item.id)
   const message = turn && messagesOf(turn, agentName(turn.route.client)).find(item => messageKey(item) === point)
   const fork = message && forkAt(turns, message, agentName)
-  if (!fork || !turn || state?.summary.workspaceId !== workspace) return (
+  if (partial || !fork || !turn || state?.summary.workspaceId !== workspace) return (
     <View style={{ flex: 1, backgroundColor: palette.chat }}>
       <NavigationBar title="Fork conversation" />
-      {stale && !state ? <ChatSkeleton /> : <Text style={{ color: palette.muted, padding: 20 }}>This message is no longer available.</Text>}
+      {(stale && !state) || (partial && !failed) ? <ChatSkeleton /> : <Text style={{ color: palette.muted, padding: 20 }}>{partial ? 'The earlier messages could not be loaded. Go back and try again.' : 'This message is no longer available.'}</Text>}
     </View>
   )
   return <ChatScreen workspaceId={workspace} client={state?.summary.client} fork={{ ...fork, source, title: state.summary.title }}

@@ -26,11 +26,11 @@ function useAttachment({ conversationId, turnId, position, item }: Item) {
   const { client, status } = useConnection()
   const online = status.kind === 'online'
   const [attempt, retry] = useState(0)
-  const [file, setFile] = useState(() => client && cachedFile(client, { conversationId, turnId, position }))
+  const [file, setFile] = useState(() => client && conversationId ? cachedFile(client, { conversationId, turnId, position }, item.label) : undefined)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     const address = { conversationId, turnId, position }
-    const cached = client && cachedFile(client, address)
+    const cached = client && conversationId ? cachedFile(client, address, item.label) : undefined
     setFile(cached)
     setFailed(false)
     if (cached || !client || !online || !conversationId) return

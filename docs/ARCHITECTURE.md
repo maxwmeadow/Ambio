@@ -1036,7 +1036,31 @@ which returns the changes since a cursor, or a snapshot when the cursor is
 outside the window. Over the gateway, a tail ends with a `current` frame
 (capability `resume`), so a reader whose cursor is already current is told
 so; the phone keeps its recent conversations and the feed on the device
-(`mobile/src/remote/cache.ts`) and subscribes from the kept rev. The shared fold (`src/shared/remote/projection.ts`) gives
+(`mobile/src/remote/cache.ts`) and subscribes from the kept rev.
+
+A phone never gets a whole long conversation at once. One that says `pages` in
+its `hello` gets the latest turns that fit `PHONE_PAGE` (384 KB,
+`host/remote/commands.ts`), with `ConversationState.earlier` counting the turns
+before them, and asks for older ones with `conversation.earlier`
+(`HostStore.page`, `RemoteClient.loadEarlier`). A turn larger than a page leaves
+out what its oldest tools read and wrote (`TurnItem.cut`); `conversation.item`
+reads one when its step is opened. Changes since a cursor go one by one up to
+2 MB; beyond that the latest turns are sent with the ids of the turns that
+changed, and the phone keeps the older turns it holds (`continueFrom`). A phone
+from before pages gets as many of the latest turns as fit in half a frame. The
+gateway never sends a frame over `MAX_HOST_FRAME_BYTES`: it answers with an
+error for that request or stream. A client skips one from an older computer and
+refuses that conversation, without losing the connection.
+
+What a phone keeps is one folder per conversation
+(`src/shared/remote/keptConversations.ts`): a head, a file per turn, written
+only when that turn changed, and the images shown in it. Per computer it keeps
+at most 200 conversations and about 150 MB, least recently open first to go,
+and nothing not open for 30 days. The chat screen draws the latest 12 turns
+and adds older ones near the top (`mobile/src/ui/useOlderTurns.ts`), from what
+the phone keeps and then from the computer.
+
+The shared fold (`src/shared/remote/projection.ts`) gives
 the same state as the store's snapshot, and a test checks it. A turn that did
 not start ends with its reason as `failure`, like a run's own; `detail` is only
 what the host inferred (`unknown`, stopped before starting). Once the agent

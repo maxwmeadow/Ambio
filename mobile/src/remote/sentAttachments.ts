@@ -2,6 +2,7 @@ import { randomUUID } from 'expo-crypto'
 import { Directory, File, Paths } from 'expo-file-system'
 import { base64Bytes, REMOTE_ATTACHMENT_MAX_BYTES, UPLOAD_CHUNK_BYTES, type SentAttachmentChunk } from '@shared/remote/attachments.ts'
 import type { RemoteClient } from '@shared/remote/client/remoteClient.ts'
+import { keepFile, keptFile } from './cache'
 
 /** A position on a sent message is stable even when two photos have the same name. */
 export interface Address { conversationId: string; turnId: string; position: number }
@@ -23,9 +24,12 @@ export function rememberSent(client: RemoteClient, conversationId: string, turnI
   items.forEach(({ uri }, position) => remember(client, { conversationId, turnId, position }, new File(uri)))
 }
 
-export function cachedFile(client: RemoteClient, address: Address) {
+export function cachedFile(client: RemoteClient, address: Address, name: string) {
   const file = caches.get(client)?.get(keyOf(address))
-  return file?.exists ? file : undefined
+  if (file?.exists) return file
+  // Its name is kept, with the extension Open In needs.
+  const kept = keptFile(client.hostId, address.conversationId, keyOf(address), name)
+  return kept.exists ? kept : undefined
 }
 
 async function part(client: RemoteClient, address: Address, index: number) {
@@ -47,7 +51,7 @@ async function download(client: RemoteClient, address: Address, name: string) {
   if (active < 3) active++
   else await new Promise<void>(resume => waiting.push(resume))
   try {
-    return cachedFile(client, address) ?? await readFile(client, address, name)
+    return cachedFile(client, address, name) ?? await readFile(client, address, name)
   } finally {
     const next = waiting.shift()
     if (next) next()
@@ -56,10 +60,9 @@ async function download(client: RemoteClient, address: Address, name: string) {
 }
 
 async function readFile(client: RemoteClient, address: Address, name: string) {
-  // Unique folder and one safe path component, retaining the extension for Open In.
+  const kept = keptFile(client.hostId, address.conversationId, keyOf(address), name)
   const folder = new Directory(Paths.cache, 'sent-' + randomUUID())
-  const safe = name.replace(/[^\p{L}\p{N} ._()-]/gu, '_').slice(-100).replace(/^[. ]+|[. ]+$/g, '')
-  const file = new File(folder, safe || 'attachment')
+  const file = new File(folder, 'part')
   folder.create()
   try {
     let size: number | undefined
@@ -75,17 +78,17 @@ async function readFile(client: RemoteClient, address: Address, name: string) {
       if (left <= UPLOAD_CHUNK_BYTES) break
     }
     if (file.size !== size) throw new Error('Incomplete attachment')
-    remember(client, address, file)
-    return file
-  } catch (error) {
+    await keepFile(client.hostId, address.conversationId, file, kept)
+    remember(client, address, kept)
+    return kept
+  } finally {
     folder.delete()
-    throw error
   }
 }
 
 /** The thumbnail and full-screen viewer share the same transfer. */
 export function fetchFile(client: RemoteClient, address: Address, name: string): Promise<File> {
-  const cached = cachedFile(client, address)
+  const cached = cachedFile(client, address, name)
   if (cached) return Promise.resolve(cached)
   let loads = pending.get(client)
   if (!loads) pending.set(client, loads = new Map())

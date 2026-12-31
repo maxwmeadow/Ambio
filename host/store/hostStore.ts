@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Attention, CommittedChange, ConversationChange, ConversationSummary, TurnItem } from '../../src/shared/remote/changes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
-import type { ConversationState, TurnState } from '../../src/shared/remote/projection.ts'
+import type { ConversationPage, ConversationState, TurnState } from '../../src/shared/remote/projection.ts'
 
 export const HOST_SCHEMA_VERSION = 3
 
@@ -52,7 +52,18 @@ export interface CommandReceipt {
 /** What a reader gets from `open`: the changes since its cursor, or a snapshot when they are no longer kept. */
 export type OpenResult =
   | { kind: 'tail'; rev: number; changes: CommittedChange[] }
-  | { kind: 'snapshot'; rev: number; state: ConversationState }
+  /** `changed`: the turns that changed since the reader's cursor, when they are known. */
+  | { kind: 'snapshot'; rev: number; state: ConversationState; changed?: string[] }
+
+/** How much of a conversation one answer carries. */
+export interface PageLimits {
+  /** Turns are added, latest first, up to this size; there is always one. */
+  bytes: number
+  /** A larger turn leaves out what its oldest tools read and wrote (TurnItem.cut). */
+  turnBytes: number
+  /** Changes since a cursor are sent one by one up to this size, and as the latest turns beyond it. */
+  tailBytes: number
+}
 
 /** Each migration takes the store from the previous version to its own. */
 const MIGRATIONS: Record<number, string> = {}
@@ -352,17 +363,67 @@ export class HostStore {
     return { summary: JSON.parse(row.summary as string), rev: Number(row.rev), turns, attention: this.openAttention(conversationId) }
   }
 
+  /** The conversation's current state with its latest turns only, as many as fit. */
+  private latest(conversationId: string, limits: PageLimits): ConversationState | undefined {
+    const page = this.page(conversationId, limits)
+    if (!page) return undefined
+    return {
+      summary: this.summary(conversationId)!, rev: page.rev, turns: page.turns,
+      ...(page.earlier ? { earlier: page.earlier } : {}), attention: this.openAttention(conversationId),
+    }
+  }
+
+  /** The turns just before `before` (the latest without it), as many as fit. Reads only those. */
+  page(conversationId: string, limits: Pick<PageLimits, 'bytes' | 'turnBytes'>, before?: string): ConversationPage | undefined {
+    const row = this.db.prepare('SELECT rev FROM conversations WHERE id = ?').get(conversationId) as Row | undefined
+    if (!row) return undefined
+    const ids = (this.db.prepare('SELECT turn_id FROM turns WHERE conversation_id = ? ORDER BY seq').all(conversationId) as Row[]).map(turn => turn.turn_id as string)
+    let start = before === undefined ? ids.length : ids.indexOf(before)
+    if (start < 0) return undefined
+    const turns: TurnState[] = []
+    for (let size = 0; start > 0; start--) {
+      const next = this.sizedTurn(conversationId, ids[start - 1], limits.turnBytes)
+      if (turns.length && size + next.bytes > limits.bytes) break
+      size += next.bytes
+      turns.unshift(next.turn)
+    }
+    return { rev: Number(row.rev), turns, earlier: start }
+  }
+
+  /** One turn with its items. Past `limit`, its oldest tools say what they did without what they read and wrote. */
+  private sizedTurn(conversationId: string, turnId: string, limit: number): { turn: TurnState; bytes: number } {
+    const head = (this.db.prepare('SELECT turn FROM turns WHERE conversation_id = ? AND turn_id = ?').get(conversationId, turnId) as Row).turn as string
+    const rows = (this.db.prepare('SELECT item FROM items WHERE conversation_id = ? AND turn_id = ? ORDER BY seq').all(conversationId, turnId) as Row[]).map(row => row.item as string)
+    let bytes = rows.reduce((sum, row) => sum + Buffer.byteLength(row), Buffer.byteLength(head))
+    const items = rows.map((row): TurnItem => {
+      const item = JSON.parse(row) as TurnItem
+      if (bytes <= limit || !item.tool || !(item.tool.input || item.tool.output || item.tool.diff)) return item
+      const { input: _input, output: _output, diff: _diff, ...tool } = item.tool
+      const short: TurnItem = { ...item, tool, cut: true }
+      bytes -= Buffer.byteLength(row) - Buffer.byteLength(JSON.stringify(short))
+      return short
+    })
+    return { turn: { ...(JSON.parse(head) as Omit<TurnState, 'items'>), items }, bytes }
+  }
+
   /**
    * Everything a reader at `afterRev` has not seen: the committed changes since
    * then (updates to old items included), or a snapshot when the cursor is
    * older than the replay window or missing.
    */
-  open(conversationId: string, afterRev?: number): OpenResult | undefined {
+  open(conversationId: string, afterRev?: number, limits?: PageLimits): OpenResult | undefined {
     const row = this.db.prepare('SELECT rev, floor_rev FROM conversations WHERE id = ?').get(conversationId) as Row | undefined
     if (!row) return undefined
     const rev = Number(row.rev)
     if (afterRev === undefined || afterRev < Number(row.floor_rev) || afterRev > rev) {
-      return { kind: 'snapshot', rev, state: this.snapshot(conversationId)! }
+      return { kind: 'snapshot', rev, state: limits ? this.latest(conversationId, limits)! : this.snapshot(conversationId)! }
+    }
+    if (limits) {
+      const { size } = this.db.prepare('SELECT coalesce(sum(length(CAST(change AS BLOB))), 0) AS size FROM changes WHERE conversation_id = ? AND rev > ?').get(conversationId, afterRev) as Row
+      if (Number(size) > limits.tailBytes) {
+        const changed = this.db.prepare("SELECT DISTINCT json_extract(change, '$.turnId') AS turn_id FROM changes WHERE conversation_id = ? AND rev > ? AND json_extract(change, '$.turnId') IS NOT NULL").all(conversationId, afterRev) as Row[]
+        return { kind: 'snapshot', rev, state: this.latest(conversationId, limits)!, changed: changed.map(row => row.turn_id as string) }
+      }
     }
     const rows = this.db.prepare('SELECT rev, at, change FROM changes WHERE conversation_id = ? AND rev > ? ORDER BY rev').all(conversationId, afterRev) as Row[]
     return { kind: 'tail', rev, changes: rows.map(change => ({ conversationId, rev: Number(change.rev), at: Number(change.at), change: JSON.parse(change.change as string) })) }

@@ -12,12 +12,13 @@ import { ConversationSearch, MessageMenu, type MessageAction, type MessageSelect
 import { FADE, useTranscript } from './useTranscript'
 import { MatchStepper, RevealMatch } from './Marks'
 import { useMatches, type WantedMatch } from './useMatches'
+import { useOlderTurns } from './useOlderTurns'
 import { tap } from './feedback'
 import { useAutoFollow, useFollowAction } from '../remote/lookout'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Animated, { useAnimatedKeyboard, useAnimatedStyle } from 'react-native-reanimated'
 import { router } from 'expo-router'
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native'
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ReviewView } from '@shared/remote/review.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
@@ -56,7 +57,7 @@ import { AttachImage } from './ImageMenu'
 import { CHAT_DELIVERY } from '@shared/agentDelivery.ts'
 import { delegationLive, delegationOrder, delegationsByTurn } from '@shared/teamTasks.ts'
 import { nextTurn, remoteWorkItems, tasksReturned } from '@shared/turnPresentation.ts'
-import { FinishedTasks } from './TurnActivity'
+import { FinishedTasks, LoadStep } from './TurnActivity'
 import { OpenConversation } from './TurnNotice'
 import { agentsFor, continuesConversation, leavesTeam, runClient, waitsForTeam } from '@shared/remote/teams.ts'
 import { type, usePalette } from './theme'
@@ -182,14 +183,41 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   useEffect(() => {
     if (answering && state && !stale && !custom) setAnswering(undefined)
   }, [answering, state, stale, custom])
-  const turns = state?.turns ?? []
+  // The turns on screen. Everything this phone has of the conversation is in `state`.
+  const older = useOlderTurns(conversationId, state)
+  const { turns } = older
+  transcript.nearTop.current = older.before && !older.failed ? older.more : undefined
   // Answers sent from here that the conversation does not hold yet: the agent has not read them.
-  const heard = new Set(turns.flatMap(turn => [turn.request.text, ...turn.items.flatMap(item => item.kind === 'sent' ? item.text : [])]).flatMap(text => questionAnswers(text) ?? []).map(answer => answer.id))
+  const heard = new Set((state?.turns ?? []).flatMap(turn => [turn.request.text, ...turn.items.flatMap(item => item.kind === 'sent' ? item.text : [])]).flatMap(text => questionAnswers(text) ?? []).map(answer => answer.id))
   const unread = receipts?.filter(entry => entry.pinned && entry.conversationId === conversationId && !heard.has(entry.id)) ?? []
   const goToTurn = useCallback((id: string) => {
     // Its place is known once the transcript is laid out.
     setTimeout(() => transcript.jump({ id, side: 'prompt', author: '', text: '' }), 300)
   }, [])
+  const wantedTurn = match?.turnId
+  useEffect(() => {
+    if (wantedTurn && state && !stale) older.show(wantedTurn)
+  }, [wantedTurn, !!state && !stale])
+  // A message found in turns not drawn yet is gone to once they are.
+  const [target, setTarget] = useState<Message>()
+  const goTo = (message: Message) => {
+    if (turns.some(turn => turn.id === message.id)) return transcript.jump(message)
+    setTarget(message)
+    older.show(message.id)
+  }
+  const drawn = !!target && turns.some(turn => turn.id === target.id)
+  useEffect(() => {
+    if (!drawn || !target) return
+    const timer = setTimeout(() => { transcript.jump(target); setTarget(undefined) }, 300)
+    return () => clearTimeout(timer)
+  }, [drawn, target])
+  const stateNow = useRef(state)
+  stateNow.current = state
+  const loadStep = useCallback(async (itemId: string) => {
+    const turn = stateNow.current?.turns.find(item => item.items.some(step => step.id === itemId))
+    if (!remote || !conversationId || !turn) throw new Error('Not connected to your computer.')
+    await remote.loadItem(conversationId, turn.id, itemId)
+  }, [remote, conversationId])
   const matches = useMatches(match, turns, !!state && !stale, goToTurn)
   const last = turns.at(-1)
   const opening = !last ? first : undefined
@@ -224,7 +252,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   useEffect(() => { refreshPreferences() }, [refreshPreferences])
 
   // What the conversation changed, read again whenever a turn ends.
-  const ended = turns.filter(turn => turn.ended).length
+  // Turns not read yet have all ended, so reading them changes neither count.
+  const count = (state?.earlier ?? 0) + (state?.turns.length ?? 0)
+  const ended = (state?.earlier ?? 0) + (state?.turns.filter(turn => turn.ended).length ?? 0)
   const { saved, reload: reloadSaved } = useSavedNotes(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, ended)
   useReloadOnReturn(reloadSaved)
   const mayEdit = useMayEdit()
@@ -237,8 +267,8 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   }, [team?.tasks, workspaceId])
   const handed = useMemo(() => delegationsByTurn(team?.tasks ?? [], turns.map(turn => ({
     at: turn.at, returned: new Set([...tasksReturned(remoteWorkItems(turn.items), finishedTasks.ids).values()].flat()),
-  }))), [team?.tasks, turns, finishedTasks])
-  const todos = useAgentTodos(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, turns.length, ended, working)
+  })), older.before > 0), [team?.tasks, turns, finishedTasks, older.before > 0])
+  const todos = useAgentTodos(isNew ? undefined : workspaceId, isNew ? undefined : conversationId ?? undefined, count, ended, working)
   // Each running task shows on the turn that started it; an ended one is a note after the turn it ended in.
   const taskViews = useMemo(() => {
     const running = new Map<string, { count: number; steps: Set<string> }>()
@@ -398,7 +428,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   const parentId = listed?.delegation?.leadId ?? listed?.parentId
   const parent = parentId ? remote?.feedSummary(workspaceId, parentId) : undefined
   const title = isNew && fork ? 'Fork conversation' : isNew ? 'New conversation' : summary?.title || 'Conversation'
-  const loading = !!conversationId && !state && !opening && online
+  const loading = !!conversationId && !state && !opening && !refused && online
   const loadingAgents = online && !routesLoaded && !agents.length && !agentsProblem
   // The message box rides the keyboard frame by frame, on the UI thread, instead of catching up after it.
   const keyboard = useAnimatedKeyboard()
@@ -465,13 +495,20 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
         <View style={styles.screen}>
           <ScrollView {...transcript.props} style={styles.screen} contentInsetAdjustmentBehavior="never" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.content}>
-            <View ref={transcript.origin} collapsable={false} style={styles.top} />
-            <ConnectionBanner reach={reach} stale={!!state && stale} />
-            {!!refused && <Text accessibilityRole="alert" style={[type.small, { color: palette.muted }]}>{refused.message}</Text>}
+            {/* One child, so what is being read is never held in place by it (useTranscript). */}
+            <View collapsable={false} style={styles.above}>
+              <View ref={transcript.origin} collapsable={false} style={styles.top} />
+              <ConnectionBanner reach={reach} stale={!!state && stale} />
+              {!!refused && <Text accessibilityRole="alert" style={[type.small, { color: palette.muted }]}>{refused.message}</Text>}
+              {older.before > 0 && <View style={styles.older}>
+                {older.failed || !online ? <TextAction label="Load older messages" quiet onPress={older.more} />
+                  : <ActivityIndicator accessibilityLabel="Loading older messages" color={palette.muted} />}
+              </View>}
+            </View>
             {loading && <ChatSkeleton />}
             {opening && <FirstTurn {...opening} accepted={!!conversationId} />}
-            {state && <AttachImage.Provider value={canAttach ? attachments.addImage : undefined}><RevealMatch.Provider value={transcript.reveal}><OpenConversation.Provider value={conversations}><FinishedTasks.Provider value={finishedTasks}>
-              {turns.map((turn, index) => <Fragment key={turn.id}><TurnView turn={turn} index={index} old={!turn.ended && (updating || (behind && phase === 'idle'))} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
+            {state && <AttachImage.Provider value={canAttach ? attachments.addImage : undefined}><RevealMatch.Provider value={transcript.reveal}><OpenConversation.Provider value={conversations}><FinishedTasks.Provider value={finishedTasks}><LoadStep.Provider value={loadStep}>
+              {turns.map((turn, index) => <Fragment key={turn.id}><TurnView turn={turn} index={older.before + index} old={!turn.ended && (updating || (behind && phase === 'idle'))} compacting={!turn.ended && state.summary.context?.compacting} marks={matches.marksOf(turn.id)} background={taskViews.running.get(turn.id)} notes={taskViews.notes.get(turn.id)} saved={saved?.find(item => item.turnId === turn.id)} savedActions={savedActions} marker={marker?.id === turn.id ? marker.before : undefined} receipts={receipts} record={transcript.record}
                 waiting={turn === last && state.attention.some(item => !item.pinned && (item.kind === 'permission' || item.kind === 'question'))}
                 actions={messageActions} conversationId={conversationId} files={fileLinks} lookup={lookup}
                 next={nextTurn(index + 1 < turns.length, turns[index + 1]?.ended?.failure)}
@@ -495,7 +532,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
               ))}
               {unread.map(entry => <AnswerRecord key={entry.id} received={false} agent={agentName(client ?? '')}
                 answer={{ id: entry.id, question: entry.question, answer: entry.text, ...entry.pinned }} />)}
-            </FinishedTasks.Provider></OpenConversation.Provider></RevealMatch.Provider></AttachImage.Provider>}
+            </LoadStep.Provider></FinishedTasks.Provider></OpenConversation.Provider></RevealMatch.Provider></AttachImage.Provider>}
           </ScrollView>
           {/* What scrolls under the header fades out instead of being cut off. */}
           <View pointerEvents="none" style={[styles.fade, { experimental_backgroundImage: `linear-gradient(to bottom, ${paper}, ${paper}cc 35%, ${paper}00)` }]} />
@@ -508,7 +545,7 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
         </View>
       )}
       {selected && <MessageMenu selection={selected} canWrite={canConverse && !busy} onClose={() => setSelected(undefined)} choose={action => act(selected.message, action)} />}
-      {search && <ConversationSearch turns={turns} onClose={() => setSearch(false)} jump={transcript.jump} />}
+      {search && <ConversationSearch turns={state?.turns ?? []} earlier={state?.earlier ?? 0} readAll={older.readAll} onClose={() => setSearch(false)} jump={goTo} />}
       <Animated.View style={[styles.footer, footerRoom]}>
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
         {custom && conversationId && client
@@ -581,6 +618,9 @@ export function ChatScreen({ answerId, workspaceId: initialWorkspace, conversati
   )
 }
 
+/** Between turns. */
+const GAP = 20
+
 const styles = StyleSheet.create({
   latest: { position: 'absolute', alignSelf: 'center', bottom: 10, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', borderWidth: 1, boxShadow: '0 3px 10px #0002' },
   reply: { flexDirection: 'row', marginLeft: 8, alignItems: 'center', borderLeftWidth: 3, paddingLeft: 10 },
@@ -591,9 +631,12 @@ const styles = StyleSheet.create({
   excerpt: { width: '100%', maxWidth: 360, paddingLeft: 25, marginTop: 6 },
   resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 },
   screen: { flex: 1 },
-  top: { position: 'absolute', top: 0 },
+  above: { gap: GAP },
+  older: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  top: { height: 0 },
   fade: { position: 'absolute', top: 0, left: 0, right: 0, height: FADE },
-  content: { paddingHorizontal: 14, paddingTop: FADE - 4, paddingBottom: 16, gap: 20 },
+  // The first gap follows `above`, also when nothing is in it.
+  content: { paddingHorizontal: 14, paddingTop: FADE - 4 - GAP, paddingBottom: 16, gap: GAP },
   empty: { flex: 1, paddingHorizontal: 20 },
   balance: { flex: 0.24 },
   welcome: { flex: 1, justifyContent: 'center', width: '100%', maxWidth: 480, alignSelf: 'center', alignItems: 'center' },

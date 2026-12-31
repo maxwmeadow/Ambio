@@ -111,6 +111,9 @@ function marksOf(marks: TurnMarks | undefined, key: string): { here: boolean; ma
   return { here, ...(marks ? { marks: { query: marks.query, ...(here ? { at: 0 } : {}) } } : {}) }
 }
 
+/** Reads what a step was asked and answered, when the conversation came without it. */
+export const LoadStep = createContext<(itemId: string) => Promise<void>>(async () => {})
+
 /**
  * One tool call, on one line laid out like a group's: the word for what it
  * did, what it acted on, and how it went when that needs saying. In a group's
@@ -121,6 +124,15 @@ function Step({ item, context, listed }: { item: WorkItem; context: WorkContext;
   const { here, marks } = marksOf(context.marks, item.key)
   const [open, setOpen] = useState(false)
   useEffect(() => { if (here) setOpen(true) }, [here])
+  const load = useContext(LoadStep)
+  const [unread, setUnread] = useState(false)
+  useEffect(() => {
+    if (!open || !item.cut) return
+    let current = true
+    setUnread(false)
+    load(item.key).catch(() => { if (current) setUnread(true) })
+    return () => { current = false }
+  }, [open, item.cut, item.key, load])
   const step = stepView(item, rootPath, working)
   const live = !old && (step.live || !!background?.has(item.key))
   const state = old && step.live ? '' : step.state
@@ -142,6 +154,7 @@ function Step({ item, context, listed }: { item: WorkItem; context: WorkContext;
         <Text style={[styles.quiet, { color: palette.muted }]}>{section.label}</Text>
         <Text selectable style={[styles.code, { color: palette.ink }]}>{section.text}</Text>
       </View>)}
+      {item.cut && <Text style={[styles.quiet, { color: palette.muted }]}>{unread ? 'Could not load this step. Close and open it to try again.' : 'Loading…'}</Text>}
     </View>}
   </MatchPlace>
 }
